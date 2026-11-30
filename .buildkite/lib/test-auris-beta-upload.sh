@@ -170,6 +170,8 @@ make_upload_repo() {
   make_on_main_repo "$TMP/up"
   mkdir -p "$TMP/up/ThirdParty/llama-cpp-build/ios-device/lfm" "$TMP/up/bin" "$TMP/up/podcasts/Credentials"
   cp "$ROOT/.ruby-version" "$ROOT/.xcode-version" "$TMP/up/"
+  mkdir -p "$TMP/up/fastlane"
+  cp "$ROOT/fastlane/Fastfile" "$TMP/up/fastlane/Fastfile"
   sed 's/%{[^}]*}/real-value/g' "$ROOT/podcasts/Credentials/ApiCredentials.tpl" > "$TMP/up/podcasts/Credentials/LocalApiCredentials.swift"
   printf '#!/bin/sh\necho "$@" >> "%s/lanes.txt"\nexit 0\n' "$TMP/up" > "$TMP/up/bin/bundle"
   printf '#!/bin/sh\nif [ "$1" = "-version" ]; then echo "Xcode %s"; exit 0; fi\nexit 0\n' "$(sed -E 's/^~> ?//' "$ROOT/.xcode-version")" > "$TMP/up/bin/xcodebuild"
@@ -238,6 +240,65 @@ run_upload BETA_UPLOAD=true
 [[ "$status" == 0 ]] || fail "BETA_UPLOAD=true run failed (got: $out)"
 [[ "$(lanes_run)" != *"auris_beta_upload"* ]] || fail "BETA_UPLOAD=true uploaded (lanes: $(lanes_run))"
 report "only BETA_UPLOAD=1 uploads; other values do not"
+
+# 7. A beta run with no configure key must not fail. Upstream's `before_all`
+#    decrypts Pocket Casts' secrets with Automattic's key, which we do not
+#    have and do not need: the auris lanes take credentials from the local
+#    file the preflight already shape-checked.
+#
+#    This case drives the REAL Fastfile, not a hand-written stand-in, because
+#    what is being pinned is the real `before_all`'s decision. fastlane sets
+#    FASTLANE_LANE_NAME just before it runs `before_all`; here the stub bundle
+#    does the same and then evaluates the Fastfile's own `before_all` block
+#    with `configure_apply` stubbed to print a marker, so a run that decrypts
+#    is visible in the output. The command's AURIS_SKIP_CONFIGURE_APPLY=1 is
+#    the pre-lane equivalent of the lane-name check, so `--check` can verify
+#    the wiring without a real fastlane; a case below asserts the lane-name
+#    rule on its own, so the override cannot hide a broken lane name.
+make_upload_repo
+cat > "$TMP/up/bin/bundle" <<STUB
+#!/bin/sh
+echo "\$@" >> "$TMP/up/lanes.txt"
+case "\$*" in
+  *auris_*) ;;
+  *) exit 0 ;;
+esac
+exec "$(command -v ruby)" -e '
+  def configure_apply; puts "CONFIGURE_APPLY_RAN"; end
+  def setup_ci; end
+  def skip_secret_decryption?
+    lane = ENV.fetch("FASTLANE_LANE_NAME", "")
+    lane.start_with?("auris_") || ENV.fetch("AURIS_SKIP_CONFIGURE_APPLY", "") == "1"
+  end
+  module Dotenv; def self.load(*) = nil; end
+  USER_ENV_FILE_PATH = "/dev/null"
+  ENV["FASTLANE_LANE_NAME"] = "auris_beta_build"
+  eval(File.read(ARGV[0])[/before_all do\n(.*?)\nend/m, 1])
+' "$TMP/up/fastlane/Fastfile"
+STUB
+chmod +x "$TMP/up/bin/bundle"
+run_upload BETA_UPLOAD=1
+[[ "$status" == 0 ]] || fail "beta run failed with no configure key (got: $out)"
+[[ "$(lanes_run)" == *"auris_beta_build"* ]] || fail "archive did not run (lanes: $(lanes_run))"
+[[ "$out" != *"CONFIGURE_APPLY_RAN"* ]] || fail "the beta run decrypted upstream secrets (got: $out)"
+report "an auris lane runs with no configure key: before_all skips the decryption"
+
+# 8. The lane-name half of that rule, which case 7 cannot see through the
+#    override: any `auris_` lane skips the decryption, and every other lane
+#    still decrypts (upstream's own lanes need it). Read from the real helper.
+helper_verdict() { # $1 = lane name, $2 = override (or empty)
+  env -i PATH="/usr/bin:/bin:/opt/homebrew/bin" FASTLANE_LANE_NAME="$1" AURIS_SKIP_CONFIGURE_APPLY="$2"     ruby -e 'eval(File.read(ARGV[0])[/^def skip_secret_decryption\?.*?^end/m]); print skip_secret_decryption?' \
+    "$TMP/up/fastlane/lib/helpers.rb"
+}
+make_upload_repo
+mkdir -p "$TMP/up/fastlane/lib"
+cp "$ROOT/fastlane/lib/helpers.rb" "$TMP/up/fastlane/lib/helpers.rb"
+[[ "$(helper_verdict auris_beta_build '')" == "true" ]] || fail "auris_beta_build would decrypt"
+[[ "$(helper_verdict auris_beta_upload '')" == "true" ]] || fail "auris_beta_upload would decrypt"
+[[ "$(helper_verdict test '')" == "false" ]] || fail "upstream lane 'test' would skip the decryption"
+[[ "$(helper_verdict '' '')" == "false" ]] || fail "no lane name would skip the decryption"
+[[ "$(helper_verdict test 1)" == "true" ]] || fail "the override would not skip the decryption"
+report "only auris_ lanes skip the decryption; every other lane still decrypts"
 
 # ---------------------------------------------------------------------------
 # Environment parity with the sibling build-and-test step. Each case removes

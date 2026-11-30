@@ -52,7 +52,12 @@ steps:
     if: build.branch == "main"
     depends_on: build-and-test
     allow_dependency_failure: false
-    timeout_in_minutes: 60
+    # Measured llama device-build cost on the iOS agent: ~1 min with the source
+    # cache warm, ~4 min with it cold (clone included). The rest of the budget
+    # is the clean device archive plus gem install, whose only data point (the
+    # step that died at this 60-minute ceiling) never reached its own verdict,
+    # so the ceiling is doubled rather than tuned to a guess.
+    timeout_in_minutes: 120
     command: .buildkite/commands/auris-beta-upload.sh
     # A run without BETA_UPLOAD=1 leaves a signed archive and nothing else.
     # Keep it: it is the artifact a person installs to check a build, and the
