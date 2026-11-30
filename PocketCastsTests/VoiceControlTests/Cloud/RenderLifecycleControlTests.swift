@@ -143,12 +143,12 @@ final class RenderLifecycleControlTests: XCTestCase {
             }
             XCTAssertEqual(player.physicalStopGateArrivalsForTesting, 1, "cancel must preempt held render progress promptly")
             player.openPhysicalStopGateForTesting()
-            while player.confirmedStopEpochForTesting < cancelled && Date() < deadline {
+            while probe.lastConfirmedEpoch < cancelled && Date() < deadline {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.005))
             }
             XCTAssertGreaterThan(cancelled, finished)
-            XCTAssertEqual(player.confirmedStopEpochForTesting, cancelled, "cancel arriving during catch-up owns the actual stop")
-            XCTAssertEqual(player.pendingStopNotificationsForTesting, 0)
+            XCTAssertEqual(probe.lastConfirmedEpoch, cancelled, "cancel arriving during catch-up owns the actual stop")
+            XCTAssertEqual(probe.lastPendingNotifications, 0)
         }
     }
 
@@ -181,7 +181,7 @@ final class RenderLifecycleControlTests: XCTestCase {
         try withPendingOfflineAudio(timing: timing) { player, _, _, _, scheduledSamples in
             let cancelled = player.cancel()
             let deadline = Date().addingTimeInterval(2)
-            while player.confirmedStopEpochForTesting < cancelled && Date() < deadline {
+            while probe.lastConfirmedEpoch < cancelled && Date() < deadline {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.005))
             }
             lock.lock()
@@ -196,23 +196,29 @@ final class RenderLifecycleControlTests: XCTestCase {
         }
     }
 
-    @MainActor
+    nonisolated(unsafe) private var probe: CloudAudioPlayerProbe!
+
     private func withPendingOfflineAudio(
         timing: CloudPlaybackTiming? = nil,
         rendersInitialQuantum: Bool = true,
+        naturalCatchUp: ((Double) -> Void)? = nil,
         _ body: (CloudAudioPlayer, AVAudioEngine, AVAudioPlayerNode, AVAudioPCMBuffer, Int) throws -> Void
     ) throws {
         let outputFormat = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
         let reference = PlaybackEchoReference()
         let handoff = EchoReferenceHandoff(reference: reference, capacity: 16)
         defer { withExtendedLifetime(handoff) {} }
+        let probe = CloudAudioPlayerProbe()
         let player = CloudAudioPlayer(
             timingEnabled: timing != nil,
             outputIsAvailable: { true },
             configureEngine: { engine in
                 try engine.enableManualRenderingMode(.offline, format: outputFormat, maximumFrameCount: 4_096)
-            }
+            },
+            observer: probe,
+            onNaturalCatchUp: naturalCatchUp
         )
+        self.probe = probe
         player.emittedPCMReference = reference
         player.echoReferenceHandoff = handoff // Production assembly retains and wires both halves.
         // Retain the actual stop notification path so confirmation is observable without a sink.
@@ -222,10 +228,10 @@ final class RenderLifecycleControlTests: XCTestCase {
             player.openPhysicalStopGateForTesting()
             let cancelled = player.cancel()
             let cleanupDeadline = Date().addingTimeInterval(2)
-            while player.confirmedStopEpochForTesting < cancelled && Date() < cleanupDeadline {
+            while probe.lastConfirmedEpoch < cancelled && Date() < cleanupDeadline {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.005))
             }
-            XCTAssertGreaterThanOrEqual(player.confirmedStopEpochForTesting, cancelled, "cleanup must settle before shared hooks reset")
+            XCTAssertGreaterThanOrEqual(probe.lastConfirmedEpoch, cancelled, "cleanup must settle before shared hooks reset")
             XCTAssertTrue(player.shutdownForTimingTesting())
         }
         let scheduledSamples = 22_400
@@ -287,28 +293,22 @@ final class RenderLifecycleControlTests: XCTestCase {
     /// After real catch-up retires that clock, its old observations must be refused.
     @MainActor
     func testQueueEmptinessDoesNotRetireRangesWithPendingAudibleWork() throws {
-        try withPendingOfflineAudio { player, engine, node, output, scheduledSamples in
-            let identity = player.producerIdentityForTesting
-            let handoff = try XCTUnwrap(player.echoReferenceHandoffForTesting)
+        let catchUpBox = CatchUpBox()
+        defer { catchUpBox.release() }
+        try withPendingOfflineAudio(naturalCatchUp: { position in
+            catchUpBox.entered(position)
+        }) { player, engine, node, output, scheduledSamples in
+            let identity = probe.producerIdentity
+            let handoff = try XCTUnwrap(probe.handoff)
             let reference = try XCTUnwrap(player.emittedPCMReference)
             let pending = try XCTUnwrap(player.renderPosition(of: node))
             XCTAssertLessThan(pending.renderedFrames, Double(scheduledSamples))
-            XCTAssertEqual(player.bufferedFrameCountForTesting, 0)
-            XCTAssertEqual(player.producerIdentityForTesting, identity)
+            XCTAssertEqual(probe.lastBuffered, 0)
+            XCTAssertEqual(probe.producerIdentity, identity)
             handoff.submitRenderPosition(pending, producer: identity)
             handoff.drain()
             XCTAssertNotNil(reference.currentRenderAnchor, "the current clock's measured position must map")
 
-            let naturalStopEntered = DispatchSemaphore(value: 0)
-            let releaseNaturalStop = DispatchSemaphore(value: 0)
-            var measuredCatchUp: Double?
-            var holdReleased = false
-            player.onNaturalCatchUpForTesting = { position in
-                measuredCatchUp = position
-                naturalStopEntered.signal()
-                holdReleased = releaseNaturalStop.wait(timeout: .now() + 2) == .success
-            }
-            defer { releaseNaturalStop.signal() }
             var caughtUp = pending.renderedFrames
             let renderDeadline = Date().addingTimeInterval(1)
             while caughtUp < Double(scheduledSamples)
@@ -316,20 +316,49 @@ final class RenderLifecycleControlTests: XCTestCase {
                 XCTAssertEqual(try engine.renderOffline(1_024, to: output), .success)
                 caughtUp = try XCTUnwrap(player.renderPosition(of: node)).renderedFrames
             }
-            XCTAssertEqual(naturalStopEntered.wait(timeout: .now() + 1), .success,
+            XCTAssertEqual(catchUpBox.waitEntered(timeout: 1), .success,
                            "premise: the natural catch-up path actually entered the pre-reset hold")
-            XCTAssertGreaterThanOrEqual(try XCTUnwrap(measuredCatchUp), Double(scheduledSamples))
-            releaseNaturalStop.signal()
+            XCTAssertGreaterThanOrEqual(catchUpBox.measuredPosition ?? 0, Double(scheduledSamples))
+            catchUpBox.release()
             let retirementDeadline = Date().addingTimeInterval(2)
-            while player.producerIdentityForTesting == identity && Date() < retirementDeadline {
+            while probe.producerIdentity == identity && Date() < retirementDeadline {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.005))
             }
-            XCTAssertNotEqual(player.producerIdentityForTesting, identity)
-            XCTAssertTrue(holdReleased, "the measured natural stop must be released, not time out")
+            XCTAssertNotEqual(probe.producerIdentity, identity)
+            XCTAssertTrue(catchUpBox.wasReleased, "the measured natural stop must be released, not time out")
             reference.recordRenderPosition(nil)
             handoff.submitRenderPosition(pending, producer: identity)
             handoff.drain()
             XCTAssertNil(reference.currentRenderAnchor, "a retired clock must not reuse its old ranges")
         }
+    }
+}
+
+/// Thread-safe box for the injected natural catch-up control: records the measured position,
+/// signals entry, and holds the runner until released (the hold the old callback provided).
+private final class CatchUpBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private let enteredSignal = DispatchSemaphore(value: 0)
+    private let releaseSignal = DispatchSemaphore(value: 0)
+    private var position: Double?
+    private(set) var wasReleased = false
+
+    func entered(_ p: Double) {
+        lock.lock(); position = p; lock.unlock()
+        enteredSignal.signal()
+        wasReleased = releaseSignal.wait(timeout: .now() + 2) == .success
+    }
+
+    func waitEntered(timeout: TimeInterval) -> DispatchTimeoutResult {
+        enteredSignal.wait(timeout: .now() + timeout)
+    }
+
+    var measuredPosition: Double? {
+        lock.lock(); defer { lock.unlock() }
+        return position
+    }
+
+    func release() {
+        releaseSignal.signal()
     }
 }

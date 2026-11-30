@@ -16,42 +16,45 @@ final class CloudAudioPlayerTests: XCTestCase {
     /// frame — and on the runner's work, since simulator audio hardware is not
     /// guaranteed here.
     func testEnqueuedFramesAreConsumedByTheRunner() async {
-        let player = CloudAudioPlayer()
+        let probe = CloudAudioPlayerProbe()
+        let player = CloudAudioPlayer(observer: probe)
         for _ in 0..<8 {
             player.enqueue(CloudAudioFrame(data: Data(repeating: 0x11, count: 480)))
         }
 
-        let consumed = await waitFor(timeout: 3.0) { player.bufferedFrameCountForTesting == 0 }
+        let consumed = await waitFor(timeout: 3.0) { probe.lastBuffered == 0 }
         XCTAssertTrue(consumed, "the runner must take a playable batch; buffered frames mean nothing plays")
     }
 
     /// The runner returns to its wait and is woken again for a later enqueue,
     /// rather than only for the first batch.
     func testRunnerWakesAgainForALaterBatch() async {
-        let player = CloudAudioPlayer()
+        let probe = CloudAudioPlayerProbe()
+        let player = CloudAudioPlayer(observer: probe)
         for _ in 0..<8 {
             player.enqueue(CloudAudioFrame(data: Data(repeating: 0x22, count: 480)))
         }
-        _ = await waitFor(timeout: 3.0) { player.bufferedFrameCountForTesting == 0 }
+        _ = await waitFor(timeout: 3.0) { probe.lastBuffered == 0 }
 
         for _ in 0..<8 {
             player.enqueue(CloudAudioFrame(data: Data(repeating: 0x44, count: 480)))
         }
-        let secondDrained = await waitFor(timeout: 3.0) { player.bufferedFrameCountForTesting == 0 }
+        let secondDrained = await waitFor(timeout: 3.0) { probe.lastBuffered == 0 }
         XCTAssertTrue(secondDrained, "a later batch wakes the runner again")
     }
 
     /// `cancel()` empties the buffer and must not trap, even if the runner is
     /// mid-drain (the empty-dequeue case that crashed the app).
     func testCancelWhileDrainingDoesNotTrap() async {
-        let player = CloudAudioPlayer()
+        let probe = CloudAudioPlayerProbe()
+        let player = CloudAudioPlayer(observer: probe)
         for _ in 0..<10 {
             player.enqueue(CloudAudioFrame(data: Data(repeating: 0x33, count: 480)))
         }
         player.cancel()
         // No crash is the assertion; give the runner time to act on the cancel.
-        _ = await waitFor(timeout: 2.0) { player.bufferedFrameCountForTesting == 0 }
-        XCTAssertEqual(player.bufferedFrameCountForTesting, 0, "a cancelled turn holds no frames")
+        _ = await waitFor(timeout: 2.0) { probe.lastBuffered == 0 }
+        XCTAssertEqual(probe.lastBuffered, 0, "a cancelled turn holds no frames")
     }
 
     /// A second turn must play. The player is built once for the app session,
@@ -59,18 +62,19 @@ final class CloudAudioPlayerTests: XCTestCase {
     /// silent and never releases that turn's hold. This is the case the
     /// follow-up review caught after the wake fix.
     func testASecondTurnStillPlaysAfterTheFirstDrains() async {
-        let player = CloudAudioPlayer()
+        let probe = CloudAudioPlayerProbe()
+        let player = CloudAudioPlayer(observer: probe)
 
         for _ in 0..<8 {
             player.enqueue(CloudAudioFrame(data: Data(repeating: 0x55, count: 480)))
         }
         player.finish() // ends turn one
-        _ = await waitFor(timeout: 3.0) { player.bufferedFrameCountForTesting == 0 }
+        _ = await waitFor(timeout: 3.0) { probe.lastBuffered == 0 }
 
         for _ in 0..<8 {
             player.enqueue(CloudAudioFrame(data: Data(repeating: 0x66, count: 480)))
         }
-        let secondTurnDrained = await waitFor(timeout: 3.0) { player.bufferedFrameCountForTesting == 0 }
+        let secondTurnDrained = await waitFor(timeout: 3.0) { probe.lastBuffered == 0 }
         XCTAssertTrue(secondTurnDrained, "the runner must survive a finish() and serve the next turn")
     }
 
@@ -85,18 +89,19 @@ final class CloudAudioPlayerTests: XCTestCase {
     /// test that enqueued frames and waited could only ever see zero and would prove nothing about
     /// the re-arm, which is the property at risk.
     func testSchedulingBoundaryFiresOncePerTurn() {
-        let player = CloudAudioPlayer()
+        let probe = CloudAudioPlayerProbe()
+        let player = CloudAudioPlayer(observer: probe)
 
         player.markSchedulingBoundaryForTesting()
         player.markSchedulingBoundaryForTesting()
         XCTAssertEqual(player.schedulingBoundaryCount, 1,
                        "the boundary must log once per turn, not once per frame")
-        XCTAssertFalse(player.isSchedulingBoundaryArmedForTesting,
+        XCTAssertFalse(probe.lastBoundaryArmed,
                        "the boundary must stay spent within the same turn")
 
         // The turn boundary: the node is rebuilt, so the next turn arms the boundary again.
         player.rearmSchedulingBoundaryForTesting()
-        XCTAssertTrue(player.isSchedulingBoundaryArmedForTesting,
+        XCTAssertTrue(probe.lastBoundaryArmed,
                       "a new turn must re-arm the boundary")
 
         player.markSchedulingBoundaryForTesting()
@@ -131,14 +136,15 @@ final class CloudAudioPlayerTests: XCTestCase {
     /// rebuilds the node and is where a turn's audio ends, so it is the only correct place — a
     /// separate `beginTurn` method was the original defect because nothing called it.
     func testSchedulingBoundaryIsRearmedByTheNodeTeardown() async {
-        let player = CloudAudioPlayer()
+        let probe = CloudAudioPlayerProbe()
+        let player = CloudAudioPlayer(observer: probe)
         player.markSchedulingBoundaryForTesting()
-        XCTAssertFalse(player.isSchedulingBoundaryArmedForTesting)
+        XCTAssertFalse(probe.lastBoundaryArmed)
 
         // `finish` ends the turn and tears the node down.
         _ = player.finish()
-        _ = await waitFor(timeout: 3.0) { player.isSchedulingBoundaryArmedForTesting }
-        XCTAssertTrue(player.isSchedulingBoundaryArmedForTesting,
+        _ = await waitFor(timeout: 3.0) { probe.lastBoundaryArmed }
+        XCTAssertTrue(probe.lastBoundaryArmed,
                       "ending a turn must re-arm the boundary for the next one")
     }
 
@@ -146,7 +152,8 @@ final class CloudAudioPlayerTests: XCTestCase {
     /// finish, or cancel arrives. Otherwise the expired deadline spins under runnerLock and
     /// blocks the main thread's next enqueue (and ASR's main-thread grace lookup).
     func testRenderCatchUpTimeoutRechecksWithoutNewWork() async {
-        let player = CloudAudioPlayer()
+        let probe = CloudAudioPlayerProbe()
+        let player = CloudAudioPlayer(observer: probe)
         let rechecked = expectation(description: "runner rechecks pending render progress")
         player.scheduleRenderCatchUpForTesting(after: 0.03) { rechecked.fulfill() }
         await fulfillment(of: [rechecked], timeout: 1.0)

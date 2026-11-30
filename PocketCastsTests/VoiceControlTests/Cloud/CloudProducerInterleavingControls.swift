@@ -102,6 +102,7 @@ final class CloudProducerInterleavingControls: XCTestCase {
     private struct Graph {
         let sink: CloudRouteSink
         let cloud: CloudAudioPlayer
+        let cloudProbe: CloudAudioPlayerProbe
         let tap: EpisodeOutputTap
         let earcon: EarconPlayer
         let handoff: EchoReferenceHandoff
@@ -126,7 +127,8 @@ final class CloudProducerInterleavingControls: XCTestCase {
         let reference = PlaybackEchoReference()
         let handoff = EchoReferenceHandoff(reference: reference, capacity: 16)
 
-        let cloud = CloudAudioPlayer(outputIsAvailable: { true })
+        let cloudProbe = CloudAudioPlayerProbe()
+        let cloud = CloudAudioPlayer(outputIsAvailable: { true }, observer: cloudProbe)
         cloud.emittedPCMReference = reference
         cloud.echoReferenceHandoff = handoff
         cloud.setNegotiatedCodec(try! XCTUnwrap(
@@ -153,7 +155,7 @@ final class CloudProducerInterleavingControls: XCTestCase {
         earcon.handoff = handoff
 
         return Graph(
-            sink: sink, cloud: cloud, tap: tap, earcon: earcon,
+            sink: sink, cloud: cloud, cloudProbe: cloudProbe, tap: tap, earcon: earcon,
             handoff: handoff, reference: reference
         )
     }
@@ -437,7 +439,7 @@ final class CloudProducerInterleavingControls: XCTestCase {
         // production submit path: a position inside block 0 while blocks 1–2 sit appended but
         // unrendered — the queue lead. The anchor must land INSIDE block 0 (past its start: the
         // mapping used the position, not the block start), NOT at the newest append's origin.
-        _ = try submitRenderedPosition(800, through: graph, producer: graph.cloud.producerIdentityForTesting)
+        _ = try submitRenderedPosition(800, through: graph, producer: graph.cloudProbe.producerIdentity)
         let anchor = try XCTUnwrap(
             graph.reference.currentRenderAnchor,
             "a position inside a recorded block must produce an anchor"
@@ -484,7 +486,7 @@ final class CloudProducerInterleavingControls: XCTestCase {
         // through the production path — must map into the SECOND block's range at
         // `secondCloudOrigin`, not into block 0 by offset arithmetic.
         _ = try submitRenderedPosition(
-            cloud.frames + 800, through: graph, producer: graph.cloud.producerIdentityForTesting
+            cloud.frames + 800, through: graph, producer: graph.cloudProbe.producerIdentity
         )
         let anchor = try XCTUnwrap(
             graph.reference.currentRenderAnchor,
@@ -554,14 +556,14 @@ final class CloudProducerInterleavingControls: XCTestCase {
         // feed waits for the production path to carry the anchor into the fed block, so
         // `anchoredBefore` is a position the real playback established.
         try feed([block], to: graph)
-        try submitRenderedPosition(800, through: graph, producer: graph.cloud.producerIdentityForTesting)
+        try submitRenderedPosition(800, through: graph, producer: graph.cloudProbe.producerIdentity)
         let anchoredBefore = try XCTUnwrap(graph.reference.currentRenderAnchor).renderedFrames
 
         // The real retirement: the player stops its engine, which rotates its identity and reports it.
-        let incarnationBefore = graph.cloud.producerIdentityForTesting.incarnation
+        let incarnationBefore = graph.cloudProbe.producerIdentity.incarnation
         graph.cloud.cancel()
         XCTAssertTrue(
-            Self.waitForRotation(graph.cloud, from: incarnationBefore),
+            Self.waitForRotation(graph.cloud, probe: graph.cloudProbe, from: incarnationBefore),
             "the runner did not process the cancellation within 2 s, so this case observed nothing"
         )
 
@@ -588,17 +590,17 @@ final class CloudProducerInterleavingControls: XCTestCase {
         let graph = makeGraph()
         let block = Block(frames: 1_600, amplitude: 0.4)
         try feed([block], to: graph)
-        try submitRenderedPosition(800, through: graph, producer: graph.cloud.producerIdentityForTesting)
+        try submitRenderedPosition(800, through: graph, producer: graph.cloudProbe.producerIdentity)
         let anchoredBefore = try XCTUnwrap(graph.reference.currentRenderAnchor).renderedFrames
-        let incarnationBefore = graph.cloud.producerIdentityForTesting.incarnation
+        let incarnationBefore = graph.cloudProbe.producerIdentity.incarnation
 
         // Drive the producer's OWN stop path.
         graph.cloud.cancel()
         XCTAssertTrue(
-            Self.waitForRotation(graph.cloud, from: incarnationBefore),
+            Self.waitForRotation(graph.cloud, probe: graph.cloudProbe, from: incarnationBefore),
             "the runner did not process the cancellation within 2 s, so this case observed nothing"
         )
-        let active = graph.cloud.producerIdentityForTesting.incarnation
+        let active = graph.cloudProbe.producerIdentity.incarnation
         XCTAssertNotEqual(active, incarnationBefore, "`stopEngine` did not rotate the incarnation")
 
         // The old incarnation is now retired, so its positions are refused.
@@ -618,7 +620,7 @@ final class CloudProducerInterleavingControls: XCTestCase {
         // the retired node's total.
         let latestOrigin = try feed([Block(frames: 1_600, amplitude: 0.6)], to: graph)
         _ = try submitRenderedPosition(
-            400, through: graph, producer: graph.cloud.producerIdentityForTesting
+            400, through: graph, producer: graph.cloudProbe.producerIdentity
         )
         let landed = Int(try XCTUnwrap(
             graph.reference.currentRenderAnchor,
@@ -646,7 +648,7 @@ final class CloudProducerInterleavingControls: XCTestCase {
     func testAResetRetiresTheRecordedRangesWithTheSession() throws {
         let graph = makeGraph()
         try feed([Block(frames: 1_600, amplitude: 0.4)], to: graph)
-        try submitRenderedPosition(800, through: graph, producer: graph.cloud.producerIdentityForTesting)
+        try submitRenderedPosition(800, through: graph, producer: graph.cloudProbe.producerIdentity)
         XCTAssertNotNil(graph.reference.currentRenderAnchor, "precondition: a range was recorded")
 
         graph.handoff.reset()
@@ -747,7 +749,7 @@ final class CloudProducerInterleavingControls: XCTestCase {
 
     /// Wait for the runner thread to drain its buffer: frames enter on the caller's thread and are
     /// appended on the runner's, so an append assertion needs the work to have happened.
-    private static func waitForEngineAndDrain(_ player: CloudAudioPlayer) -> Bool {
+    private static func waitForEngineAndDrain(_ player: CloudAudioPlayer, probe: CloudAudioPlayerProbe) -> Bool {
         // Stage 1: the engine must appear. If the runner missed the enqueue signal (see `feed`),
         // dribble one silent filler frame per cycle — the same re-arm the socket's arrivals do.
         let engineDeadline = Date().addingTimeInterval(5.0)
@@ -763,7 +765,7 @@ final class CloudProducerInterleavingControls: XCTestCase {
         let drainDeadline = Date().addingTimeInterval(5.0)
         var idleFor = 0
         while Date() < drainDeadline {
-            if player.bufferedFrameCountForTesting == 0 {
+            if probe.lastBuffered == 0 {
                 idleFor += 1
                 if idleFor > 20 { return true }
             } else {
@@ -777,10 +779,10 @@ final class CloudProducerInterleavingControls: XCTestCase {
     /// Wait for the runner to act on a `cancel()`: the stop happens on the runner thread, so the
     /// rotation is not synchronous with the call. Poll the observable consequence — once
     /// `stopEngine()` has run, the producer's identity carries a different incarnation.
-    private static func waitForRotation(_ player: CloudAudioPlayer, from previous: UInt64) -> Bool {
+    private static func waitForRotation(_ player: CloudAudioPlayer, probe: CloudAudioPlayerProbe, from previous: UInt64) -> Bool {
         let deadline = Date().addingTimeInterval(2.0)
         while Date() < deadline {
-            if player.producerIdentityForTesting.incarnation != previous { return true }
+            if probe.producerIdentity.incarnation != previous { return true }
             RunLoop.current.run(until: Date().addingTimeInterval(0.01))
         }
         return false

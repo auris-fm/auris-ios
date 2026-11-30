@@ -7,6 +7,45 @@ import os.log
 /// shared audio output path with buffering, pause-and-resume on underrun,
 /// and duck/restore of existing playback.
 ///
+/// Observation seam for the cloud audio player. The player PUSHES facts to this probe at
+/// the sites where the state changes; production never installs one. Replaces the former
+/// `...ForTesting` members: tests install a recording probe at construction and read it, so
+/// no test-only member, setter or static hook remains on the player itself.
+/// Not actor-isolated: events fire under the player's own locks (buffer/runner); implementers
+/// synchronize.
+protocol CloudAudioPlayerObserving: AnyObject {
+    /// `cancel()` was requested. The probe keeps its own running total of these events.
+    func cancelRequested()
+    /// The timing tracer recorded a snapshot.
+    func timingSnapshotTaken(queuedBytes: Int)
+    /// The negotiated sample rate changed (a `connected` frame named the codec).
+    func negotiatedSampleRateChanged(rate: Double)
+    /// The runner reached natural catch-up at the given rendered position.
+    func naturalCatchUpReached(position: Double)
+    /// The stop-waiter registry's population changed.
+    func stopWaitersChanged(count: Int)
+    /// The echo-reference handoff was wired (or unwired) to this player.
+    func handoffWired(handoff: EchoReferenceHandoff?, producer: EchoReferenceHandoff.ProducerIdentity)
+    /// The handoff received a render-position submission from this player.
+    func renderPositionSubmitted(producer: EchoReferenceHandoff.ProducerIdentity)
+    /// Displaced identities were explicitly settled.
+    func displacedIdentitiesSettled(ids: Set<Int>)
+    /// The engine physically confirmed a stop of the given identity.
+    func stopConfirmed(epoch: Int)
+    /// The player's clock identity rotated (the node was rebuilt between turns).
+    func identityChanged(producer: EchoReferenceHandoff.ProducerIdentity)
+    /// The player's buffering changed: cumulative enqueued frames, current buffered count.
+    func bufferingChanged(framesEnqueued: Int, buffered: Int)
+    /// Pending (coalesced) stop notifications changed.
+    func pendingStopNotificationsChanged(count: Int)
+    /// The engine's playing state changed.
+    func playingChanged(playing: Bool)
+    /// The runner built a new engine graph for a turn.
+    func engineGraphBuilt(engine: AVAudioEngine, node: AVAudioPlayerNode, incarnation: UInt64)
+    /// The scheduling boundary fired (logged once per turn) or was re-armed.
+    func schedulingBoundary(firedCount: Int, armed: Bool)
+}
+
 /// The player owns one continuous playback session per turn. Frames are
 /// buffered in-order; when the buffer drains below a threshold playback is
 /// paused and resumed once new frames arrive. The first frame ducks
@@ -166,10 +205,9 @@ final class CloudAudioPlayer: @unchecked Sendable {
     /// TEST-ONLY observation: how many times `cancel()` was requested on this shared player.
     /// Lets a control pin "this path never touches the shared player" without depending on
     /// epoch arithmetic (which races concurrent finish/drain scheduling).
-    private(set) var cancelRequestCountForTesting = 0
     @discardableResult
     func cancel() -> Int {
-        cancelRequestCountForTesting += 1
+        observer?.cancelRequested()
         bufferLock.lock()
         buffer.removeAll()
         if timingEnabled { timingQueuedBytes = 0 }
@@ -294,7 +332,9 @@ final class CloudAudioPlayer: @unchecked Sendable {
     // Registry, guarded by the buffer lock. Keyed by the ticket's UUID — NEVER by epoch, so two
     // concurrent waiters on one identity cannot overwrite each other and a cancellation can
     // never resume the WRONG waiter.
-    private var stopWaiters: [UUID: StopWaiterTicket] = [:]
+    private var stopWaiters: [UUID: StopWaiterTicket] = [:] {
+        didSet { observer?.stopWaitersChanged(count: stopWaiters.count) }
+    }
 
     private func waitAsStopWaiter(_ ticket: StopWaiterTicket) async -> Bool {
         // The GROUP cancels this child on sweep; the child must clean up its OWN ticket —
@@ -399,19 +439,20 @@ final class CloudAudioPlayer: @unchecked Sendable {
     /// `enqueue`/`finish`/`cancel` could never acquire it and would deadlock.
     private let runnerLock = NSCondition()
 
-    /// Frame buffer (in-order).
-    private var buffer: [CloudAudioFrame] = []
+    /// Frame buffer (in-order). Mutation sites hold `bufferLock`, so the event reads the
+    /// cumulative counter directly rather than re-locking (NSLock is not reentrant).
+    private var buffer: [CloudAudioFrame] = [] {
+        didSet { observer?.bufferingChanged(framesEnqueued: framesEnqueued, buffered: buffer.count) }
+    }
     // Queue metadata is guarded by bufferLock. Runner metadata is touched only on the runner.
-    private var timingQueuedBytes = 0
+    private var timingQueuedBytes = 0 {
+        didSet {
+            observer?.bufferingChanged(framesEnqueued: framesEnqueued, buffered: buffer.count)
+        }
+    }
     private var timingLastQueued: CloudPlaybackTiming?
     private var timingActive: CloudPlaybackTiming?
     private var timingScheduledFrames = 0.0
-    var onNaturalCatchUpForTesting: ((Double) -> Void)?
-    private(set) var timingSnapshotsForTesting = 0
-    var timingQueuedBytesForTesting: Int {
-        bufferLock.lock(); defer { bufferLock.unlock() }
-        return timingQueuedBytes
-    }
     private let timingEnabled: Bool
     private let timingPlayerID: String?
 
@@ -422,7 +463,7 @@ final class CloudAudioPlayer: @unchecked Sendable {
         let trace = timingActive ?? timingLastQueued
         bufferLock.unlock()
         trace?.observe(stage, terminal: terminal) {
-            self.timingSnapshotsForTesting += 1
+            self.observer?.timingSnapshotTaken(queuedBytes: queue.0)
             return CloudPlaybackTiming.Snapshot(player: self.timingPlayerID, generation: self.nodeIncarnation,
                 queuedBytes: queue.0, queuedFrames: queue.1, scheduledFrames: stage == "stopped" ? nil : self.timingScheduledFrames,
                 renderedFrames: self.playerNode.flatMap { self.renderPosition(of: $0)?.renderedFrames },
@@ -433,11 +474,17 @@ final class CloudAudioPlayer: @unchecked Sendable {
 
     /// Codec negotiated in the server's `connected` frame (guarded by
     /// `bufferLock`, written on the main actor and read on the runner thread).
-    private var negotiatedCodec: CloudAudioCodec?
+    private var negotiatedCodec: CloudAudioCodec? {
+        didSet {
+            if negotiatedCodec != oldValue {
+                let rate = negotiatedCodec?.sampleRateHz ?? CloudRouteClient.advertisedPCMasterRateHz
+                observer?.negotiatedSampleRateChanged(rate: rate)
+            }
+        }
+    }
 
     /// Sample rate the negotiated codec delivers, defaulting to the advertised
     /// codec's rate when no `connected` frame has been seen yet.
-    var negotiatedSampleRateForTesting: Double { negotiatedSampleRate }
     private var negotiatedSampleRate: Double {
         bufferLock.lock()
         defer { bufferLock.unlock() }
@@ -482,7 +529,9 @@ final class CloudAudioPlayer: @unchecked Sendable {
     /// Explicitly settled displaced identities (guard: bufferLock). Retained so a waiter that
     /// registers AFTER its settlement can still resolve from the retained fact — settlement is
     /// terminal for exactly these identities, and no max/upTo shortcut is restored.
-    private var settledDisplacedIdentities: Set<Int> = []
+    private var settledDisplacedIdentities: Set<Int> = [] {
+        didSet { observer?.displacedIdentitiesSettled(ids: settledDisplacedIdentities) }
+    }
     /// TEST-ONLY RESCUE: resumes EVERY registered waiter false and clears the registry. A
     /// control uses this to reap a (mutant-)stranded waiter after its bounded completion probe
     /// failed, so the test process never hangs on a leaked continuation.
@@ -498,16 +547,14 @@ final class CloudAudioPlayer: @unchecked Sendable {
         }
     }
 
-    /// TEST OBSERVABILITY: the registry must hold ZERO tickets after every exit path
-    /// (confirmation, timeout, cancellation) — a stranded ticket is a leaked continuation.
-    var stopWaiterCountForTesting: Int {
-        bufferLock.lock()
-        defer { bufferLock.unlock() }
-        return stopWaiters.count
-    }
-
     /// The most recent stop the engine CONFIRMED (see `notifyDidStop`).
-    private var lastConfirmedStopEpoch = 0
+    private var lastConfirmedStopEpoch = 0 {
+        didSet {
+            if lastConfirmedStopEpoch != oldValue {
+                observer?.stopConfirmed(epoch: lastConfirmedStopEpoch)
+            }
+        }
+    }
 
     /// Teardown only, and reachable in principle rather than in practice: the
     /// runner thread holds the player for the app session, so `deinit` does not
@@ -533,18 +580,29 @@ final class CloudAudioPlayer: @unchecked Sendable {
     /// mapped against the block that contains it rather than assumed to equal one block
     /// (PR #49 review comment 4305981528). Nil in builds/tests without a handoff, where the
     /// player falls back to its own last-appended range.
-    weak var echoReferenceHandoff: EchoReferenceHandoff?
-    /// Test-visible view of the wiring above. The handoff is `weak` because the assembly owns it
-    /// for the session, so a case that wants to drive or drain it needs the same object rather
-    /// than a locally constructed stand-in — two mappings would each see part of the stream.
-    var echoReferenceHandoffForTesting: EchoReferenceHandoff? { echoReferenceHandoff }
+    weak var echoReferenceHandoff: EchoReferenceHandoff? {
+        didSet {
+            observer?.handoffWired(
+                handoff: echoReferenceHandoff,
+                producer: EchoReferenceHandoff.ProducerIdentity(kind: .cloud, incarnation: nodeIncarnation)
+            )
+        }
+    }
 
     /// This producer's clock identity within the shared reference. `nodeIncarnation` advances
     /// every time the engine is rebuilt — each turn gets a fresh `AVAudioPlayerNode` whose frame
     /// counter returns to zero — so a position from a retired node is refused by the handoff's
     /// active-incarnation boundary instead of matching a previous turn's blocks.
-    private var nodeIncarnation: UInt64 = 0
-    var producerIdentityForTesting: EchoReferenceHandoff.ProducerIdentity {
+    private var nodeIncarnation: UInt64 = 0 {
+        didSet {
+            if nodeIncarnation != oldValue {
+                observer?.identityChanged(producer: producerIdentity)
+            }
+        }
+    }
+    /// This producer's current clock identity, materialized fresh at every use site (the
+    /// incarnation advances when the engine graph is rebuilt).
+    private var producerIdentity: EchoReferenceHandoff.ProducerIdentity {
         EchoReferenceHandoff.ProducerIdentity(kind: .cloud, incarnation: nodeIncarnation)
     }
 
@@ -560,6 +618,7 @@ final class CloudAudioPlayer: @unchecked Sendable {
         #endif
     }
 
+
     /// The output-availability judgement this player consults before building any node graph —
     /// injected so a test host that supplies an output by other means (an offline-rendering
     /// engine) can substitute the fact without a global seam. See the default's note.
@@ -568,15 +627,24 @@ final class CloudAudioPlayer: @unchecked Sendable {
     /// the graph comes from `startEngine` untouched. A test injects its offline-rendering setup
     /// here rather than reaching into the player after construction.
     private let configureEngine: (AVAudioEngine) throws -> Void
+    /// Observation probe. Production default: nil — the calls vanish at the source.
+    private weak var observer: CloudAudioPlayerObserving?
+    /// Control point for the natural catch-up hold: production never installs one; a test
+    /// injects a closure to observe and hold the pre-reset moment deterministically.
+    private let onNaturalCatchUp: ((Double) -> Void)?
 
     init(
         timingEnabled: Bool = CloudPlaybackTiming.isEnabled(environment: ProcessInfo.processInfo.environment),
         outputIsAvailable: @escaping () -> Bool = { CloudAudioPlayer.hasAudioOutput() },
-        configureEngine: @escaping (AVAudioEngine) throws -> Void = { _ in }
+        configureEngine: @escaping (AVAudioEngine) throws -> Void = { _ in },
+        observer: CloudAudioPlayerObserving? = nil,
+        onNaturalCatchUp: ((Double) -> Void)? = nil
     ) {
         self.timingEnabled = timingEnabled
         self.outputIsAvailable = outputIsAvailable
         self.configureEngine = configureEngine
+        self.observer = observer
+        self.onNaturalCatchUp = onNaturalCatchUp
         timingPlayerID = timingEnabled ? UUID().uuidString : nil
         runnerThread = Thread(target: self, selector: #selector(runnerLoop), object: nil)
         runnerThread?.name = "CloudAudioPlayer"
@@ -903,7 +971,13 @@ final class CloudAudioPlayer: @unchecked Sendable {
     private var playbackActiveStorage = false
     private(set) var isPlaying: Bool {
         get { runnerLock.lock(); defer { runnerLock.unlock() }; return playbackActiveStorage }
-        set { runnerLock.lock(); playbackActiveStorage = newValue; runnerLock.unlock() }
+        set {
+            runnerLock.lock()
+            let changed = playbackActiveStorage != newValue
+            playbackActiveStorage = newValue
+            runnerLock.unlock()
+            if changed { observer?.playingChanged(playing: newValue) }
+        }
     }
     /// Stop requests queued but not yet processed by the runner (review 14f66b72/05d27ddb):
     /// a queued stop is INVISIBLE to buffer/isPlaying once the buffer is cleared but before the
@@ -914,7 +988,9 @@ final class CloudAudioPlayer: @unchecked Sendable {
     /// request publication and runner completion can never interleave across two locks
     /// (review 8eb9fb44). Incremented at request time in the same critical section that
     /// signals the runner; decremented when the stop notification is issued.
-    private var pendingStopNotifications = 0
+    private var pendingStopNotifications = 0 {
+        didSet { observer?.pendingStopNotificationsChanged(count: pendingStopNotifications) }
+    }
     /// How many times cancel() cleared the buffer (each retire shed buffered audio). Read by the
     /// turn latency record and by tests.
     private(set) var bufferClearCount = 0
@@ -962,6 +1038,7 @@ final class CloudAudioPlayer: @unchecked Sendable {
         defer { bufferLock.unlock() }
         guard !buffer.isEmpty else { return nil }
         let frame = buffer.removeFirst()
+        observer?.bufferingChanged(framesEnqueued: framesEnqueued, buffered: buffer.count)
         if timingEnabled { timingQueuedBytes -= frame.data.count }
         return frame
     }
@@ -1034,6 +1111,7 @@ final class CloudAudioPlayer: @unchecked Sendable {
 
         self.engine = engine
         self.playerNode = playerNode
+        observer?.engineGraphBuilt(engine: engine, node: playerNode, incarnation: nodeIncarnation)
         engineStartFailureLogged = false
         startAttemptsUsed = 0
         startFailureTerminal = false
@@ -1067,12 +1145,11 @@ final class CloudAudioPlayer: @unchecked Sendable {
         // Either natural branch can observe catch-up: the early underrun check can win
         // before the later render_caught_up check. Capture the actual position before either
         // resets the node; production has no hook and performs no extra progress read.
-        if let onNaturalCatchUpForTesting,
-           reason == "underrun" || reason == "render_caught_up",
-           ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil,
+        if reason == "underrun" || reason == "render_caught_up",
            let node = playerNode, let position = renderPosition(of: node)?.renderedFrames,
            position >= nodeIncarnationFrames {
-            onNaturalCatchUpForTesting(position)
+            observer?.naturalCatchUpReached(position: Double(position))
+            onNaturalCatchUp?(position)
         }
         // Capture readable progress before resetting the node; no player lock is held here.
         if engine != nil { observeTiming("stop_requested", reason: reason) }
@@ -1171,7 +1248,7 @@ final class CloudAudioPlayer: @unchecked Sendable {
             handoff.recordCloudBlockRange(
                 referenceStart: rangeStart,
                 referenceLength: resampled.count,
-                producer: producerIdentityForTesting,
+                producer: producerIdentity,
                 producerStart: Double(nodeIncarnationFrames),
                 producerEnd: Double(nodeIncarnationFrames) + producerFrames,
                 sampleRate: negotiatedSampleRate
@@ -1182,7 +1259,9 @@ final class CloudAudioPlayer: @unchecked Sendable {
             // where the node has RENDERED. A node that reports no valid render time publishes
             // nil — the position is unknown, and the handoff clears the anchor instead of
             // guessing one.
-            handoff.submitRenderPosition(renderPosition(of: node), producer: producerIdentityForTesting)
+            let identity = producerIdentity
+            handoff.submitRenderPosition(renderPosition(of: node), producer: identity)
+            observer?.renderPositionSubmitted(producer: identity)
             // The render observation is where the mark is taken for audio scheduled before the
             // node started rendering: the scheduling path ran while the node had no render time
             // yet, so nothing was marked there. Taking it on EVERY observation (not only the
@@ -1333,7 +1412,9 @@ final class CloudAudioPlayer: @unchecked Sendable {
 
     /// Whether this incarnation has already logged its first scheduled buffer. Reset when the
     /// incarnation rotates (`stopEngine` rebuilds the node), which is the boundary between turns.
-    private var cloudSchedulingLogged = false
+    private var cloudSchedulingLogged = false {
+        didSet { observer?.schedulingBoundary(firedCount: schedulingBoundaryCount, armed: !cloudSchedulingLogged) }
+    }
 
     /// How many first-scheduled-buffer boundaries this player has logged. Exposed so a control can
     /// assert the boundary is re-armed per turn: a flag that is never reset would log exactly once
@@ -1565,10 +1646,6 @@ final class CloudAudioPlayer: @unchecked Sendable {
         runnerLock.unlock()
     }
 
-    /// Buffered frame count, for tests that assert the runner actually consumes
-    /// frames (a player that buffers forever plays nothing).
-    var bufferedFrameCountForTesting: Int { bufferedFrameCount }
-
     /// The engine and node the runner thread built, or nil before a turn has started one.
     ///
     /// Exposed so a test host can render this graph offline and advance ITS OWN counter. The point
@@ -1603,20 +1680,6 @@ final class CloudAudioPlayer: @unchecked Sendable {
 
     /// TEST-ONLY: the coalesced pending-stop-notification counter. A stranded positive value
     /// refuses every future admission, so controls assert it returns to zero.
-    /// TEST-ONLY: the retained settled-displaced identities (bounded-retirement probe).
-    var settledDisplacedIdentitiesForTesting: Set<Int> {
-        bufferLock.lock(); defer { bufferLock.unlock() }
-        return settledDisplacedIdentities
-    }
-
-    /// TEST-ONLY: the last PHYSICALLY confirmed stop identity (excludes displaced settlements).
-    var confirmedStopEpochForTesting: Int { confirmedStopEpoch() }
-
-    var pendingStopNotificationsForTesting: Int {
-        runnerLock.lock(); defer { runnerLock.unlock() }
-        return pendingStopNotifications
-    }
-
     /// TEST-ONLY: hold the drain, or release it. Releasing re-arms the runner's work predicate so
     /// the same drain loop continues.
     func setDrainHoldForTesting(_ hold: Bool) {
@@ -1637,7 +1700,13 @@ final class CloudAudioPlayer: @unchecked Sendable {
         return framesEnqueued
     }
 
-    private var framesEnqueued = 0
+    private var framesEnqueued = 0 {
+        didSet {
+            // The only mutation site (enqueue) holds `bufferLock`, so read the buffered depth
+            // directly rather than re-locking (NSLock is not reentrant).
+            observer?.bufferingChanged(framesEnqueued: framesEnqueued, buffered: buffer.count)
+        }
+    }
 
     /// Cumulative audio frames handed to this player and cumulative buffer clears (each `cancel()`
     /// sheds whatever is buffered). Read by the turn's latency record as before/after counts, so a
@@ -1656,10 +1725,6 @@ final class CloudAudioPlayer: @unchecked Sendable {
         bufferLock.lock(); defer { bufferLock.unlock() }
         return !buffer.isEmpty
     }
-
-    /// Test-only diagnostic: best-effort read of the runner-owned engine state. Used by the
-    /// truncation control to prove owned output was STOPPED, not merely dequeued.
-    var isPlayingForTesting: Bool { isPlaying }
 
     /// The identity of the drain most recently SCHEDULED.
     var currentDrainEpoch: Int {
