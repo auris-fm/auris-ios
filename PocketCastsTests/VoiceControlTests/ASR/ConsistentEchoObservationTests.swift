@@ -130,6 +130,70 @@ final class ConsistentEchoObservationTests: XCTestCase {
                            + "re-read after an append is displaced and misaligns the correlation")
     }
 
+    // MARK: - THE ONSET ECHO GATE (barge-in)
+
+    /// The gate closes on captured speaker echo: mic samples that correlate with the playing
+    /// answer's reference must NOT fire the onset hook — stopping the answer for its own echo
+    /// would be a self-inflicted barge-in. Entry point is the REAL segmenter start delivery.
+    func testOnsetCorrelatingWithThePlaybackReferenceDoesNotFireTheHook() {
+        let referencePattern = [Float](repeating: 0.1, count: 16_000 / 2) // 0.5s of the answer
+        let reference = PlaybackEchoReference(sampleRate: 16_000, retainedSeconds: 10.0)
+        reference.append(referencePattern)
+        reference.recordRenderPosition(PlaybackRenderAnchor(
+            renderedFrames: Double(referencePattern.count), sourceSampleRate: 16_000, hostTime: 0))
+        let segmenter = NativeVadSegmenter(threshold: 0.020, silenceTimeoutMs: -1, minSpeechFrames: 2)
+        let engine = VoiceAsrEngine(
+            capture: ParkedCapture(),
+            segmenter: segmenter,
+            backend: IdleBackend(),
+            signalFilter: SignalFilter(),
+            wakeWordDetector: QuietWake(),
+            gracePeriodSignal: GracePeriodSignal())
+        engine.setEchoFilterRoute(.builtInSpeaker)
+        engine.setEchoReference(reference)
+        engine.installCaptureCallbacksForTesting()
+        var onsets = 0
+        engine.onGenuineSpeechOnset = { onsets += 1 }
+
+        // The mic confirms speech whose content is the answer itself (echo of the speaker).
+        let echoFrame = [Float](repeating: 0.1, count: 320)
+        segmenter.process(echoFrame, capturedAt: MonotonicTime(0))
+        segmenter.process(echoFrame, capturedAt: MonotonicTime(0.02))
+
+        XCTAssertEqual(onsets, 0,
+            "an onset the gate attributes to playback echo must not stop the answer")
+    }
+
+    /// The gate opens on genuine speech: mic content the filter cannot attribute to the
+    /// reference fires the hook — a real user talking over the answer stops it.
+    func testGenuineOnsetCorrelatingWithNothingFiresTheHook() {
+        let referencePattern = [Float](repeating: 0.1, count: 16_000 / 2)
+        let reference = PlaybackEchoReference(sampleRate: 16_000, retainedSeconds: 10.0)
+        reference.append(referencePattern)
+        reference.recordRenderPosition(PlaybackRenderAnchor(
+            renderedFrames: Double(referencePattern.count), sourceSampleRate: 16_000, hostTime: 0))
+        let segmenter = NativeVadSegmenter(threshold: 0.020, silenceTimeoutMs: -1, minSpeechFrames: 2)
+        let engine = VoiceAsrEngine(
+            capture: ParkedCapture(),
+            segmenter: segmenter,
+            backend: IdleBackend(),
+            signalFilter: SignalFilter(),
+            wakeWordDetector: QuietWake(),
+            gracePeriodSignal: GracePeriodSignal())
+        engine.setEchoFilterRoute(.builtInSpeaker)
+        engine.setEchoReference(reference)
+        engine.installCaptureCallbacksForTesting()
+        var onsets = 0
+        engine.onGenuineSpeechOnset = { onsets += 1 }
+
+        // The mic confirms speech that does not match the answer anywhere.
+        let voice = (0..<320).map { Float($0 % 2 == 0 ? 0.5 : -0.5) }
+        segmenter.process(voice, capturedAt: MonotonicTime(0))
+        segmenter.process(voice, capturedAt: MonotonicTime(0.02))
+
+        XCTAssertEqual(onsets, 1, "genuine near-end speech fires exactly once")
+    }
+
     /// r4366062986 disposition, DETERMINISTIC (reviewer 4a332d8d): the engine fires a test-only
     /// hook at the production-adjacent observation boundary — after the observation is taken,
     /// before the filter call. The control forces an append AND an anchor advance INSIDE that

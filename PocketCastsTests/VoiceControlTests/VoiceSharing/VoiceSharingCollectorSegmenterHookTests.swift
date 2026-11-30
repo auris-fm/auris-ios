@@ -24,7 +24,7 @@ final class VoiceSharingCollectorSegmenterHookTests: XCTestCase {
     func test_onSpeechStarted_firesAtConfirmation_notOnPendingEnergy() {
         let segmenter = NativeVadSegmenter(threshold: 0.5, silenceTimeoutMs: -1, minSpeechFrames: 3)
         var starts = 0
-        segmenter.onSpeechStarted = { _ in starts += 1 }
+        segmenter.onSpeechStarted = { _, _, _ in starts += 1 }
 
         segmenter.process(speech)          // pending 1
         XCTAssertEqual(starts, 0, "an unconfirmed burst must not open a contribution")
@@ -129,7 +129,7 @@ final class VoiceSharingCollectorSegmenterHookTests: XCTestCase {
         let instrumented = NativeVadSegmenter(threshold: 0.5, silenceTimeoutMs: -1, minSpeechFrames: 2)
         var observed: [[Float]] = []
         instrumented.onUtterance = { samples, _, _, _, _ in observed.append(samples) }
-        instrumented.onSpeechStarted = { _ in }
+        instrumented.onSpeechStarted = { _, _, _ in }
         instrumented.onSpeechAccumulated = { _, _ in }
         instrumented.onSpeechCancelled = { }
         instrumented.process(speech); instrumented.process(speech); instrumented.process(silence)

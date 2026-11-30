@@ -88,6 +88,28 @@ class VoiceAsrEngine {
         echoReference = reference
     }
 
+    /// THE ONSET ECHO GATE. True when the onset may be treated as genuine user speech.
+    ///
+    /// Runs the SAME detector the completed utterance faces (`SignalFilter.isPlaybackBleed`)
+    /// over the confirming frame's samples, placed against the playback reference with the
+    /// frame's own capture instant. A match means the mic heard the device's own output —
+    /// captured speaker echo — which must NOT stop a playing answer. Everything the gate cannot
+    /// place or decide (no reference, no render anchor, no correlation window on this route)
+    /// fails OPEN: an honest "cannot decide" is not evidence of echo, and the sink's own
+    /// audible-output check keeps a silent answer from being a false barge-in target.
+    private func onsetPassesEchoGate(initialSamples: [Float], capturedAt: MonotonicTime?) -> Bool {
+        guard echoFilterRoute.appliesCorrelationWindow,
+              let observation = echoReference?.consistentObservation() else { return true }
+        let segmentEndOffset = playbackEndOffsetForSegment(
+            capturedAt: capturedAt,
+            segmentSamples: initialSamples.count,
+            observation: observation)
+        return !signalFilter.isPlaybackBleed(
+            mic: initialSamples,
+            reference: observation.samples,
+            segmentEndOffset: segmentEndOffset)
+    }
+
     /// Where the segment about to be examined begins within the retained reference.
     ///
     /// Returns a negative offset when the segment cannot be placed: without an observed
@@ -521,7 +543,7 @@ class VoiceAsrEngine {
                 )
             }
         }
-        segmenter.onSpeechStarted = { [weak self] count in
+        segmenter.onSpeechStarted = { [weak self] initialSamples, capturedAt, count in
             // PHASE 2 (name schema v1): freeze the REAL grace state at segment start — this closure
             // runs on the segmenter's start delivery, before any mode change, so the value is the
             // state the speech actually began under. Wake-word mode without grace requires the wake
@@ -529,8 +551,18 @@ class VoiceAsrEngine {
             guard let self else { return }
             // THE BARGE-IN SIGNAL FIRST: an onset the collector never sees (nil collector) is
             // still genuine speech over a playing answer, so delivery cannot sit behind the
-            // collector's early return.
-            onGenuineSpeechOnsetBox.call()
+            // collector's early return. But it is GATED by the same echo filter the completed
+            // utterance faces: captured speaker echo — the device's own answer picked up by the
+            // mic — correlates with the playback reference, and stopping the answer for its own
+            // echo would be a self-inflicted barge-in. Only speech the filter cannot attribute
+            // to playback reaches the sink.
+            if !self.onsetPassesEchoGate(initialSamples: initialSamples, capturedAt: capturedAt) {
+                FileLog.shared.addMessage(
+                    "[VoicePipeline] speech onset correlated with playback reference — treated as "
+                    + "captured echo, the answer keeps playing")
+            } else {
+                onGenuineSpeechOnsetBox.call()
+            }
             // NO-COLLECTOR observability: every capture call site is
             // `contributionCollector?.…`, so a nil reference skips collection with NO log line —
             // indistinguishable from a detector that never ran. The reference is a plain optional

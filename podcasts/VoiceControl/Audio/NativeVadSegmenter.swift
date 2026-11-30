@@ -244,7 +244,10 @@ class NativeVadSegmenter {
 
     /// Fires once when speech is CONFIRMED (the frame that reaches `minSpeechFrames`), not on pending energy:
     /// an unconfirmed burst is discarded by design and must not open a contribution.
-    var onSpeechStarted: ((_ confirmationFrameSamples: Int) -> Void)?
+    /// Carries the confirming frame's REAL samples and its capture instant alongside the count:
+    /// the barge-in onset gate correlates these against the playback echo reference, which needs
+    /// audio to compare and an instant to place it. Both are nil-safe for existing consumers.
+    var onSpeechStarted: ((_ initialSamples: [Float], _ capturedAt: MonotonicTime?, _ confirmationFrameSamples: Int) -> Void)?
 
     /// Fires per retained frame while a segment is active, reporting the total samples retained so far. Lets a
     /// consumer enforce a ceiling during the utterance instead of discovering overshoot after it ends.
@@ -348,7 +351,7 @@ class NativeVadSegmenter {
             }
             if speechActive {
                 if !wasActive {
-                    onSpeechStarted?(samples.count)
+                    onSpeechStarted?(samples, capturedAt, samples.count)
                     onSpeechAccumulated?(buffer[...], buffer.count)
                 } else {
                     onSpeechAccumulated?(buffer.suffix(samples.count), buffer.count)
