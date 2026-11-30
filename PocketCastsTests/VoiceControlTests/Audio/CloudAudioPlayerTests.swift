@@ -17,7 +17,8 @@ final class CloudAudioPlayerTests: XCTestCase {
     /// guaranteed here.
     func testEnqueuedFramesAreConsumedByTheRunner() async {
         let probe = CloudAudioPlayerProbe()
-        let player = CloudAudioPlayer(observer: probe)
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
         for _ in 0..<8 {
             player.enqueue(CloudAudioFrame(data: Data(repeating: 0x11, count: 480)))
         }
@@ -30,7 +31,8 @@ final class CloudAudioPlayerTests: XCTestCase {
     /// rather than only for the first batch.
     func testRunnerWakesAgainForALaterBatch() async {
         let probe = CloudAudioPlayerProbe()
-        let player = CloudAudioPlayer(observer: probe)
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
         for _ in 0..<8 {
             player.enqueue(CloudAudioFrame(data: Data(repeating: 0x22, count: 480)))
         }
@@ -47,7 +49,8 @@ final class CloudAudioPlayerTests: XCTestCase {
     /// mid-drain (the empty-dequeue case that crashed the app).
     func testCancelWhileDrainingDoesNotTrap() async {
         let probe = CloudAudioPlayerProbe()
-        let player = CloudAudioPlayer(observer: probe)
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
         for _ in 0..<10 {
             player.enqueue(CloudAudioFrame(data: Data(repeating: 0x33, count: 480)))
         }
@@ -63,7 +66,8 @@ final class CloudAudioPlayerTests: XCTestCase {
     /// follow-up review caught after the wake fix.
     func testASecondTurnStillPlaysAfterTheFirstDrains() async {
         let probe = CloudAudioPlayerProbe()
-        let player = CloudAudioPlayer(observer: probe)
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
 
         for _ in 0..<8 {
             player.enqueue(CloudAudioFrame(data: Data(repeating: 0x55, count: 480)))
@@ -90,26 +94,27 @@ final class CloudAudioPlayerTests: XCTestCase {
     /// the re-arm, which is the property at risk.
     func testSchedulingBoundaryFiresOncePerTurn() {
         let probe = CloudAudioPlayerProbe()
-        let player = CloudAudioPlayer(observer: probe)
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
 
-        player.markSchedulingBoundaryForTesting()
-        player.markSchedulingBoundaryForTesting()
+        controls.markSchedulingBoundary()
+        controls.markSchedulingBoundary()
         XCTAssertEqual(player.schedulingBoundaryCount, 1,
                        "the boundary must log once per turn, not once per frame")
         XCTAssertFalse(probe.lastBoundaryArmed,
                        "the boundary must stay spent within the same turn")
 
         // The turn boundary: the node is rebuilt, so the next turn arms the boundary again.
-        player.rearmSchedulingBoundaryForTesting()
+        controls.rearmSchedulingBoundary()
         XCTAssertTrue(probe.lastBoundaryArmed,
                       "a new turn must re-arm the boundary")
 
-        player.markSchedulingBoundaryForTesting()
+        controls.markSchedulingBoundary()
         XCTAssertEqual(player.schedulingBoundaryCount, 2,
                        "a second turn must log its own boundary; a flag that never resets would stay at 1")
 
         // A mid-turn rebuild must not add a third: only a real turn boundary re-arms.
-        player.markSchedulingBoundaryForTesting()
+        controls.markSchedulingBoundary()
         XCTAssertEqual(player.schedulingBoundaryCount, 2,
                        "an extra frame inside the same turn must not log another boundary")
     }
@@ -137,8 +142,9 @@ final class CloudAudioPlayerTests: XCTestCase {
     /// separate `beginTurn` method was the original defect because nothing called it.
     func testSchedulingBoundaryIsRearmedByTheNodeTeardown() async {
         let probe = CloudAudioPlayerProbe()
-        let player = CloudAudioPlayer(observer: probe)
-        player.markSchedulingBoundaryForTesting()
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
+        controls.markSchedulingBoundary()
         XCTAssertFalse(probe.lastBoundaryArmed)
 
         // `finish` ends the turn and tears the node down.
@@ -153,9 +159,10 @@ final class CloudAudioPlayerTests: XCTestCase {
     /// blocks the main thread's next enqueue (and ASR's main-thread grace lookup).
     func testRenderCatchUpTimeoutRechecksWithoutNewWork() async {
         let probe = CloudAudioPlayerProbe()
-        let player = CloudAudioPlayer(observer: probe)
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
         let rechecked = expectation(description: "runner rechecks pending render progress")
-        player.scheduleRenderCatchUpForTesting(after: 0.03) { rechecked.fulfill() }
+        controls.scheduleRenderCatchUp(after: 0.03, recheck: { rechecked.fulfill() })
         await fulfillment(of: [rechecked], timeout: 1.0)
 
         // Keep failure cleanup off the test executor: the broken runner can starve this lock.

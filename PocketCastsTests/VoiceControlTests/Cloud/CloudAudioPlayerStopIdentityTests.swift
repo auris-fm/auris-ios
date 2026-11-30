@@ -8,17 +8,18 @@ final class CloudAudioPlayerStopIdentityTests: XCTestCase {
     @MainActor
     func testQueuedCoalescedFinishBindsToTheNotifiableStopWithoutPromotingItsRequest() async throws {
         let probe = CloudAudioPlayerProbe()
-        let player = CloudAudioPlayer(observer: probe)
-        player.capturedStopNotification = { _, confirm in confirm() }
-        addTeardownBlock { @MainActor in await self.cleanupBindingPlayer(player) }
-        player.setDrainHoldForTesting(true)
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
+        controls.setStopNotificationCapture({ _, confirm in confirm() })
+        addTeardownBlock { @MainActor in await self.cleanupBindingPlayer(player, controls) }
+        controls.setDrainHold(true)
         for _ in 0..<5 { player.enqueue(CloudAudioFrame(data: Data(repeating: 0, count: 480))) }
         try await waitForBindingCondition { probe.playing && probe.lastBuffered > 0 }
         let first = player.finishWithStopBinding()
         let coalesced = player.finishWithStopBinding()
         XCTAssertGreaterThan(coalesced.requestEpoch, first.requestEpoch)
         XCTAssertEqual(coalesced.stopEpoch, first.requestEpoch, "a queued finish must bind the shared physical stop")
-        player.setDrainHoldForTesting(false)
+        controls.setDrainHold(false)
         try await waitForBindingCondition { probe.lastConfirmedEpoch == first.requestEpoch }
         let settled = await player.awaitActualStop(after: coalesced.requestEpoch)
         XCTAssertTrue(settled, "a coalesced request settles without acquiring physical confirmation")
@@ -29,13 +30,14 @@ final class CloudAudioPlayerStopIdentityTests: XCTestCase {
     @MainActor
     func testClaimedDrainBindingFollowsALaterCancelWithoutRelabellingTheRequest() async throws {
         let probe = CloudAudioPlayerProbe()
-        let player = CloudAudioPlayer(observer: probe)
-        player.capturedStopNotification = { _, confirm in confirm() }
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
+        controls.setStopNotificationCapture({ _, confirm in confirm() })
         let reached = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
         player.claimReached = reached
         player.claimRelease = release
-        addTeardownBlock { @MainActor in release.signal(); await self.cleanupBindingPlayer(player) }
+        addTeardownBlock { @MainActor in release.signal(); await self.cleanupBindingPlayer(player, controls) }
         let first = player.finishWithStopBinding()
         XCTAssertEqual(reached.wait(timeout: .now() + 2), .success)
         let coalesced = player.finishWithStopBinding()
@@ -54,18 +56,19 @@ final class CloudAudioPlayerStopIdentityTests: XCTestCase {
     @MainActor
     func testFinishDuringPhysicalStopBindsANewStopAndRejectsTheOlderNotification() async throws {
         let probe = CloudAudioPlayerProbe()
-        let player = CloudAudioPlayer(observer: probe)
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
         var notifications: [Int: () -> Void] = [:]
-        player.capturedStopNotification = { epoch, confirm in notifications[epoch] = confirm }
-        addTeardownBlock { @MainActor in await self.cleanupBindingPlayer(player) }
-        player.armPhysicalStopGateForTesting(allow: 0)
+        controls.setStopNotificationCapture({ epoch, confirm in notifications[epoch] = confirm })
+        addTeardownBlock { @MainActor in await self.cleanupBindingPlayer(player, controls) }
+        controls.armPhysicalStopGate(allow: 0)
         let first = player.finishWithStopBinding()
-        try await waitForBindingCondition { player.physicalStopGateArrivalsForTesting == 1 }
+        try await waitForBindingCondition { probe.gateArrivals == 1 }
         // The runner has cleared its claimed owner but has not physically stopped or notified.
         let later = player.finishWithStopBinding()
         XCTAssertEqual(later.stopEpoch, later.requestEpoch)
         XCTAssertGreaterThan(later.stopEpoch, first.stopEpoch)
-        player.openPhysicalStopGateForTesting()
+        controls.openPhysicalStopGate()
         try await waitForBindingCondition { notifications[first.stopEpoch] != nil && notifications[later.stopEpoch] != nil }
         try XCTUnwrap(notifications[first.stopEpoch])()
         XCTAssertEqual(probe.lastConfirmedEpoch, first.stopEpoch)
@@ -89,10 +92,10 @@ final class CloudAudioPlayerStopIdentityTests: XCTestCase {
     private struct BindingConditionNotReached: Error {}
 
     @MainActor
-    private func cleanupBindingPlayer(_ player: CloudAudioPlayer) async {
-        player.capturedStopNotification = { _, confirm in confirm() }
-        player.openPhysicalStopGateForTesting()
-        player.setDrainHoldForTesting(false)
+    private func cleanupBindingPlayer(_ player: CloudAudioPlayer, _ controls: CloudAudioPlayerControls) async {
+        controls.setStopNotificationCapture({ _, confirm in confirm() })
+        controls.openPhysicalStopGate()
+        controls.setDrainHold(false)
         let stop = player.cancel()
         let settled = await player.awaitActualStop(after: stop)
         XCTAssertTrue(settled, "cleanup must confirm the requested stop")
@@ -103,11 +106,13 @@ final class CloudAudioPlayerStopIdentityTests: XCTestCase {
     /// promote anything; a waiter parked on an UNPERFORMED identity stays unconfirmed.
     func testStaleDelayedStopDoesNotPromoteOrRegressConfirmation() async throws {
         let probe = CloudAudioPlayerProbe()
-        let player = CloudAudioPlayer(observer: probe)
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
         let delivery = DeliveryBox()
-        await MainActor.run { player.setCapturedStopNotificationForTesting { _, deliver in
+        await MainActor.run { controls.setStopNotificationCapture({ _, deliver in
             delivery.store(deliver)
-        } }
+        })
+ }
         // Turn A: audio + finish → the drain stop for identity N is withheld by the capture.
         player.enqueue(CloudAudioFrame(data: Self.silentFrames()))
         let drainEpoch = player.finish()
@@ -155,14 +160,15 @@ final class CloudAudioPlayerStopIdentityTests: XCTestCase {
             cancelEpoch,
             "a delayed stale stop neither regresses nor promotes the confirmation"
         )
-        await MainActor.run { player.setCapturedStopNotificationForTesting(nil) }
+        await MainActor.run { controls.setStopNotificationCapture(nil) }
     }
 
     /// A waiter on an UNPERFORMED identity (never stopped) stays unconfirmed and returns false
     /// at its bound — a delayed foreign stop does not confirm it.
     func testUnperformedIdentityIsNeverConfirmedByAForeignStop() async throws {
         let probe = CloudAudioPlayerProbe()
-        let player = CloudAudioPlayer(observer: probe)
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
         // Stop identity 1 (empty player; no capture → confirms 1).
         _ = player.cancel()
         var confirmedOnce = await MainActor.run { player.confirmedStopEpoch() }
@@ -184,11 +190,13 @@ final class CloudAudioPlayerStopIdentityTests: XCTestCase {
     /// tickets afterwards.
     func testCancelBeforeRegisterDoesNotStrandTheWaiter() async throws {
         let probe = CloudAudioPlayerProbe()
-        let player = CloudAudioPlayer(observer: probe)
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
         let delivery = DeliveryBox()
-        await MainActor.run { player.setCapturedStopNotificationForTesting { _, deliver in
+        await MainActor.run { controls.setStopNotificationCapture({ _, deliver in
             delivery.store(deliver)
-        } }
+        })
+ }
         player.enqueue(CloudAudioFrame(data: Self.silentFrames()))
         let epoch = player.finish()
         let waiter = Task { await player.awaitActualStop(after: epoch, timeout: 5) }
@@ -212,7 +220,7 @@ final class CloudAudioPlayerStopIdentityTests: XCTestCase {
         XCTAssertEqual(confirmed, epoch, "confirmation lands after the cancelled waiter is gone")
         let countAfterConfirm = await MainActor.run { probe.stopWaiterCount }
         XCTAssertEqual(countAfterConfirm, 0)
-        await MainActor.run { player.setCapturedStopNotificationForTesting(nil) }
+        await MainActor.run { controls.setStopNotificationCapture(nil) }
     }
 
     /// CANCEL BEFORE REGISTER, DETERMINISTIC (reviews 3b2d4386 + ec3b5150): the park is
@@ -221,22 +229,23 @@ final class CloudAudioPlayerStopIdentityTests: XCTestCase {
     /// waiter so the process never hangs; the latch hook is always unset.
     func testCancelBeforeRegisterWithDeterministicOrdering() async throws {
         let probe = CloudAudioPlayerProbe()
-        let player = CloudAudioPlayer(observer: probe)
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
         let latch = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
         let done = DispatchSemaphore(value: 0)
         await MainActor.run {
-            player.preRegistrationLatchForTesting = {
+            controls.setPreRegistrationLatch({
                 // NON-cancellation-sensitive park: only the explicit release lets registration
                 // proceed, so the cancellation handler deterministically runs first.
                 latch.signal()
                 _ = release.wait(timeout: .now() + 5)
-            }
+            })
         }
         defer {
             release.signal()
             Task { @MainActor in
-                player.preRegistrationLatchForTesting = nil
+                controls.setPreRegistrationLatch(nil)
             }
         }
         // DETACHED: the latch blocks its thread, so the awaiter must not share the main actor.
@@ -259,7 +268,7 @@ final class CloudAudioPlayerStopIdentityTests: XCTestCase {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         if !completed {
-            await MainActor.run { player.rescueStopWaitersForTesting() }
+            await MainActor.run { controls.rescueStopWaiters() }
             XCTFail("the awaiter did not complete within the bound — stranded waiter (mutant?)")
             _ = await observer.value
             return
@@ -268,7 +277,7 @@ final class CloudAudioPlayerStopIdentityTests: XCTestCase {
         XCTAssertFalse(result, "pre-register cancellation returns false at registration")
         let count = await MainActor.run { probe.stopWaiterCount }
         XCTAssertEqual(count, 0, "zero retained tickets after pre-register cancellation")
-        await MainActor.run { player.preRegistrationLatchForTesting = nil }
+        await MainActor.run { controls.setPreRegistrationLatch(nil) }
     }
 
     /// TWO waiters on the SAME epoch are independent: cancelling one must neither resume the
@@ -276,11 +285,13 @@ final class CloudAudioPlayerStopIdentityTests: XCTestCase {
     /// the registry ends at ZERO.
     func testSameEpochWaitersAreIndependent() async throws {
         let probe = CloudAudioPlayerProbe()
-        let player = CloudAudioPlayer(observer: probe)
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
         let delivery = DeliveryBox()
-        await MainActor.run { player.setCapturedStopNotificationForTesting { _, deliver in
+        await MainActor.run { controls.setStopNotificationCapture({ _, deliver in
             delivery.store(deliver)
-        } }
+        })
+ }
         player.enqueue(CloudAudioFrame(data: Self.silentFrames()))
         let epoch = player.finish()
         let cancelled = Task { await player.awaitActualStop(after: epoch, timeout: 5) }
@@ -302,18 +313,20 @@ final class CloudAudioPlayerStopIdentityTests: XCTestCase {
         let countAfterConfirm = await MainActor.run { probe.stopWaiterCount }
         XCTAssertEqual(countAfterConfirm, 0,
                        "the registry is empty after confirmation")
-        await MainActor.run { player.setCapturedStopNotificationForTesting(nil) }
+        await MainActor.run { controls.setStopNotificationCapture(nil) }
     }
 
     /// Cancellation: a cancelled awaiter is removed cleanly (no leaked continuation, no busy
     /// loop) and does not consume a later confirmation meant for someone else.
     func testCancelledStopWaiterIsRemovedCleanly() async throws {
         let probe = CloudAudioPlayerProbe()
-        let player = CloudAudioPlayer(observer: probe)
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
         let delivery = DeliveryBox()
-        await MainActor.run { player.setCapturedStopNotificationForTesting { _, deliver in
+        await MainActor.run { controls.setStopNotificationCapture({ _, deliver in
             delivery.store(deliver)
-        } }
+        })
+ }
         player.enqueue(CloudAudioFrame(data: Self.silentFrames()))
         let epoch = player.finish()
         let waiter = Task { await player.awaitActualStop(after: epoch, timeout: 5) }
@@ -331,7 +344,7 @@ final class CloudAudioPlayerStopIdentityTests: XCTestCase {
         }
         XCTAssertEqual(confirmedAfterCancel, epoch,
                        "the player confirms normally after a waiter cancelled")
-        await MainActor.run { player.setCapturedStopNotificationForTesting(nil) }
+        await MainActor.run { controls.setStopNotificationCapture(nil) }
     }
 }
 

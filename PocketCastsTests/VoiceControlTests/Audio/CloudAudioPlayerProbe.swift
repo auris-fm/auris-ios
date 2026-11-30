@@ -28,6 +28,9 @@ final class CloudAudioPlayerProbe: CloudAudioPlayerObserving, @unchecked Sendabl
     private(set) var incarnation: UInt64 = 0
     private(set) var lastBoundaryFired = 0
     private(set) var lastBoundaryArmed = true
+    private(set) var lastGateAllow = -1
+    private(set) var gateArrivals = 0
+    private(set) var lastGateOutcome: CloudAudioPlayer.PhysicalStopGateOutcome = .unarmed
 
     func cancelRequested() {
         lock.lock(); cancelCount += 1; lock.unlock()
@@ -98,5 +101,17 @@ final class CloudAudioPlayerProbe: CloudAudioPlayerObserving, @unchecked Sendabl
 
     func schedulingBoundary(firedCount: Int, armed: Bool) {
         lock.lock(); lastBoundaryFired = firedCount; lastBoundaryArmed = armed; lock.unlock()
+    }
+
+    func physicalStopGateChanged(
+        allow: Int,
+        arrivals: Int,
+        outcome: CloudAudioPlayer.PhysicalStopGateOutcome
+    ) {
+        lock.lock()
+        lastGateAllow = allow
+        gateArrivals = arrivals
+        lastGateOutcome = outcome
+        lock.unlock()
     }
 }

@@ -16,16 +16,16 @@ final class RenderLifecycleControlTests: XCTestCase {
     @MainActor
     func testServerDoneWaitsForScheduledAudioBeforeStoppingTheEngine() throws {
         try withPendingOfflineAudio { player, engine, node, output, scheduledSamples in
-            player.armPhysicalStopGateForTesting(allow: 0)
+            controls.armPhysicalStopGate(allow: 0)
             let drainClaimed = DispatchSemaphore(value: 0)
             player.claimReached = drainClaimed
             player.finish()
             XCTAssertEqual(drainClaimed.wait(timeout: .now() + 2), .success, "premise: the runner claimed this finish")
             let pendingDeadline = Date().addingTimeInterval(0.1)
-            while Date() < pendingDeadline && player.physicalStopGateArrivalsForTesting == 0 {
+            while Date() < pendingDeadline && probe.gateArrivals == 0 {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.005))
             }
-            XCTAssertEqual(player.physicalStopGateArrivalsForTesting, 0,
+            XCTAssertEqual(probe.gateArrivals, 0,
                            "server done attempted to stop with scheduled audio still unheard")
             // Advance the SAME production node through its remaining PCM, not a synthetic counter.
             let renderDeadline = Date().addingTimeInterval(2)
@@ -34,13 +34,13 @@ final class RenderLifecycleControlTests: XCTestCase {
                 XCTAssertEqual(try engine.renderOffline(1_024, to: output), .success)
             }
             let stopDeadline = Date().addingTimeInterval(2)
-            while player.physicalStopGateArrivalsForTesting == 0 && Date() < stopDeadline {
+            while probe.gateArrivals == 0 && Date() < stopDeadline {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.005))
             }
-            XCTAssertEqual(player.physicalStopGateArrivalsForTesting, 1, "the completed render must reach a physical stop")
+            XCTAssertEqual(probe.gateArrivals, 1, "the completed render must reach a physical stop")
             let atStop = try XCTUnwrap(player.renderPosition(of: node))
             XCTAssertGreaterThanOrEqual(atStop.renderedFrames, Double(scheduledSamples))
-            player.openPhysicalStopGateForTesting()
+            controls.openPhysicalStopGate()
         }
     }
 
@@ -101,7 +101,7 @@ final class RenderLifecycleControlTests: XCTestCase {
         try withPendingOfflineAudio(rendersInitialQuantum: false) { player, engine, node, output, scheduledSamples in
             XCTAssertNil(player.firstAudibleHostSeconds,
                          "premise: nothing is marked before the turn is finished")
-            player.armPhysicalStopGateForTesting(allow: 0)
+            controls.armPhysicalStopGate(allow: 0)
             let drainClaimed = DispatchSemaphore(value: 0)
             player.claimReached = drainClaimed
             player.finish()
@@ -118,31 +118,31 @@ final class RenderLifecycleControlTests: XCTestCase {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.01))
             }
 
-            XCTAssertEqual(player.physicalStopGateArrivalsForTesting, 0,
+            XCTAssertEqual(probe.gateArrivals, 0,
                            "premise: the stop is still held, so the mark was not read after it")
             XCTAssertNotNil(
                 player.firstAudibleHostSeconds,
                 "audio rendered while the drain waited was never marked, and the stop that follows"
                 + " clears the mark, so the turn would report first_audible=absent")
-            player.openPhysicalStopGateForTesting()
+            controls.openPhysicalStopGate()
         }
     }
 
     @MainActor
     func testCancelPreemptsFinishWhileScheduledAudioHasNotRendered() throws {
         try withPendingOfflineAudio { player, _, _, _, _ in
-            player.armPhysicalStopGateForTesting(allow: 0)
+            controls.armPhysicalStopGate(allow: 0)
             let claimed = DispatchSemaphore(value: 0)
             player.claimReached = claimed
             let finished = player.finish()
             XCTAssertEqual(claimed.wait(timeout: .now() + 2), .success)
             let cancelled = player.cancel()
             let deadline = Date().addingTimeInterval(1)
-            while player.physicalStopGateArrivalsForTesting == 0 && Date() < deadline {
+            while probe.gateArrivals == 0 && Date() < deadline {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.005))
             }
-            XCTAssertEqual(player.physicalStopGateArrivalsForTesting, 1, "cancel must preempt held render progress promptly")
-            player.openPhysicalStopGateForTesting()
+            XCTAssertEqual(probe.gateArrivals, 1, "cancel must preempt held render progress promptly")
+            controls.openPhysicalStopGate()
             while probe.lastConfirmedEpoch < cancelled && Date() < deadline {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.005))
             }
@@ -155,19 +155,19 @@ final class RenderLifecycleControlTests: XCTestCase {
     @MainActor
     func testFinishHasAFiniteDeadlineWhenTheRendererMakesNoProgress() throws {
         try withPendingOfflineAudio { player, _, node, _, scheduledSamples in
-            player.armPhysicalStopGateForTesting(allow: 0)
+            controls.armPhysicalStopGate(allow: 0)
             let claimed = DispatchSemaphore(value: 0)
             player.claimReached = claimed
             player.finish()
             XCTAssertEqual(claimed.wait(timeout: .now() + 2), .success)
             let deadline = Date().addingTimeInterval(4.5)
-            while player.physicalStopGateArrivalsForTesting == 0 && Date() < deadline {
+            while probe.gateArrivals == 0 && Date() < deadline {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.005))
             }
-            XCTAssertEqual(player.physicalStopGateArrivalsForTesting, 1, "a renderer with no progress must not retain the drain forever")
+            XCTAssertEqual(probe.gateArrivals, 1, "a renderer with no progress must not retain the drain forever")
             XCTAssertLessThan(try XCTUnwrap(player.renderPosition(of: node)).renderedFrames, Double(scheduledSamples),
                               "the fixture must genuinely leave render progress held")
-            player.openPhysicalStopGateForTesting()
+            controls.openPhysicalStopGate()
         }
     }
 
@@ -197,6 +197,7 @@ final class RenderLifecycleControlTests: XCTestCase {
     }
 
     nonisolated(unsafe) private var probe: CloudAudioPlayerProbe!
+    nonisolated(unsafe) private var controls: CloudAudioPlayerControls!
 
     private func withPendingOfflineAudio(
         timing: CloudPlaybackTiming? = nil,
@@ -209,6 +210,7 @@ final class RenderLifecycleControlTests: XCTestCase {
         let handoff = EchoReferenceHandoff(reference: reference, capacity: 16)
         defer { withExtendedLifetime(handoff) {} }
         let probe = CloudAudioPlayerProbe()
+        let controls = CloudAudioPlayerControls()
         let player = CloudAudioPlayer(
             timingEnabled: timing != nil,
             outputIsAvailable: { true },
@@ -216,16 +218,18 @@ final class RenderLifecycleControlTests: XCTestCase {
                 try engine.enableManualRenderingMode(.offline, format: outputFormat, maximumFrameCount: 4_096)
             },
             observer: probe,
-            onNaturalCatchUp: naturalCatchUp
+            onNaturalCatchUp: naturalCatchUp,
+            controls: controls
         )
         self.probe = probe
+        self.controls = controls
         player.emittedPCMReference = reference
         player.echoReferenceHandoff = handoff // Production assembly retains and wires both halves.
         // Retain the actual stop notification path so confirmation is observable without a sink.
-        player.capturedStopNotification = { _, confirm in confirm() }
+        controls.setStopNotificationCapture({ _, confirm in confirm() })
         player.setNegotiatedCodec(CloudAudioCodec(name: "pcm_s16le@16k")!)
         defer {
-            player.openPhysicalStopGateForTesting()
+            controls.openPhysicalStopGate()
             let cancelled = player.cancel()
             let cleanupDeadline = Date().addingTimeInterval(2)
             while probe.lastConfirmedEpoch < cancelled && Date() < cleanupDeadline {

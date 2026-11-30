@@ -103,6 +103,7 @@ final class CloudProducerInterleavingControls: XCTestCase {
         let sink: CloudRouteSink
         let cloud: CloudAudioPlayer
         let cloudProbe: CloudAudioPlayerProbe
+        let controls: CloudAudioPlayerControls
         let tap: EpisodeOutputTap
         let earcon: EarconPlayer
         let handoff: EchoReferenceHandoff
@@ -128,7 +129,8 @@ final class CloudProducerInterleavingControls: XCTestCase {
         let handoff = EchoReferenceHandoff(reference: reference, capacity: 16)
 
         let cloudProbe = CloudAudioPlayerProbe()
-        let cloud = CloudAudioPlayer(outputIsAvailable: { true }, observer: cloudProbe)
+        let controls = CloudAudioPlayerControls()
+        let cloud = CloudAudioPlayer(outputIsAvailable: { true }, observer: cloudProbe, controls: controls)
         cloud.emittedPCMReference = reference
         cloud.echoReferenceHandoff = handoff
         cloud.setNegotiatedCodec(try! XCTUnwrap(
@@ -155,7 +157,7 @@ final class CloudProducerInterleavingControls: XCTestCase {
         earcon.handoff = handoff
 
         return Graph(
-            sink: sink, cloud: cloud, cloudProbe: cloudProbe, tap: tap, earcon: earcon,
+            sink: sink, cloud: cloud, cloudProbe: cloudProbe, controls: controls, tap: tap, earcon: earcon,
             handoff: handoff, reference: reference
         )
     }
@@ -163,10 +165,12 @@ final class CloudProducerInterleavingControls: XCTestCase {
     /// The player whose drain `feed` parked, released in `tearDown`: the runner thread outlives
     /// the case and must not sit parked on a dead graph.
     private var heldPlayer: CloudAudioPlayer?
+    nonisolated(unsafe) private var heldControls: CloudAudioPlayerControls?
 
     override func tearDown() {
-        heldPlayer?.setDrainHoldForTesting(false)
+        heldControls?.setDrainHold(false)
         heldPlayer = nil
+        heldControls = nil
         super.tearDown()
     }
 
@@ -202,7 +206,7 @@ final class CloudProducerInterleavingControls: XCTestCase {
     private func feed(_ blocks: [Block], to graph: Graph, waitForAnchor: Bool = true) throws -> Int {
         let cloud = player(in: graph)
         // A prior `feed` in the same case left the drain parked; release it first.
-        cloud.setDrainHoldForTesting(false)
+        heldControls?.setDrainHold(false)
 
         let contentFrames = blocks.reduce(0) { $0 + $1.referenceLength }
         for block in blocks {
@@ -685,7 +689,8 @@ final class CloudProducerInterleavingControls: XCTestCase {
         // `parkIfHeld`, so the runner builds the engine and parks with the pending frames
         // UNSCHEDULED — the node is attached but has never rendered (measured precondition).
         let cloud = player(in: graph)
-        cloud.setDrainHoldForTesting(true)
+        heldControls = graph.controls
+        heldControls?.setDrainHold(true)
         heldPlayer = cloud
         for _ in 0..<Self.resumeThreshold {
             cloud.enqueue(CloudAudioFrame(data: Self.int16Data(frames: 40, amplitude: 0.0)))

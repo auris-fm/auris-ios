@@ -44,6 +44,74 @@ protocol CloudAudioPlayerObserving: AnyObject {
     func engineGraphBuilt(engine: AVAudioEngine, node: AVAudioPlayerNode, incarnation: UInt64)
     /// The scheduling boundary fired (logged once per turn) or was re-armed.
     func schedulingBoundary(firedCount: Int, armed: Bool)
+    /// The physical engine-stop gate's state changed.
+    func physicalStopGateChanged(allow: Int, arrivals: Int, outcome: CloudAudioPlayer.PhysicalStopGateOutcome)
+}
+
+/// Control collaborator handed to a test at construction. The player installs the closures
+/// onto it in its own initializer, so a control reaches exactly the same code the production
+/// paths run. Production passes none.
+final class CloudAudioPlayerControls {
+    init() {}
+
+    private var markSchedulingBoundaryClosure: (() -> Void)?
+    private var rearmSchedulingBoundaryClosure: (() -> Void)?
+    private var scheduleRenderCatchUpClosure: ((_ after: TimeInterval, _ recheck: @escaping () -> Void) -> Void)?
+    private var rescueStopWaitersClosure: (() -> Void)?
+    private var setDrainHoldClosure: ((_ hold: Bool) -> Void)?
+    private var armPhysicalStopGateClosure: ((_ allow: Int) -> Void)?
+    private var openPhysicalStopGateClosure: (() -> Void)?
+    private var setPreRegistrationLatchClosure: ((_ latch: (() async -> Void)?) -> Void)?
+    private var setStopNotificationCaptureClosure: ((_ capture: ((Int, @escaping () -> Void) -> Void)?) -> Void)?
+
+    /// Simulates the turn boundary firing, without needing an output device. Routes to the
+    /// same function the production path calls.
+    func markSchedulingBoundary() { markSchedulingBoundaryClosure?() }
+    /// Re-arms the scheduling boundary (what `stopEngine` does when it rebuilds the node).
+    func rearmSchedulingBoundary() { rearmSchedulingBoundaryClosure?() }
+    /// Arms the same runner deadline that pending render progress sets, without publishing
+    /// new work. The callback fires only after the runner returns through processFrames.
+    func scheduleRenderCatchUp(after delay: TimeInterval, recheck: @escaping () -> Void) {
+        scheduleRenderCatchUpClosure?(delay, recheck)
+    }
+    /// Resolves stop waiters that can never be served by delivery.
+    func rescueStopWaiters() { rescueStopWaitersClosure?() }
+    /// Holds the drain, or releases it. Releasing re-arms the runner's work predicate.
+    func setDrainHold(_ hold: Bool) { setDrainHoldClosure?(hold) }
+    /// Arms the physical engine-stop gate: the first `allow` stops pass, later ones park.
+    func armPhysicalStopGate(allow: Int) { armPhysicalStopGateClosure?(allow) }
+    /// Opens a parked physical-stop gate.
+    func openPhysicalStopGate() { openPhysicalStopGateClosure?() }
+    /// Installs (or clears) the pre-registration latch the turn awaits before admitting.
+    func setPreRegistrationLatch(_ latch: (() async -> Void)?) { setPreRegistrationLatchClosure?(latch) }
+    /// Intercepts the REAL stop notification so a delayed notification can be delivered at
+    /// a chosen moment while another turn owns the hold. `nil` restores direct delivery.
+    func setStopNotificationCapture(_ capture: ((Int, @escaping () -> Void) -> Void)?) {
+        setStopNotificationCaptureClosure?(capture)
+    }
+
+    // Wiring used by the player's initializer.
+    func wire(
+        markSchedulingBoundary: @escaping () -> Void,
+        rearmSchedulingBoundary: @escaping () -> Void,
+        scheduleRenderCatchUp: @escaping (_ after: TimeInterval, _ recheck: @escaping () -> Void) -> Void,
+        rescueStopWaiters: @escaping () -> Void,
+        setDrainHold: @escaping (_ hold: Bool) -> Void,
+        armPhysicalStopGate: @escaping (_ allow: Int) -> Void,
+        openPhysicalStopGate: @escaping () -> Void,
+        setPreRegistrationLatch: @escaping (_ latch: (() async -> Void)?) -> Void,
+        setStopNotificationCapture: @escaping (_ capture: ((Int, @escaping () -> Void) -> Void)?) -> Void
+    ) {
+        markSchedulingBoundaryClosure = markSchedulingBoundary
+        rearmSchedulingBoundaryClosure = rearmSchedulingBoundary
+        scheduleRenderCatchUpClosure = scheduleRenderCatchUp
+        rescueStopWaitersClosure = rescueStopWaiters
+        setDrainHoldClosure = setDrainHold
+        armPhysicalStopGateClosure = armPhysicalStopGate
+        openPhysicalStopGateClosure = openPhysicalStopGate
+        setPreRegistrationLatchClosure = setPreRegistrationLatch
+        setStopNotificationCaptureClosure = setStopNotificationCapture
+    }
 }
 
 /// The player owns one continuous playback session per turn. Frames are
@@ -350,10 +418,10 @@ final class CloudAudioPlayer: @unchecked Sendable {
     /// A control parks here, cancels the owning task (so the cancellation handler runs BEFORE
     /// registration), then releases — making the cancel-before-register ordering DETERMINISTIC
     /// instead of a scheduling race (review fa03b7f9/3b2d4386). Never installed in production.
-    var preRegistrationLatchForTesting: (() async -> Void)?
+    private var preRegistrationLatch: (() async -> Void)?
 
     private func waitAsStopWaiterBody(_ ticket: StopWaiterTicket) async -> Bool {
-        if let latch = preRegistrationLatchForTesting { await latch() }
+        if let latch = preRegistrationLatch { await latch() }
         let registered: Bool = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) -> Void in
             bufferLock.lock()
             // Confirmed while we were registering? Resume immediately.
@@ -535,7 +603,7 @@ final class CloudAudioPlayer: @unchecked Sendable {
     /// TEST-ONLY RESCUE: resumes EVERY registered waiter false and clears the registry. A
     /// control uses this to reap a (mutant-)stranded waiter after its bounded completion probe
     /// failed, so the test process never hangs on a leaked continuation.
-    func rescueStopWaitersForTesting() {
+    private func rescueStopWaitersNow() {
         bufferLock.lock()
         let tickets = Array(stopWaiters.values)
         stopWaiters.removeAll()
@@ -638,14 +706,28 @@ final class CloudAudioPlayer: @unchecked Sendable {
         outputIsAvailable: @escaping () -> Bool = { CloudAudioPlayer.hasAudioOutput() },
         configureEngine: @escaping (AVAudioEngine) throws -> Void = { _ in },
         observer: CloudAudioPlayerObserving? = nil,
-        onNaturalCatchUp: ((Double) -> Void)? = nil
+        onNaturalCatchUp: ((Double) -> Void)? = nil,
+        controls: CloudAudioPlayerControls? = nil
     ) {
         self.timingEnabled = timingEnabled
         self.outputIsAvailable = outputIsAvailable
         self.configureEngine = configureEngine
         self.observer = observer
         self.onNaturalCatchUp = onNaturalCatchUp
-        timingPlayerID = timingEnabled ? UUID().uuidString : nil
+        self.timingPlayerID = timingEnabled ? UUID().uuidString : nil
+        controls?.wire(
+            markSchedulingBoundary: { [weak self] in self?.noteSchedulingBoundary() },
+            rearmSchedulingBoundary: { [weak self] in self?.rearmSchedulingBoundaryNow() },
+            scheduleRenderCatchUp: { [weak self] after, recheck in
+                self?.armRenderCatchUp(after: after, recheck: recheck)
+            },
+            rescueStopWaiters: { [weak self] in self?.rescueStopWaitersNow() },
+            setDrainHold: { [weak self] hold in self?.setDrainHoldNow(hold) },
+            armPhysicalStopGate: { [weak self] allow in self?.armPhysicalStopGate(allow: allow) },
+            openPhysicalStopGate: { [weak self] in self?.openPhysicalStopGateNow() },
+            setPreRegistrationLatch: { [weak self] latch in self?.preRegistrationLatch = latch },
+            setStopNotificationCapture: { [weak self] capture in self?.capturedStopNotification = capture }
+        )
         runnerThread = Thread(target: self, selector: #selector(runnerLoop), object: nil)
         runnerThread?.name = "CloudAudioPlayer"
         runnerThread?.start()
@@ -784,8 +866,8 @@ final class CloudAudioPlayer: @unchecked Sendable {
             // *before* processing so an `enqueue` that lands mid-processing is
             // not lost — it sets the flag again and the next iteration runs.
             runnerRunning = false
-            let recheck = renderCatchUpRecheckForTesting
-            renderCatchUpRecheckForTesting = nil
+            let recheck = renderCatchUpRecheck
+            renderCatchUpRecheck = nil
             runnerLock.unlock()
 
             consumeBeginTurnRequest()
@@ -1424,18 +1506,9 @@ final class CloudAudioPlayer: @unchecked Sendable {
     /// Re-arms the scheduling boundary. Called from `stopEngine`, which rebuilds the node — the
     /// real boundary between turns. Exposed so the re-arm can be controlled directly, because a
     /// test host has no audio output and therefore never schedules a buffer at all.
-    func rearmSchedulingBoundaryForTesting() {
+    private func rearmSchedulingBoundaryNow() {
         cloudSchedulingLogged = false
-    }
-
-    /// Whether the next scheduled buffer would start a new turn's boundary.
-    var isSchedulingBoundaryArmedForTesting: Bool { !cloudSchedulingLogged }
-
-    /// Simulates the boundary firing, without needing an output device. It calls the SAME function
-    /// the production path calls, so the control cannot pass against counting logic that has
-    /// drifted from the real one.
-    func markSchedulingBoundaryForTesting() {
-        noteSchedulingBoundary()
+        observer?.schedulingBoundary(firedCount: schedulingBoundaryCount, armed: true)
     }
 
     /// The boundary's single implementation: log once per turn and count it.
@@ -1634,13 +1707,13 @@ final class CloudAudioPlayer: @unchecked Sendable {
     // MARK: - Testing seams
 
     // Guarded by runnerLock. Observes a real runner pass without requiring an audio device.
-    private var renderCatchUpRecheckForTesting: (() -> Void)?
+    private var renderCatchUpRecheck: (() -> Void)?
 
     /// Arm the same deadline that pending render progress sets, without publishing new work.
     /// The callback fires only after the runner returns through processFrames.
-    func scheduleRenderCatchUpForTesting(after delay: TimeInterval, recheck: @escaping () -> Void) {
+    private func armRenderCatchUp(after delay: TimeInterval, recheck: @escaping () -> Void) {
         runnerLock.lock()
-        renderCatchUpRecheckForTesting = recheck
+        renderCatchUpRecheck = recheck
         renderCatchUpWake = Date().addingTimeInterval(delay)
         runnerLock.signal()
         runnerLock.unlock()
@@ -1682,7 +1755,7 @@ final class CloudAudioPlayer: @unchecked Sendable {
     /// refuses every future admission, so controls assert it returns to zero.
     /// TEST-ONLY: hold the drain, or release it. Releasing re-arms the runner's work predicate so
     /// the same drain loop continues.
-    func setDrainHoldForTesting(_ hold: Bool) {
+    private func setDrainHoldNow(_ hold: Bool) {
         runnerLock.lock()
         drainHoldRequested = hold
         // Re-arm the runner's own work predicate so a RELEASE is acted on rather than waiting for
@@ -1692,13 +1765,7 @@ final class CloudAudioPlayer: @unchecked Sendable {
         runnerLock.unlock()
     }
 
-    /// Cumulative count of frames handed to this player, for asserting that audio actually
-    /// ARRIVED rather than merely that nothing is pending at the end.
-    var framesEnqueuedForTesting: Int {
-        bufferLock.lock()
-        defer { bufferLock.unlock() }
-        return framesEnqueued
-    }
+
 
     private var framesEnqueued = 0 {
         didSet {
@@ -1884,42 +1951,30 @@ final class CloudAudioPlayer: @unchecked Sendable {
     enum PhysicalStopGateOutcome { case unarmed, admitted, released, timedOut }
     private var physicalStopGateOutcome: PhysicalStopGateOutcome = .unarmed
 
-    /// TEST-ONLY: the gate predicate, so a control can see whether the gate is still armed
-    /// (`0` = parking) or has been opened (Int.max).
-    var physicalStopGateAllowProbeForTesting: Int {
-        physicalStopGate.lock()
-        defer { physicalStopGate.unlock() }
-        return physicalStopGateAllow
+    /// Publish the gate snapshot to the probe. Called with the lock held — the protocol
+    /// contract says implementers synchronize, and the probe copy is taken here.
+    private func publishPhysicalStopGateLocked() {
+        observer?.physicalStopGateChanged(
+            allow: physicalStopGateAllow,
+            arrivals: physicalStopGateArrivals,
+            outcome: physicalStopGateOutcome
+        )
     }
 
-    /// How the most recent armed gate wait ended.
-    var physicalStopGateOutcomeForTesting: PhysicalStopGateOutcome {
-        physicalStopGate.lock()
-        defer { physicalStopGate.unlock() }
-        return physicalStopGateOutcome
-    }
-
-    func armPhysicalStopGateForTesting(allow: Int) {
+    private func armPhysicalStopGate(allow: Int) {
         physicalStopGate.lock()
         physicalStopGateAllow = allow
         physicalStopGate.broadcast()
+        publishPhysicalStopGateLocked()
         physicalStopGate.unlock()
     }
 
-    func openPhysicalStopGateForTesting() {
+    private func openPhysicalStopGateNow() {
         physicalStopGate.lock()
         physicalStopGateAllow = Int.max
         physicalStopGate.broadcast()
+        publishPhysicalStopGateLocked()
         physicalStopGate.unlock()
-    }
-
-    /// Stops that reached an ARMED gate (parked or admitted). A control asserts this grew
-    /// BEFORE checking successor state, so the premise "a real stop is held" is measured,
-    /// not assumed.
-    var physicalStopGateArrivalsForTesting: Int {
-        physicalStopGate.lock()
-        defer { physicalStopGate.unlock() }
-        return physicalStopGateArrivals
     }
 
     private func physicalStopGateWait() {
@@ -1930,10 +1985,12 @@ final class CloudAudioPlayer: @unchecked Sendable {
             // evidence of an EARLIER armed park (the runner passes the gate again on B's own
             // stop, which would erase the released/timedOut record the control asserts).
             if physicalStopGateArrivals == 0 { physicalStopGateOutcome = .unarmed }
+            publishPhysicalStopGateLocked()
             physicalStopGate.unlock()
             return
         }
         physicalStopGateArrivals += 1
+        publishPhysicalStopGateLocked()
         if physicalStopGateAllow > 0 {
             // Admitted immediately. An OPENED gate (Int.max) must NOT restamp the outcome: the
             // record of the park that the control released would be overwritten by a later stop
@@ -1942,6 +1999,7 @@ final class CloudAudioPlayer: @unchecked Sendable {
                 physicalStopGateAllow -= 1
                 physicalStopGateOutcome = .admitted
             }
+            publishPhysicalStopGateLocked()
             physicalStopGate.unlock()
             return
         }
@@ -1952,6 +2010,7 @@ final class CloudAudioPlayer: @unchecked Sendable {
         // Only record an outcome if we actually SAT on a parked wait — a stop that arrived at an
         // already-opened gate returned above and must not restamp this record.
         physicalStopGateOutcome = physicalStopGateAllow > 0 ? .released : .timedOut
+        publishPhysicalStopGateLocked()
         physicalStopGate.unlock()
     }
 
@@ -2000,7 +2059,7 @@ final class CloudAudioPlayer: @unchecked Sendable {
     }
 
 
-    func setCapturedStopNotificationForTesting(_ capture: ((Int, @escaping () -> Void) -> Void)?) {
+    private func setCapturedStopNotification(_ capture: ((Int, @escaping () -> Void) -> Void)?) {
         bufferLock.lock()
         capturedStopNotification = capture
         bufferLock.unlock()
