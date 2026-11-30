@@ -625,7 +625,6 @@ report "overrides an inherited non-UTF-8 locale"
 #     `with_signing_key` from the Fastfile with the real helpers loaded.
 #     Mutant: dropping the empty PROVISIONING_PROFILE_SPECIFIER from the flags.
 make_upload_repo
-printf 'APP_STORE_CONNECT_API_KEY_KEY=test-key\nAPP_STORE_CONNECT_API_KEY_KEY_ID=TESTKEYID\nAPP_STORE_CONNECT_API_KEY_ISSUER_ID=11111111-2222-3333-4444-555555555555\n' > "$TMP/up/env.list"
 signing_flags=$(env -i PATH="/usr/bin:/bin:/opt/homebrew/bin" \
   APP_STORE_CONNECT_API_KEY_KEY=test-key APP_STORE_CONNECT_API_KEY_KEY_ID=TESTKEYID \
   APP_STORE_CONNECT_API_KEY_ISSUER_ID=11111111-2222-3333-4444-555555555555 \
@@ -657,25 +656,14 @@ report "archive arguments clear the inherited profile specifier; no match specif
 #     Mutant: removing the strip call, stripping other keys too, or leaving
 #     any of the three in.
 make_upload_repo
-FIX="$TMP/up/podcasts-fixture.entitlements"
-cat > "$FIX" <<'ENT'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>aps-environment</key>
-	<string>production</string>
-	<key>beta-reports-active</key>
-	<true/>
-	<key>com.apple.developer.carplay-audio</key>
-	<true/>
-	<key>com.apple.developer.playable-content</key>
-	<true/>
-	<key>com.apple.developer.applesignin</key>
-	<string>Default</string>
-</dict>
-</plist>
-ENT
+# The REAL entitlements file from the checkout, copied so the strip helper can
+# mutate the copy: if the file's layout ever stops matching the helper's
+# pattern, this row must go red instead of the archive failing on main.
+FIX="$TMP/up/podcasts.entitlements"
+cp "$ROOT/podcasts/podcasts.entitlements" "$FIX"
+for key in beta-reports-active com.apple.developer.carplay-audio com.apple.developer.playable-content; do
+  grep -q "$key" "$FIX" || fail "checkout lost real key $key — update this row"
+done
 stripped=$("$(command -v ruby)" -Eutf-8 -e '
   code = File.read(ARGV[0])[/^  def strip_entitlement_keys!.*?^  end/m]
   eval(code)
@@ -687,6 +675,7 @@ for key in beta-reports-active com.apple.developer.carplay-audio com.apple.devel
   [[ "$stripped" != *"$key"* ]] || fail "$key survived the strip"
 done
 [[ "$stripped" == *"aps-environment"* && "$stripped" == *"com.apple.developer.applesignin"* ]] || fail "strip removed neighbouring keys (out: $stripped)"
+[[ "$stripped" == *"</plist>"* ]] || fail "strip broke the plist structure (out: $stripped)"
 [[ "$stripped" == *"ORIGINAL-HAS-KEY: true"* ]] || fail "original content not returned for restore"
 report "beta-reports-active, CarPlay and playable-content stripped; neighbours intact; original returned"
 

@@ -742,7 +742,7 @@ platform :ios do
   # Connect injects `beta-reports-active` into TestFlight profiles
   # automatically, and the team's App ID does not have the CarPlay audio or
   # playable-content capabilities, so their manually listed keys fail
-  # profile generation (the beta ships without CarPlay — Merlin's call).
+  # profile generation. The beta ships without CarPlay.
   # Returns the original content so the caller can restore it in an
   # `ensure` — the checkout must stay clean.
   def strip_entitlement_keys!(path, keys)
