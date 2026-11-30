@@ -107,7 +107,19 @@ class VoiceAsrEngine {
         private let lock = NSLock()
         private var run = 0
         private var fired = false
-        func begin() { lock.lock(); run = 0; fired = false; lock.unlock() }
+        private var skipNextAccumulation = false
+        func begin() { lock.lock(); run = 0; fired = false; skipNextAccumulation = true; lock.unlock() }
+        /// The confirmation buffer (pre-roll plus the confirming frame) was ALREADY judged by
+        /// the onset delivery, which saw the confirming frame with its own instant. The
+        /// accumulated delivery replays that same audio with the confirming frame's instant
+        /// read as the FIRST sample's, which would compare it against a future playback
+        /// window — so the first accumulated call after the onset is skipped: every capture
+        /// frame reaches the residual exactly once, with its own timestamp.
+        func takeAccumulationTurn() -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if skipNextAccumulation { skipNextAccumulation = false; return false }
+            return true
+        }
         /// True exactly once per segment, for the fail-open paths (no reference, unplaceable
         /// frame): without it, every accumulated frame of an ordinary utterance would re-raise
         /// the onset.
@@ -156,6 +168,11 @@ class VoiceAsrEngine {
         evaluateOnsetEchoResidual(samples: initialSamples, capturedAt: capturedAt)
     }
 
+    private func evaluateAccumulatedFrameForOnsetGate(samples: [Float], capturedAt: MonotonicTime?) {
+        guard onsetGate.takeAccumulationTurn() else { return }
+        evaluateOnsetEchoResidual(samples: samples, capturedAt: capturedAt)
+    }
+
     private func evaluateOnsetEchoResidual(samples: [Float], capturedAt: MonotonicTime?) {
         guard !samples.isEmpty else { return }
         let mic: [Float] = samples
@@ -164,9 +181,15 @@ class VoiceAsrEngine {
             if onsetGate.consume() { raiseOnset("no playback reference to subtract") }
             return
         }
+        // UNPLACEABLE is not UNDECIDED-ABOUT-ECHO: a live answer can have a reference whose
+        // render anchor has not advanced yet, and a frame can straddle the retained window.
+        // Neither says anything about whether the frame is echo, so neither may consume the
+        // onset or reset the residual run — the segment stays eligible and the next frames
+        // are retried as coverage becomes available. The immediate paths are the ones where
+        // playback cannot be present: no reference at all, or a route the echo filter does
+        // not operate on.
         guard let residualRms = residualAfterEchoSubtraction(
             mic: mic, capturedAt: capturedAt, observation: observation) else {
-            if onsetGate.consume() { raiseOnset("frame cannot be placed against the reference") }
             return
         }
         var micRms: Float = 0
@@ -680,8 +703,9 @@ class VoiceAsrEngine {
         segmenter.onSpeechAccumulated = { [weak self] samples, capturedAt, total in
             self?.contributionCollector?.appendSamples(samples, reportedTotal: total)
             // The onset gate stays live for the whole segment: speech that joins after the echo
-            // opened it must still barge in. Fired-once semantics live in the gate state.
-            self?.evaluateOnsetEchoResidual(samples: Array(samples), capturedAt: capturedAt)
+            // opened it must still barge in. Fired-once and confirmation-replay semantics live
+            // in the gate state.
+            self?.evaluateAccumulatedFrameForOnsetGate(samples: Array(samples), capturedAt: capturedAt)
         }
         segmenter.onSpeechCancelled = { [weak self] in self?.contributionCollector?.speechCancelled() }
         // Early wake scoring: score the eligible prefix while the user is still speaking, so the

@@ -240,20 +240,37 @@ final class ConsistentEchoObservationTests: XCTestCase {
             "user speech mixed with the answer must stop it, echo or no echo")
     }
 
-    /// SPEECH JOINING A SEGMENT THE ECHO OPENED: the echo's own frames must not fire, and the
-    /// segment must stay barge-in-eligible — when the user's voice arrives, the answer stops
-    /// before the endpoint.
+    /// SPEECH JOINING A SEGMENT THE ECHO OPENED: the echo's own frames must not fire (asserted
+    /// frame by frame BEFORE the join), and the segment must stay barge-in-eligible — when the
+    /// user's voice arrives, the answer stops before the endpoint. The reference PCM is
+    /// TIME-VARYING and the segment keeps its pre-roll, so a gate that compared a frame against
+    /// the wrong playback window, or double-processed the confirming frame, cannot pass by
+    /// accident.
     func testSpeechJoiningAnEchoOpenedSegmentStillFiresTheHook() {
-        let (segmenter, engine) = gateEngine(referenceSamples: [Float](repeating: 0.1, count: 16_000 / 2))
+        // Time-varying answer: a slow sinusoid, so every playback window is distinct.
+        let referenceSamples = (0..<16_000 / 2).map { i -> Float in
+            0.05 * (1 + sin(Float(i) * 0.01))
+        }
+        let (segmenter, engine) = gateEngine(referenceSamples: referenceSamples)
         var onsets = 0
         engine.onGenuineSpeechOnset = { onsets += 1 }
 
-        let echo = [Float](repeating: 0.1, count: 320)
-        let voice = (0..<320).map { Float($0 % 2 == 0 ? 0.5 : -0.5) }
-        feed(segmenter, (0..<3).map { _ in echo } + (0..<3).map { _ in voice })
+        // The echo the mic hears is the answer's own audible tail, sampled by the real path.
+        let echo = Array(referenceSamples.suffix(320))
+        // Near-end speech, uncorrelated with the answer and of different shape than the echo.
+        let voice = (0..<320).map { i -> Float in
+            0.45 * sin(Float(i) * 0.21) + Float(i % 2 == 0 ? 0.15 : -0.15)
+        }
 
+        var echoOnly = (0..<3).map { _ in echo }
+        feed(segmenter, echoOnly)
+        XCTAssertEqual(onsets, 0, "the echo must not have fired the hook before the join")
+
+        echoOnly.append(contentsOf: (0..<3).map { _ in voice })
+        feed(segmenter, (0..<3).map { _ in voice })
+        _ = echoOnly
         XCTAssertEqual(onsets, 1,
-            "speech joining an echo-opened segment must stop the answer")
+            "speech joining an echo-opened segment must stop the answer before the endpoint")
     }
 
     /// NOTHING PLAYING: no reference to subtract, so the onset fires immediately — the
