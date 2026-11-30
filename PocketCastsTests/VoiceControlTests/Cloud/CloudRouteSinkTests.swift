@@ -9957,6 +9957,13 @@ final class CloudAudioPlayerClaimIdentityTests: XCTestCase {
         // release: the bystander's epoch = cancelEpoch (performed ⇒ settles true, useless) — so use
         // bystander = aAllocated - 1 relative to a RAISED floor: perform one full turn first.
         let firstAllocated = player.finish()
+        // The setup turn is NOT the mid-drain park this case exercises: without a release
+        // signal the runner would sit out the claim-release bound before stopping, and the
+        // setup wait would race that 5 s bound against its own (a lost race reads as
+        // "the first turn never stopped"). Reach the claim, release it, then await the stop.
+        let firstClaimedInTime = await Task.detached { arrived.wait(timeout: .now() + 5) == .success }.value
+        XCTAssertTrue(firstClaimedInTime, "setup: the runner must reach the first claim")
+        release.signal()
         let settledFirst = await player.awaitActualStop(after: firstAllocated, timeout: 5)
         XCTAssertTrue(settledFirst, "setup: the first turn must fully stop to raise the floor to \(firstAllocated)")
         // Now floor == firstAllocated. The bystander must be ABOVE the floor (else it answers
