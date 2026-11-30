@@ -1,52 +1,99 @@
 import XCTest
 
-/// Proves the network-dependency guard works before the offline run trusts it.
-/// The control request goes to a REAL public host: with the guard installed it
-/// must be refused in-process (`NSURLErrorNotConnectedToInternet`), never
-/// answered, and recorded. If this test fails, every "no network failures"
-/// verdict is untrustworthy.
+/// Proves the network-dependency guard works before any offline verdict trusts
+/// it. The control request goes to a RESERVED test hostname (RFC 2606
+/// `.invalid`, never resolved, never a live service): with the guard installed
+/// it must be refused in-process, never answered, and recorded — even through
+/// an ORDINARY, unmodified production-style session whose error is swallowed.
 final class NetworkDependencyGuardControlTests: NetworkDependencyGuardTestCase {
-    func test_deliberateRequestToRealHostIsRefusedAndRecorded() async throws {
+    /// RFC 2606 reserved TLD; the request never leaves the machine even without
+    /// the guard (DNS cannot resolve it), so the control isolates the guard's
+    /// behaviour from any live service.
+    private let controlURL = URL(string: "https://unit-guard-control.invalid/")!
+
+    func test_ordinarySessionRequestToReservedHostIsRefusedAndRecorded() async throws {
         NetworkDependencyGuard.install()
         _ = NetworkDependencyGuard.drainViolations()
 
-        // The guard fails THIS test for making the request (a connection error
-        // alone could be swallowed by code under test). The failure is expected
-        // here — this is the control proving the guard fires — so it is wrapped
-        // as expected; the assertion below proves it was actually reported.
-        XCTExpectFailure("the guard must fail this test for the deliberate real-host request") { issue in
-            issue.compactDescription.contains("reached the real network")
-        }
+        // An ORDINARY session, exactly like production code builds one: a
+        // default configuration, untouched by the guard API. The factory
+        // swizzle must have armed it at bundle load. (.shared is not usable
+        // for the control: the host app creates it before this bundle loads,
+        // so its resolved protocol stack predates the guard — see the
+        // guard's header.) Immediate-fail is suspended here because
+        // XCTExpectFailure does not absorb issues recorded across the async
+        // await boundary (measured); this control's own test proves the
+        // immediate-fail path separately and synchronously below.
+        NetworkDependencyGuard.suspendImmediateFailure(true)
+        defer { NetworkDependencyGuard.suspendImmediateFailure(false) }
 
-        let session = URLSession(configuration: NetworkDependencyGuard.guarded(.ephemeral))
-        var request = URLRequest(url: URL(string: "https://api.pocketcasts.com/")!)
-        request.timeoutInterval = 5
-
-        let started = Date()
+        let session = URLSession(configuration: .default)
         do {
-            // A refusal is the expected outcome; a response means the guard did
-            // NOT claim the request and the run's offline verdict is void.
-            _ = try await session.data(for: request)
-            XCTFail("request to api.pocketcasts.com was ANSWERED — the guard did not claim it; offline run verdicts are void")
-        } catch let error as URLError {
-            XCTAssertEqual(error.code, .notConnectedToInternet,
-                           "expected the guard's refusal, got a different URLError (a real network response or timeout)")
+            // The code under test swallows the error and carries on — the
+            // pattern that makes a connection error alone insufficient.
+            _ = try? await session.data(from: controlURL)
         }
-        // Refusal must be local: nothing waited on the internet for it.
-        XCTAssertLessThan(Date().timeIntervalSince(started), 3,
-                          "refusal took too long — the request may have left the machine")
 
         let lines = NetworkDependencyGuard.drainViolations()
-        XCTAssertEqual(lines.count, 1, "expected exactly one recorded violation")
-        XCTAssertTrue(lines.first?.contains("api.pocketcasts.com") ?? false,
+        XCTAssertEqual(lines.count, 1, "expected exactly one recorded violation, got \(lines)")
+        XCTAssertTrue(lines.first?.contains("unit-guard-control.invalid") ?? false,
                       "recorded violation does not name the control URL: \(lines.first ?? "nil")")
     }
 
-    func test_loopbackRequestsPassThroughTheGuard() throws {
-        // The guard must decline loopback so local servers/fixtures still work.
-        XCTAssertFalse(GuardURLProtocol.canInit(with: URLRequest(url: URL(string: "http://127.0.0.1:8080/")!)))
-        XCTAssertFalse(GuardURLProtocol.canInit(with: URLRequest(url: URL(string: "http://localhost/x")!)))
-        // And claim a real host.
-        XCTAssertTrue(GuardURLProtocol.canInit(with: URLRequest(url: URL(string: "https://api.pocketcasts.com/")!)))
+    /// Proves the immediate-fail path: a violation recorded from the test's
+    /// own (synchronous) execution context becomes an unexpected failure the
+    /// matcher absorbs; a matcher miss turns this suite red.
+    func test_immediateFailureIsRecordedAgainstTheRunningTest() {
+        NetworkDependencyGuard.install()
+        _ = NetworkDependencyGuard.drainViolations()
+
+        XCTExpectFailure("the guard must fail the offending test immediately") { issue in
+            issue.compactDescription.contains("reached the real network")
+        }
+        let request = URLRequest(url: controlURL)
+        let line = NetworkDependencyGuard.record(request)
+        XCTAssertNotNil(line, "a non-loopback request must be recorded as a violation")
+        XCTAssertTrue(Thread.isMainThread, "this proof depends on the synchronous main-thread context")
     }
+
+    func test_existingStubStillWinsOverTheGuard() async throws {
+        NetworkDependencyGuard.install()
+        _ = NetworkDependencyGuard.drainViolations()
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [RecordingStubURLProtocol.self]
+        NetworkDependencyGuard.assertStubbed(config, stub: RecordingStubURLProtocol.self)
+
+        let session = URLSession(configuration: config)
+        let (data, _) = try await session.data(from: URL(string: "https://unit-guard-control.invalid/stub")!)
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), "stub-ok",
+                       "the stub should have answered before the guard saw the request")
+        XCTAssertTrue(NetworkDependencyGuard.drainViolations().isEmpty,
+                      "the guard must not record requests a stub already handled")
+    }
+
+    func test_loopbackPassesThroughAndRealHostIsClaimed() {
+        XCTAssertFalse(GuardURLProtocol.canInit(with: URLRequest(url: URL(string: "http://127.0.0.1:8080/")!)),
+                       "loopback must fall through to the real handler")
+        XCTAssertFalse(GuardURLProtocol.canInit(with: URLRequest(url: URL(string: "http://localhost/x")!)),
+                       "loopback must fall through to the real handler")
+        XCTAssertTrue(GuardURLProtocol.canInit(with: URLRequest(url: controlURL)),
+                      "a non-loopback host must be claimed by the guard")
+    }
+}
+
+/// Minimal stub proving stubs keep precedence over the guard.
+private final class RecordingStubURLProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let body = Data("stub-ok".utf8)
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200,
+                                       httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type": "text/plain"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }
