@@ -150,18 +150,18 @@ final class ConsistentEchoObservationTests: XCTestCase {
         route: VoiceAsrEngine.EchoFilterRoute = .builtInSpeaker,
         routeDelay: TimeInterval? = nil) -> (NativeVadSegmenter, VoiceAsrEngine, PlaybackEchoReference?) {
         let segmenter = NativeVadSegmenter(threshold: 0.020, silenceTimeoutMs: -1, minSpeechFrames: 2)
+        // Always inject a DETERMINISTIC provider: the engine's production default returns a
+        // cached live-session latency, and a simulator reports a real nonzero value that
+        // would shift every search center by an environment-dependent amount.
         let engine = VoiceAsrEngine(
             capture: ParkedCapture(),
             segmenter: segmenter,
             backend: IdleBackend(),
             signalFilter: SignalFilter(),
             wakeWordDetector: QuietWake(),
-            gracePeriodSignal: GracePeriodSignal())
+            gracePeriodSignal: GracePeriodSignal(),
+            routeDelayProvider: { routeDelay ?? 0.0 })
         engine.setEchoFilterRoute(route)
-        // Always inject a DETERMINISTIC provider: the engine's default reads the live
-        // AVAudioSession, and a simulator reports a real nonzero latency that would shift
-        // every search center by an environment-dependent amount.
-        engine.setRouteDelayProvider { routeDelay ?? 0.0 }
         let reference = makeReference(referenceSamples)
         if let reference { engine.setEchoReference(reference) }
         engine.installCaptureCallbacksForTesting()
@@ -382,6 +382,82 @@ final class ConsistentEchoObservationTests: XCTestCase {
         feedMic(zip(echoNow(), voice).map { $0 + $1 })
         XCTAssertEqual(onsets, 1,
             "near-end speech joining on an external route must still stop the answer")
+    }
+
+    /// OFF-GRID, DRIFTING LAG (reviewer, round 8): the true route delay sits BETWEEN the
+    /// 320-sample grid points, then shifts well outside the tracking neighborhood while
+    /// staying inside the route window. The gate must refine below the coarse grid, recognize
+    /// the shift by re-searching the route window, keep the answer playing through pure echo,
+    /// and still stop when near-end speech joins. The PCM is deterministic nonperiodic, so no
+    /// accidental alignment can pass this.
+    func testOffGridDriftingLagTracksEchoUntilSpeechJoins() {
+        let (segmenter, engine, retained) = gateEngine(
+            referenceSamples: [], route: .external, routeDelay: 0.15)
+        var onsets = 0
+        engine.onGenuineSpeechOnset = { onsets += 1 }
+        let reference = retained!
+
+        // Deterministic nonperiodic PCM: a LINEAR CHIRP (instantaneous frequency sweeping
+        // 380 Hz → 1070 Hz across the fixture, so no period repeats anywhere) under a slow
+        // envelope. Exact alignment is the only alignment that subtracts to silence: a few
+        // samples off smears the sweep phase across the window, and a stale lag decorrelates
+        // completely.
+        var globalI = 0
+        func echoSample() -> Float {
+            let carrier = 0.1 * sin(Float(globalI) * (0.15 + 0.00004 * Float(globalI)))
+            // Floor 0.5: the echo must stay above the segmenter's speech bar for the whole
+            // fixture — a dip to silence would make the segmenter see silence, not echo.
+            let envelope = 0.75 + 0.25 * sin(Float(globalI) * 2 * Float.pi * 3 / 16_000)
+            globalI += 1
+            return envelope * carrier
+        }
+        var clock = 0.0
+        func advancePlayback() {
+            let chunk = (0..<320).map { _ in echoSample() }
+            reference.append(chunk)
+            clock += 0.02
+            reference.recordRenderPosition(PlaybackRenderAnchor(
+                renderedFrames: Double(reference.consistentObservation().samples.count),
+                sourceSampleRate: 16_000,
+                hostTime: clock))
+        }
+        // The mic hears the answer at the route's delay PLUS an off-grid residue: 10.7 ms
+        // past the 320-sample lattice in phase one; the shift in phase two moves it a further
+        // 960 samples — outside the ±320 tracking neighborhood, inside the ±4800 window.
+        func echoNow(offsetSamples: Int) -> [Float] {
+            let cursor = reference.consistentObservation().samples.count
+            return Array(reference.consistentObservation().samples[(cursor - offsetSamples - 320)..<cursor - offsetSamples])
+        }
+        func feedMic(_ frame: [Float]) {
+            segmenter.process(frame, capturedAt: MonotonicTime(clock - 0.02))
+        }
+        let voice = (0..<320).map { Float($0 % 2 == 0 ? 0.05 : -0.05) }
+
+        let gridLag = Int(0.15 * 16_000)
+        // Prime the retained window, then echo at the OFF-GRID delay: refined subtraction
+        // must hold it to ~nothing. Five frames.
+        for _ in 0..<9 { advancePlayback() }
+        for _ in 0..<5 {
+            advancePlayback()
+            feedMic(echoNow(offsetSamples: gridLag + 137))
+            XCTAssertEqual(onsets, 0, "off-grid pure echo must not stop the answer")
+        }
+        // The route's delay SHIFTS by 960 samples mid-phrase: outside tracking, inside the
+        // window. The full-window re-search must find it; echo alone still never fires.
+        for _ in 0..<4 {
+            advancePlayback()
+            feedMic(echoNow(offsetSamples: gridLag + 137 + 960))
+            XCTAssertEqual(onsets, 0, "echo at the shifted delay must not stop the answer")
+        }
+        // Near-end speech joins at the shifted delay: zero after two, one on the third.
+        for _ in 0..<2 {
+            advancePlayback()
+            feedMic(zip(echoNow(offsetSamples: gridLag + 137 + 960), voice).map { $0 + $1 })
+            XCTAssertEqual(onsets, 0, "the residual run is not complete yet")
+        }
+        advancePlayback()
+        feedMic(zip(echoNow(offsetSamples: gridLag + 137 + 960), voice).map { $0 + $1 })
+        XCTAssertEqual(onsets, 1, "speech joining at the shifted delay must stop the answer")
     }
 
     /// THE PLATFORM ECHO CANCELLER ALREADY REMOVED THE ECHO (spec, round 7): the answer is

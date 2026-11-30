@@ -92,17 +92,19 @@ class VoiceAsrEngine {
 
     /// The output route's reported delay — the time between audio being written and it being
     /// audible at the mic (`AVAudioSession.outputLatency + inputLatency + the IO buffer
-    /// duration`). Stored as a PROVIDER, not a snapshot: the closure is invoked per evaluated
-    /// frame on the segmenter thread and reads the live session, so a route change (and the
-    /// latency that comes with it) takes effect without any extra notification wiring. The
-    /// lock-guarded slot exists because the write sites run on main. Tests inject a fake
-    /// provider to reproduce an external route's delay exactly.
-    private let routeDelayProvider = BoxedValue<() -> TimeInterval>({
+    /// duration`). The gate runs on the capture (real-time) thread, and a per-frame
+    /// `AVAudioSession` read is audio-server IPC that can block a real-time thread — so the
+    /// default provider returns a CACHED value instead, refreshed once at session setup and
+    /// on every route change (both off the audio thread, under the box's lock). Tests inject
+    /// a fake provider to reproduce an external route's delay exactly.
+    private let routeDelayCache = BoxedValue(0.0)
+    private let routeDelayProvider: BoxedValue<() -> TimeInterval>
+    private var routeChangeObserver: NSObjectProtocol?
+    /// Reads the live session's latency into the cache. Main-thread (or any non-audio-thread)
+    /// work: the audio-server IPC lives here, never in the per-frame read.
+    func refreshRouteDelay() {
         let session = AVAudioSession.sharedInstance()
-        return session.outputLatency + session.inputLatency + session.ioBufferDuration
-    })
-    func setRouteDelayProvider(_ provider: @escaping () -> TimeInterval) {
-        routeDelayProvider.set(provider)
+        routeDelayCache.set(session.outputLatency + session.inputLatency + session.ioBufferDuration)
     }
 
     /// Half-width of the lag search around the route-anchored position, per route class.
@@ -119,8 +121,18 @@ class VoiceAsrEngine {
         .builtInSpeaker: 960, .isolated: 1920, .external: 4800,
     ]
     /// Lag granularity: one capture frame. Once a segment's best lag is found, later frames
-    /// search only one frame around it (drift is slow within a phrase).
+    /// search only one frame around it (drift is slow within a phrase) — with a full-window
+    /// fallback when the tracked neighborhood stops fitting.
     static let onsetLagStepSamples = 320
+    /// The lag search is a 16-sample grid refined to every offset near its best
+    /// (`judge`): a wideband reference correlates only near the true lag, so a coarse
+    /// grid alone judges noise like echo.
+    /// A search result counts as an ECHO FIT only if subtracting it removes most of the
+    /// frame's energy. Pure echo leaves ~0; speech that fits the reference at no lag leaves
+    /// nearly all of it — that is the no-fit decision, judged on mic energy. (Echo plus
+    /// near-end speech leaves the speech's share, which stays under the ratio and keeps the
+    /// lag tracking.) PROVISIONAL, like the threshold and the windows; device check.
+    static let onsetFitCredibilityRatio: Float = 0.75
 
     /// Residual energy that counts as user speech after the echo subtraction. 10x the
     /// segmenter's default energy bar (`NativeVadSegmenter.defaultThreshold`, 0.002): far above
@@ -297,41 +309,78 @@ class VoiceAsrEngine {
         let routeDelaySamples = Int(
             routeDelayProvider.get()() * PlaybackEchoReference.pipelineSampleRate)
         let center = segmentEndOffset - routeDelaySamples
-        let step = VoiceAsrEngine.onsetLagStepSamples
+        var micMeanSq: Float = 0
+        vDSP_measqv(mic, 1, &micMeanSq, vDSP_Length(mic.count))
+        let micRmsValue = sqrt(micMeanSq)
+        // A result is an ECHO FIT only when subtracting it explains most of the frame:
+        // pure echo → residual ≈ 0; a mic that matches at no lag → residual ≈ mic energy,
+        // which is the no-fit decision and is judged on its own (see below).
+        func isCredibleEchoFit(_ found: (residual: Float, offset: Int)) -> Bool {
+            micRmsValue > 0 && found.residual <= VoiceAsrEngine.onsetFitCredibilityRatio * micRmsValue
+        }
+        // The lag search is sample-exact (correlation peak over every integer offset), so it
+        // needs neither a grid nor a refinement pass.
+        // 1) TRACKING: the lag remembered for this segment, re-anchored on THIS frame's
+        // placement, searched one frame around.
+        let routeWindow = VoiceAsrEngine.onsetLagHalfWindow[echoFilterRoute]
+            ?? VoiceAsrEngine.onsetLagHalfWindow[.external]!
         if let knownLag = onsetGate.knownBestLag() {
-            // Drift within a phrase is slow: one frame of slack around the known lag,
-            // re-anchored on THIS frame's placement.
-            if let found = search(mic: mic, observation: observation,
-                                  offsets: [center + knownLag - step, center + knownLag, center + knownLag + step]) {
+            if let found = judge(
+                mic: mic, observation: observation,
+                around: center + knownLag, halfSpan: VoiceAsrEngine.onsetLagStepSamples),
+               isCredibleEchoFit(found) {
                 onsetGate.rememberBestLag(found.offset - center)
                 return found
             }
+            // The tracked neighborhood stopped fitting (the route's delay moved beyond a
+            // frame): fall through and re-search the whole route window.
         }
-        let half = VoiceAsrEngine.onsetLagHalfWindow[echoFilterRoute]
-            ?? VoiceAsrEngine.onsetLagHalfWindow[.external]!
-        if let found = search(
+        // 2) FULL ROUTE WINDOW: the initial search, and the fallback above.
+        if let found = judge(
             mic: mic, observation: observation,
-            offsets: Array(stride(from: center - half, through: center + half, by: step))) {
+            around: center, halfSpan: routeWindow),
+           isCredibleEchoFit(found) {
             onsetGate.rememberBestLag(found.offset - center)
             return found
         }
-        // NO FIT: the window is in bounds at every offset yet nothing matched — judge the
-        // frame on its own energy (gain ≈ 0), never as unplaceable.
-        var micMeanSq: Float = 0
-        vDSP_measqv(mic, 1, &micMeanSq, vDSP_Length(mic.count))
-        return (sqrt(micMeanSq), center)
+        // 3) NO FIT: the reference is there and in bounds, yet no lag credibly fits — a
+        // platform echo canceller may already have removed the echo. Judge the frame on its
+        // own energy (gain ≈ 0), never as unplaceable and never blocked.
+        return (micRmsValue, center)
     }
 
-    private func search(
+    /// Least-squares-judges candidate lags around `anchor` and returns the best fit.
+    /// The scan is a 16-sample grid across the span, refined to every offset within 15 of
+    /// the grid's best: wideband references correlate only near the true lag, so the grid
+    /// must sit inside their correlation width and the refinement covers the rest; smooth
+    /// references have a smooth residual landscape the grid tracks. ~600 fits for the widest
+    /// route window — millisecond-scale on the capture thread, paid when tracking starts or
+    /// loses the fit; tracked frames scan a one-frame neighborhood.
+    private func judge(
         mic: [Float], observation: PlaybackEchoReference.ConsistentObservation,
-        offsets: [Int]) -> (residual: Float, offset: Int)? {
-        var best: (residual: Float, offset: Int)?
-        for offset in offsets.sorted() where offset >= mic.count && offset <= observation.samples.count {
-            if let candidate = residualAfterEchoSubtraction(
+        around anchor: Int, halfSpan: Int) -> (residual: Float, offset: Int)? {
+        let n = mic.count
+        let lo = max(anchor - halfSpan, n)
+        let hi = min(anchor + halfSpan, observation.samples.count)
+        guard lo <= hi else { return nil }
+        func fit(_ offset: Int) -> (residual: Float, offset: Int)? {
+            residualAfterEchoSubtraction(
                 mic: mic,
-                window: Array(observation.samples[(offset - mic.count)..<offset]),
-                offset: offset) {
-                if best == nil || candidate.residual < best!.residual { best = candidate }
+                window: Array(observation.samples[(offset - n)..<offset]),
+                offset: offset)
+        }
+        var best: (residual: Float, offset: Int)?
+        for offset in stride(from: lo, through: hi, by: 16) {
+            if let judged = fit(offset) {
+                if best == nil || judged.residual < best!.residual { best = judged }
+            }
+        }
+        guard let coarse = best else { return nil }
+        best = nil
+        for offset in (coarse.offset - 15)...(coarse.offset + 15)
+        where offset >= lo && offset <= hi {
+            if let judged = fit(offset) {
+                if best == nil || judged.residual < best!.residual { best = judged }
             }
         }
         return best
@@ -612,7 +661,8 @@ class VoiceAsrEngine {
         gracePeriodSignal: GracePeriodSignal,
         clock: MonotonicClock = SystemMonotonicClock(),
         wakeThreshold: Float = 0.8,
-        translationStage: TranslationStage? = nil
+        translationStage: TranslationStage? = nil,
+        routeDelayProvider: (() -> TimeInterval)? = nil
     ) {
         self.capture = capture
         self.segmenter = segmenter
@@ -623,6 +673,19 @@ class VoiceAsrEngine {
         self.stageTimer = RecognitionStageTimer(clock: clock)
         self.wakeThreshold = wakeThreshold
         self.translationStage = translationStage
+        let cache = routeDelayCache
+        self.routeDelayProvider = BoxedValue<() -> TimeInterval>(
+            routeDelayProvider ?? { cache.get() })
+        // Session setup + route changes are the two moments the route's latency can change;
+        // both refresh the cache off the audio thread (the notification is delivered on main).
+        refreshRouteDelay()
+        routeChangeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.refreshRouteDelay() }
+    }
+
+    deinit {
+        if let routeChangeObserver { NotificationCenter.default.removeObserver(routeChangeObserver) }
     }
 
     private final class BackendReadyTaskBox {
