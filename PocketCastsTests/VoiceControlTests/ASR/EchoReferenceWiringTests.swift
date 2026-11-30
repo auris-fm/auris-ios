@@ -163,7 +163,8 @@ final class EchoReferenceWiringTests: XCTestCase {
     func test_cloudProducerAppendsThroughTheRealPlayer() throws {
         // The player is constructed HERE and injected through the assembly, so the wiring this
         // case checks is observed on the instance the test owns.
-        let player = CloudAudioPlayer()
+        let probe = CloudAudioPlayerProbe()
+        let player = CloudAudioPlayer(observer: probe)
         guard let service = VoiceControlAssembly().buildVoiceControlService(audioPlayer: player) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
@@ -178,7 +179,9 @@ final class EchoReferenceWiringTests: XCTestCase {
 
         // Built at the player's negotiated rate so no resampling surprise enters the
         // assertion: the appended count is then the buffer's own frame count.
-        let rate = player.negotiatedSampleRateForTesting
+        // No `connected` frame has been seen in this case, so the negotiated rate is the
+        // advertised default — exactly what the probe reported at wiring time.
+        let rate = probe.lastNegotiatedRate ?? CloudRouteClient.advertisedPCMasterRateHz
         let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)!
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1_600) else {
             XCTFail("could not build a buffer")
