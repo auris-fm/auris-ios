@@ -65,4 +65,3 @@ evidence/
 helper-evidence/
 # Local per-lane derived data (xcodebuild -derivedDataPath .plain-dd)
 .plain-dd/
-.plain-dd-tsan/
