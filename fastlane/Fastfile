@@ -767,9 +767,12 @@ platform :ios do
   lane :auris_beta_build do |build_number: nil|
     key_dir, key_flags = with_signing_key
     entitlements_path = File.join(PROJECT_ROOT_FOLDER, 'podcasts', 'podcasts.entitlements')
-    original_entitlements = strip_entitlement_keys!(entitlements_path, \
-      ['beta-reports-active', 'com.apple.developer.carplay-audio', 'com.apple.developer.playable-content'])
+    original_entitlements = nil
     begin
+      # Stripping runs inside the begin so a failed strip cannot leave the
+      # key on disk: the ensure always runs.
+      original_entitlements = strip_entitlement_keys!(entitlements_path, \
+        ['beta-reports-active', 'com.apple.developer.carplay-audio', 'com.apple.developer.playable-content'])
       xcargs = key_flags
       xcargs = "#{build_number ? "VERSION_LONG=#{build_number} " : ''}#{xcargs}"
       # The archive's automatic repair resolves to the development context,
@@ -785,20 +788,22 @@ platform :ios do
 
       build_app(
         scheme: SCHEME,
-        include_symbols: true,
+        include_symbols: false,
         clean: true,
         xcargs: xcargs,
         export_xcargs: key_flags,
         export_options: {
-          method: 'app-store-connect',
+          method: 'app-store',
           manageAppVersionAndBuildNumber: false,
-          signingStyle: 'automatic',
-          # Xcode's IPA assembly shells out to /usr/bin/rsync for the symbols
-          # copy, and on this OS that binary is openrsync, which rejects the
-          # flag Xcode passes — every export then dies with a bare "Copy
-          # failed". Without the symbols copy the export succeeds; the beta
-          # IPA carries no symbol files, which TestFlight does not require.
-          uploadSymbols: false
+          signingStyle: 'automatic'
+          # gym maps the include_symbols setting above to the export plist's
+          # symbols flag: Xcode's IPA assembly shells out to /usr/bin/rsync
+          # for the symbols copy, and on this OS that binary is openrsync,
+          # which rejects the flag Xcode passes — every export then dies with
+          # a bare "Copy failed". Without the symbols copy the export
+          # succeeds; the beta IPA carries no symbol files, which TestFlight
+          # does not require. The archive and its dSYMs are kept and zipped
+          # below regardless.
         },
         archive_path: AURIS_XCARCHIVE_PATH,
         output_directory: ARTIFACTS_FOLDER,
@@ -817,7 +822,7 @@ platform :ios do
       # The key comes off disk first: if the entitlements restore raises, the
       # key must not be left behind.
       FileUtils.remove_entry_secure(key_dir)
-      File.write(entitlements_path, original_entitlements)
+      File.write(entitlements_path, original_entitlements) if original_entitlements
     end
   end
 
