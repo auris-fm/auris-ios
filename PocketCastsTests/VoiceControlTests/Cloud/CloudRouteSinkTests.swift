@@ -4107,7 +4107,9 @@ private final class NotificationCaptureBox {
     var count: Int {
         lock.lock(); defer { lock.unlock() }; return items.count
     }
-    var isEmpty: Bool { count == 0 }
+    var isEmpty: Bool {
+        lock.lock(); defer { lock.unlock() }; return items.isEmpty
+    }
     subscript(index: Int) -> () -> Void {
         lock.lock(); defer { lock.unlock() }; return items[index]
     }
@@ -5198,6 +5200,9 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             private var deliveries: [() -> Void] = []
             func store(_ d: @escaping () -> Void) { lock.lock(); deliveries.append(d); lock.unlock() }
             var count: Int { lock.lock(); defer { lock.unlock() }; return deliveries.count }
+            var isEmpty: Bool {
+                lock.lock(); defer { lock.unlock() }; return deliveries.isEmpty
+            }
             func deliverAll() { lock.lock(); let all = deliveries; deliveries = []; lock.unlock(); all.forEach { $0() } }
         }
         let box = Box()
@@ -5242,7 +5247,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         // waits out its quiescence bounds and rolls back instead of completing.
         var retireCaptured = false
         for _ in 0..<600 {
-            if box.count > 0 { retireCaptured = true; break }
+            if !box.isEmpty { retireCaptured = true; break }
             try await Task.sleep(nanoseconds: 5_000_000)
         }
         XCTAssertTrue(retireCaptured, "the retire stop's notification was captured before delivery")

@@ -24,8 +24,23 @@ agents:
   queue: auris-ios
 
 steps:
+  # The lint gate every build runs, before the tests: the same strict `make
+  # lint` the beta upload's archive executes through its SwiftLint build phase
+  # (which the test step skips with SKIP_LINT=1, because linting is not its
+  # subject). Running it here means a violation fails the PR that introduces
+  # it instead of surfacing on the next main build and breaking the beta lane.
+  - label: ":swiftlint: Lint"
+    key: lint
+    timeout_in_minutes: 30
+    command: .buildkite/commands/auris-lint.sh
+    artifact_paths:
+      - "artifacts/*.log"
+
   - label: ":xcode: Build and test"
     key: build-and-test
+    depends_on:
+      - lint
+    allow_dependency_failure: false
     # The last line of defence, above the sum of the internal caps so a
     # pathological run reaches its own verdict and artifacts instead of being
     # cancelled before either is printed: build 45 min + post-erase readiness up
