@@ -783,8 +783,12 @@ platform :ios do
       # proceed — the export re-signs for App Store with the distribution
       # identity, so this override must ride with the archive arguments only,
       # never with the export ones.
-      xcargs = "#{xcargs} CODE_SIGN_IDENTITY=\"Apple Development\""
-
+      # The team id must also be explicit for the SwiftPM package targets:
+      # they do not read the app's xcconfig, so without it their signing fails
+      # with "requires a development team". The value is the same one the
+      # repo pins in PocketCasts.base.xcconfig and the project sets per
+      # target; the export_options teamID below keeps the export on it.
+      xcargs = "#{xcargs} CODE_SIGN_IDENTITY=\"Apple Development\" DEVELOPMENT_TEAM=6LL2R2A55F"
 
       build_app(
         scheme: SCHEME,
@@ -795,7 +799,8 @@ platform :ios do
         export_options: {
           method: 'app-store',
           manageAppVersionAndBuildNumber: false,
-          signingStyle: 'automatic'
+          signingStyle: 'automatic',
+          teamID: '6LL2R2A55F',
           # gym maps the include_symbols setting above to the export plist's
           # symbols flag: Xcode's IPA assembly shells out to /usr/bin/rsync
           # for the symbols copy, and on this OS that binary is openrsync,

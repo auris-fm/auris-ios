@@ -690,7 +690,8 @@ for key in beta-reports-active com.apple.developer.carplay-audio com.apple.devel
 done
 [[ "$lane_body" == *"strip_entitlement_keys!"* ]] || fail "auris_beta_build no longer calls the strip"
 [[ "$lane_body" == *"File.write(entitlements_path, original_entitlements) if original_entitlements"* ]] || fail "auris_beta_build no longer restores the entitlements"
-[[ "$lane_body" == *'CODE_SIGN_IDENTITY=\"Apple Development\"'* ]] || fail "auris_beta_build archive arguments no longer override the signing identity to the development one"
+[[ "$lane_body" == *'CODE_SIGN_IDENTITY=\"Apple Development\" DEVELOPMENT_TEAM=6LL2R2A55F'* ]] || fail "auris_beta_build archive arguments no longer override the signing identity and team"
+[[ "$lane_body" == *"teamID: '6LL2R2A55F'"* ]] || fail "auris_beta_build export options no longer pin the team"
 [[ "$lane_body" == *"include_symbols: false"* ]] || fail "auris_beta_build no longer skips the symbols copy (gym maps it to uploadSymbols: false)"
 [[ "$lane_body" == *"method: 'app-store'"* ]] || fail "auris_beta_build export no longer uses a gym-supported export method"
 [[ "$lane_body" != *"uploadSymbols"* ]] || fail "auris_beta_build sets uploadSymbols directly; gym owns that key via include_symbols"
