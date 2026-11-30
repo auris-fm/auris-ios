@@ -1719,16 +1719,6 @@ final class CloudAudioPlayer: @unchecked Sendable {
         runnerLock.unlock()
     }
 
-    /// The engine and node the runner thread built, or nil before a turn has started one.
-    ///
-    /// Exposed so a test host can render this graph offline and advance ITS OWN counter. The point
-    /// of the queue-lead controls is that the position comes from a real node rather than from the
-    /// test's arithmetic, and reading the player's own node is what preserves that: the alternative
-    /// — handing the player a node the test made — reintroduces the assumption under review.
-    /// Reading is racy by construction (the runner owns these), which is acceptable for a seam used
-    /// after the runner has been observed idle; production does not consult it.
-    var engineForTesting: AVAudioEngine? { engine }
-    var playerNodeForTesting: AVAudioPlayerNode? { playerNode }
 
     /// TEST-ONLY drain hold. Guarded by `runnerLock` — the single domain for every read and write,
     /// including the condition wait in `parkIfHeld`.

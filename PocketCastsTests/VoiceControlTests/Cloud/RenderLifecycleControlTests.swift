@@ -251,8 +251,8 @@ final class RenderLifecycleControlTests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.005))
         }
         XCTAssertEqual(reference.streamIndex, scheduledSamples, "premise: the real runner scheduled every sample")
-        let engine = try XCTUnwrap(player.engineForTesting)
-        let node = try XCTUnwrap(player.playerNodeForTesting)
+        let engine = try XCTUnwrap(probe.engine)
+        let node = try XCTUnwrap(probe.node)
         XCTAssertEqual(engine.manualRenderingMode, .offline)
         let output = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: 4_096))
         if rendersInitialQuantum {

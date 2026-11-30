@@ -4424,8 +4424,8 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         try await waitUntil("audio reached the real player before done", timeout: 3) {
             reference.streamIndex == 22_400 && probe.lastBuffered == 0
         }
-        let engine = try XCTUnwrap(player.engineForTesting)
-        let node = try XCTUnwrap(player.playerNodeForTesting)
+        let engine = try XCTUnwrap(probe.engine)
+        let node = try XCTUnwrap(probe.node)
         let output = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_096))
         XCTAssertEqual(try engine.renderOffline(128, to: output), .success)
         XCTAssertLessThan(try XCTUnwrap(player.renderPosition(of: node)).renderedFrames, 33_600)

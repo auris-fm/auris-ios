@@ -696,11 +696,11 @@ final class CloudProducerInterleavingControls: XCTestCase {
             cloud.enqueue(CloudAudioFrame(data: Self.int16Data(frames: 40, amplitude: 0.0)))
         }
         let deadline = Date().addingTimeInterval(5.0)
-        while Date() < deadline && cloud.engineForTesting == nil {
+        while Date() < deadline && graph.cloudProbe.engine == nil {
             RunLoop.current.run(until: Date().addingTimeInterval(0.01))
         }
         let node = try XCTUnwrap(
-            cloud.playerNodeForTesting,
+            graph.cloudProbe.node,
             "the parked runner did not build the graph, so there is no unrendered node to read"
         )
         graph.handoff.drain()
@@ -760,11 +760,11 @@ final class CloudProducerInterleavingControls: XCTestCase {
         let engineDeadline = Date().addingTimeInterval(5.0)
         var dribble = CloudAudioFrame(data: Data(repeating: 0, count: 80))
         while Date() < engineDeadline {
-            if player.engineForTesting != nil { break }
+            if probe.engine != nil { break }
             player.enqueue(dribble)
             RunLoop.current.run(until: Date().addingTimeInterval(0.01))
         }
-        guard player.engineForTesting != nil else { return false }
+        guard probe.engine != nil else { return false }
         // Stage 2: the buffer must empty. The runner clears it before the last append lands, so
         // drain past that point with further cycles — established with the arrival plateau.
         let drainDeadline = Date().addingTimeInterval(5.0)
