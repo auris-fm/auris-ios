@@ -690,7 +690,10 @@ for key in beta-reports-active com.apple.developer.carplay-audio com.apple.devel
 done
 [[ "$lane_body" == *"strip_entitlement_keys!"* ]] || fail "auris_beta_build no longer calls the strip"
 [[ "$lane_body" == *"File.write(entitlements_path, original_entitlements)"* ]] || fail "auris_beta_build no longer restores the entitlements"
-report "auris_beta_build strips the three keys and restores the file"
+[[ "$lane_body" == *'CODE_SIGN_IDENTITY=\"Apple Development\"'* ]] || fail "auris_beta_build archive arguments no longer override the signing identity to the development one"
+[[ "$lane_body" == *"uploadSymbols: false"* ]] || fail "auris_beta_build export no longer skips the symbols copy"
+[[ "$lane_body" == *"method: 'app-store-connect'"* ]] || fail "auris_beta_build export no longer uses the app-store-connect method"
+report "auris_beta_build strips the three keys, restores the file, overrides the archive identity, and exports without symbols"
 
 echo "$cases/$cases upload-gate and environment cases passed"
 

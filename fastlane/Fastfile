@@ -772,6 +772,16 @@ platform :ios do
     begin
       xcargs = key_flags
       xcargs = "#{build_number ? "VERSION_LONG=#{build_number} " : ''}#{xcargs}"
+      # The archive's automatic repair resolves to the development context,
+      # while the Release config pins `CODE_SIGN_IDENTITY = "Apple
+      # Distribution"`; that reads as a conflicting manual setting on every
+      # target and the archive refuses to build. Overriding the identity to
+      # the development one on the archive command line lets the repair
+      # proceed — the export re-signs for App Store with the distribution
+      # identity, so this override must ride with the archive arguments only,
+      # never with the export ones.
+      xcargs = "#{xcargs} CODE_SIGN_IDENTITY=\"Apple Development\""
+
 
       build_app(
         scheme: SCHEME,
@@ -780,9 +790,15 @@ platform :ios do
         xcargs: xcargs,
         export_xcargs: key_flags,
         export_options: {
-          method: 'app-store',
+          method: 'app-store-connect',
           manageAppVersionAndBuildNumber: false,
-          signingStyle: 'automatic'
+          signingStyle: 'automatic',
+          # Xcode's IPA assembly shells out to /usr/bin/rsync for the symbols
+          # copy, and on this OS that binary is openrsync, which rejects the
+          # flag Xcode passes — every export then dies with a bare "Copy
+          # failed". Without the symbols copy the export succeeds; the beta
+          # IPA carries no symbol files, which TestFlight does not require.
+          uploadSymbols: false
         },
         archive_path: AURIS_XCARCHIVE_PATH,
         output_directory: ARTIFACTS_FOLDER,
