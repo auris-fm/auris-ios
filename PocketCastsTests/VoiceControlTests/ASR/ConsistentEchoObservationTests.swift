@@ -460,6 +460,71 @@ final class ConsistentEchoObservationTests: XCTestCase {
         XCTAssertEqual(onsets, 1, "speech joining at the shifted delay must stop the answer")
     }
 
+    /// A WIDEBAND reference with the echo at a lag strictly between grid points.
+    ///
+    /// White-noise reference PCM has no autocorrelation: nothing except exact alignment
+    /// subtracts anything, and a 16-sample LS grid can judge only noise wherever it lands. The
+    /// search must therefore be seeded by correlation, not by a grid. Echo alone never fires;
+    /// speech joining the echo-opened segment fires on the third mixed frame.
+    func testWidebandEchoBetweenGridPointsNeverFiresUntilSpeechJoins() {
+        let routeDelay: TimeInterval = 0.15
+        let lag = (Int(routeDelay * PlaybackEchoReference.pipelineSampleRate) / 16) * 16 + 7
+        var state: UInt32 = 0x5EED_1234
+        func noise() -> Float {
+            state = state &* 1_664_525 &+ 1_013_904_223
+            return Float(Int32(bitPattern: state)) / Float(Int32.max)
+        }
+        // Rendered while the capture runs: frames are appended one per capture frame (the
+        // render anchor advances WITH the capture clock — never backwards), starting from an
+        // empty reference so the fixture drives the real append path.
+        let pcm: [Float] = (0..<(120 * 320)).map { _ in 0.12 * noise() }
+        var clock: TimeInterval = 0
+        let (segmenter, engine, reference) = gateEngine(referenceSamples: [], route: .external,
+                                                        routeDelay: routeDelay)
+        var played = 0
+        func advancePlayback() {
+            let end = min(played + 320, pcm.count)
+            reference?.append(Array(pcm[played..<end]))
+            played = end
+            clock += 0.02
+            // hostTime is in SECONDS (the engine compares it against the capture instant).
+            reference?.recordRenderPosition(PlaybackRenderAnchor(
+                renderedFrames: Double(played), sourceSampleRate: 16_000, hostTime: clock))
+        }
+        var onsets = 0
+        engine.onGenuineSpeechOnset = { onsets += 1 }
+
+        func feed(_ frame: [Float]) {
+            segmenter.process(frame, capturedAt: MonotonicTime(clock - 0.02))
+        }
+        let voice = (0..<320).map { Float($0 % 2 == 0 ? 0.05 : -0.05) }
+        // Frame k's echo arrives at lag; the mic's first sample is frameIndex*320.
+        func echoFrame(_ k: Int) -> [Float] {
+            let start = k * 320 - lag
+            return (0..<320).map { pcm[start + $0] }
+        }
+        // Pre-roll SILENCE (below the segmenter's energy bar, so no segment opens) while the
+        // render position catches up: from k = 10 the mic's echo window lies fully inside the
+        // rendered PCM, so judged frames always have their true echo in the reference.
+        for k in 1..<10 {
+            advancePlayback()
+            feed([Float](repeating: 0.001, count: 320))
+        }
+        for k in 10..<14 {
+            advancePlayback()
+            feed(echoFrame(k))
+            XCTAssertEqual(onsets, 0, "echo alone at an off-grid lag must never fire (frame \(k))")
+        }
+        for k in 14..<17 {
+            advancePlayback()
+            feed(zip(echoFrame(k), voice).map { $0 + $1 })
+            if k < 16 {
+                XCTAssertEqual(onsets, 0, "the residual run is not complete at mixed frame \(k)")
+            }
+        }
+        XCTAssertEqual(onsets, 1, "speech joining wideband echo fires exactly once, on the third mixed frame")
+    }
+
     /// THE PLATFORM ECHO CANCELLER ALREADY REMOVED THE ECHO (spec, round 7): the answer is
     /// playing — the reference is live — but nothing in it matches the mic at ANY lag. That
     /// is NO FIT, not unplaceable: the frame must be judged on its own energy (gain ≈ 0, so

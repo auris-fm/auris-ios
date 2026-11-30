@@ -375,15 +375,71 @@ class VoiceAsrEngine {
                 if best == nil || judged.residual < best!.residual { best = judged }
             }
         }
-        guard let coarse = best else { return nil }
+        // Two seeds, not one. The LS grid ranks SMOOTH references well (their residual
+        // landscape is gradual), but a wideband reference's correlation peak is narrower than
+        // the grid: every grid point then judges like noise, the coarse best is arbitrary, and
+        // refining around it cannot recover the true lag. So the correlation argmax seeds the
+        // second ring — it is sharp exactly where the LS grid is blind.
+        var seeds: [Int] = []
+        if let coarse = best { seeds.append(coarse.offset) }
+        if let peak = bestOffsetByCorrelation(
+            mic: mic, observation: observation, lo: lo, hi: hi) {
+            seeds.append(peak)
+        }
+        guard !seeds.isEmpty else { return nil }
         best = nil
-        for offset in (coarse.offset - 15)...(coarse.offset + 15)
-        where offset >= lo && offset <= hi {
-            if let judged = fit(offset) {
-                if best == nil || judged.residual < best!.residual { best = judged }
+        for seed in seeds {
+            for offset in (seed - 15)...(seed + 15) where offset >= lo && offset <= hi {
+                if let judged = fit(offset) {
+                    if best == nil || judged.residual < best!.residual { best = judged }
+                }
             }
         }
         return best
+    }
+
+    /// The lag whose reference window has the highest energy-normalized correlation with the
+    /// mic, over the whole reachable span. A wideband reference correlates sharply ONLY near
+    /// the true lag (white noise has no autocorrelation to forgive a misalignment), so this
+    /// finds it even when no 16-sample grid point happens to land on it.
+    private func bestOffsetByCorrelation(
+        mic: [Float], observation: PlaybackEchoReference.ConsistentObservation,
+        lo: Int, hi: Int) -> Int? {
+        let n = mic.count
+        guard lo <= hi else { return nil }
+        // Prefix sums of squares over the reachable slice make each window's energy a
+        // subtraction — the per-window normalization the raw dot needs under an envelope.
+        let sliceStart = lo - n
+        let sliceEnd = hi
+        var squares = [Float](repeating: 0, count: sliceEnd - sliceStart + 1)
+        var running: Float = 0
+        for i in sliceStart..<sliceEnd {
+            let v = observation.samples[i]
+            running += v * v
+            squares[i - sliceStart + 1] = running
+        }
+        var bestOffset: Int?
+        var bestScore: Float = -.greatestFiniteMagnitude
+        mic.withUnsafeBufferPointer { micBuf in
+            observation.samples.withUnsafeBufferPointer { obsBuf in
+                guard let micBase = micBuf.baseAddress,
+                      let obsBase = obsBuf.baseAddress else { return }
+                var dot: Float = 0
+                for offset in lo...hi {
+                    vDSP_dotpr(micBase, 1, obsBase + (offset - n - sliceStart), 1, &dot,
+                               vDSP_Length(n))
+                    let windowEnergy = squares[offset - sliceStart] - squares[offset - n - sliceStart]
+                    let windowRms = sqrt(windowEnergy / Float(n))
+                    guard windowRms > 0 else { continue }
+                    let score = dot / windowRms
+                    if score > bestScore {
+                        bestScore = score
+                        bestOffset = offset
+                    }
+                }
+            }
+        }
+        return bestOffset
     }
 
     private func residualAfterEchoSubtraction(
@@ -1034,6 +1090,11 @@ class VoiceAsrEngine {
 
         do {
             try capture.start()
+            // The session's latency is only meaningful once the session is ACTIVE: the values
+            // read at construction describe whatever session existed before capture claimed
+            // input, and route notifications don't fire on activation. Refresh here, off the
+            // audio thread, before any frame can be judged.
+            refreshRouteDelay()
             FileLog.shared.addMessage("[VoicePipeline] engine started mode=\(listeningMode)")
             return true
         } catch {
