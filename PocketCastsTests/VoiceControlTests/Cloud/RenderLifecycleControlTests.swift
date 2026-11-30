@@ -197,6 +197,7 @@ final class RenderLifecycleControlTests: XCTestCase {
     }
 
     nonisolated(unsafe) private var probe: CloudAudioPlayerProbe!
+
     nonisolated(unsafe) private var controls: CloudAudioPlayerControls!
 
     private func withPendingOfflineAudio(
@@ -206,6 +207,8 @@ final class RenderLifecycleControlTests: XCTestCase {
         _ body: (CloudAudioPlayer, AVAudioEngine, AVAudioPlayerNode, AVAudioPCMBuffer, Int) throws -> Void
     ) throws {
         let outputFormat = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
+        let engineBox = OfflineEngineBox()
+        let nodeBox = OfflineNodeBox()
         let reference = PlaybackEchoReference()
         let handoff = EchoReferenceHandoff(reference: reference, capacity: 16)
         defer { withExtendedLifetime(handoff) {} }
@@ -216,9 +219,11 @@ final class RenderLifecycleControlTests: XCTestCase {
             outputIsAvailable: { true },
             configureEngine: { engine in
                 try engine.enableManualRenderingMode(.offline, format: outputFormat, maximumFrameCount: 4_096)
+                engineBox.engine = engine
             },
             observer: probe,
             onNaturalCatchUp: naturalCatchUp,
+            onEngineGraph: { _, node in nodeBox.node = node },
             controls: controls
         )
         self.probe = probe
@@ -251,8 +256,8 @@ final class RenderLifecycleControlTests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.005))
         }
         XCTAssertEqual(reference.streamIndex, scheduledSamples, "premise: the real runner scheduled every sample")
-        let engine = try XCTUnwrap(probe.engine)
-        let node = try XCTUnwrap(probe.node)
+        let engine = try XCTUnwrap(engineBox.engine)
+        let node = try XCTUnwrap(nodeBox.node)
         XCTAssertEqual(engine.manualRenderingMode, .offline)
         let output = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: 4_096))
         if rendersInitialQuantum {
@@ -364,5 +369,26 @@ private final class CatchUpBox: @unchecked Sendable {
 
     func release() {
         releaseSignal.signal()
+    }
+}
+
+/// Test-local capture of the live offline engine, taken via the injected `configureEngine`
+/// hook — the probe never hands out the live graph.
+private final class OfflineEngineBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: AVAudioEngine?
+    var engine: AVAudioEngine? {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); stored = newValue; lock.unlock() }
+    }
+}
+
+/// Test-local capture of the runner-built node, taken via the injected `onEngineGraph` hook.
+private final class OfflineNodeBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: AVAudioPlayerNode?
+    var node: AVAudioPlayerNode? {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); stored = newValue; lock.unlock() }
     }
 }

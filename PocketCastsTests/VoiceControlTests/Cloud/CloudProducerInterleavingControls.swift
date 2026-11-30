@@ -104,6 +104,8 @@ final class CloudProducerInterleavingControls: XCTestCase {
         let cloud: CloudAudioPlayer
         let cloudProbe: CloudAudioPlayerProbe
         let controls: CloudAudioPlayerControls
+        let cloudEngineBox: OfflineEngineBox
+        let cloudNodeBox: OfflineNodeBox
         let tap: EpisodeOutputTap
         let earcon: EarconPlayer
         let handoff: EchoReferenceHandoff
@@ -125,12 +127,24 @@ final class CloudProducerInterleavingControls: XCTestCase {
     /// conversion is pinned in `EchoReferenceWiringTests`.
     @MainActor
     private func makeGraph() -> Graph {
+        let offlineFormat = try! XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1))
         let reference = PlaybackEchoReference()
         let handoff = EchoReferenceHandoff(reference: reference, capacity: 16)
 
         let cloudProbe = CloudAudioPlayerProbe()
         let controls = CloudAudioPlayerControls()
-        let cloud = CloudAudioPlayer(outputIsAvailable: { true }, observer: cloudProbe, controls: controls)
+        let cloudEngineBox = OfflineEngineBox()
+        let cloudNodeBox = OfflineNodeBox()
+        let cloud = CloudAudioPlayer(
+            outputIsAvailable: { true },
+            configureEngine: { engine in
+                try engine.enableManualRenderingMode(.offline, format: offlineFormat, maximumFrameCount: 4_096)
+                cloudEngineBox.engine = engine
+            },
+            observer: cloudProbe,
+            onEngineGraph: { _, node in cloudNodeBox.node = node },
+            controls: controls
+        )
         cloud.emittedPCMReference = reference
         cloud.echoReferenceHandoff = handoff
         cloud.setNegotiatedCodec(try! XCTUnwrap(
@@ -157,7 +171,8 @@ final class CloudProducerInterleavingControls: XCTestCase {
         earcon.handoff = handoff
 
         return Graph(
-            sink: sink, cloud: cloud, cloudProbe: cloudProbe, controls: controls, tap: tap, earcon: earcon,
+            sink: sink, cloud: cloud, cloudProbe: cloudProbe, controls: controls,
+            cloudEngineBox: cloudEngineBox, cloudNodeBox: cloudNodeBox, tap: tap, earcon: earcon,
             handoff: handoff, reference: reference
         )
     }
@@ -696,11 +711,11 @@ final class CloudProducerInterleavingControls: XCTestCase {
             cloud.enqueue(CloudAudioFrame(data: Self.int16Data(frames: 40, amplitude: 0.0)))
         }
         let deadline = Date().addingTimeInterval(5.0)
-        while Date() < deadline && graph.cloudProbe.engine == nil {
+        while Date() < deadline && graph.cloudEngineBox.engine == nil {
             RunLoop.current.run(until: Date().addingTimeInterval(0.01))
         }
         let node = try XCTUnwrap(
-            graph.cloudProbe.node,
+            graph.cloudNodeBox.node,
             "the parked runner did not build the graph, so there is no unrendered node to read"
         )
         graph.handoff.drain()
@@ -760,11 +775,11 @@ final class CloudProducerInterleavingControls: XCTestCase {
         let engineDeadline = Date().addingTimeInterval(5.0)
         var dribble = CloudAudioFrame(data: Data(repeating: 0, count: 80))
         while Date() < engineDeadline {
-            if probe.engine != nil { break }
+            if probe.incarnation != 0 { break }
             player.enqueue(dribble)
             RunLoop.current.run(until: Date().addingTimeInterval(0.01))
         }
-        guard probe.engine != nil else { return false }
+        guard probe.incarnation != 0 else { return false }
         // Stage 2: the buffer must empty. The runner clears it before the last append lands, so
         // drain past that point with further cycles — established with the arrival plateau.
         let drainDeadline = Date().addingTimeInterval(5.0)
@@ -815,4 +830,25 @@ private struct EmptyFingerprintMapper: FingerprintMappingProviding {
     func playbackTime(forReferenceTime referenceTime: TimeInterval) -> TimeInterval? { nil }
         func observedOffsetSeconds(beforeReferenceTime referenceTime: TimeInterval) -> Double? { nil }
         func isBracketedReference(_ referenceTime: TimeInterval) -> Bool { false }
+}
+
+/// Test-local capture of the live offline engine via the injected `configureEngine` hook — the
+/// probe never hands out the live graph.
+private final class OfflineEngineBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: AVAudioEngine?
+    var engine: AVAudioEngine? {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); stored = newValue; lock.unlock() }
+    }
+}
+
+/// Test-local capture of the runner-built node via the injected `onEngineGraph` hook.
+private final class OfflineNodeBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: AVAudioPlayerNode?
+    var node: AVAudioPlayerNode? {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); stored = newValue; lock.unlock() }
+    }
 }

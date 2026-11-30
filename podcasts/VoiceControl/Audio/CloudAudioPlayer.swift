@@ -40,8 +40,10 @@ protocol CloudAudioPlayerObserving: AnyObject {
     func pendingStopNotificationsChanged(count: Int)
     /// The engine's playing state changed.
     func playingChanged(playing: Bool)
-    /// The runner built a new engine graph for a turn.
-    func engineGraphBuilt(engine: AVAudioEngine, node: AVAudioPlayerNode, incarnation: UInt64)
+    /// The runner built a new engine graph for a turn. Only the identity rotates here; the
+    /// engine and node are never handed out — a test that must render offline captures them
+    /// via the `configureEngine` / `onEngineGraph` hooks it injects at construction.
+    func engineGraphBuilt(incarnation: UInt64)
     /// The scheduling boundary fired (logged once per turn) or was re-armed.
     func schedulingBoundary(firedCount: Int, armed: Bool)
     /// The physical engine-stop gate's state changed.
@@ -270,7 +272,7 @@ final class CloudAudioPlayer: @unchecked Sendable {
     /// engine stop. Callers that must release a grace hold / resume host playback only after the
     /// real stop await this epoch's confirmation (`awaitActualStop(after:)`) — `cancel` only
     /// REQUESTS the stop; it does not report one.
-    /// TEST-ONLY observation: how many times `cancel()` was requested on this shared player.
+    /// Observation: how many times `cancel()` was requested on this shared player.
     /// Lets a control pin "this path never touches the shared player" without depending on
     /// epoch arithmetic (which races concurrent finish/drain scheduling).
     @discardableResult
@@ -414,7 +416,8 @@ final class CloudAudioPlayer: @unchecked Sendable {
         }
     }
 
-    /// TEST-ONLY, NON-CANCELLATION-SENSITIVE latch run immediately BEFORE ticket registration.
+    /// Non-cancellation-sensitive latch run immediately BEFORE ticket registration; installed
+    /// through the controls collaborator, so a control can hold that moment deterministically.
     /// A control parks here, cancels the owning task (so the cancellation handler runs BEFORE
     /// registration), then releases — making the cancel-before-register ordering DETERMINISTIC
     /// instead of a scheduling race (review fa03b7f9/3b2d4386). Never installed in production.
@@ -600,7 +603,7 @@ final class CloudAudioPlayer: @unchecked Sendable {
     private var settledDisplacedIdentities: Set<Int> = [] {
         didSet { observer?.displacedIdentitiesSettled(ids: settledDisplacedIdentities) }
     }
-    /// TEST-ONLY RESCUE: resumes EVERY registered waiter false and clears the registry. A
+    /// Resumes EVERY registered waiter `false` and clears the registry. A
     /// control uses this to reap a (mutant-)stranded waiter after its bounded completion probe
     /// failed, so the test process never hangs on a leaked continuation.
     private func rescueStopWaitersNow() {
@@ -697,6 +700,11 @@ final class CloudAudioPlayer: @unchecked Sendable {
     private let configureEngine: (AVAudioEngine) throws -> Void
     /// Observation probe. Production default: nil — the calls vanish at the source.
     private weak var observer: CloudAudioPlayerObserving?
+    /// Test-side capture of the live engine graph, run when the runner stores a new engine and
+    /// node. Production never installs one — see the #20 decision that the probe carries facts
+    /// (the incarnation), never the live graph.
+    private let onEngineGraph: ((AVAudioEngine, AVAudioPlayerNode) -> Void)?
+
     /// Control point for the natural catch-up hold: production never installs one; a test
     /// injects a closure to observe and hold the pre-reset moment deterministically.
     private let onNaturalCatchUp: ((Double) -> Void)?
@@ -707,6 +715,7 @@ final class CloudAudioPlayer: @unchecked Sendable {
         configureEngine: @escaping (AVAudioEngine) throws -> Void = { _ in },
         observer: CloudAudioPlayerObserving? = nil,
         onNaturalCatchUp: ((Double) -> Void)? = nil,
+        onEngineGraph: ((AVAudioEngine, AVAudioPlayerNode) -> Void)? = nil,
         controls: CloudAudioPlayerControls? = nil
     ) {
         self.timingEnabled = timingEnabled
@@ -714,6 +723,7 @@ final class CloudAudioPlayer: @unchecked Sendable {
         self.configureEngine = configureEngine
         self.observer = observer
         self.onNaturalCatchUp = onNaturalCatchUp
+        self.onEngineGraph = onEngineGraph
         self.timingPlayerID = timingEnabled ? UUID().uuidString : nil
         controls?.wire(
             markSchedulingBoundary: { [weak self] in self?.noteSchedulingBoundary() },
@@ -726,7 +736,7 @@ final class CloudAudioPlayer: @unchecked Sendable {
             armPhysicalStopGate: { [weak self] allow in self?.armPhysicalStopGate(allow: allow) },
             openPhysicalStopGate: { [weak self] in self?.openPhysicalStopGateNow() },
             setPreRegistrationLatch: { [weak self] latch in self?.preRegistrationLatch = latch },
-            setStopNotificationCapture: { [weak self] capture in self?.capturedStopNotification = capture }
+            setStopNotificationCapture: { [weak self] capture in self?.setCapturedStopNotification(capture) }
         )
         runnerThread = Thread(target: self, selector: #selector(runnerLoop), object: nil)
         runnerThread?.name = "CloudAudioPlayer"
@@ -1125,7 +1135,7 @@ final class CloudAudioPlayer: @unchecked Sendable {
         return frame
     }
 
-    /// TEST-ONLY: park the drain runner until released, WITHOUT returning an exhaustion sentinel.
+    /// Parks the drain runner until released, without returning an exhaustion sentinel.
     ///
     /// An earlier version returned `nil` from `dequeueFrame` while held. That is indistinguishable
     /// from "the buffer is empty", so the drain loop treated a deliberately-held player as an
@@ -1193,7 +1203,8 @@ final class CloudAudioPlayer: @unchecked Sendable {
 
         self.engine = engine
         self.playerNode = playerNode
-        observer?.engineGraphBuilt(engine: engine, node: playerNode, incarnation: nodeIncarnation)
+        observer?.engineGraphBuilt(incarnation: nodeIncarnation)
+        onEngineGraph?(engine, playerNode)
         engineStartFailureLogged = false
         startAttemptsUsed = 0
         startFailureTerminal = false
@@ -1227,7 +1238,8 @@ final class CloudAudioPlayer: @unchecked Sendable {
         // Either natural branch can observe catch-up: the early underrun check can win
         // before the later render_caught_up check. Capture the actual position before either
         // resets the node; production has no hook and performs no extra progress read.
-        if reason == "underrun" || reason == "render_caught_up",
+        if observer != nil || onNaturalCatchUp != nil,
+           reason == "underrun" || reason == "render_caught_up",
            let node = playerNode, let position = renderPosition(of: node)?.renderedFrames,
            position >= nodeIncarnationFrames {
             observer?.naturalCatchUpReached(position: Double(position))
@@ -1498,17 +1510,18 @@ final class CloudAudioPlayer: @unchecked Sendable {
         didSet { observer?.schedulingBoundary(firedCount: schedulingBoundaryCount, armed: !cloudSchedulingLogged) }
     }
 
-    /// How many first-scheduled-buffer boundaries this player has logged. Exposed so a control can
+    /// How many first-scheduled-buffer boundaries this player has logged. A control asserts this
     /// assert the boundary is re-armed per turn: a flag that is never reset would log exactly once
     /// for the whole process, which is the defect this replaced.
     private(set) var schedulingBoundaryCount = 0
 
     /// Re-arms the scheduling boundary. Called from `stopEngine`, which rebuilds the node — the
-    /// real boundary between turns. Exposed so the re-arm can be controlled directly, because a
+    /// real boundary between turns. Re-arming is controlled through the controls collaborator
+    /// because a
     /// test host has no audio output and therefore never schedules a buffer at all.
     private func rearmSchedulingBoundaryNow() {
+        // `cloudSchedulingLogged`'s didSet publishes the re-arm to the probe.
         cloudSchedulingLogged = false
-        observer?.schedulingBoundary(firedCount: schedulingBoundaryCount, armed: true)
     }
 
     /// The boundary's single implementation: log once per turn and count it.
@@ -1720,15 +1733,15 @@ final class CloudAudioPlayer: @unchecked Sendable {
     }
 
 
-    /// TEST-ONLY drain hold. Guarded by `runnerLock` — the single domain for every read and write,
+    /// Drain hold request. Guarded by `runnerLock` — the single domain for every read and write,
     /// including the condition wait in `parkIfHeld`.
     private var drainHoldRequested = false
 
-    /// TEST-ONLY claim signals. See the drainRemaining branch.
+    /// Claim-release signals. See the drainRemaining branch.
     var claimReached: DispatchSemaphore?
     var claimRelease: DispatchSemaphore?
 
-    /// TEST-ONLY: how the runner's bounded wait on `claimRelease` ended, so a case can ASSERT the
+    /// How the runner's bounded wait on `claimRelease` ended, so a case can assert the
     /// release succeeded rather than a bound merely preventing an infinite block.
     enum ClaimReleaseOutcome { case released, timedOut }
 
@@ -1739,11 +1752,11 @@ final class CloudAudioPlayer: @unchecked Sendable {
         get { runnerLock.lock(); defer { runnerLock.unlock() }; return storedClaimReleaseOutcome }
         set { runnerLock.lock(); storedClaimReleaseOutcome = newValue; runnerLock.unlock() }
     }
-    var capturedStopNotification: ((Int, @escaping () -> Void) -> Void)?
+    private var capturedStopNotification: ((Int, @escaping () -> Void) -> Void)?
 
-    /// TEST-ONLY: the coalesced pending-stop-notification counter. A stranded positive value
+    /// The coalesced pending-stop-notification counter. A stranded positive value
     /// refuses every future admission, so controls assert it returns to zero.
-    /// TEST-ONLY: hold the drain, or release it. Releasing re-arms the runner's work predicate so
+    /// Holds the drain, or releases it. Releasing re-arms the runner's work predicate so
     /// the same drain loop continues.
     private func setDrainHoldNow(_ hold: Bool) {
         runnerLock.lock()
@@ -2010,7 +2023,7 @@ final class CloudAudioPlayer: @unchecked Sendable {
         stopRequestSettled()
         guard delegate != nil || capturedStopNotification != nil else { return }
         DispatchQueue.main.async {
-            // TEST-ONLY CAPTURE: a test can intercept the REAL notification instead of invoking
+            // A test-installed capture intercepts the REAL notification instead of invoking
             // the delegate itself, so a delayed notification can be delivered at a chosen moment
             // while another turn owns the hold.
             if let capture = self.capturedStopNotification {

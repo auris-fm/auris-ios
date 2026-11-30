@@ -99,9 +99,10 @@ final class CloudPlaybackTimingTests: XCTestCase {
     @MainActor
     func testDisabledRealPlayerDoesNotMaintainDiagnosticState() async {
         let probe = CloudAudioPlayerProbe()
-        let player = CloudAudioPlayer(timingEnabled: false, observer: probe)
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(timingEnabled: false, observer: probe, controls: controls)
         defer { XCTAssertTrue(player.shutdownForTimingTesting()) }
-        player.capturedStopNotification = { _, confirm in confirm() }
+        controls.setStopNotificationCapture({ _, confirm in confirm() })
         player.enqueue(CloudAudioFrame(data: Data(repeating: 0, count: 480)))
         // Timing is DISABLED: the probe's snapshot count must stay at zero (no tracer runs),
         // and the buffering event carries zero queued bytes for the single enqueued frame.
@@ -130,9 +131,10 @@ final class CloudPlaybackTimingTests: XCTestCase {
                 stopped.fulfill()
             }
         })
-        let player = CloudAudioPlayer(timingEnabled: true)
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(timingEnabled: true, controls: controls)
         defer { XCTAssertTrue(player.shutdownForTimingTesting()) }
-        player.capturedStopNotification = { _, confirm in confirm() }
+        controls.setStopNotificationCapture({ _, confirm in confirm() })
         let receipt = try XCTUnwrap(trace.received(byteCount: 480))
         player.enqueue(CloudAudioFrame(data: Data(repeating: 0, count: 480), timingReceipt: receipt))
         let cancelled = player.cancel()

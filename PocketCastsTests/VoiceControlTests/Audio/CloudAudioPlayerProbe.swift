@@ -23,8 +23,6 @@ final class CloudAudioPlayerProbe: CloudAudioPlayerObserving, @unchecked Sendabl
     private(set) var lastBuffered = 0
     private(set) var lastPendingNotifications = 0
     private(set) var playing = false
-    private(set) var engine: AVAudioEngine?
-    private(set) var node: AVAudioPlayerNode?
     private(set) var incarnation: UInt64 = 0
     private(set) var lastBoundaryFired = 0
     private(set) var lastBoundaryArmed = true
@@ -84,16 +82,13 @@ final class CloudAudioPlayerProbe: CloudAudioPlayerObserving, @unchecked Sendabl
         lock.lock(); self.playing = playing; lock.unlock()
     }
 
-    func engineGraphBuilt(engine: AVAudioEngine, node: AVAudioPlayerNode, incarnation: UInt64) {
-        lock.lock()
-        self.engine = engine
-        self.node = node
-        self.incarnation = incarnation
-        lock.unlock()
+    func engineGraphBuilt(incarnation: UInt64) {
+        lock.lock(); self.incarnation = incarnation; lock.unlock()
     }
 
     /// The player's current clock identity, equal to what the player submits — the probe's
-    /// `incarnation` tracks the engine-graph events.
+    /// `incarnation` tracks the engine-graph events. The live engine and node are never
+    /// handed out; a test that must render offline captures them via injected hooks.
     var producerIdentity: EchoReferenceHandoff.ProducerIdentity {
         lock.lock(); defer { lock.unlock() }
         return .init(kind: .cloud, incarnation: incarnation)
