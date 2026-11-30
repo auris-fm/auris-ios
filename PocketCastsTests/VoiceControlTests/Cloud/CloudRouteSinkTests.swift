@@ -4387,7 +4387,6 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
                 let probe = CloudAudioPlayerProbe()
                 let controls = CloudAudioPlayerControls()
                 let engineBox = OfflineEngineBox()
-                let nodeBox = OfflineNodeBox()
                 let hookedPlayer = CloudAudioPlayer(
             outputIsAvailable: { true },
             configureEngine: { engine in
@@ -4395,7 +4394,6 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             engineBox.engine = engine
             },
             observer: probe,
-            onEngineGraph: { _, node in nodeBox.node = node },
             controls: controls
         )
         let producerRelease = DispatchSemaphore(value: 0)
@@ -4429,7 +4427,10 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             reference.streamIndex == 22_400 && probe.lastBuffered == 0
         }
         let engine = try XCTUnwrap(engineBox.engine)
-        let node = try XCTUnwrap(nodeBox.node)
+        let node = try XCTUnwrap(
+            engine.attachedNodes.compactMap { $0 as? AVAudioPlayerNode }.first,
+            "the offline engine's attached player node"
+        )
         let output = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_096))
         XCTAssertEqual(try engine.renderOffline(128, to: output), .success)
         XCTAssertLessThan(try XCTUnwrap(player.renderPosition(of: node)).renderedFrames, 33_600)
@@ -10719,17 +10720,6 @@ final class CloudRouteExpiredConversationTests: SocketCapturingTestCase {
 }
 
 /// Hands the engine the player built (on its runner thread) to the test that renders it.
-/// Capture of the runner-built node via the injected `onEngineGraph` hook — the probe never
-/// hands out the live graph.
-private final class OfflineNodeBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: AVAudioPlayerNode?
-    var node: AVAudioPlayerNode? {
-        get { lock.lock(); defer { lock.unlock() }; return stored }
-        set { lock.lock(); stored = newValue; lock.unlock() }
-    }
-}
-
 private final class OfflineEngineBox: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: AVAudioEngine?

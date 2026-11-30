@@ -42,7 +42,8 @@ protocol CloudAudioPlayerObserving: AnyObject {
     func playingChanged(playing: Bool)
     /// The runner built a new engine graph for a turn. Only the identity rotates here; the
     /// engine and node are never handed out — a test that must render offline captures them
-    /// via the `configureEngine` / `onEngineGraph` hooks it injects at construction.
+    /// via the `configureEngine` hook it injects at construction (the node is the engine's
+    /// attached `AVAudioPlayerNode`).
     func engineGraphBuilt(incarnation: UInt64)
     /// The scheduling boundary fired (logged once per turn) or was re-armed.
     func schedulingBoundary(firedCount: Int, armed: Bool)
@@ -700,11 +701,6 @@ final class CloudAudioPlayer: @unchecked Sendable {
     private let configureEngine: (AVAudioEngine) throws -> Void
     /// Observation probe. Production default: nil — the calls vanish at the source.
     private weak var observer: CloudAudioPlayerObserving?
-    /// Test-side capture of the live engine graph, run when the runner stores a new engine and
-    /// node. Production never installs one — see the #20 decision that the probe carries facts
-    /// (the incarnation), never the live graph.
-    private let onEngineGraph: ((AVAudioEngine, AVAudioPlayerNode) -> Void)?
-
     /// Control point for the natural catch-up hold: production never installs one; a test
     /// injects a closure to observe and hold the pre-reset moment deterministically.
     private let onNaturalCatchUp: ((Double) -> Void)?
@@ -715,7 +711,6 @@ final class CloudAudioPlayer: @unchecked Sendable {
         configureEngine: @escaping (AVAudioEngine) throws -> Void = { _ in },
         observer: CloudAudioPlayerObserving? = nil,
         onNaturalCatchUp: ((Double) -> Void)? = nil,
-        onEngineGraph: ((AVAudioEngine, AVAudioPlayerNode) -> Void)? = nil,
         controls: CloudAudioPlayerControls? = nil
     ) {
         self.timingEnabled = timingEnabled
@@ -723,7 +718,6 @@ final class CloudAudioPlayer: @unchecked Sendable {
         self.configureEngine = configureEngine
         self.observer = observer
         self.onNaturalCatchUp = onNaturalCatchUp
-        self.onEngineGraph = onEngineGraph
         self.timingPlayerID = timingEnabled ? UUID().uuidString : nil
         controls?.wire(
             markSchedulingBoundary: { [weak self] in self?.noteSchedulingBoundary() },
@@ -1204,7 +1198,6 @@ final class CloudAudioPlayer: @unchecked Sendable {
         self.engine = engine
         self.playerNode = playerNode
         observer?.engineGraphBuilt(incarnation: nodeIncarnation)
-        onEngineGraph?(engine, playerNode)
         engineStartFailureLogged = false
         startAttemptsUsed = 0
         startFailureTerminal = false
@@ -1511,14 +1504,13 @@ final class CloudAudioPlayer: @unchecked Sendable {
     }
 
     /// How many first-scheduled-buffer boundaries this player has logged. A control asserts this
-    /// assert the boundary is re-armed per turn: a flag that is never reset would log exactly once
-    /// for the whole process, which is the defect this replaced.
+    /// count to check that the boundary is re-armed per turn: a flag that is never reset would log
+    /// exactly once for the whole process, which is the defect this replaced.
     private(set) var schedulingBoundaryCount = 0
 
     /// Re-arms the scheduling boundary. Called from `stopEngine`, which rebuilds the node — the
     /// real boundary between turns. Re-arming is controlled through the controls collaborator
-    /// because a
-    /// test host has no audio output and therefore never schedules a buffer at all.
+    /// because a test host has no audio output and therefore never schedules a buffer at all.
     private func rearmSchedulingBoundaryNow() {
         // `cloudSchedulingLogged`'s didSet publishes the re-arm to the probe.
         cloudSchedulingLogged = false

@@ -105,7 +105,6 @@ final class CloudProducerInterleavingControls: XCTestCase {
         let cloudProbe: CloudAudioPlayerProbe
         let controls: CloudAudioPlayerControls
         let cloudEngineBox: OfflineEngineBox
-        let cloudNodeBox: OfflineNodeBox
         let tap: EpisodeOutputTap
         let earcon: EarconPlayer
         let handoff: EchoReferenceHandoff
@@ -134,7 +133,6 @@ final class CloudProducerInterleavingControls: XCTestCase {
         let cloudProbe = CloudAudioPlayerProbe()
         let controls = CloudAudioPlayerControls()
         let cloudEngineBox = OfflineEngineBox()
-        let cloudNodeBox = OfflineNodeBox()
         let cloud = CloudAudioPlayer(
             outputIsAvailable: { true },
             configureEngine: { engine in
@@ -142,7 +140,6 @@ final class CloudProducerInterleavingControls: XCTestCase {
                 cloudEngineBox.engine = engine
             },
             observer: cloudProbe,
-            onEngineGraph: { _, node in cloudNodeBox.node = node },
             controls: controls
         )
         cloud.emittedPCMReference = reference
@@ -172,7 +169,7 @@ final class CloudProducerInterleavingControls: XCTestCase {
 
         return Graph(
             sink: sink, cloud: cloud, cloudProbe: cloudProbe, controls: controls,
-            cloudEngineBox: cloudEngineBox, cloudNodeBox: cloudNodeBox, tap: tap, earcon: earcon,
+            cloudEngineBox: cloudEngineBox, tap: tap, earcon: earcon,
             handoff: handoff, reference: reference
         )
     }
@@ -715,7 +712,7 @@ final class CloudProducerInterleavingControls: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.01))
         }
         let node = try XCTUnwrap(
-            graph.cloudNodeBox.node,
+            graph.cloudEngineBox.engine?.attachedNodes.compactMap { $0 as? AVAudioPlayerNode }.first,
             "the parked runner did not build the graph, so there is no unrendered node to read"
         )
         graph.handoff.drain()
@@ -838,16 +835,6 @@ private final class OfflineEngineBox: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: AVAudioEngine?
     var engine: AVAudioEngine? {
-        get { lock.lock(); defer { lock.unlock() }; return stored }
-        set { lock.lock(); stored = newValue; lock.unlock() }
-    }
-}
-
-/// Test-local capture of the runner-built node via the injected `onEngineGraph` hook.
-private final class OfflineNodeBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: AVAudioPlayerNode?
-    var node: AVAudioPlayerNode? {
         get { lock.lock(); defer { lock.unlock() }; return stored }
         set { lock.lock(); stored = newValue; lock.unlock() }
     }
