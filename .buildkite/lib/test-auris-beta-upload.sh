@@ -679,6 +679,19 @@ done
 [[ "$stripped" == *"ORIGINAL-HAS-KEY: true"* ]] || fail "original content not returned for restore"
 report "beta-reports-active, CarPlay and playable-content stripped; neighbours intact; original returned"
 
+# 17b. The row above drives the helper directly; it cannot see whether the lane
+#      actually CALLS it. Pin the lane body: auris_beta_build must strip exactly
+#      the three keys before build_app and restore the file in its ensure.
+#      Mutant: deleting the call from the lane, or dropping a key from the list.
+make_upload_repo
+lane_body=$(awk '/^  lane :auris_beta_build/,/^  end/' "$TMP/up/fastlane/Fastfile")
+for key in beta-reports-active com.apple.developer.carplay-audio com.apple.developer.playable-content; do
+  [[ "$lane_body" == *"$key"* ]] || fail "auris_beta_build no longer strips $key"
+done
+[[ "$lane_body" == *"strip_entitlement_keys!"* ]] || fail "auris_beta_build no longer calls the strip"
+[[ "$lane_body" == *"original_entitlements"* ]] || fail "auris_beta_build no longer restores the entitlements"
+report "auris_beta_build strips the three keys and restores the file"
+
 echo "$cases/$cases upload-gate and environment cases passed"
 
 # Pipeline: the upload step exists, runs only on main, and waits for the

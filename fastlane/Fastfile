@@ -798,8 +798,10 @@ platform :ios do
       # archive — the pipeline declares artifacts/*.xcarchive.zip.
       zip(path: AURIS_XCARCHIVE_PATH, output_path: AURIS_XCARCHIVE_ZIP_PATH)
     ensure
-      File.write(entitlements_path, original_entitlements)
+      # The key comes off disk first: if the entitlements restore raises, the
+      # key must not be left behind.
       FileUtils.remove_entry_secure(key_dir)
+      File.write(entitlements_path, original_entitlements)
     end
   end
 
