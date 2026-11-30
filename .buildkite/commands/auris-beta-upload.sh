@@ -142,10 +142,10 @@ prepare_inputs() {
   # binary, and install only
   # when something is actually missing.
   # A Buildkite checkout is clean, so vendor/bundle is wiped with it and a
-  # plain `bundle install` re-fetches every gem on every build — the hour
-  # #307's beta step lost with its output suppressed by --quiet. Point the
-  # bundle at a persistent directory the agent sets (AURIS_BUNDLE_PATH in
-  # the environment hook); the default keeps local runs inside the repo.
+  # plain `bundle install` re-fetches every gem on every build — one beta
+  # step lost an hour to that with its output suppressed by --quiet. Point
+  # the bundle at a persistent directory the agent sets (AURIS_BUNDLE_PATH
+  # in the environment hook); the default keeps local runs inside the repo.
   # Without --quiet a slow install shows its progress in the step log.
   export BUNDLE_PATH="${AURIS_BUNDLE_PATH:-vendor/bundle}"
   bundle check >/dev/null 2>&1 || bundle install

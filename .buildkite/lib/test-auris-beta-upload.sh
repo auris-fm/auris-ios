@@ -360,7 +360,7 @@ run_env BUNDLE_CHECK_EXIT=1
 [[ "$(env_calls)" == *"bundle install"* ]] || fail "missing gems not repaired because vendor/bundle exists (calls: $(env_calls))"
 report "repairs missing gems even when vendor/bundle already exists"
 
-# 7b. The install is not --quiet: BK #307's beta step lost an hour inside a
+# 7b. The install is not --quiet: a beta step once lost an hour inside a
 #     suppressed `bundle install --quiet` (vendor/bundle is wiped by the
 #     clean checkout, so it ran on every build). Without --quiet a slow
 #     install is visible in the step log. Mutant: re-adding --quiet.
@@ -381,13 +381,6 @@ run_env
 [[ "$(env_calls)" == *"BUNDLE_PATH=vendor/bundle"* ]] || fail "default bundle path not repo-local (calls: $(env_calls))"
 report "AURIS_BUNDLE_PATH overrides; default stays vendor/bundle"
 
-# 7d. The archive's xcodebuild output must not be piped through xcbeautify:
-#     the agent has no xcbeautify, and gym's default formatter is xcbeautify,
-#     so the archive's output pipe would fail the step after the build itself
-#     succeeded. The Fastfile pins the empty formatter (raw streamed output).
-make_upload_repo
-grep -q "xcodebuild_formatter: ''" "$TMP/up/fastlane/Fastfile" || fail "Fastfile does not pin the raw xcodebuild formatter"
-report "gym output stays raw: no xcbeautify dependency in the archive pipe"
 
 # 8. Gems already present: no reinstall. Pins that the check is a check, not
 #    an unconditional install that would cost minutes on every main push.

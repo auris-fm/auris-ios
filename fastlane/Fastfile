@@ -209,8 +209,7 @@ before_all do
   # Decrypt the secrets. This is redundant on dev machines most of the time,
   # but it has such a negligible overhead that it's worth running it here to
   # keep the individual lanes cleaner. The auris lanes skip it — see
-  # `skip_secret_decryption?` for why, including the env override that keeps
-  # this checkable without a real fastlane.
+  # `skip_secret_decryption?` for why.
   configure_apply unless skip_secret_decryption?
 
   Dotenv.load(USER_ENV_FILE_PATH)
@@ -761,12 +760,6 @@ platform :ios do
           signingStyle: 'automatic'
         },
         archive_path: AURIS_XCARCHIVE_PATH,
-        # The agent has no xcbeautify (gym's default formatter), and gym
-        # pipes xcodebuild through it — a missing binary would fail the
-        # archive's pipe after the build itself succeeded. The empty
-        # formatter keeps raw xcodebuild output streaming into the
-        # buildlog_path file and the step log.
-        xcodebuild_formatter: '',
         output_directory: ARTIFACTS_FOLDER,
         output_name: AURIS_BUILD_OUTPUT_NAME,
         # gym's default log directory is outside the checkout, so the step's

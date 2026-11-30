@@ -42,8 +42,8 @@ steps:
       - "artifacts/*.xcresult.zip"
 
   # Beta rollout: on every green run on main, archive the app and upload
-  # it to TestFlight internal testers — no flag, per Merlin's ruling that
-  # every green main build publishes. The step runs only on main, only
+  # it to TestFlight internal testers — every green main build publishes,
+  # so there is no flag to forget. The step runs only on main, only
   # after a passed test step (allow_dependency_failure keeps a red or
   # skipped test step from running it), and never on PR branches. The
   # command's preflight runs before any heavy work and fails fast when
