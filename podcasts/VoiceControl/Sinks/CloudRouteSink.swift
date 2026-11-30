@@ -323,6 +323,13 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     private let conversationSelectionProvider: () -> CloudConversationSelection
     /// Cross-turn interruption state: the retained follow-up and the pending report.
     private let interruptionState: CloudInterruptionState
+    /// The predecessor whose interrupt frame an ONSET barge-in already sent. Set only between the
+    /// onset send and `emitBargeIn`'s decision; the state's own resolution clears the underlying
+    /// emission claim, after which this must not re-authorize anything.
+    @MainActor private var onsetInterruptedRequestId: String?
+    /// The onset's in-flight interrupt send, kept so a successor arriving while the send is still
+    /// pending can await its ACTUAL report instead of assuming `.submitted`.
+    @MainActor private var onsetSendTask: Task<CloudRouteClient.AppOperationResultSendReport, Never>?
 
     /// How long a successor waits for the interrupted turn's terminal before giving up on the
     /// acknowledgement: long enough for a normal settle, short enough that a dead turn cannot wedge
@@ -1265,7 +1272,14 @@ final class CloudRouteSink: VoiceCloudRouteSink,
            let priorRequestId = activeResultSocket?.requestId,
            let priorOwner = activeResultSocketOwner,
            !priorOwner.isCancelled,
-           interruptionState.claimInterruptEmission(forRequestId: priorRequestId) {
+           // An ONSET barge-in already claimed this predecessor's emission (the claim slot is
+           // taken, so this turn's own claim attempt would fail). The contract obligations are
+           // NOT discharged: this turn must still run the hold/acknowledgement flow below —
+           // skipping it dispatched the utterance as an ordinary turn over a turn the server
+           // still holds. `interruptPriorTurn` detects the onset marker and awaits the real
+           // send report instead of re-sending the frame.
+           onsetInterruptedRequestId == priorRequestId
+               || interruptionState.claimInterruptEmission(forRequestId: priorRequestId) {
             interruptedRequestIdForThisTurn = priorRequestId
             // CAPTURE BEFORE THE SEND, not after it. The send is async, so a terminal that lands
             // while it is in flight ends the predecessor's route and clears the sink's active
@@ -2675,6 +2689,21 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             )
             return .abandoned
         }
+        // An ONSET barge-in already sent this frame: nothing to re-send. The contract obligations
+        // that remain here are the ones that do not need the transport — effects closed above, the
+        // hold released by the turn's own terminal — so report the frame as submitted and let the
+        // caller park on the acknowledgement as usual. Keyed on the ONSET marker, NOT on the
+        // emission claim: this very path's own `claimInterruptEmission` also sets the claim, and
+        // reading the claim here would skip every ordinary interrupt's send.
+        if onsetInterruptedRequestId == priorRequestId {
+            onsetInterruptedRequestId = nil
+            // AWAIT the onset's send: while it is still pending the successor must not assume
+            // submission. An undelivered onset send is handled exactly like an undelivered send
+            // below — the frame never reached the server, so nothing stays claimed as sent.
+            let report = await onsetSendTask?.value ?? .undelivered
+            onsetSendTask = nil
+            return .interruptSent(report)
+        }
         // AWAITED, because delivery IS the interruption: a fire-and-forget send could be scheduled
         // after this turn retires the registration, which is how an interrupt becomes a silent
         // no-op. Position is omitted until one is actually measured.
@@ -2690,6 +2719,75 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             afterUnsentHoldReleaseForTesting?(priorRequestId)
         }
         return .interruptSent(report)
+    }
+
+    /// THE BARGE-IN AT ONSET. Called by the service when the segmenter reports genuine speech
+    /// onset (post-echo-filter) — before recognition, before routing (the contract's rule:
+    /// "genuine user speech interrupts output", `cloud-assistant.md` → Interruption).
+    /// The stop does not depend on how the utterance will be handled: the user talks, the answer
+    /// goes quiet NOW, and the reporting obligation is met for the playing turn:
+    ///
+    ///  - **Socket still open** → send `interrupt` on it (the Worker already handles the frame).
+    ///    The emission claim is taken here, so a later cloud-routed successor emits no SECOND
+    ///    frame; it still runs the hold/acknowledgement contract (see `emitBargeIn`).
+    ///  - **Socket already closed** (the usual short answer: `done` arrived while buffered audio
+    ///    was still playing) → keep the pending report via the buffered-playback record, so the
+    ///    next cloud turn's auth frame carries it. The report survives locally handled requests
+    ///    and is dropped on conversation abandonment by the existing report machinery.
+    ///
+    /// No-op when no cloud turn owns audible output: local answers are not this contract's
+    /// subject, and a silent sink must make the engine's onset callback free.
+    @MainActor
+    func stopOutputForSpeechOnset() {
+        guard let owner = playbackOwner, audioPlayer.hasOutstandingOutput else { return }
+        if let socket = activeResultSocket,
+           let ownerToken = activeResultSocketOwner, ownerToken === owner,
+           !socket.isTurnFinished {
+            // PATH 1 — the turn socket is still open. Close effects and send the frame now,
+            // mirroring `interruptPriorTurn`'s ordering: effects close at the ATTEMPT.
+            activeResultSocketOwner?.closeEffects()
+            if interruptionState.claimInterruptEmission(forRequestId: socket.requestId) {
+                onsetInterruptedRequestId = socket.requestId
+                if let client = resultSendClient {
+                    onsetSendTask = Task { @MainActor in
+                        let report = await client.sendInterrupt(
+                            requestId: socket.requestId,
+                            playbackPositionMs: nil,
+                            via: socket
+                        )
+                        if report == .undelivered {
+                            interruptionState.releaseUnsentHold(forRequestId: socket.requestId)
+                        }
+                        return report
+                    }
+                } else {
+                    onsetSendTask = Task<CloudRouteClient.AppOperationResultSendReport, Never> {
+                        .undelivered
+                    }
+                    interruptionState.releaseUnsentHold(forRequestId: socket.requestId)
+                }
+            }
+        } else if let buffered = interruptionState.takeBufferedPlayback(ifOwnedBy: owner) {
+            // PATH 2 — the turn settled (`done` with audio still playing) and its playback record
+            // is bound to the owner this sink still plays. Same creation the successor path uses.
+            interruptionState.recordPendingReport(
+                CloudInterruptionState.PendingReport(
+                    requestId: buffered.requestId,
+                    playbackPositionMs: buffered.playbackPositionMs,
+                    conversationId: buffered.conversationId
+                )
+            )
+            FileLog.shared.addMessage(
+                "[VoicePipeline] speech onset over buffered playback of turn \(buffered.requestId) "
+                + "— output stopped at onset, report queued for the next authentication frame"
+            )
+        }
+        // THE STOP ITSELF, on every audible path: the answer goes quiet at onset even when neither
+        // reporting branch applied (no live socket, no buffered record — e.g. audio draining from
+        // a turn whose report machinery has already been consumed). Retirement identity on the
+        // OWNER's token, the same transfer the successor path performs.
+        let retireEpoch = audioPlayer.cancel()
+        if owner.capturedRetireEpoch == nil { owner.capturedRetireEpoch = retireEpoch }
     }
 
     /// THE eager barge-IN STEP. Called by the service at INPUT admission, ahead of its serial
@@ -2740,9 +2838,20 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // it, silently losing the turn.
         guard activeResultSocket?.requestId != utteranceId else { return nil }
         guard let priorRequestId = activeResultSocket?.requestId,
-              (activeResultSocketOwner.map { !$0.isCancelled }) ?? false,
-              interruptionState.claimInterruptEmission(forRequestId: priorRequestId) else {
+              (activeResultSocketOwner.map { !$0.isCancelled }) ?? false else {
             return nil
+        }
+        // An ONSET barge-in may already have claimed the emission for this predecessor (its stop
+        // ran while the user was still speaking, before recognition). The frame exists; what is
+        // missing is THIS utterance's hold and acknowledgement contract, which must still run —
+        // refusing here would submit the interrupting utterance as an ordinary turn while the
+        // server still holds the interrupted one. Same guards as the claim: once the turn is
+        // resolved (terminal or refusal) the whole interruption is over and this is not one.
+        let onsetAlreadyEmitted = interruptionState.interruptAlreadyEmitted(forRequestId: priorRequestId)
+        if !onsetAlreadyEmitted {
+            guard interruptionState.claimInterruptEmission(forRequestId: priorRequestId) else {
+                return nil
+            }
         }
         guard interruptionState.hold(
             request: request,
