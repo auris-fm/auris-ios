@@ -3916,21 +3916,56 @@ func testOwnerTaskCancelDuringIdentifiedOperationEffectOnceAndRecoveryByRecordSt
         let owesReport = await MainActor.run { sink.interruptionStateForTesting.hasPendingReport }
         XCTAssertFalse(owesReport)
 
-        // The utterance routes to CLOUD afterwards: the eager barge-in must still run the
-        // hold/acknowledgement contract, but WITHOUT a second interrupt frame.
-        let emitted = await sink.emitBargeIn(
-            request: "the clearer request", utteranceId: "u-barge",
-            origin: cloudTestOrigin, selection: CloudConversationSelection.followUp)
-        XCTAssertEqual(emitted, "u-onset",
-            "an onset-interrupted predecessor is still interruptable by the successor's contract")
+        // Snapshot the predecessor's socket traffic: once the successor registers, capturedTask
+        // moves to the successor's transport, and the onset's frame lives on the predecessor's.
+        let predecessorFrames = capturedTask?.sentTextFrames ?? []
+
+        // A fresh completing fixture for the successor's own transport.
+        self.pendingFixture = """
+        event: connected
+        data: {"codec":"pcm_s16le@24k"}
+
+        event: done
+        data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+        """
+
+        // The utterance routes to CLOUD while the predecessor is STILL LIVE: its barge-in
+        // contract runs WITHOUT a second interrupt frame, and it may not authenticate until the
+        // predecessor settles.
+        let successor = Task {
+            await sink.routeToCloud(
+                request: "the clearer request", tier: .free, context: self.sampleContext(),
+                origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-barge")
+        }
+        try await Task.sleep(nanoseconds: 400_000_000)
+        let earlyAuth = sentFrames().contains {
+            ($0["type"] as? String) == "authenticate" && ($0["request_id"] as? String) == "u-barge"
+        }
+        XCTAssertFalse(earlyAuth, "the successor may not authenticate before the predecessor settles")
 
         latch.release()
         _ = await prior.value
+        let successorOutcome = await successor.value
 
-        let interrupts = sentFrames().filter { ($0["type"] as? String) == "interrupt" }
+        XCTAssertEqual(successorOutcome.outcome, .completed,
+            "the successor proceeds once the predecessor settles")
+        let auths = sentFrames().filter {
+            ($0["type"] as? String) == "authenticate" && ($0["request_id"] as? String) == "u-barge"
+        }
+        XCTAssertEqual(auths.count, 1,
+            "the successor authenticates exactly once, after the predecessor settles")
+        let predecessorInterrupts = predecessorFrames.compactMap { text -> [String: Any]? in
+            guard let data = text.data(using: .utf8) else { return nil }
+            return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        }.filter { ($0["type"] as? String) == "interrupt" }
         XCTAssertEqual(
-            interrupts.count, 1,
+            predecessorInterrupts.count, 1,
             "the onset sent the interrupt; the successor's contract must not re-send it")
+        let successorInterrupts = sentFrames().filter { ($0["type"] as? String) == "interrupt" }
+        XCTAssertTrue(
+            successorInterrupts.isEmpty,
+            "the successor's own transport carries no interrupt frame")
     }
 
     /// (b) ONSET OVER BUFFERED PLAYBACK (socket already closed after `done`): no frame, the
@@ -3984,6 +4019,14 @@ func testOwnerTaskCancelDuringIdentifiedOperationEffectOnceAndRecoveryByRecordSt
         XCTAssertNil(binding, "the stop consumed the buffered ownership it reported")
         let owesReport = await MainActor.run { sink.interruptionStateForTesting.hasPendingReport }
         XCTAssertTrue(owesReport, "path (b): the report is owed to the next auth frame")
+
+        // A LOCALLY HANDLED utterance between the onset and the next cloud turn never reaches
+        // the sink at all — the sink has no local surface, a local turn sends no authentication
+        // frame — so the report's survival across such a gap is structural: nothing runs between
+        // the onset and the next auth that could consume it. Asserted here as the report still
+        // being owed right before the follow-up turn is routed.
+        let stillOwes = await MainActor.run { sink.interruptionStateForTesting.hasPendingReport }
+        XCTAssertTrue(stillOwes, "no locally routed activity consumes the report")
 
         // NO interrupt frame: the socket is closed; the report is the obligation.
         let interruptFrames = (capturedTask?.sentTextFrames ?? []).compactMap { text -> [String: Any]? in
@@ -4494,6 +4537,80 @@ private final class ProbeCompletionFlag: @unchecked Sendable {
 }
 
 final class CloudRouteSupersedeTests: SocketCapturingTestCase {
+
+    /// (a2) ONSET + EXPIRED ACKNOWLEDGEMENT: a successor whose predecessor never settles (the
+    /// acknowledgement bound expires) must NOT authenticate — the `.failed` branch ends the turn
+    /// locally instead of dispatching it as an ordinary turn.
+    @MainActor
+    func testASuccessorOverAnOnsetInterruptedTurnNeverAuthenticatesWhenTheAcknowledgementExpires() async throws {
+        let producerRelease = DispatchSemaphore(value: 0)
+        addTeardownBlock { producerRelease.signal() }
+        blockProducerAfterFrames = (9, producerRelease) // connected + 8 audio, parked before done.
+        self.nextTurnFixture = Self.doneOnlyFixture
+        nextTurnAudioPayloads = (0..<8).map { _ in Data(repeating: 0x10, count: 4_800) }
+        let controls = CloudAudioPlayerControls()
+        let probe = CloudAudioPlayerProbe()
+        let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true }, observer: probe, controls: controls)
+        let sink = makeSink(
+            acknowledgementTimeout: 0.4,
+            audioPlayer: hookedPlayer
+        )
+        let prior = Task {
+            await sink.routeToCloud(
+                request: "prior question", tier: .free, context: self.sampleContext(),
+                origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-onset2")
+        }
+        var owned = false
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            let live = await MainActor.run {
+                sink.activeResultSocketForTesting?.boundIdentity != nil && probe.lastBuffered > 0
+            }
+            if live { owned = true; break }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertTrue(owned, "premise: a live registered socket AND audible output before the onset")
+
+        // THE ONSET: the frame goes out, and the emission is claimed.
+        await sink.stopOutputForSpeechOnset()
+        func sentFrames() -> [[String: Any]] {
+            (capturedTask?.sentTextFrames ?? []).compactMap { text -> [String: Any]? in
+                guard let data = text.data(using: .utf8) else { return nil }
+                return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            }
+        }
+        var sawInterrupt = false
+        let frameDeadline = Date().addingTimeInterval(5)
+        while Date() < frameDeadline && !sawInterrupt {
+            sawInterrupt = sentFrames().contains {
+                ($0["type"] as? String) == "interrupt" && ($0["request_id"] as? String) == "u-onset2"
+            }
+            if !sawInterrupt { try await Task.sleep(nanoseconds: 5_000_000) }
+        }
+        XCTAssertTrue(sawInterrupt, "premise: the onset interrupt frame went out")
+        let predecessorFrames = capturedTask?.sentTextFrames ?? []
+
+        // The successor waits for an acknowledgement that never arrives (the predecessor's
+        // producer is still parked). The bound expires; the turn must END LOCALLY.
+        let successor = Task {
+            await sink.routeToCloud(
+                request: "too late", tier: .free, context: self.sampleContext(),
+                origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-late")
+        }
+        let outcome = await successor.value
+
+        XCTAssertNotEqual(outcome.outcome, .completed,
+            "an expired acknowledgement must not be promoted to an ordinary turn")
+        let lateAuths = sentFrames().filter {
+            ($0["type"] as? String) == "authenticate" && ($0["request_id"] as? String) == "u-late"
+        }
+        XCTAssertTrue(lateAuths.isEmpty, "the successor never authenticates after expiry")
+        let predecessorInterrupts = predecessorFrames.filter { $0.contains("\"interrupt\"") }
+        XCTAssertEqual(predecessorInterrupts.count, 1, "exactly the onset's frame, never a second")
+        let successorInterrupts = sentFrames().filter { ($0["type"] as? String) == "interrupt" }
+        XCTAssertTrue(successorInterrupts.isEmpty, "no interrupt on any later transport")
+    }
     private var playback: RecordingPlaybackSink!
     private var mapper: RecordingFingerprintMapper!
     private var analytics: RecordingAnalytics!

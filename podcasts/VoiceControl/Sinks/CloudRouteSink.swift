@@ -327,6 +327,9 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// onset send and `emitBargeIn`'s decision; the state's own resolution clears the underlying
     /// emission claim, after which this must not re-authorize anything.
     @MainActor private var onsetInterruptedRequestId: String?
+    /// The onset's in-flight interrupt send, kept so a successor arriving while the send is still
+    /// pending can await its ACTUAL report instead of assuming `.submitted`.
+    @MainActor private var onsetSendTask: Task<CloudRouteClient.AppOperationResultSendReport, Never>?
 
     /// How long a successor waits for the interrupted turn's terminal before giving up on the
     /// acknowledgement: long enough for a normal settle, short enough that a dead turn cannot wedge
@@ -1269,7 +1272,14 @@ final class CloudRouteSink: VoiceCloudRouteSink,
            let priorRequestId = activeResultSocket?.requestId,
            let priorOwner = activeResultSocketOwner,
            !priorOwner.isCancelled,
-           interruptionState.claimInterruptEmission(forRequestId: priorRequestId) {
+           // An ONSET barge-in already claimed this predecessor's emission (the claim slot is
+           // taken, so this turn's own claim attempt would fail). The contract obligations are
+           // NOT discharged: this turn must still run the hold/acknowledgement flow below —
+           // skipping it dispatched the utterance as an ordinary turn over a turn the server
+           // still holds. `interruptPriorTurn` detects the onset marker and awaits the real
+           // send report instead of re-sending the frame.
+           onsetInterruptedRequestId == priorRequestId
+               || interruptionState.claimInterruptEmission(forRequestId: priorRequestId) {
             interruptedRequestIdForThisTurn = priorRequestId
             // CAPTURE BEFORE THE SEND, not after it. The send is async, so a terminal that lands
             // while it is in flight ends the predecessor's route and clears the sink's active
@@ -2687,7 +2697,12 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // reading the claim here would skip every ordinary interrupt's send.
         if onsetInterruptedRequestId == priorRequestId {
             onsetInterruptedRequestId = nil
-            return .interruptSent(.submitted)
+            // AWAIT the onset's send: while it is still pending the successor must not assume
+            // submission. An undelivered onset send is handled exactly like an undelivered send
+            // below — the frame never reached the server, so nothing stays claimed as sent.
+            let report = await onsetSendTask?.value ?? .undelivered
+            onsetSendTask = nil
+            return .interruptSent(report)
         }
         // AWAITED, because delivery IS the interruption: a fire-and-forget send could be scheduled
         // after this turn retires the registration, which is how an interrupt becomes a silent
@@ -2707,8 +2722,8 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     }
 
     /// THE BARGE-IN AT ONSET. Called by the service when the segmenter reports genuine speech
-    /// onset (post-echo-filter) — before recognition, before routing (spec ruling #core thread
-    /// a787ed4a, `cloud-assistant.md` → Interruption: "genuine user speech interrupts output".
+    /// onset (post-echo-filter) — before recognition, before routing (the contract's rule:
+    /// "genuine user speech interrupts output", `cloud-assistant.md` → Interruption).
     /// The stop does not depend on how the utterance will be handled: the user talks, the answer
     /// goes quiet NOW, and the reporting obligation is met for the playing turn:
     ///
@@ -2734,7 +2749,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             if interruptionState.claimInterruptEmission(forRequestId: socket.requestId) {
                 onsetInterruptedRequestId = socket.requestId
                 if let client = resultSendClient {
-                    Task { @MainActor in
+                    onsetSendTask = Task { @MainActor in
                         let report = await client.sendInterrupt(
                             requestId: socket.requestId,
                             playbackPositionMs: nil,
@@ -2743,8 +2758,12 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                         if report == .undelivered {
                             interruptionState.releaseUnsentHold(forRequestId: socket.requestId)
                         }
+                        return report
                     }
                 } else {
+                    onsetSendTask = Task<CloudRouteClient.AppOperationResultSendReport, Never> {
+                        .undelivered
+                    }
                     interruptionState.releaseUnsentHold(forRequestId: socket.requestId)
                 }
             }

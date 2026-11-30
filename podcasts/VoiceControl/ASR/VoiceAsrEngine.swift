@@ -527,6 +527,10 @@ class VoiceAsrEngine {
             // state the speech actually began under. Wake-word mode without grace requires the wake
             // word; anything else (grace window active, continuous mode) does not.
             guard let self else { return }
+            // THE BARGE-IN SIGNAL FIRST: an onset the collector never sees (nil collector) is
+            // still genuine speech over a playing answer, so delivery cannot sit behind the
+            // collector's early return.
+            onGenuineSpeechOnsetBox.call()
             // NO-COLLECTOR observability: every capture call site is
             // `contributionCollector?.…`, so a nil reference skips collection with NO log line —
             // indistinguishable from a detector that never ran. The reference is a plain optional
@@ -540,10 +544,6 @@ class VoiceAsrEngine {
             }
             let wakeRequired = listeningMode == .wakeWord && !gracePeriodSignal.isActive
             collector.speechStarted(confirmationFrameSamples: count, wakeRequired: wakeRequired)
-            // The barge-in signal, regardless of collector state above: an onset the collector
-            // missed (no collector) is still genuine speech over a playing answer. The consumer
-            // decides; this side only delivers.
-            onGenuineSpeechOnsetBox.call()
         }
         segmenter.onSpeechAccumulated = { [weak self] samples, total in
             self?.contributionCollector?.appendSamples(samples, reportedTotal: total)
