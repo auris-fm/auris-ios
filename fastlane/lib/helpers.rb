@@ -30,8 +30,7 @@ APP_STORE_METADATA_LIMITS = {
 # credentials from the local file the beta command's preflight shape-checks.
 # Running it there only fails, so the auris lanes skip it.
 def skip_secret_decryption?
-  lane_name = ENV.fetch('FASTLANE_LANE_NAME', '')
-  lane_name.start_with?('auris_') || ENV.fetch('AURIS_SKIP_CONFIGURE_APPLY', '') == '1'
+  ENV.fetch('FASTLANE_LANE_NAME', '').start_with?('auris_')
 end
 
 # Use this to ensure all env vars a lane requires are set.

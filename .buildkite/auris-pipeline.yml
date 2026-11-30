@@ -41,27 +41,30 @@ steps:
       - "artifacts/*.log"
       - "artifacts/*.xcresult.zip"
 
-  # Beta rollout: on a green run on main, archive the app and upload it to
-  # TestFlight internal testers. The upload runs only on main, only after
-  # a passed test step (allow_dependency_failure keeps a red or skipped
-  # test step from running it), and never on PR branches. The command's
-  # preflight runs before any heavy work and fails fast when the App Store
-  # Connect key env vars or the device llama build are missing.
+  # Beta rollout: on every green run on main, archive the app and upload
+  # it to TestFlight internal testers — no flag, per Merlin's ruling that
+  # every green main build publishes. The step runs only on main, only
+  # after a passed test step (allow_dependency_failure keeps a red or
+  # skipped test step from running it), and never on PR branches. The
+  # command's preflight runs before any heavy work and fails fast when
+  # the App Store Connect key env vars or the device llama build are
+  # missing. Successive uploads cannot collide: the build number is the
+  # TestFlight version, and Buildkite numbers are unique.
   - label: ":rocket: TestFlight beta upload"
     key: beta-upload
     if: build.branch == "main"
     depends_on: build-and-test
     allow_dependency_failure: false
-    # Measured llama device-build cost on the iOS agent: ~1 min with the source
-    # cache warm, ~4 min with it cold (clone included). The rest of the budget
-    # is the clean device archive plus gem install, whose only data point (the
-    # step that died at this 60-minute ceiling) never reached its own verdict,
-    # so the ceiling is doubled rather than tuned to a guess.
-    timeout_in_minutes: 120
+    # Measured costs on the iOS agent: llama device build ~1 min warm /
+    # ~4 min cold, and the hour-long stall in the step that hit this ceiling
+    # was `bundle install` re-fetching every gem into a wiped vendor/bundle,
+    # now fixed by the persistent AURIS_BUNDLE_PATH. Nothing measured needs
+    # more than an hour for the archive itself.
+    timeout_in_minutes: 60
     command: .buildkite/commands/auris-beta-upload.sh
-    # A run without BETA_UPLOAD=1 leaves a signed archive and nothing else.
-    # Keep it: it is the artifact a person installs to check a build, and the
-    # only evidence of what was signed when the upload is deliberately off.
+    # The archive, its dSYM and the step log are kept on every run: they are
+    # the evidence of what was signed and uploaded, and the artifact a person
+    # installs to check a build when TestFlight is not enough.
     artifact_paths:
       - "artifacts/*.ipa"
       - "artifacts/*.xcarchive.zip"
