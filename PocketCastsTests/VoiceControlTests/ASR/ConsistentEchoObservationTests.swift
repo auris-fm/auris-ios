@@ -134,7 +134,10 @@ final class ConsistentEchoObservationTests: XCTestCase {
 
     /// Builds the engine with a REAL reference carrying the given PCM and a REAL segmenter, so
     /// the controls run the production subtraction path end to end.
-    private func gateEngine(referenceSamples: [Float]?) -> (NativeVadSegmenter, VoiceAsrEngine) {
+    private func gateEngine(
+        referenceSamples: [Float]?,
+        route: VoiceAsrEngine.EchoFilterRoute = .builtInSpeaker,
+        routeDelay: TimeInterval? = nil) -> (NativeVadSegmenter, VoiceAsrEngine) {
         let segmenter = NativeVadSegmenter(threshold: 0.020, silenceTimeoutMs: -1, minSpeechFrames: 2)
         let engine = VoiceAsrEngine(
             capture: ParkedCapture(),
@@ -143,7 +146,8 @@ final class ConsistentEchoObservationTests: XCTestCase {
             signalFilter: SignalFilter(),
             wakeWordDetector: QuietWake(),
             gracePeriodSignal: GracePeriodSignal())
-        engine.setEchoFilterRoute(.builtInSpeaker)
+        engine.setEchoFilterRoute(route)
+        if let routeDelay { engine.setRouteDelayForTesting(routeDelay) }
         if let referenceSamples {
             let reference = PlaybackEchoReference(sampleRate: 16_000, retainedSeconds: 10.0)
             reference.append(referenceSamples)
@@ -227,13 +231,35 @@ final class ConsistentEchoObservationTests: XCTestCase {
     /// permission to drop the user's utterance. After the echo is subtracted, the speech is
     /// still there — the answer must stop.
     func testSpeechMixedWithTheEchoFromTheStartStillFiresTheHook() {
-        let (segmenter, engine) = gateEngine(referenceSamples: [Float](repeating: 0.1, count: 16_000 / 2))
+        // TIME-VARYING answer, so the mixture genuinely correlates with its playback window.
+        let referenceSamples = (0..<16_000 / 2).map { i -> Float in
+            0.1 * sin(Float(i) * 0.3)
+        }
+        let (segmenter, engine) = gateEngine(referenceSamples: referenceSamples)
         var onsets = 0
         engine.onGenuineSpeechOnset = { onsets += 1 }
 
-        let voice = (0..<320).map { Float($0 % 2 == 0 ? 0.5 : -0.5) }
-        let echo = [Float](repeating: 0.1, count: 320)
+        // Near-end speech at HALF the echo's RMS, uncorrelated with it. The reviewer's red
+        // condition: the OLD normalized-correlation verdict would have accepted this frame as
+        // playback bleed (the mixture's correlation with the aligned window is well above the
+        // old 0.7 cutoff — asserted below), so the user's speech would have been swallowed.
+        // The residual gate must still see the speech after subtraction and fire.
+        let echo = Array(referenceSamples.suffix(320))
+        let voice = (0..<320).map { Float($0 % 2 == 0 ? 0.05 : -0.05) }
         let mixed = zip(voice, echo).map { $0 + $1 }
+
+        // SUBSTANTIATING THE RED CLAIM in-suite: the same least-squares fit the gate uses,
+        // normalized the way the old correlation verdict normalized it, must sit above 0.7.
+        var echoEnergy: Float = 0, dot: Float = 0, micEnergy: Float = 0
+        for i in 0..<320 {
+            echoEnergy += echo[i] * echo[i]
+            dot += mixed[i] * echo[i]
+            micEnergy += mixed[i] * mixed[i]
+        }
+        let oldNormalized = dot / sqrt(micEnergy * echoEnergy)
+        XCTAssertGreaterThan(oldNormalized, 0.7,
+            "fixture must remain a mixture the OLD correlation gate would reject as bleed")
+
         feed(segmenter, (0..<6).map { _ in mixed })
 
         XCTAssertEqual(onsets, 1,
@@ -255,22 +281,71 @@ final class ConsistentEchoObservationTests: XCTestCase {
         var onsets = 0
         engine.onGenuineSpeechOnset = { onsets += 1 }
 
-        // The echo the mic hears is the answer's own audible tail, sampled by the real path.
-        let echo = Array(referenceSamples.suffix(320))
         // Near-end speech, uncorrelated with the answer and of different shape than the echo.
         let voice = (0..<320).map { i -> Float in
             0.45 * sin(Float(i) * 0.21) + Float(i % 2 == 0 ? 0.15 : -0.15)
         }
 
-        var echoOnly = (0..<3).map { _ in echo }
-        feed(segmenter, echoOnly)
-        XCTAssertEqual(onsets, 0, "the echo must not have fired the hook before the join")
+        // EACH frame gets its OWN aligned, varying echo window: frame i hears reference
+        // samples [320i, 320i+320), with the render anchor advanced to match, and timestamps
+        // stay monotonic (20 ms per frame). A gate that pinned every frame to one static
+        // window, or restarted timestamps, cannot pass this by accident.
+        func feedFrame(_ index: Int, _ frame: [Float]) -> Void {
+            let reference = engine.echoReferenceForTesting!
+            reference.recordRenderPosition(PlaybackRenderAnchor(
+                renderedFrames: Double(320 * (index + 1)),
+                sourceSampleRate: 16_000,
+                hostTime: 0.02 * Double(index + 1)))
+            segmenter.process(frame, capturedAt: MonotonicTime(0.02 * Double(index)))
+        }
 
-        echoOnly.append(contentsOf: (0..<3).map { _ in voice })
-        feed(segmenter, (0..<3).map { _ in voice })
-        _ = echoOnly
+        // Three echo frames: assert zero after EACH, before any voice exists.
+        for i in 0..<3 {
+            feedFrame(i, Array(referenceSamples[(320 * i)..<(320 * i + 320)]))
+            XCTAssertEqual(onsets, 0, "echo frame \(i) alone must not fire the hook")
+        }
+        // Three mixed frames: the residual run builds. Zero after the first two, then one.
+        for i in 3..<5 {
+            let echo = Array(referenceSamples[(320 * i)..<(320 * i + 320)])
+            feedFrame(i, zip(echo, voice).map { $0 + $1 })
+            XCTAssertEqual(onsets, 0, "mixed frame \(i) must not fire before the run completes")
+        }
+        let echo = Array(referenceSamples[(320 * 5)..<(320 * 5 + 320)])
+        feedFrame(5, zip(echo, voice).map { $0 + $1 })
         XCTAssertEqual(onsets, 1,
             "speech joining an echo-opened segment must stop the answer before the endpoint")
+    }
+
+    /// EXTERNAL ROUTE WITH AN ACTIVE REFERENCE (spec, round 6): Bluetooth/AirPlay delay is the
+    /// route's REPORTED latency, not the built-in speaker's acoustic window. With the route
+    /// delay set to 150 ms and the reference live, echo arriving at that lag must NOT stop the
+    /// answer — the lag search finds and subtracts it — while near-end speech joining the
+    /// echo-opened segment still does.
+    func testExternalRouteEchoAtReportedDelayDoesNotFireUntilSpeechJoins() {
+        let referenceSamples = (0..<16_000).map { i -> Float in
+            0.1 * sin(Float(i) * 0.3)
+        }
+        let (segmenter, engine) = gateEngine(
+            referenceSamples: referenceSamples, route: .external, routeDelay: 0.15)
+        var onsets = 0
+        engine.onGenuineSpeechOnset = { onsets += 1 }
+
+        // The anchor is at the full buffer with hostTime 0, so the built-in placement puts the
+        // audible end at the buffer end; the route's 150 ms reported delay shifts the true
+        // echo window 2400 samples EARLIER. Echo arrives exactly there — off the built-in
+        // window, inside the external lag search.
+        let endOffset = referenceSamples.count - Int(0.15 * 16_000)
+        let echo = Array(referenceSamples[(endOffset - 320)..<endOffset])
+        let voice = (0..<320).map { Float($0 % 2 == 0 ? 0.05 : -0.05) }
+
+        feed(segmenter, (0..<3).map { _ in echo })
+        XCTAssertEqual(onsets, 0, "echo at the route's reported delay must not stop the answer")
+
+        feed(segmenter, (0..<2).map { _ in zip(echo, voice).map { $0 + $1 } })
+        XCTAssertEqual(onsets, 0, "the residual run is not complete yet")
+        feed(segmenter, [zip(echo, voice).map { $0 + $1 }])
+        XCTAssertEqual(onsets, 1,
+            "near-end speech joining on an external route must still stop the answer")
     }
 
     /// NOTHING PLAYING: no reference to subtract, so the onset fires immediately — the
