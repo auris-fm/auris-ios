@@ -689,7 +689,7 @@ for key in beta-reports-active com.apple.developer.carplay-audio com.apple.devel
   [[ "$lane_body" == *"$key"* ]] || fail "auris_beta_build no longer strips $key"
 done
 [[ "$lane_body" == *"strip_entitlement_keys!"* ]] || fail "auris_beta_build no longer calls the strip"
-[[ "$lane_body" == *"original_entitlements"* ]] || fail "auris_beta_build no longer restores the entitlements"
+[[ "$lane_body" == *"File.write(entitlements_path, original_entitlements)"* ]] || fail "auris_beta_build no longer restores the entitlements"
 report "auris_beta_build strips the three keys and restores the file"
 
 echo "$cases/$cases upload-gate and environment cases passed"
