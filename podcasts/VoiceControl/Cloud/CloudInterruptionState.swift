@@ -133,6 +133,17 @@ final class CloudInterruptionState: @unchecked Sendable {
         return true
     }
 
+    /// Whether the interrupt frame for `requestId` was ALREADY emitted (an onset barge-in claimed
+    /// it before recognition). The caller must skip the send but may still run the
+    /// hold/acknowledgement contract — a hold taken AFTER this check does not make the frame
+    /// un-emitted, so `held` is deliberately not consulted here. A resolved turn no longer counts:
+    /// its interruption is over and a later "already emitted" must not authorize anything.
+    func interruptAlreadyEmitted(forRequestId requestId: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return interruptSentForRequestId == requestId
+            && !resolved.contains(requestId)
+    }
+
     // MARK: - Holding the follow-up
 
     /// Hold `request` as the follow-up for the interrupted turn `interruptedRequestId`.

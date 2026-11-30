@@ -3825,6 +3825,194 @@ func testOwnerTaskCancelDuringIdentifiedOperationEffectOnceAndRecoveryByRecordSt
         }
     }
 
+    // MARK: - Barge-in at onset (#core:a787ed4a)
+    //
+    // Genuine speech onset while a cloud answer is audible stops the output IMMEDIATELY —
+    // before recognition, before routing, whatever the utterance routes to — and meets the
+    // interruption contract's reporting obligation for the playing turn:
+    //   (a) socket open  -> `interrupt` frame on that socket, exactly once even when the
+    //       utterance later routes to cloud (its hold/ack contract runs WITHOUT a second frame);
+    //   (b) socket closed after `done` with buffered audio -> no frame; the pending report rides
+    //       the next cloud turn's authentication frame.
+
+    /// (a) ONSET OVER A LIVE TURN: output stops, the interrupt goes out, and a cloud-routed
+    /// successor holds and acknowledges WITHOUT re-sending the frame.
+    @MainActor
+    func testSpeechOnsetOverALiveTurnStopsOutputSendsOneInterruptAndLetsTheSuccessorHoldWithoutResending() async throws {
+        let controls = CloudAudioPlayerControls()
+        let probe = CloudAudioPlayerProbe()
+        let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true }, observer: probe, controls: controls)
+        self.pendingFixture = """
+        event: connected
+        data: {"codec":"pcm_s16le@24k"}
+
+        event: done
+        data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+        """
+        // The transport parks AFTER the audio frames are served but BEFORE `done`, so the
+        // turn's socket stays OPEN with audible output when the onset lands — the premise
+        // path (a) needs. (connected = 1 text frame, then the 8 audio payloads.)
+        let latch = HoldLatch()
+        pendingDeclaredPark = latch
+        pendingDeclaredParkAfterFrames = 9
+        let sink = makeSinkWithConsumer(
+            RecordingResultConsumer(),
+            audioPayloads: (0..<8).map { _ in Data(repeating: 0x10, count: 4_800) },
+            audioPlayer: hookedPlayer
+        )
+        let prior = Task {
+            await sink.routeToCloud(
+                request: "prior question", tier: .free, context: self.sampleContext(),
+                origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-onset")
+        }
+        var owned = false
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            let live = await MainActor.run {
+                sink.activeResultSocketForTesting?.boundIdentity != nil
+                    && probe.lastBuffered > 0
+            }
+            if live { owned = true; break }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertTrue(owned, "premise: a live registered socket AND audible output before the onset")
+
+        // THE ONSET.
+        await sink.stopOutputForSpeechOnset()
+
+        // Output stopped AT ONSET.
+        let cancelCount = await MainActor.run { probe.cancelCount }
+        XCTAssertGreaterThanOrEqual(
+            cancelCount, 1, "the onset stop must reach the player")
+        // The stop is a cancel REQUEST; the physical stop confirms on the player's runner.
+        var quiet = false
+        let quietDeadline = Date().addingTimeInterval(5)
+        while Date() < quietDeadline {
+            quiet = await MainActor.run { !hookedPlayer.hasOutstandingOutput }
+            if quiet { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(quiet, "nothing may stay audible after the onset stop")
+
+        // The interrupt frame went out on the OPEN socket.
+        func sentFrames() -> [[String: Any]] {
+            (capturedTask?.sentTextFrames ?? []).compactMap { text -> [String: Any]? in
+                guard let data = text.data(using: .utf8) else { return nil }
+                return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            }
+        }
+        var interruptFrame: [String: Any]?
+        let frameDeadline = Date().addingTimeInterval(5)
+        while Date() < frameDeadline && interruptFrame == nil {
+            interruptFrame = sentFrames().first { ($0["type"] as? String) == "interrupt" }
+            if interruptFrame == nil { try await Task.sleep(nanoseconds: 5_000_000) }
+        }
+        let frame = try XCTUnwrap(interruptFrame, "path (a): the interrupt frame must be sent")
+        XCTAssertEqual(frame["request_id"] as? String, "u-onset")
+
+        // NO pending report on the open-socket path: the frame is the whole obligation.
+        let owesReport = await MainActor.run { sink.interruptionStateForTesting.hasPendingReport }
+        XCTAssertFalse(owesReport)
+
+        // The utterance routes to CLOUD afterwards: the eager barge-in must still run the
+        // hold/acknowledgement contract, but WITHOUT a second interrupt frame.
+        let emitted = await sink.emitBargeIn(
+            request: "the clearer request", utteranceId: "u-barge",
+            origin: cloudTestOrigin, selection: CloudConversationSelection.followUp)
+        XCTAssertEqual(emitted, "u-onset",
+            "an onset-interrupted predecessor is still interruptable by the successor's contract")
+
+        latch.release()
+        _ = await prior.value
+
+        let interrupts = sentFrames().filter { ($0["type"] as? String) == "interrupt" }
+        XCTAssertEqual(
+            interrupts.count, 1,
+            "the onset sent the interrupt; the successor's contract must not re-send it")
+    }
+
+    /// (b) ONSET OVER BUFFERED PLAYBACK (socket already closed after `done`): no frame, the
+    /// pending report is created at the onset, and the NEXT cloud turn's auth frame carries it.
+    @MainActor
+    func testSpeechOnsetOverBufferedPlaybackRecordsTheReportForTheNextAuthWithoutAnyInterruptFrame() async throws {
+        let controls = CloudAudioPlayerControls()
+        let probe = CloudAudioPlayerProbe()
+        let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true }, observer: probe, controls: controls)
+        self.pendingFixture = """
+        event: connected
+        data: {"codec":"pcm_s16le@24k"}
+
+        event: done
+        data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+        """
+        let sink = makeSinkWithConsumer(
+            RecordingResultConsumer(),
+            audioPayloads: (0..<40).map { Data([UInt8($0)]) },
+            audioPlayer: hookedPlayer
+        )
+        let turn = Task {
+            await sink.routeToCloud(
+                request: "x", tier: .free, context: self.sampleContext(),
+                origin: cloudTestOrigin, selection: .wakeWord, utteranceId: "u-settled")
+        }
+        _ = await turn.value
+        let bound = await MainActor.run {
+            sink.interruptionStateForTesting.bufferedPlaybackOwnerRequestIdForTesting
+        }
+        XCTAssertEqual(bound, "u-settled", "premise: done with buffered audio binds ownership")
+
+        // THE ONSET, after the socket closed.
+        await sink.stopOutputForSpeechOnset()
+
+        let cancelCount = await MainActor.run { probe.cancelCount }
+        XCTAssertGreaterThanOrEqual(cancelCount, 1, "the onset stop must reach the player")
+        var quiet = false
+        let quietDeadline = Date().addingTimeInterval(5)
+        while Date() < quietDeadline {
+            quiet = await MainActor.run { !hookedPlayer.hasOutstandingOutput }
+            if quiet { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(quiet, "output stops at the onset")
+        let binding = await MainActor.run {
+            sink.interruptionStateForTesting.bufferedPlaybackOwnerRequestIdForTesting
+        }
+        XCTAssertNil(binding, "the stop consumed the buffered ownership it reported")
+        let owesReport = await MainActor.run { sink.interruptionStateForTesting.hasPendingReport }
+        XCTAssertTrue(owesReport, "path (b): the report is owed to the next auth frame")
+
+        // NO interrupt frame: the socket is closed; the report is the obligation.
+        let interruptFrames = (capturedTask?.sentTextFrames ?? []).compactMap { text -> [String: Any]? in
+            guard let data = text.data(using: .utf8) else { return nil }
+            return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        }.filter { ($0["type"] as? String) == "interrupt" }
+        XCTAssertTrue(interruptFrames.isEmpty, "a closed socket must not be sent an interrupt")
+
+        // The next cloud turn carries the report on its authentication frame.
+        pendingFixture = """
+        event: done
+        data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+        """
+        _ = await sink.routeToCloud(
+            request: "follow up", tier: .free, context: sampleContext(),
+            origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-next")
+        let frames = (capturedTask?.sentTextFrames ?? []).compactMap { text -> [String: Any]? in
+            guard let data = text.data(using: .utf8) else { return nil }
+            return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        }
+        let auth = try XCTUnwrap(frames.last { ($0["type"] as? String) == "authenticate" })
+        XCTAssertEqual(auth["request_id"] as? String, "u-next")
+        let report = try XCTUnwrap(auth["interrupts"] as? [String: Any])
+        XCTAssertEqual(report["request_id"] as? String, "u-settled")
+        let stillPending = await MainActor.run { sink.interruptionStateForTesting.hasPendingReport }
+        XCTAssertFalse(stillPending)
+    }
+
     /// AN ORDINARY TURN THAT SETTLES WITH BUFFERED AUDIO BINDS OWNERSHIP, AND A SUCCESSOR'S STOP
     /// CREATES ITS REPORT — executed through the real turn lifecycle, not by poking state.
     ///

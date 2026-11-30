@@ -200,6 +200,21 @@ class VoiceAsrEngine {
     /// This is deliberately the same single operation that enqueues. A separate "can you accept?"
     /// precheck would be a DIFFERENT operation from the one that takes ownership, so a stop landing
     /// between them could reject the enqueue with no owner left to release.
+    /// GENUINE SPEECH ONSET (post-echo-filter), delivered at the segmenter's start signal — the
+    /// moment the spec's barge-in rule keys on ("genuine user speech interrupts output",
+    /// cloud-assistant.md → Interruption). The engine does not decide anything with it: it fires
+    /// the hook on every onset and the CONSUMER (the service, which owns the sinks) decides
+    /// whether cloud output is audible and must stop.
+    /// Lock-guarded rather than a bare var: the writer runs on main during service wiring while
+    /// the reader runs on the segmenter's thread — an unsynchronized cross-thread stored property
+    /// is both a data race and an exclusivity conflict (measured: "Simultaneous accesses" fatal
+    /// during a full-plan run).
+    private let onGenuineSpeechOnsetBox = CallbackBox()
+    var onGenuineSpeechOnset: (() -> Void)? {
+        get { onGenuineSpeechOnsetBox.get() }
+        set { onGenuineSpeechOnsetBox.set(newValue) }
+    }
+
     var onRoutingInputWithContext: ((IntentRoutingInput, VoiceSharingCollector.CaptureContext?) -> Bool)?
     var onRoutingInput: ((IntentRoutingInput) -> Bool)? {
         get { onRoutingInputWithContext.map { consumer in { consumer($0, nil) } } }
@@ -525,6 +540,10 @@ class VoiceAsrEngine {
             }
             let wakeRequired = listeningMode == .wakeWord && !gracePeriodSignal.isActive
             collector.speechStarted(confirmationFrameSamples: count, wakeRequired: wakeRequired)
+            // The barge-in signal, regardless of collector state above: an onset the collector
+            // missed (no collector) is still genuine speech over a playing answer. The consumer
+            // decides; this side only delivers.
+            onGenuineSpeechOnsetBox.call()
         }
         segmenter.onSpeechAccumulated = { [weak self] samples, total in
             self?.contributionCollector?.appendSamples(samples, reportedTotal: total)
@@ -1335,4 +1354,17 @@ class VoiceAsrEngine {
         // leave exactly that echo unfiltered during the handover.
         echoReference?.retire(retainingAcousticTail: Self.acousticTailSeconds)
     }
+}
+
+
+/// A lock-guarded one-argument-less callback slot. The engine's audio-side signals are written
+/// from main during wiring and read from segmenter threads for the lifetime of the engine; a
+/// bare stored property is a cross-thread race. (Class, not a computed pair on a var: the var
+/// form is what raced.)
+final class CallbackBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var callback: (() -> Void)?
+    func set(_ c: (() -> Void)?) { lock.lock(); callback = c; lock.unlock() }
+    func get() -> (() -> Void)? { lock.lock(); defer { lock.unlock() }; return callback }
+    func call() { lock.lock(); let c = callback; lock.unlock(); c?() }
 }
