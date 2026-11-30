@@ -17,7 +17,7 @@ final class DownloadManagerRetryTests: DBTestCase {
         mockEpisode.uuid = UUID().uuidString
         mockEpisode.podcastUuid = podcast.uuid
         mockEpisode.podcast_id = podcast.id
-        mockEpisode.downloadUrl = "https://example.com/episode.mp3"
+        mockEpisode.downloadUrl = LoopbackDownloadServer.shared.url(path: "episode.mp3").absoluteString
         mockEpisode.autoDownloadStatus = AutoDownloadStatus.autoDownloaded.rawValue
         mockEpisode.addedDate = Date()
         dataManager.save(episode: mockEpisode)
