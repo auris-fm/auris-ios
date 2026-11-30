@@ -134,10 +134,21 @@ final class ConsistentEchoObservationTests: XCTestCase {
 
     /// Builds the engine with a REAL reference carrying the given PCM and a REAL segmenter, so
     /// the controls run the production subtraction path end to end.
+    private func makeReference(_ samples: [Float]?) -> PlaybackEchoReference? {
+        guard let samples else { return nil }
+        let reference = PlaybackEchoReference(sampleRate: 16_000, retainedSeconds: 10.0)
+        reference.append(samples)
+        reference.recordRenderPosition(PlaybackRenderAnchor(
+            renderedFrames: Double(samples.count), sourceSampleRate: 16_000, hostTime: 0))
+        return reference
+    }
+
+    /// Returns the reference too: fixtures that drive per-frame anchors retain and advance
+    /// it themselves — the engine exposes no getter.
     private func gateEngine(
         referenceSamples: [Float]?,
         route: VoiceAsrEngine.EchoFilterRoute = .builtInSpeaker,
-        routeDelay: TimeInterval? = nil) -> (NativeVadSegmenter, VoiceAsrEngine) {
+        routeDelay: TimeInterval? = nil) -> (NativeVadSegmenter, VoiceAsrEngine, PlaybackEchoReference?) {
         let segmenter = NativeVadSegmenter(threshold: 0.020, silenceTimeoutMs: -1, minSpeechFrames: 2)
         let engine = VoiceAsrEngine(
             capture: ParkedCapture(),
@@ -147,16 +158,14 @@ final class ConsistentEchoObservationTests: XCTestCase {
             wakeWordDetector: QuietWake(),
             gracePeriodSignal: GracePeriodSignal())
         engine.setEchoFilterRoute(route)
-        if let routeDelay { engine.setRouteDelayForTesting(routeDelay) }
-        if let referenceSamples {
-            let reference = PlaybackEchoReference(sampleRate: 16_000, retainedSeconds: 10.0)
-            reference.append(referenceSamples)
-            reference.recordRenderPosition(PlaybackRenderAnchor(
-                renderedFrames: Double(referenceSamples.count), sourceSampleRate: 16_000, hostTime: 0))
-            engine.setEchoReference(reference)
-        }
+        // Always inject a DETERMINISTIC provider: the engine's default reads the live
+        // AVAudioSession, and a simulator reports a real nonzero latency that would shift
+        // every search center by an environment-dependent amount.
+        engine.setRouteDelayProvider { routeDelay ?? 0.0 }
+        let reference = makeReference(referenceSamples)
+        if let reference { engine.setEchoReference(reference) }
         engine.installCaptureCallbacksForTesting()
-        return (segmenter, engine)
+        return (segmenter, engine, reference)
     }
 
     /// Feeds one 320-sample frame every 20 ms.
@@ -235,7 +244,7 @@ final class ConsistentEchoObservationTests: XCTestCase {
         let referenceSamples = (0..<16_000 / 2).map { i -> Float in
             0.1 * sin(Float(i) * 0.3)
         }
-        let (segmenter, engine) = gateEngine(referenceSamples: referenceSamples)
+        let (segmenter, engine, _) = gateEngine(referenceSamples: referenceSamples)
         var onsets = 0
         engine.onGenuineSpeechOnset = { onsets += 1 }
 
@@ -277,7 +286,7 @@ final class ConsistentEchoObservationTests: XCTestCase {
         let referenceSamples = (0..<16_000 / 2).map { i -> Float in
             0.05 * (1 + sin(Float(i) * 0.01))
         }
-        let (segmenter, engine) = gateEngine(referenceSamples: referenceSamples)
+        let (segmenter, engine, reference) = gateEngine(referenceSamples: referenceSamples)
         var onsets = 0
         engine.onGenuineSpeechOnset = { onsets += 1 }
 
@@ -291,8 +300,7 @@ final class ConsistentEchoObservationTests: XCTestCase {
         // stay monotonic (20 ms per frame). A gate that pinned every frame to one static
         // window, or restarted timestamps, cannot pass this by accident.
         func feedFrame(_ index: Int, _ frame: [Float]) -> Void {
-            let reference = engine.echoReferenceForTesting!
-            reference.recordRenderPosition(PlaybackRenderAnchor(
+            reference!.recordRenderPosition(PlaybackRenderAnchor(
                 renderedFrames: Double(320 * (index + 1)),
                 sourceSampleRate: 16_000,
                 hostTime: 0.02 * Double(index + 1)))
@@ -316,43 +324,96 @@ final class ConsistentEchoObservationTests: XCTestCase {
             "speech joining an echo-opened segment must stop the answer before the endpoint")
     }
 
-    /// EXTERNAL ROUTE WITH AN ACTIVE REFERENCE (spec, round 6): Bluetooth/AirPlay delay is the
-    /// route's REPORTED latency, not the built-in speaker's acoustic window. With the route
-    /// delay set to 150 ms and the reference live, echo arriving at that lag must NOT stop the
-    /// answer — the lag search finds and subtracts it — while near-end speech joining the
-    /// echo-opened segment still does.
+    /// EXTERNAL ROUTE WITH AN ACTIVE REFERENCE (spec, round 6/7): Bluetooth/AirPlay delay is
+    /// the route's REPORTED latency, not the built-in speaker's acoustic window. The fixture
+    /// ADVANCES the reference like real playback — nonrepeating PCM appended per frame, the
+    /// render anchor moved with it, timestamps strictly monotonic — and the tracked lag must
+    /// follow: echo arriving at the reported 150 ms delay cannot stop the answer for as long
+    /// as it plays alone, and near-end speech joining the echo-opened segment still does.
     func testExternalRouteEchoAtReportedDelayDoesNotFireUntilSpeechJoins() {
-        let referenceSamples = (0..<16_000).map { i -> Float in
-            0.1 * sin(Float(i) * 0.3)
+        let (segmenter, engine, retained) = gateEngine(
+            referenceSamples: [], route: .external, routeDelay: 0.15)
+        var onsets = 0
+        engine.onGenuineSpeechOnset = { onsets += 1 }
+        let reference = retained!
+
+        // Nonrepeating answer PCM: a chirping sinusoid whose phase never repeats within the
+        // fixture, so a stale or wrong reference slice cannot masquerade as the echo window.
+        var phase: Float = 0
+        var clock = 0.0
+        func advancePlayback() {
+            let chunk = (0..<320).map { _ -> Float in
+                phase += 0.013
+                return 0.1 * sin(phase)
+            }
+            reference.append(chunk)
+            clock += 0.02
+            reference.recordRenderPosition(PlaybackRenderAnchor(
+                renderedFrames: Double(reference.consistentObservation().samples.count),
+                sourceSampleRate: 16_000,
+                hostTime: clock))
         }
-        let (segmenter, engine) = gateEngine(
-            referenceSamples: referenceSamples, route: .external, routeDelay: 0.15)
+        // The mic frame for playback moment `clock`: the echo heard now was emitted one
+        // reported-delay (2400 samples) earlier.
+        func echoNow() -> [Float] {
+            let cursor = reference.consistentObservation().samples.count
+            let lag = Int(0.15 * 16_000)
+            return Array(reference.consistentObservation().samples[(cursor - lag - 320)..<cursor - lag])
+        }
+        func feedMic(_ frame: [Float]) {
+            segmenter.process(frame, capturedAt: MonotonicTime(clock - 0.02))
+        }
+
+        // Prime the retained window (playback ran before the mic noticed speech), then five
+        // pure echo frames as playback advances, then three mixed frames.
+        for _ in 0..<9 { advancePlayback() }
+        let voice = (0..<320).map { Float($0 % 2 == 0 ? 0.05 : -0.05) }
+        for i in 0..<5 {
+            advancePlayback()
+            feedMic(echoNow())
+            XCTAssertEqual(onsets, 0, "echo frame \(i) at the route's reported delay must not fire")
+        }
+        for i in 0..<2 {
+            advancePlayback()
+            feedMic(zip(echoNow(), voice).map { $0 + $1 })
+            XCTAssertEqual(onsets, 0, "the residual run is not complete yet at mixed frame \(i)")
+        }
+        advancePlayback()
+        feedMic(zip(echoNow(), voice).map { $0 + $1 })
+        XCTAssertEqual(onsets, 1,
+            "near-end speech joining on an external route must still stop the answer")
+    }
+
+    /// THE PLATFORM ECHO CANCELLER ALREADY REMOVED THE ECHO (spec, round 7): the answer is
+    /// playing — the reference is live — but nothing in it matches the mic at ANY lag. That
+    /// is NO FIT, not unplaceable: the frame must be judged on its own energy (gain ≈ 0, so
+    /// the residual is the mic itself), and the answer stops after three judged frames. RED
+    /// on the parent commit: every candidate window came back unfittable, the gate called
+    /// the frames unplaceable, broke the run each time, and the answer never stopped.
+    func testFullyCancelledEchoWithNearEndSpeechStillStopsTheAnswer() {
+        // The retained window is entirely silent — nothing to subtract at any lag. (The
+        // pre-fix head blocked here; the energetic no-fit case, speech over a live audible
+        // answer, was already judged normally because the search returns the best candidate.)
+        let (segmenter, engine, _) = gateEngine(
+            referenceSamples: [Float](repeating: 0, count: 16_000 / 2))
         var onsets = 0
         engine.onGenuineSpeechOnset = { onsets += 1 }
 
-        // The anchor is at the full buffer with hostTime 0, so the built-in placement puts the
-        // audible end at the buffer end; the route's 150 ms reported delay shifts the true
-        // echo window 2400 samples EARLIER. Echo arrives exactly there — off the built-in
-        // window, inside the external lag search.
-        let endOffset = referenceSamples.count - Int(0.15 * 16_000)
-        let echo = Array(referenceSamples[(endOffset - 320)..<endOffset])
-        let voice = (0..<320).map { Float($0 % 2 == 0 ? 0.05 : -0.05) }
+        // Pure near-end speech, fitting the live reference at no lag.
+        let voice = (0..<320).map { i -> Float in
+            0.45 * sin(Float(i) * 0.21) + Float(i % 2 == 0 ? 0.15 : -0.15)
+        }
+        feed(segmenter, (0..<4).map { _ in voice })
 
-        feed(segmenter, (0..<3).map { _ in echo })
-        XCTAssertEqual(onsets, 0, "echo at the route's reported delay must not stop the answer")
-
-        feed(segmenter, (0..<2).map { _ in zip(echo, voice).map { $0 + $1 } })
-        XCTAssertEqual(onsets, 0, "the residual run is not complete yet")
-        feed(segmenter, [zip(echo, voice).map { $0 + $1 }])
         XCTAssertEqual(onsets, 1,
-            "near-end speech joining on an external route must still stop the answer")
+            "speech over an echo-cancelled answer is no fit, not unplaceable — the answer stops")
     }
 
     /// NOTHING PLAYING: no reference to subtract, so the onset fires immediately — the
     /// fail-open path (the sink's audible-output check makes it a no-op when nothing is
     /// audible).
     func testOnsetWithNoPlaybackReferenceFiresImmediately() {
-        let (segmenter, engine) = gateEngine(referenceSamples: nil)
+        let (segmenter, engine, _) = gateEngine(referenceSamples: nil)
         var onsets = 0
         engine.onGenuineSpeechOnset = { onsets += 1 }
 

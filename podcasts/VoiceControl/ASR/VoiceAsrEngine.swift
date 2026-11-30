@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import PocketCastsUtils
 import Accelerate
@@ -85,20 +86,23 @@ class VoiceAsrEngine {
     private var echoReference: PlaybackEchoReference?
 
     /// Attaches the shared emitted-PCM reference.
-    var echoReferenceForTesting: PlaybackEchoReference? { echoReference }
-
     func setEchoReference(_ reference: PlaybackEchoReference) {
         echoReference = reference
     }
 
     /// The output route's reported delay — the time between audio being written and it being
     /// audible at the mic (`AVAudioSession.outputLatency + inputLatency + the IO buffer
-    /// duration`). Read on the audio thread, set on main during session changes, so it lives in
-    /// a lock-guarded slot like the onset hook. Injected in tests to reproduce an external
-    /// route's delay exactly.
-    private let routeDelaySeconds = BoxedValue(0.0)
-    func setRouteDelayForTesting(_ seconds: TimeInterval) {
-        routeDelaySeconds.set(seconds)
+    /// duration`). Stored as a PROVIDER, not a snapshot: the closure is invoked per evaluated
+    /// frame on the segmenter thread and reads the live session, so a route change (and the
+    /// latency that comes with it) takes effect without any extra notification wiring. The
+    /// lock-guarded slot exists because the write sites run on main. Tests inject a fake
+    /// provider to reproduce an external route's delay exactly.
+    private let routeDelayProvider = BoxedValue<() -> TimeInterval>({
+        let session = AVAudioSession.sharedInstance()
+        return session.outputLatency + session.inputLatency + session.ioBufferDuration
+    })
+    func setRouteDelayProvider(_ provider: @escaping () -> TimeInterval) {
+        routeDelayProvider.set(provider)
     }
 
     /// Half-width of the lag search around the route-anchored position, per route class.
@@ -107,7 +111,10 @@ class VoiceAsrEngine {
     /// - isolated (wired/LE headset): 1920 samples (120 ms) — Bluetooth LE adds drift.
     /// - external (HFP/A2DP/AirPlay/unknown): 4800 samples (300 ms) — codec latency is large
     ///   and variable; the spec requires tracking, not the built-in window.
-    /// The search is centered on the route's REPORTED delay, not the built-in acoustic window.
+    ///
+    /// PROVISIONAL ESTIMATES, like the residual threshold: chosen from the platforms' own
+    /// reported latency ranges (AVAudioSession latency properties; Bluetooth codec framing),
+    /// not measured on device. Covered by Merlin's device check together with the threshold.
     static let onsetLagHalfWindow: [EchoFilterRoute: Int] = [
         .builtInSpeaker: 960, .isolated: 1920, .external: 4800,
     ]
@@ -134,10 +141,13 @@ class VoiceAsrEngine {
         private var run = 0
         private var fired = false
         private var skipNextAccumulation = false
-        /// The best-fitting lag found for this segment, in reference offsets. Later frames
-        /// search only around it — route delay drifts slowly within a phrase.
-        private var bestOffset: Int?
-        func begin() { lock.lock(); run = 0; fired = false; skipNextAccumulation = true; lock.unlock() }
+        /// The best-fitting LAG found for this segment — the signed distance from a frame's
+        /// own anchored placement to the reference slice that fit, NOT an absolute index.
+        /// The placement advances with capture time, so later frames re-anchor on their own
+        /// placement and search around `placement + lag`. Route delay drifts slowly within a
+        /// phrase, which is why the lag outlives single frames — but it dies with the segment.
+        private var bestLagSamples: Int?
+        func begin() { lock.lock(); run = 0; fired = false; skipNextAccumulation = true; bestLagSamples = nil; lock.unlock() }
         /// The confirmation buffer (pre-roll plus the confirming frame) was ALREADY judged by
         /// the onset delivery, which saw the confirming frame with its own instant. The
         /// accumulated delivery replays that same audio with the confirming frame's instant
@@ -180,11 +190,16 @@ class VoiceAsrEngine {
         func breakRun() {
             lock.lock(); run = 0; lock.unlock()
         }
-        func rememberBestOffset(_ offset: Int) {
-            lock.lock(); bestOffset = offset; lock.unlock()
+        func rememberBestLag(_ lag: Int) {
+            lock.lock(); bestLagSamples = lag; lock.unlock()
         }
-        func knownBestOffset() -> Int? {
-            lock.lock(); defer { lock.unlock() }; return bestOffset
+        func knownBestLag() -> Int? {
+            lock.lock(); defer { lock.unlock() }; return bestLagSamples
+        }
+        /// A route change retires the reference and changes the delay the lag describes, so
+        /// the tracked lag (and the run built under the old route) must not survive it.
+        func resetForRouteChange() {
+            lock.lock(); run = 0; bestLagSamples = nil; lock.unlock()
         }
     }
 
@@ -254,11 +269,22 @@ class VoiceAsrEngine {
     /// On an external route (Bluetooth, AirPlay) the delay between writing audio and it being
     /// audible at the mic is the route's REPORTED latency (`AVAudioSession.outputLatency +
     /// inputLatency` + the IO buffer) — hundreds of samples that drift. So the search is
-    /// centered on the placement SHIFTED by the route's reported delay, spans the route
-    /// class's window, and takes the best-fitting offset. The best lag is REMEMBERED per
-    /// segment: later frames search only one frame around it, because route delay drifts
-    /// slowly within a phrase. No fit inside the window is unplaceable — the run breaks but
-    /// the segment stays eligible.
+    /// centered on THIS frame's placement shifted by the route's reported delay, spans the
+    /// route class's window, and takes the best-fitting offset.
+    ///
+    /// The tracked quantity is the best LAG (placement → slice distance), remembered per
+    /// segment: later frames re-anchor on their own placement and search one frame around
+    /// `placement + lag`, and the lag is UPDATED after every fit so it keeps following
+    /// playback. It is never an absolute index — the retained window's samples shift under
+    /// it as capture time advances, and a stale index would follow nothing.
+    ///
+    /// UNPLACEABLE vs NO FIT: nil comes back only when the reference for this frame's time is
+    /// unavailable (placement straddles the retained window) — that breaks the run and keeps
+    /// the segment eligible. When the reference IS there but the mic matches it at no lag
+    /// (for example a platform echo canceller already removed the echo), the best candidate
+    /// is still returned and judged like any frame: its gain fit is ≈ 0, so the residual is
+    /// the mic's own energy, and near-end speech crosses the threshold exactly as it would
+    /// with no echo. A frame is never penalized for the echo being absent.
     private func residualAfterEchoSubtraction(
         mic: [Float], capturedAt: MonotonicTime?,
         observation: PlaybackEchoReference.ConsistentObservation) -> (residual: Float, offset: Int)? {
@@ -269,23 +295,31 @@ class VoiceAsrEngine {
         guard segmentEndOffset >= mic.count,
               segmentEndOffset <= observation.samples.count else { return nil }
         let routeDelaySamples = Int(
-            routeDelaySeconds.get() * PlaybackEchoReference.pipelineSampleRate)
+            routeDelayProvider.get()() * PlaybackEchoReference.pipelineSampleRate)
         let center = segmentEndOffset - routeDelaySamples
         let step = VoiceAsrEngine.onsetLagStepSamples
-        let half: Int
-        if let known = onsetGate.knownBestOffset() {
-            // Drift within a phrase is slow: one frame of slack around the known lag.
-            return search(
-                mic: mic, observation: observation,
-                offsets: [known - step, known, known + step])
+        if let knownLag = onsetGate.knownBestLag() {
+            // Drift within a phrase is slow: one frame of slack around the known lag,
+            // re-anchored on THIS frame's placement.
+            if let found = search(mic: mic, observation: observation,
+                                  offsets: [center + knownLag - step, center + knownLag, center + knownLag + step]) {
+                onsetGate.rememberBestLag(found.offset - center)
+                return found
+            }
         }
-        half = VoiceAsrEngine.onsetLagHalfWindow[echoFilterRoute]
+        let half = VoiceAsrEngine.onsetLagHalfWindow[echoFilterRoute]
             ?? VoiceAsrEngine.onsetLagHalfWindow[.external]!
-        let found = search(
+        if let found = search(
             mic: mic, observation: observation,
-            offsets: Array(stride(from: center - half, through: center + half, by: step)))
-        if let found { onsetGate.rememberBestOffset(found.offset) }
-        return found
+            offsets: Array(stride(from: center - half, through: center + half, by: step))) {
+            onsetGate.rememberBestLag(found.offset - center)
+            return found
+        }
+        // NO FIT: the window is in bounds at every offset yet nothing matched — judge the
+        // frame on its own energy (gain ≈ 0), never as unplaceable.
+        var micMeanSq: Float = 0
+        vDSP_measqv(mic, 1, &micMeanSq, vDSP_Length(mic.count))
+        return (sqrt(micMeanSq), center)
     }
 
     private func search(
@@ -308,7 +342,13 @@ class VoiceAsrEngine {
         guard window.count == mic.count, !mic.isEmpty else { return nil }
         var refEnergy: Float = 0
         vDSP_measqv(window, 1, &refEnergy, vDSP_Length(window.count))
-        guard refEnergy > 0 else { return nil }
+        if refEnergy <= 0 {
+            // Nothing was emitted in this window: the subtraction is a no-op and the residual
+            // is the mic itself — a genuine NO FIT, judged, not an unplaceable frame.
+            var micMeanSq: Float = 0
+            vDSP_measqv(mic, 1, &micMeanSq, vDSP_Length(mic.count))
+            return (sqrt(micMeanSq), offset)
+        }
         var dot: Float = 0
         var prod = [Float](repeating: 0, count: mic.count)
         vDSP_vmul(mic, 1, window, 1, &prod, 1, vDSP_Length(mic.count))
@@ -1596,6 +1636,7 @@ class VoiceAsrEngine {
         guard echoFilterRoute != route else { return }
         FileLog.shared.addMessage("[VoicePipeline] echoFilterRoute=\(route)")
         echoFilterRoute = route
+        onsetGate.resetForRouteChange()
         // Retire on every transition, in both directions. The retained audio belongs to
         // the outgoing route and is not an aligned reference for the incoming one —
         // including built-in → external *and* external → built-in, where audio captured
