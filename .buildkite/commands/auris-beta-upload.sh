@@ -8,13 +8,11 @@
 # values; blank is fine).
 #
 # Runs `fastlane auris_beta_build` (device archive with automatic signing
-# via the App Store Connect API key) on every main run. Publishing to
-# TestFlight is separate: only a build carrying `BETA_UPLOAD=1` also runs
-# `auris_beta_upload`, so the first run after a merge is a signed dry run
-# and no build reaches testers by accident. The build number comes from
-# the Buildkite build so successive uploads never collide. The preflight
-# runs on every path, before the archive, so a misconfigured agent fails
-# in seconds instead of burning an archive.
+# via the App Store Connect API key) and then `auris_beta_upload` on every
+# main run: a green main build reaches TestFlight, with no flag to forget.
+# The build number comes from the Buildkite build so successive uploads
+# never collide. The preflight runs before the archive, so a misconfigured
+# agent fails in seconds instead of burning an archive.
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -139,10 +137,18 @@ prepare_inputs() {
   if [[ ! -d ThirdParty/llama-cpp-build/ios-device/lfm ]]; then
     "${LLAMA_BUILD_SCRIPT:-./scripts/build-llama-ios.sh}"
   fi
-  # Gems live in vendor/bundle (.bundle/config), so `fastlane` is never on
-  # PATH here: check the bundle rather than a global binary, and install only
+  # Gems live in a bundle path (default vendor/bundle, .bundle/config), so
+  # `fastlane` is never on PATH here: check the bundle rather than a global
+  # binary, and install only
   # when something is actually missing.
-  bundle check >/dev/null 2>&1 || bundle install --quiet
+  # A Buildkite checkout is clean, so vendor/bundle is wiped with it and a
+  # plain `bundle install` re-fetches every gem on every build — one beta
+  # step lost an hour to that with its output suppressed by --quiet. Point
+  # the bundle at a persistent directory the agent sets (AURIS_BUNDLE_PATH
+  # in the environment hook); the default keeps local runs inside the repo.
+  # Without --quiet a slow install shows its progress in the step log.
+  export BUNDLE_PATH="${AURIS_BUNDLE_PATH:-vendor/bundle}"
+  bundle check >/dev/null 2>&1 || bundle install
 }
 
 # The signing key is checked FIRST, before any input preparation: a cold
@@ -204,13 +210,8 @@ preflight
 
 bundle exec fastlane auris_beta_build build_number:"$BUILDKITE_BUILD_NUMBER"
 
-# Archiving and signing happen on every main run; publishing to TestFlight
-# is a separate, deliberate act. Only an explicit `BETA_UPLOAD=1` on that
-# one build uploads — any other value (including a truthy-looking typo)
-# leaves the signed archive as the whole result. The preflight above runs
-# on both paths, so a missing key fails before an archive is attempted.
-if [[ "${BETA_UPLOAD:-0}" == "1" ]]; then
-  bundle exec fastlane auris_beta_upload
-else
-  echo "auris-beta-upload: signed archive only; set BETA_UPLOAD=1 on a build to publish it"
-fi
+# Publishing to TestFlight follows the archive on the same run: a green
+# main build reaches testers, and the build number keeps successive
+# uploads from colliding. The pipeline only schedules this step on main
+# after a green build-and-test, so this script never uploads from a PR.
+bundle exec fastlane auris_beta_upload

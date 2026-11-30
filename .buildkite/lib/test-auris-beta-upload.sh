@@ -170,6 +170,9 @@ make_upload_repo() {
   make_on_main_repo "$TMP/up"
   mkdir -p "$TMP/up/ThirdParty/llama-cpp-build/ios-device/lfm" "$TMP/up/bin" "$TMP/up/podcasts/Credentials"
   cp "$ROOT/.ruby-version" "$ROOT/.xcode-version" "$TMP/up/"
+  mkdir -p "$TMP/up/fastlane/lib"
+  cp "$ROOT/fastlane/Fastfile" "$TMP/up/fastlane/Fastfile"
+  cp "$ROOT/fastlane/lib/helpers.rb" "$TMP/up/fastlane/lib/helpers.rb"
   sed 's/%{[^}]*}/real-value/g' "$ROOT/podcasts/Credentials/ApiCredentials.tpl" > "$TMP/up/podcasts/Credentials/LocalApiCredentials.swift"
   printf '#!/bin/sh\necho "$@" >> "%s/lanes.txt"\nexit 0\n' "$TMP/up" > "$TMP/up/bin/bundle"
   printf '#!/bin/sh\nif [ "$1" = "-version" ]; then echo "Xcode %s"; exit 0; fi\nexit 0\n' "$(sed -E 's/^~> ?//' "$ROOT/.xcode-version")" > "$TMP/up/bin/xcodebuild"
@@ -189,55 +192,77 @@ run_upload() { # $1.. = extra env assignments; echoes output, sets $status
 
 lanes_run() { cat "$TMP/up/lanes.txt" 2>/dev/null || true; }
 
-# 1. Gate unset: archive and sign, upload nothing, succeed.
+# 1. A plain run archives and uploads: every green main build reaches
+#    TestFlight, with no flag to forget. Both lanes run, in order, with the
+#    build number.
 make_upload_repo
 rm -f "$TMP/up/lanes.txt"
 run_upload
-[[ "$status" == 0 ]] || fail "gate-unset run failed (got: $out)"
-[[ "$(lanes_run)" == *"auris_beta_build"* ]] || fail "gate unset did not archive (lanes: $(lanes_run))"
-[[ "$(lanes_run)" != *"auris_beta_upload"* ]] || fail "gate unset still uploaded (lanes: $(lanes_run))"
-report "no BETA_UPLOAD: archives and signs, uploads nothing"
-
-# 2. Gate explicitly 0: same as unset.
-make_upload_repo
-run_upload BETA_UPLOAD=0
-[[ "$status" == 0 ]] || fail "BETA_UPLOAD=0 run failed (got: $out)"
-[[ "$(lanes_run)" != *"auris_beta_upload"* ]] || fail "BETA_UPLOAD=0 uploaded (lanes: $(lanes_run))"
-report "BETA_UPLOAD=0 behaves like unset"
-
-# 3. Gate on: both lanes run, in order, with the build number.
-make_upload_repo
-run_upload BETA_UPLOAD=1
-[[ "$status" == 0 ]] || fail "BETA_UPLOAD=1 run failed (got: $out)"
+[[ "$status" == 0 ]] || fail "plain run failed (got: $out)"
 [[ "$(lanes_run)" == *"auris_beta_build build_number:4242"* ]] || fail "archive missing build number (lanes: $(lanes_run))"
-[[ "$(lanes_run)" == *"auris_beta_upload"* ]] || fail "BETA_UPLOAD=1 did not upload (lanes: $(lanes_run))"
-report "BETA_UPLOAD=1 archives then uploads"
+[[ "$(lanes_run)" == *"auris_beta_upload"* ]] || fail "plain run did not upload (lanes: $(lanes_run))"
+report "a plain run archives then uploads; no flag gates the upload"
 
-# 4. Gate on with a missing key: fail closed BEFORE archiving. An upload
-#    that cannot authenticate must not burn a device archive first.
-make_upload_repo
-run_upload BETA_UPLOAD=1 APP_STORE_CONNECT_API_KEY_KEY=
-[[ "$status" != 0 ]] || fail "BETA_UPLOAD=1 with no key succeeded"
-[[ "$out" == *"missing env: APP_STORE_CONNECT_API_KEY_KEY"* ]] || fail "no key error not reported (got: $out)"
-[[ "$(lanes_run)" != *"auris_beta_build"* ]] || fail "archived despite a missing key (lanes: $(lanes_run))"
-report "BETA_UPLOAD=1 with a missing key fails closed before archiving"
-
-# 5. Gate off with a missing key: the archive still needs the key to sign,
-#    so this fails too — but on the key, not silently. Pins that turning
-#    the gate off does not turn the preflight off.
+# 2. A missing key: fail closed BEFORE archiving. An upload that cannot
+#    authenticate must not burn a device archive first.
 make_upload_repo
 run_upload APP_STORE_CONNECT_API_KEY_KEY=
-[[ "$status" != 0 ]] || fail "gate-off run with no key succeeded"
-[[ "$out" == *"missing env: APP_STORE_CONNECT_API_KEY_KEY"* ]] || fail "gate-off missing key not reported (got: $out)"
-report "gate off still requires the signing key"
+[[ "$status" != 0 ]] || fail "run with no key succeeded"
+[[ "$out" == *"missing env: APP_STORE_CONNECT_API_KEY_KEY"* ]] || fail "no key error not reported (got: $out)"
+[[ "$(lanes_run)" != *"auris_beta_build"* ]] || fail "archived despite a missing key (lanes: $(lanes_run))"
+report "a missing key fails closed before archiving"
 
-# 6. An unrecognised gate value is not "on": only 1 uploads. Guards against
-#    a typo'd or truthy-looking value silently publishing a build.
+# 7. A beta run with no configure key must not fail. Upstream's `before_all`
+#    decrypts Pocket Casts' secrets with Automattic's key, which we do not
+#    have and do not need: the auris lanes take credentials from the local
+#    file the preflight already shape-checked.
+#
+#    This case drives the REAL Fastfile and the REAL helper together — what
+#    is pinned is their joint decision, so a broken helper cannot hide behind
+#    a stub. fastlane sets FASTLANE_LANE_NAME just before it runs `before_all`;
+#    the stub bundle does the same, loads `fastlane/lib/helpers.rb`, defines
+#    only what `before_all` calls but fastlane would otherwise provide
+#    (`configure_apply`, `setup_ci`, `Dotenv`, the env-file path constant),
+#    and evaluates the Fastfile's own `before_all` block. `configure_apply`
+#    prints a marker, so a run that decrypts is visible in the output.
 make_upload_repo
-run_upload BETA_UPLOAD=true
-[[ "$status" == 0 ]] || fail "BETA_UPLOAD=true run failed (got: $out)"
-[[ "$(lanes_run)" != *"auris_beta_upload"* ]] || fail "BETA_UPLOAD=true uploaded (lanes: $(lanes_run))"
-report "only BETA_UPLOAD=1 uploads; other values do not"
+cat > "$TMP/up/bin/bundle" <<STUB
+#!/bin/sh
+echo "\$@" >> "$TMP/up/lanes.txt"
+case "\$*" in
+  *auris_*) ;;
+  *) exit 0 ;;
+esac
+exec "$(command -v ruby)" -e '
+  def configure_apply; puts "CONFIGURE_APPLY_RAN"; end
+  def setup_ci; end
+  module Dotenv; def self.load(*) = nil; end
+  USER_ENV_FILE_PATH = "/dev/null"
+  ENV["FASTLANE_LANE_NAME"] = "auris_beta_build"
+  load ARGV[1]
+  eval(File.read(ARGV[0])[/before_all do\n(.*?)\nend/m, 1])
+' "$TMP/up/fastlane/Fastfile" "$TMP/up/fastlane/lib/helpers.rb"
+STUB
+chmod +x "$TMP/up/bin/bundle"
+run_upload
+[[ "$status" == 0 ]] || fail "beta run failed with no configure key (got: $out)"
+[[ "$(lanes_run)" == *"auris_beta_build"* ]] || fail "archive did not run (lanes: $(lanes_run))"
+[[ "$out" != *"CONFIGURE_APPLY_RAN"* ]] || fail "the beta run decrypted upstream secrets (got: $out)"
+report "an auris lane runs with no configure key: before_all skips the decryption"
+
+# 8. The lane-name rule in the real helper, read directly: every `auris_`
+#    lane skips the decryption, and every other lane — including an unset
+#    lane name — still decrypts (upstream's own lanes need it).
+make_upload_repo
+helper_verdict() { # $1 = lane name (may be empty)
+  env -i PATH="/usr/bin:/bin:/opt/homebrew/bin" FASTLANE_LANE_NAME="$1" \
+    ruby -e 'load ARGV[0]; print skip_secret_decryption?' "$TMP/up/fastlane/lib/helpers.rb"
+}
+[[ "$(helper_verdict auris_beta_build)" == "true" ]] || fail "auris_beta_build would decrypt"
+[[ "$(helper_verdict auris_beta_upload)" == "true" ]] || fail "auris_beta_upload would decrypt"
+[[ "$(helper_verdict test)" == "false" ]] || fail "upstream lane 'test' would skip the decryption"
+[[ "$(helper_verdict '')" == "false" ]] || fail "no lane name would skip the decryption"
+report "only auris_ lanes skip the decryption; every other lane still decrypts"
 
 # ---------------------------------------------------------------------------
 # Environment parity with the sibling build-and-test step. Each case removes
@@ -257,7 +282,7 @@ make_env_repo() {
   # bundle: records the invocation, and `bundle check` reports missing gems.
   cat > "$TMP/env/bin/bundle" <<STUB
 #!/bin/sh
-echo "bundle \$@" >> "$TMP/env/calls.txt"
+echo "bundle \$@ BUNDLE_PATH=\$BUNDLE_PATH" >> "$TMP/env/calls.txt"
 echo "\${LC_ALL:-\${LANG:-unset}}" > "$TMP/env/locale.txt"
 if [ "\$1" = "check" ]; then exit \${BUNDLE_CHECK_EXIT:-1}; fi
 exit 0
@@ -334,6 +359,28 @@ mkdir -p "$TMP/env/vendor/bundle"
 run_env BUNDLE_CHECK_EXIT=1
 [[ "$(env_calls)" == *"bundle install"* ]] || fail "missing gems not repaired because vendor/bundle exists (calls: $(env_calls))"
 report "repairs missing gems even when vendor/bundle already exists"
+
+# 7b. The install is not --quiet: a beta step once lost an hour inside a
+#     suppressed `bundle install --quiet` (vendor/bundle is wiped by the
+#     clean checkout, so it ran on every build). Without --quiet a slow
+#     install is visible in the step log. Mutant: re-adding --quiet.
+make_env_repo
+run_env
+[[ "$(env_calls)" == *"bundle install BUNDLE_PATH"* ]] || fail "install call not recorded with bundle path (calls: $(env_calls))"
+[[ "$(env_calls)" != *"--quiet"* ]] || fail "install is still quiet (calls: $(env_calls))"
+report "bundle install shows its progress (no --quiet)"
+
+# 7c. The bundle path is persistent on the agent: AURIS_BUNDLE_PATH overrides
+#     the repo-local default, so the clean checkout reuses the gems instead of
+#     re-fetching them on every build; the default keeps local runs in-repo.
+make_env_repo
+run_env AURIS_BUNDLE_PATH=/opt/homebrew/var/buildkite-agent/cache/gems
+[[ "$(env_calls)" == *"BUNDLE_PATH=/opt/homebrew/var/buildkite-agent/cache/gems"* ]] || fail "AURIS_BUNDLE_PATH not honoured (calls: $(env_calls))"
+make_env_repo
+run_env
+[[ "$(env_calls)" == *"BUNDLE_PATH=vendor/bundle"* ]] || fail "default bundle path not repo-local (calls: $(env_calls))"
+report "AURIS_BUNDLE_PATH overrides; default stays vendor/bundle"
+
 
 # 8. Gems already present: no reinstall. Pins that the check is a check, not
 #    an unconditional install that would cost minutes on every main push.
