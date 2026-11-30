@@ -618,6 +618,78 @@ run_env LC_ALL=C LANG=C
 grep -q 'UTF-8' "$TMP/env/locale.txt" 2>/dev/null || fail "inherited non-UTF-8 locale survived (got: $(cat "$TMP/env/locale.txt" 2>/dev/null))"
 report "overrides an inherited non-UTF-8 locale"
 
+# 16. The archive arguments carry no `match` provisioning specifier: upstream's
+#     release xcconfig hard-wires `PROVISIONING_PROFILE_SPECIFIER = match AppStore
+#     ...`, which conflicts with automatic signing on every target (BK archive
+#     refused to build). The signing flags must clear it. Drives the real
+#     `with_signing_key` from the Fastfile with the real helpers loaded.
+#     Mutant: dropping the empty PROVISIONING_PROFILE_SPECIFIER from the flags.
+make_upload_repo
+printf 'APP_STORE_CONNECT_API_KEY_KEY=test-key\nAPP_STORE_CONNECT_API_KEY_KEY_ID=TESTKEYID\nAPP_STORE_CONNECT_API_KEY_ISSUER_ID=11111111-2222-3333-4444-555555555555\n' > "$TMP/up/env.list"
+signing_flags=$(env -i PATH="/usr/bin:/bin:/opt/homebrew/bin" \
+  APP_STORE_CONNECT_API_KEY_KEY=test-key APP_STORE_CONNECT_API_KEY_KEY_ID=TESTKEYID \
+  APP_STORE_CONNECT_API_KEY_ISSUER_ID=11111111-2222-3333-4444-555555555555 \
+  "$(command -v ruby)" -Eutf-8 -e '
+    module Dotenv; def self.load(*) = nil; end
+    USER_ENV_FILE_PATH = "/dev/null"
+    ASC_API_KEY_ENV_VARS = %w[APP_STORE_CONNECT_API_KEY_KEY APP_STORE_CONNECT_API_KEY_KEY_ID APP_STORE_CONNECT_API_KEY_ISSUER_ID]
+    require "tmpdir"; require "fileutils"
+    class String; def shellescape = Shellwords.escape(self); end
+    require "shellwords"
+    load ARGV[1]
+    code = File.read(ARGV[0])[/^  def with_signing_key.*?^  end/m]
+    eval(code)
+    dir, flags = with_signing_key
+    puts flags
+  ' "$TMP/up/fastlane/Fastfile" "$TMP/up/fastlane/lib/helpers.rb") || fail "with_signing_key eval failed (out: $signing_flags)"
+[[ "$signing_flags" == *"PROVISIONING_PROFILE_SPECIFIER="* ]] || fail "archive arguments do not clear the inherited profile specifier (flags: $signing_flags)"
+[[ "$signing_flags" != *"-allowProvisioningUpdatesPROVISIONING"* ]] || fail "specifier flag mangled (flags: $signing_flags)"
+[[ "$signing_flags" != *"match AppStore"* ]] || fail "archive arguments carry a match specifier (flags: $signing_flags)"
+report "archive arguments clear the inherited profile specifier; no match specifier"
+
+# 17. beta-reports-active, CarPlay audio and playable-content do not reach the
+#     archive: App Store Connect injects the first into TestFlight profiles
+#     automatically, and the team's App ID lacks the other two capabilities
+#     (the beta ships without CarPlay), so their keys fail profile generation.
+#     The Fastfile strips them from the archive's entitlements before
+#     build_app and restores the file afterwards. Drives the real strip helper
+#     from the Fastfile against a fixture shaped like the app's.
+#     Mutant: removing the strip call, stripping other keys too, or leaving
+#     any of the three in.
+make_upload_repo
+FIX="$TMP/up/podcasts-fixture.entitlements"
+cat > "$FIX" <<'ENT'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>aps-environment</key>
+	<string>production</string>
+	<key>beta-reports-active</key>
+	<true/>
+	<key>com.apple.developer.carplay-audio</key>
+	<true/>
+	<key>com.apple.developer.playable-content</key>
+	<true/>
+	<key>com.apple.developer.applesignin</key>
+	<string>Default</string>
+</dict>
+</plist>
+ENT
+stripped=$("$(command -v ruby)" -Eutf-8 -e '
+  code = File.read(ARGV[0])[/^  def strip_entitlement_keys!.*?^  end/m]
+  eval(code)
+  original = strip_entitlement_keys!(ARGV[1], ["beta-reports-active", "com.apple.developer.carplay-audio", "com.apple.developer.playable-content"])
+  puts File.read(ARGV[1])
+  puts "ORIGINAL-HAS-KEY: #{original.include?("beta-reports-active")}"
+' "$TMP/up/fastlane/Fastfile" "$FIX") || fail "strip helper eval failed (out: $stripped)"
+for key in beta-reports-active com.apple.developer.carplay-audio com.apple.developer.playable-content; do
+  [[ "$stripped" != *"$key"* ]] || fail "$key survived the strip"
+done
+[[ "$stripped" == *"aps-environment"* && "$stripped" == *"com.apple.developer.applesignin"* ]] || fail "strip removed neighbouring keys (out: $stripped)"
+[[ "$stripped" == *"ORIGINAL-HAS-KEY: true"* ]] || fail "original content not returned for restore"
+report "beta-reports-active, CarPlay and playable-content stripped; neighbours intact; original returned"
+
 echo "$cases/$cases upload-gate and environment cases passed"
 
 # Pipeline: the upload step exists, runs only on main, and waits for the

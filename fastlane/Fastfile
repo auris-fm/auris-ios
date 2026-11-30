@@ -729,8 +729,30 @@ platform :ios do
     key_path = File.join(Dir.mktmpdir('auris-asc-key'), "AuthKey_#{key_id}.p8")
     File.write(key_path, ENV['APP_STORE_CONNECT_API_KEY_KEY'])
     File.chmod(0o600, key_path)
-    flags = "-allowProvisioningUpdates -authenticationKeyPath #{key_path.shellescape} -authenticationKeyID #{key_id.shellescape} -authenticationKeyIssuerID #{issuer_id.shellescape}"
+    # Upstream's release xcconfig hard-wires a `match AppStore …` provisioning
+    # profile we do not have; an empty override on the command line clears it
+    # for every target, letting automatic signing pick profiles itself. It
+    # rides with the key flags because both xcargs and export_xcargs take this
+    # string (the archive and the export need the same clearing).
+    flags = "-allowProvisioningUpdates PROVISIONING_PROFILE_SPECIFIER= -authenticationKeyPath #{key_path.shellescape} -authenticationKeyID #{key_id.shellescape} -authenticationKeyIssuerID #{issuer_id.shellescape}"
     [File.dirname(key_path), flags]
+  end
+
+  # Strips entitlement keys the Auris archive must not carry: App Store
+  # Connect injects `beta-reports-active` into TestFlight profiles
+  # automatically, and the team's App ID does not have the CarPlay audio or
+  # playable-content capabilities, so their manually listed keys fail
+  # profile generation (the beta ships without CarPlay — Merlin's call).
+  # Returns the original content so the caller can restore it in an
+  # `ensure` — the checkout must stay clean.
+  def strip_entitlement_keys!(path, keys)
+    original = File.read(path)
+    stripped = original.dup
+    keys.each do |key|
+      stripped.gsub!(/^\s*<key>#{Regexp.escape(key)}<\/key>\n\s*<(?:true|false)\/>\n/, '')
+    end
+    File.write(path, stripped) if stripped != original
+    original
   end
 
   # Archives the Auris app for TestFlight. The speech runtime is linked
@@ -744,6 +766,9 @@ platform :ios do
   #
   lane :auris_beta_build do |build_number: nil|
     key_dir, key_flags = with_signing_key
+    entitlements_path = File.join(PROJECT_ROOT_FOLDER, 'podcasts', 'podcasts.entitlements')
+    original_entitlements = strip_entitlement_keys!(entitlements_path, \
+      ['beta-reports-active', 'com.apple.developer.carplay-audio', 'com.apple.developer.playable-content'])
     begin
       xcargs = key_flags
       xcargs = "#{build_number ? "VERSION_LONG=#{build_number} " : ''}#{xcargs}"
@@ -773,6 +798,7 @@ platform :ios do
       # archive — the pipeline declares artifacts/*.xcarchive.zip.
       zip(path: AURIS_XCARCHIVE_PATH, output_path: AURIS_XCARCHIVE_ZIP_PATH)
     ensure
+      File.write(entitlements_path, original_entitlements)
       FileUtils.remove_entry_secure(key_dir)
     end
   end
