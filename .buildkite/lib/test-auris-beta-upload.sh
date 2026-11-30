@@ -692,6 +692,8 @@ done
 [[ "$lane_body" == *"File.write(entitlements_path, original_entitlements) if original_entitlements"* ]] || fail "auris_beta_build no longer restores the entitlements"
 [[ "$lane_body" == *'CODE_SIGN_IDENTITY=\"Apple Development\" DEVELOPMENT_TEAM=6LL2R2A55F'* ]] || fail "auris_beta_build archive arguments no longer override the signing identity and team"
 [[ "$lane_body" == *"teamID: '6LL2R2A55F'"* ]] || fail "auris_beta_build export options no longer pin the team"
+[[ "$lane_body" == *"export_xcargs: 'PROVISIONING_PROFILE_SPECIFIER='"* ]] || fail "auris_beta_build export arguments no longer clear the profile specifier"
+[[ "$lane_body" != *"export_xcargs: key_flags"* ]] || fail "auris_beta_build repeats the authentication flags on the export; xcodebuild rejects a repeated option"
 [[ "$lane_body" == *"include_symbols: false"* ]] || fail "auris_beta_build no longer skips the symbols copy (gym maps it to uploadSymbols: false)"
 [[ "$lane_body" == *"method: 'app-store'"* ]] || fail "auris_beta_build export no longer uses a gym-supported export method"
 [[ "$lane_body" != *"uploadSymbols"* ]] || fail "auris_beta_build sets uploadSymbols directly; gym owns that key via include_symbols"

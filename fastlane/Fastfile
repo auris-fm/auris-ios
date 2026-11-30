@@ -731,9 +731,10 @@ platform :ios do
     File.chmod(0o600, key_path)
     # Upstream's release xcconfig hard-wires a `match AppStore …` provisioning
     # profile we do not have; an empty override on the command line clears it
-    # for every target, letting automatic signing pick profiles itself. It
-    # rides with the key flags because both xcargs and export_xcargs take this
-    # string (the archive and the export need the same clearing).
+    # for every target, letting automatic signing pick profiles itself. The
+    # flags serve the archive arguments; the export passes only the specifier
+    # clearing (see the lane), because gym adds the authentication flags to
+    # the export itself and xcodebuild rejects a repeated option.
     flags = "-allowProvisioningUpdates PROVISIONING_PROFILE_SPECIFIER= -authenticationKeyPath #{key_path.shellescape} -authenticationKeyID #{key_id.shellescape} -authenticationKeyIssuerID #{issuer_id.shellescape}"
     [File.dirname(key_path), flags]
   end
@@ -795,7 +796,11 @@ platform :ios do
         include_symbols: false,
         clean: true,
         xcargs: xcargs,
-        export_xcargs: key_flags,
+        # The export command may not repeat the authentication flags: gym adds
+        # them itself to the export for an app-store export with provisioning
+        # updates, and xcodebuild rejects a repeated option. Only the profile
+        # specifier clearing must ride with the export arguments.
+        export_xcargs: 'PROVISIONING_PROFILE_SPECIFIER=',
         export_options: {
           method: 'app-store',
           manageAppVersionAndBuildNumber: false,
