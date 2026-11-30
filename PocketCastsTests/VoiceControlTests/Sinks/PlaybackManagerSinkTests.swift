@@ -13,8 +13,8 @@ final class MockPlaybackManager: PlaybackManagerProtocol {
     var skipOutcome: PlaybackManager.NextEpisodeSkipOutcome = .declined
     var isPlaying = false
 
-    func duration() -> TimeInterval { durationValue }
-    func currentTime() -> TimeInterval { currentTimeValue }
+    var duration: TimeInterval { durationValue }
+    var currentTime: TimeInterval { currentTimeValue }
     func seekTo(time: TimeInterval) { capturedSeekTime = time }
     func pause() {}
     func play() {}
