@@ -101,6 +101,8 @@ final class CloudAudioPlayerTests: XCTestCase {
         controls.markSchedulingBoundary()
         XCTAssertEqual(player.schedulingBoundaryCount, 1,
                        "the boundary must log once per turn, not once per frame")
+        XCTAssertEqual(probe.lastBoundaryFired, 1,
+                       "the boundary publishes the count ALREADY INCLUDING the event being fired")
         XCTAssertFalse(probe.lastBoundaryArmed,
                        "the boundary must stay spent within the same turn")
 
@@ -112,6 +114,8 @@ final class CloudAudioPlayerTests: XCTestCase {
         controls.markSchedulingBoundary()
         XCTAssertEqual(player.schedulingBoundaryCount, 2,
                        "a second turn must log its own boundary; a flag that never resets would stay at 1")
+        XCTAssertEqual(probe.lastBoundaryFired, 2,
+                       "the second firing publishes 2 at the same instant, not the stale 1")
 
         // A mid-turn rebuild must not add a third: only a real turn boundary re-arms.
         controls.markSchedulingBoundary()
