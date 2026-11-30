@@ -10,6 +10,14 @@ final class NetworkDependencyGuardControlTests: NetworkDependencyGuardTestCase {
         NetworkDependencyGuard.install()
         _ = NetworkDependencyGuard.drainViolations()
 
+        // The guard fails THIS test for making the request (a connection error
+        // alone could be swallowed by code under test). The failure is expected
+        // here — this is the control proving the guard fires — so it is wrapped
+        // as expected; the assertion below proves it was actually reported.
+        XCTExpectFailure("the guard must fail this test for the deliberate real-host request") { issue in
+            issue.compactDescription.contains("reached the real network")
+        }
+
         let session = URLSession(configuration: NetworkDependencyGuard.guarded(.ephemeral))
         var request = URLRequest(url: URL(string: "https://api.pocketcasts.com/")!)
         request.timeoutInterval = 5

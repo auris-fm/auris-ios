@@ -68,7 +68,9 @@ enum NetworkDependencyGuard {
     }
 
     /// Records one request. Returns the violation line when the request was to a
-    /// non-loopback host.
+    /// non-loopback host. When a test is running, the guard also fails THAT test
+    /// immediately: a connection error alone is not enough, because code under
+    /// test often swallows connection errors and the test still passes.
     @discardableResult
     static func record(_ request: URLRequest) -> String? {
         guard !isLoopback(request.url?.host) else { return nil }
@@ -76,6 +78,7 @@ enum NetworkDependencyGuard {
         lock.lock()
         violations.append(line)
         lock.unlock()
+        RunningTestObservation.failCurrentTest(reason: "test reached the real network: \(line)")
         return line
     }
 
@@ -100,12 +103,22 @@ final class NetworkDependencyGuardInstaller: NSObject {
     }
 }
 
-/// Tracks the running test's name so a violation can be attributed to it.
+/// Tracks the running test so a violation can fail THAT test, not just be
+/// logged for teardown.
 enum RunningTestObservation {
     private(set) static var current: String?
+    private static weak var currentTestCase: XCTestCase?
 
     static func install() {
         XCTestObservationCenter.shared.add(TestNameObserver.shared)
+    }
+
+    /// Fails the running test at once (thread-safe issue recording), so a
+    /// swallowed connection error cannot hide the network use.
+    static func failCurrentTest(reason: String) {
+        currentTestCase?.record(XCTIssue(typeIdentifier: .init("NetworkDependencyGuard"),
+                                         compactDescription: reason,
+                                         detailedDescription: reason))
     }
 }
 
@@ -114,6 +127,7 @@ private final class TestNameObserver: NSObject, XCTestObservation {
 
     func testCase(_ testCase: XCTestCase, didStart test: XCTest) {
         RunningTestObservation.current = "\(String(describing: type(of: testCase)))/\(test.name)"
+        RunningTestObservation.currentTestCase = testCase
     }
 
     func testCase(_ testCase: XCTestCase, didFinish test: XCTest) {
