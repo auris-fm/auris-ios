@@ -132,9 +132,38 @@ final class ConsistentEchoObservationTests: XCTestCase {
 
     // MARK: - THE ONSET ECHO GATE (barge-in)
 
-    /// The gate closes on captured speaker echo: mic samples that correlate with the playing
-    /// answer's reference must NOT fire the onset hook — stopping the answer for its own echo
-    /// would be a self-inflicted barge-in. Entry point is the REAL segmenter start delivery.
+    /// Builds the engine with a REAL reference carrying the given PCM and a REAL segmenter, so
+    /// the controls run the production subtraction path end to end.
+    private func gateEngine(referenceSamples: [Float]?) -> (NativeVadSegmenter, VoiceAsrEngine) {
+        let segmenter = NativeVadSegmenter(threshold: 0.020, silenceTimeoutMs: -1, minSpeechFrames: 2)
+        let engine = VoiceAsrEngine(
+            capture: ParkedCapture(),
+            segmenter: segmenter,
+            backend: IdleBackend(),
+            signalFilter: SignalFilter(),
+            wakeWordDetector: QuietWake(),
+            gracePeriodSignal: GracePeriodSignal())
+        engine.setEchoFilterRoute(.builtInSpeaker)
+        if let referenceSamples {
+            let reference = PlaybackEchoReference(sampleRate: 16_000, retainedSeconds: 10.0)
+            reference.append(referenceSamples)
+            reference.recordRenderPosition(PlaybackRenderAnchor(
+                renderedFrames: Double(referenceSamples.count), sourceSampleRate: 16_000, hostTime: 0))
+            engine.setEchoReference(reference)
+        }
+        engine.installCaptureCallbacksForTesting()
+        return (segmenter, engine)
+    }
+
+    /// Feeds one 320-sample frame every 20 ms.
+    private func feed(_ segmenter: NativeVadSegmenter, _ frames: [[Float]]) {
+        for (index, frame) in frames.enumerated() {
+            segmenter.process(frame, capturedAt: MonotonicTime(Double(index) * 0.02))
+        }
+    }
+
+    /// ECHO ALONE: the mic hears only the answer. No frame may fire the hook, however long the
+    /// echo segment runs — the answer must keep playing.
     func testOnsetCorrelatingWithThePlaybackReferenceDoesNotFireTheHook() {
         let referencePattern = [Float](repeating: 0.1, count: 16_000 / 2) // 0.5s of the answer
         let reference = PlaybackEchoReference(sampleRate: 16_000, retainedSeconds: 10.0)
@@ -155,10 +184,10 @@ final class ConsistentEchoObservationTests: XCTestCase {
         var onsets = 0
         engine.onGenuineSpeechOnset = { onsets += 1 }
 
-        // The mic confirms speech whose content is the answer itself (echo of the speaker).
+        // The mic confirms speech whose content is the answer itself (echo of the speaker),
+        // and keeps hearing only the answer for the whole segment.
         let echoFrame = [Float](repeating: 0.1, count: 320)
-        segmenter.process(echoFrame, capturedAt: MonotonicTime(0))
-        segmenter.process(echoFrame, capturedAt: MonotonicTime(0.02))
+        feed(segmenter, (0..<6).map { _ in echoFrame })
 
         XCTAssertEqual(onsets, 0,
             "an onset the gate attributes to playback echo must not stop the answer")
@@ -186,12 +215,59 @@ final class ConsistentEchoObservationTests: XCTestCase {
         var onsets = 0
         engine.onGenuineSpeechOnset = { onsets += 1 }
 
-        // The mic confirms speech that does not match the answer anywhere.
+        // The mic confirms speech that does not match the answer anywhere, sustained past the
+        // run bound.
         let voice = (0..<320).map { Float($0 % 2 == 0 ? 0.5 : -0.5) }
-        segmenter.process(voice, capturedAt: MonotonicTime(0))
-        segmenter.process(voice, capturedAt: MonotonicTime(0.02))
+        feed(segmenter, (0..<6).map { _ in voice })
 
         XCTAssertEqual(onsets, 1, "genuine near-end speech fires exactly once")
+    }
+
+    /// SPEECH MIXED WITH THE ANSWER FROM THE FIRST FRAME: correlation with some output is not
+    /// permission to drop the user's utterance. After the echo is subtracted, the speech is
+    /// still there — the answer must stop.
+    func testSpeechMixedWithTheEchoFromTheStartStillFiresTheHook() {
+        let (segmenter, engine) = gateEngine(referenceSamples: [Float](repeating: 0.1, count: 16_000 / 2))
+        var onsets = 0
+        engine.onGenuineSpeechOnset = { onsets += 1 }
+
+        let voice = (0..<320).map { Float($0 % 2 == 0 ? 0.5 : -0.5) }
+        let echo = [Float](repeating: 0.1, count: 320)
+        let mixed = zip(voice, echo).map { $0 + $1 }
+        feed(segmenter, (0..<6).map { _ in mixed })
+
+        XCTAssertEqual(onsets, 1,
+            "user speech mixed with the answer must stop it, echo or no echo")
+    }
+
+    /// SPEECH JOINING A SEGMENT THE ECHO OPENED: the echo's own frames must not fire, and the
+    /// segment must stay barge-in-eligible — when the user's voice arrives, the answer stops
+    /// before the endpoint.
+    func testSpeechJoiningAnEchoOpenedSegmentStillFiresTheHook() {
+        let (segmenter, engine) = gateEngine(referenceSamples: [Float](repeating: 0.1, count: 16_000 / 2))
+        var onsets = 0
+        engine.onGenuineSpeechOnset = { onsets += 1 }
+
+        let echo = [Float](repeating: 0.1, count: 320)
+        let voice = (0..<320).map { Float($0 % 2 == 0 ? 0.5 : -0.5) }
+        feed(segmenter, (0..<3).map { _ in echo } + (0..<3).map { _ in voice })
+
+        XCTAssertEqual(onsets, 1,
+            "speech joining an echo-opened segment must stop the answer")
+    }
+
+    /// NOTHING PLAYING: no reference to subtract, so the onset fires immediately — the
+    /// fail-open path (the sink's audible-output check makes it a no-op when nothing is
+    /// audible).
+    func testOnsetWithNoPlaybackReferenceFiresImmediately() {
+        let (segmenter, engine) = gateEngine(referenceSamples: nil)
+        var onsets = 0
+        engine.onGenuineSpeechOnset = { onsets += 1 }
+
+        let voice = (0..<320).map { Float($0 % 2 == 0 ? 0.5 : -0.5) }
+        feed(segmenter, (0..<2).map { _ in voice })
+
+        XCTAssertEqual(onsets, 1, "no reference means no echo possible — fire at the onset")
     }
 
     /// r4366062986 disposition, DETERMINISTIC (reviewer 4a332d8d): the engine fires a test-only

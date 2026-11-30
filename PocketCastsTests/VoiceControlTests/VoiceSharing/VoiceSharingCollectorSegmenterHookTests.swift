@@ -45,7 +45,7 @@ final class VoiceSharingCollectorSegmenterHookTests: XCTestCase {
     func test_onSpeechAccumulated_reportsRetainedSampleCount_whileActive() {
         let segmenter = NativeVadSegmenter(threshold: 0.5, silenceTimeoutMs: -1, minSpeechFrames: 2)
         var counts: [Int] = []
-        segmenter.onSpeechAccumulated = { _, bufferCount in counts.append(bufferCount) }
+        segmenter.onSpeechAccumulated = { _, _, bufferCount in counts.append(bufferCount) }
 
         for _ in 0..<4 { segmenter.process(speech) }     // 2 to confirm, then 2 more retained
         XCTAssertFalse(counts.isEmpty, "accumulation must be observable while speech is active")
@@ -68,7 +68,7 @@ final class VoiceSharingCollectorSegmenterHookTests: XCTestCase {
     func test_onSpeechAccumulated_carriesActualNewPCM() {
         let segmenter = NativeVadSegmenter(threshold: 0.5, silenceTimeoutMs: -1, minSpeechFrames: 2)
         var slices: [[Float]] = []
-        segmenter.onSpeechAccumulated = { newSamples, _ in slices.append(Array(newSamples)) }
+        segmenter.onSpeechAccumulated = { newSamples, _, _ in slices.append(Array(newSamples)) }
 
         // All above the 0.5 RMS threshold (rms of a constant frame is its amplitude).
         let a = [Float](repeating: 0.6, count: 320)
@@ -130,7 +130,7 @@ final class VoiceSharingCollectorSegmenterHookTests: XCTestCase {
         var observed: [[Float]] = []
         instrumented.onUtterance = { samples, _, _, _, _ in observed.append(samples) }
         instrumented.onSpeechStarted = { _, _, _ in }
-        instrumented.onSpeechAccumulated = { _, _ in }
+        instrumented.onSpeechAccumulated = { _, _, _ in }
         instrumented.onSpeechCancelled = { }
         instrumented.process(speech); instrumented.process(speech); instrumented.process(silence)
 
@@ -142,7 +142,7 @@ final class VoiceSharingCollectorSegmenterHookTests: XCTestCase {
     func test_accumulationDoesNotReportDiscardedPreSpeech() {
         let segmenter = NativeVadSegmenter(threshold: 0.5, silenceTimeoutMs: -1, minSpeechFrames: 3)
         var counts: [Int] = []
-        segmenter.onSpeechAccumulated = { _, bufferCount in counts.append(bufferCount) }
+        segmenter.onSpeechAccumulated = { _, _, bufferCount in counts.append(bufferCount) }
 
         // Two interrupted bursts: each is discarded before confirmation.
         segmenter.process(speech); segmenter.process(speech); segmenter.process(silence)
@@ -157,7 +157,7 @@ final class VoiceSharingCollectorSegmenterHookTests: XCTestCase {
     func test_contributionCopy_matchesSegmenterBufferByteForByte() {
         let segmenter = NativeVadSegmenter(threshold: 0.5, silenceTimeoutMs: -1, minSpeechFrames: 2)
         let delivered = LockedBoxes()
-        segmenter.onSpeechAccumulated = { newSamples, total in
+        segmenter.onSpeechAccumulated = { newSamples, _, total in
             delivered.appendSegmenter(samples: Array(newSamples), total: total)
         }
 

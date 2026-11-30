@@ -787,9 +787,18 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
             await MainActor.run { self.probe.lastBuffered > 0 }
         }
         XCTAssertTrue(liveBound, "premise: a later audible turn plays; frames=\(self.allFrames())")
-        speak(service, "interrupt it", "u-after", selection: .followUp)
         // The SECOND onset, through the same real hook: the claim slot must still admit it.
+        // Fired BEFORE the successor exists, and the stop plus the queued report are asserted
+        // first, so the final assertion cannot be satisfied by the ordinary successor path.
+        let cancelsBefore = probe.cancelCount
         await MainActor.run { self.asr?.onGenuineSpeechOnset?() }
+        let liveStopped = await waitUntil(timeout: 5) {
+            await MainActor.run { self.probe.cancelCount > cancelsBefore }
+        }
+        XCTAssertTrue(liveStopped, "the second onset stops the later answer too")
+        let liveReport = await MainActor.run { sink.interruptionStateForTesting.hasPendingReport }
+        XCTAssertTrue(liveReport, "the second onset queues its report before any successor exists")
+        speak(service, "interrupt it", "u-after", selection: .followUp)
         // The interrupt arrives on the NEXT auth frame's pending report (the socket was closed,
         // so this is path (b), the same way the first report rode u-next).
         let interruptSent = await waitUntil(timeout: 15) {

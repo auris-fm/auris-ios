@@ -231,10 +231,10 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
             XCTAssertEqual(address, expectedAddress, "engine copied PCM before admission")
         }
         let installed = segmenter.onSpeechAccumulated
-        segmenter.onSpeechAccumulated = { samples, total in
+        segmenter.onSpeechAccumulated = { samples, capturedAt, total in
             samples.withUnsafeBufferPointer { buffer in
                 expectedAddress = buffer.baseAddress.map { UInt(bitPattern: $0) }
-                installed?(samples, total)
+                installed?(samples, capturedAt, total)
             }
         }
         var recognizedSegments: [[Float]] = []

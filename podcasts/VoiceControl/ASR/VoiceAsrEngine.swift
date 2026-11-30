@@ -1,5 +1,6 @@
 import Foundation
 import PocketCastsUtils
+import Accelerate
 
 class VoiceAsrEngine {
     private let capture: any AudioCaptureSource
@@ -88,26 +89,131 @@ class VoiceAsrEngine {
         echoReference = reference
     }
 
-    /// THE ONSET ECHO GATE. True when the onset may be treated as genuine user speech.
+    /// Residual energy that counts as user speech after the echo subtraction. 10x the
+    /// segmenter's default energy bar (`NativeVadSegmenter.defaultThreshold`, 0.002): far above
+    /// the floor any plausible gain or alignment error leaves on the device's own output, far
+    /// below real speech. Kept as its own constant rather than coupled to the VAD so a VAD
+    /// retune cannot silently change barge-in behavior.
+    static let onsetResidualSpeechRms: Float = 0.02
+    /// Consecutive frames the residual must hold before the onset fires: about 60 ms at the
+    /// capture rate. Long enough that a single mis-placed frame cannot fire the barge-in, short
+    /// enough that the answer stops while the user is still speaking, not after the phrase.
+    static let onsetResidualRunFrames = 3
+
+    /// Gate state for the segment in flight: how many consecutive frames have carried
+    /// speech-level residual, and whether the onset has already fired. All three writers run on
+    /// the segmenter thread, so the lock only guards against the (theoretical) main-thread reset.
+    private final class OnsetGateState {
+        private let lock = NSLock()
+        private var run = 0
+        private var fired = false
+        func begin() { lock.lock(); run = 0; fired = false; lock.unlock() }
+        /// True exactly once per segment, for the fail-open paths (no reference, unplaceable
+        /// frame): without it, every accumulated frame of an ordinary utterance would re-raise
+        /// the onset.
+        func consume() -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if fired { return false }
+            fired = true
+            return true
+        }
+        /// Returns true exactly once, when the run of speech-residual frames reaches the bound.
+        func record(residualRms: Float, micRms: Float) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if fired { return false }
+            if micRms >= NativeVadSegmenter.defaultThreshold,
+               residualRms >= VoiceAsrEngine.onsetResidualSpeechRms {
+                run += 1
+            } else {
+                run = 0
+            }
+            if run >= VoiceAsrEngine.onsetResidualRunFrames {
+                fired = true
+                return true
+            }
+            return false
+        }
+    }
+
+    private let onsetGate = OnsetGateState()
+
+    /// THE ONSET ECHO GATE, per frame, for the whole time the answer plays.
     ///
-    /// Runs the SAME detector the completed utterance faces (`SignalFilter.isPlaybackBleed`)
-    /// over the confirming frame's samples, placed against the playback reference with the
-    /// frame's own capture instant. A match means the mic heard the device's own output —
-    /// captured speaker echo — which must NOT stop a playing answer. Everything the gate cannot
-    /// place or decide (no reference, no render anchor, no correlation window on this route)
-    /// fails OPEN: an honest "cannot decide" is not evidence of echo, and the sink's own
-    /// audible-output check keeps a silent answer from being a false barge-in target.
-    private func onsetPassesEchoGate(initialSamples: [Float], capturedAt: MonotonicTime?) -> Bool {
+    /// A one-shot correlation verdict at the segment's start cannot distinguish echo from the
+    /// cases the spec protects: user speech mixed with the answer from the first frame, and
+    /// speech that joins a segment the echo already opened. So instead of judging whether the
+    /// frame correlates, the gate SUBTRACTS the aligned, gain-fitted reference and watches the
+    /// residual: the device's own output leaves almost nothing after subtraction, while any
+    /// user speech — mixed or late-joining — leaves its own energy behind. The onset fires when
+    /// the residual has held speech level for `onsetResidualRunFrames` consecutive frames, so a
+    /// segment echo opened stays barge-in-eligible until it ends.
+    ///
+    /// Nothing playing means nothing to subtract: without a reference observation the onset
+    /// fires immediately, as it did before this gate existed. An unplaceable frame (no render
+    /// anchor to align against) also fails open rather than guess.
+    private func gateOnsetAgainstEcho(initialSamples: [Float], capturedAt: MonotonicTime?) {
+        onsetGate.begin()
+        evaluateOnsetEchoResidual(samples: initialSamples, capturedAt: capturedAt)
+    }
+
+    private func evaluateOnsetEchoResidual(samples: [Float], capturedAt: MonotonicTime?) {
+        guard !samples.isEmpty else { return }
+        let mic: [Float] = samples
         guard echoFilterRoute.appliesCorrelationWindow,
-              let observation = echoReference?.consistentObservation() else { return true }
+              let observation = echoReference?.consistentObservation() else {
+            if onsetGate.consume() { raiseOnset("no playback reference to subtract") }
+            return
+        }
+        guard let residualRms = residualAfterEchoSubtraction(
+            mic: mic, capturedAt: capturedAt, observation: observation) else {
+            if onsetGate.consume() { raiseOnset("frame cannot be placed against the reference") }
+            return
+        }
+        var micRms: Float = 0
+        vDSP_measqv(mic, 1, &micRms, vDSP_Length(mic.count))
+        micRms = sqrt(micRms)
+        if onsetGate.record(residualRms: residualRms, micRms: micRms) {
+            raiseOnset("residual speech above \(VoiceAsrEngine.onsetResidualSpeechRms) for "
+                + "\(VoiceAsrEngine.onsetResidualRunFrames) frames after echo subtraction")
+        }
+    }
+
+    /// The mic's energy after the best-fitting scaled copy of the aligned reference window is
+    /// removed. Gain is the least-squares fit over the frame; clamped so a near-silent
+    /// reference window cannot blow the subtraction up.
+    private func residualAfterEchoSubtraction(
+        mic: [Float], capturedAt: MonotonicTime?,
+        observation: PlaybackEchoReference.ConsistentObservation) -> Float? {
         let segmentEndOffset = playbackEndOffsetForSegment(
             capturedAt: capturedAt,
-            segmentSamples: initialSamples.count,
+            segmentSamples: mic.count,
             observation: observation)
-        return !signalFilter.isPlaybackBleed(
-            mic: initialSamples,
-            reference: observation.samples,
-            segmentEndOffset: segmentEndOffset)
+        guard segmentEndOffset >= mic.count,
+              segmentEndOffset <= observation.samples.count else { return nil }
+        let window = Array(observation.samples[(segmentEndOffset - mic.count)..<segmentEndOffset])
+        var refEnergy: Float = 0
+        vDSP_measqv(window, 1, &refEnergy, vDSP_Length(window.count))
+        guard refEnergy > 0 else { return nil }
+        var dot: Float = 0
+        var prod = [Float](repeating: 0, count: mic.count)
+        vDSP_vmul(mic, 1, window, 1, &prod, 1, vDSP_Length(mic.count))
+        vDSP_sve(prod, 1, &dot, vDSP_Length(mic.count))
+        var gain = dot / (refEnergy * Float(window.count))
+        gain = min(max(gain, 0), 2)
+        var scaled = [Float](repeating: 0, count: mic.count)
+        var gainBoxed = gain
+        vDSP_vsmul(window, 1, &gainBoxed, &scaled, 1, vDSP_Length(mic.count))
+        var residual = [Float](repeating: 0, count: mic.count)
+        vDSP_vsub(scaled, 1, mic, 1, &residual, 1, vDSP_Length(mic.count))
+        var meanSq: Float = 0
+        vDSP_measqv(residual, 1, &meanSq, vDSP_Length(residual.count))
+        return sqrt(meanSq)
+    }
+
+    private func raiseOnset(_ reason: String) {
+        FileLog.shared.addMessage(
+            "[VoicePipeline] speech onset passes the echo gate (\(reason)) — the answer stops")
+        onGenuineSpeechOnsetBox.call()
     }
 
     /// Where the segment about to be examined begins within the retained reference.
@@ -551,18 +657,12 @@ class VoiceAsrEngine {
             guard let self else { return }
             // THE BARGE-IN SIGNAL FIRST: an onset the collector never sees (nil collector) is
             // still genuine speech over a playing answer, so delivery cannot sit behind the
-            // collector's early return. But it is GATED by the same echo filter the completed
-            // utterance faces: captured speaker echo — the device's own answer picked up by the
-            // mic — correlates with the playback reference, and stopping the answer for its own
-            // echo would be a self-inflicted barge-in. Only speech the filter cannot attribute
-            // to playback reaches the sink.
-            if !self.onsetPassesEchoGate(initialSamples: initialSamples, capturedAt: capturedAt) {
-                FileLog.shared.addMessage(
-                    "[VoicePipeline] speech onset correlated with playback reference — treated as "
-                    + "captured echo, the answer keeps playing")
-            } else {
-                onGenuineSpeechOnsetBox.call()
-            }
+            // collector's early return. But it is GATED against captured speaker echo — the
+            // device's own answer picked up by the mic — by residual monitoring that runs for
+            // EVERY frame of the segment (see gateOnsetAgainstEcho): echo alone keeps the
+            // answer playing, speech mixed with the answer or joining a segment echo opened
+            // still stops it. No fire here when a reference is live: the residual run decides.
+            self.gateOnsetAgainstEcho(initialSamples: initialSamples, capturedAt: capturedAt)
             // NO-COLLECTOR observability: every capture call site is
             // `contributionCollector?.…`, so a nil reference skips collection with NO log line —
             // indistinguishable from a detector that never ran. The reference is a plain optional
@@ -577,8 +677,11 @@ class VoiceAsrEngine {
             let wakeRequired = listeningMode == .wakeWord && !gracePeriodSignal.isActive
             collector.speechStarted(confirmationFrameSamples: count, wakeRequired: wakeRequired)
         }
-        segmenter.onSpeechAccumulated = { [weak self] samples, total in
+        segmenter.onSpeechAccumulated = { [weak self] samples, capturedAt, total in
             self?.contributionCollector?.appendSamples(samples, reportedTotal: total)
+            // The onset gate stays live for the whole segment: speech that joins after the echo
+            // opened it must still barge in. Fired-once semantics live in the gate state.
+            self?.evaluateOnsetEchoResidual(samples: Array(samples), capturedAt: capturedAt)
         }
         segmenter.onSpeechCancelled = { [weak self] in self?.contributionCollector?.speechCancelled() }
         // Early wake scoring: score the eligible prefix while the user is still speaking, so the
