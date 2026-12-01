@@ -66,7 +66,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         super.setUp()
         suiteName = "service_selection_provenance_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
+        defaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
     }
 
     override func tearDown() {
@@ -128,7 +128,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let modelManager = ModelManager(storageDir: FileManager.default.temporaryDirectory.appendingPathComponent("lfm_seed_\(UUID().uuidString)"))
         seedLfmAssetsForTestingForPositive(manager: modelManager)
         let capture = FakeAudioCapture()
-        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, asrBackend: { FakeAsrBackend() }) else {
+        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { FakeAsrBackend() }) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
@@ -169,15 +169,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         seedLfmAssetsForTestingForPositive(manager: modelManager)
         let backend = TranscribingAsrBackend(text: "what did the host mean by that remark")
         let capture = FakeAudioCapture()
-        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, cloudConfig: {
-            // Direct-upstream forced on an empty suite: GatewayURLProvider otherwise falls back to
-            // the build-default gateway (api-staging) even with no override, so a routed turn here
-            // opened a real websocket. Forced direct makes baseUrl empty → the sink refuses before
-            // the transport, while `lastSelectionForTesting` is still recorded (before any guard).
-            let d = UserDefaults(suiteName: "unconfigured_route_\(UUID().uuidString)")!
-            d.set(true, forKey: CloudConfig.directUpstreamKey)
-            return CloudConfig(defaults: d)
-        }(), asrBackend: { backend }, injectedSpeechClassifier: ConstantSpeechClassifier()) else {
+        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { backend }, injectedSpeechClassifier: ConstantSpeechClassifier()) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
@@ -284,7 +276,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let modelManager = ModelManager(storageDir: FileManager.default.temporaryDirectory.appendingPathComponent("lfm_seed_\(UUID().uuidString)"))
         seedLfmAssetsForTestingForPositive(manager: modelManager)
         let capture = FakeAudioCapture()
-        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, asrBackend: { FakeAsrBackend() }) else {
+        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { FakeAsrBackend() }) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
@@ -334,7 +326,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let modelManager = ModelManager(storageDir: FileManager.default.temporaryDirectory.appendingPathComponent("lfm_seed_\(UUID().uuidString)"))
         seedLfmAssetsForTestingForPositive(manager: modelManager)
         let capture = FakeAudioCapture()
-        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, asrBackend: { FakeAsrBackend() }) else {
+        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { FakeAsrBackend() }) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
@@ -389,7 +381,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let capture = FakeAudioCapture()
         let fakeBackend = FakeAsrBackend()
 
-        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { fakeBackend }) else {
+        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { fakeBackend }) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
@@ -416,7 +408,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let capture = FakeAudioCapture()
         let fakeBackend = FakeAsrBackend()
 
-        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { fakeBackend }) else {
+        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { fakeBackend }) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
@@ -476,8 +468,8 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
 
         let suite = "dialog_completion_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
-        let fixtureConfig = CloudConfig(defaults: defaults)
+        defaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
+        let fixtureConfig = CloudConfig(defaults: defaults, buildDefaultGatewayURL: "https://127.0.0.1:1")
         defer { defaults.removePersistentDomain(forName: suite) }
 
         guard let service = VoiceControlAssembly().buildVoiceControlService(
@@ -631,7 +623,8 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
             capture: capture,
             inference: inference,
             modelManager: modelManager,
-            cloudConfig: CloudConfig(defaults: UserDefaults(suiteName: "router_load_lifecycle_\(UUID().uuidString)")!),
+            clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
+            cloudConfig: CloudConfig(defaults: UserDefaults(suiteName: "router_load_lifecycle_\(UUID().uuidString)")!, buildDefaultGatewayURL: "https://127.0.0.1:1"),
             asrBackend: { fakeBackend }
         ) else {
             XCTFail("the assembly built no service, so the case proves nothing")
@@ -676,7 +669,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
 
         let suite = "dialog_completion_wake_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
+        defaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
         let fixtureConfig = CloudConfig(defaults: defaults)
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -780,7 +773,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
 
         let suite = "model_chosen_identity_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
+        defaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
         let fixtureConfig = CloudConfig(defaults: defaults)
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -854,7 +847,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
 
         let suite = "dialog_identity_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
+        defaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
         let fixtureConfig = CloudConfig(defaults: defaults)
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -939,7 +932,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         // an unconsumed suite would leave `CloudConfig.shared` blind to it.
         let suite = "service_submission_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
+        defaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
         let fixtureConfig = CloudConfig(defaults: defaults)
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -1079,7 +1072,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
 
         let suite = "escalation_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
+        defaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
         let fixtureConfig = CloudConfig(defaults: defaults)
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -1173,7 +1166,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
 
         let suite = "escalation_installed_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
+        defaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
         let fixtureConfig = CloudConfig(defaults: defaults)
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -1262,7 +1255,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
 
         let suite = "queued_input_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
+        defaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
         let fixtureConfig = CloudConfig(defaults: defaults)
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -1420,7 +1413,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
 
         let suite = "unretired_input_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
+        defaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
         let fixtureConfig = CloudConfig(defaults: defaults)
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -1526,8 +1519,8 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
 
         let suite = "model_route_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
-        let fixtureConfig = CloudConfig(defaults: defaults)
+        defaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
+        let fixtureConfig = CloudConfig(defaults: defaults, buildDefaultGatewayURL: "https://127.0.0.1:1")
         defer { defaults.removePersistentDomain(forName: suite) }
 
         // The parsed turn is HELD open on its socket, so it is still in flight when the window is
@@ -1637,7 +1630,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
 
         let suite = "origin_held_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
+        defaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
         let fixtureConfig = CloudConfig(defaults: defaults)
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -1851,7 +1844,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
 
         let suite = "origin_unretired_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
+        defaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
         let fixtureConfig = CloudConfig(defaults: defaults)
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -2024,7 +2017,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
 
         let suite = "cancel_held_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
+        defaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
         let fixtureConfig = CloudConfig(defaults: defaults)
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -2187,6 +2180,7 @@ extension ServiceSelectionProvenanceTests {
             capture: capture,
             inference: FakeLfmInference(),
             modelManager: offlineModelManagerForTesting(),
+            clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
             asrBackend: { FakeAsrBackend() }
         ) else {
             XCTFail("the assembly built no service — the manifest/assets are the blocker")
