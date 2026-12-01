@@ -678,7 +678,7 @@ final class RouteChangeTests: XCTestCase {
 
         let conditionMonitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal())
         let service = VoiceControlAssembly()
-            .buildVoiceControlService(audioSession: session, conditionMonitor: conditionMonitor, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
+            .buildVoiceControlService(audioSession: session, conditionMonitor: conditionMonitor, capture: SucceedingCapture())!
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { session.configureCount >= 1 }
@@ -953,8 +953,7 @@ final class RouteChangeTests: XCTestCase {
             .buildVoiceControlService(
                 audioSession: session,
                 capture: FailingCaptureWithPlaybackTeardown(monitorSession: session),
-                inference: FakeLfmInference(),
-                modelManager: offlineModelManagerForTesting(),
+                inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(),
                 asrBackend: { FakeAsrBackend() }
             )!
         service.startIfAllowed()
