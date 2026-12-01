@@ -1463,6 +1463,17 @@ class VoiceControlService: ObservableObject {
                 )
             }
             if escalation == .escalate, dispatchGeneration == nil {
+                // A NEWER WAKE superseded this turn's origin while it was in recognition: the
+                // stale origin is discarded without dispatch (voice-intents.md Executor step 1),
+                // and that is OUR stale work, not the user's mistake — drop it silently, with no
+                // error chime and no allowance accounting.
+                if gracePeriodSignal.lastRefusalWasSupersededTurn(utteranceId: input.utteranceId) {
+                    FileLog.shared.addMessage(
+                        "[VoicePipeline] cloud escalation dropped (origin superseded by a newer wake) ← '\(transcript)'"
+                    )
+                    settleOwnedCapture(captureContext, cancelled: true, reason: "stale_origin_superseded")
+                    return .dropped
+                }
                 // Eligible, but this window's allowance is spent. A refused
                 // budget is a local failure and speaks on the *first* refusal:
                 // leaving it to the debounce gave the user silence for their next

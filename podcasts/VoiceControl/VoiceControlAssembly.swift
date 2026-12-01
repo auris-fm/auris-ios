@@ -412,7 +412,11 @@ class VoiceControlAssembly {
                 // Eligibility survives the window it was admitted under (voice-control-core.md:270),
                 // so the dispatch fence must admit a claimed-but-expired origin. This is the
                 // PRODUCTION registration path; the authority reads the live admission state.
-                admittedWorkAuthority: { gracePeriodSignal.admittedWorkAuthority }
+                admittedWorkAuthority: { gracePeriodSignal.admittedWorkAuthority },
+                // The dispatch is recorded where it is actually ADMITTED (the sink's boundary),
+                // not at the claim: a claimed-but-refused turn must stay fenced as stale work,
+                // while a dispatched turn must never be discarded by a later wake.
+                dispatchAdmissionBoundary: { gracePeriodSignal.markTurnDispatched(utteranceId: $0) }
             ),
             playbackContextProvider: playbackContextProvider,
             gracePeriodSignal: gracePeriodSignal,

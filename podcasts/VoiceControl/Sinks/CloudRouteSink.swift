@@ -312,6 +312,8 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// `origin`? Nil means the sink was constructed without one and fences on the live origin
     /// alone (the pre-existing behaviour).
     private let admittedWorkAuthority: (() -> GracePeriodSignal.AdmittedWorkAuthority?)?
+    /// Called at the dispatch admission boundary: the turn's request is committed to the wire.
+    private let dispatchAdmissionBoundary: ((String) -> Void)?
 
     /// TEST-only: an interleaving barrier invoked inside the coherent admission block, before the
     /// decision reads. Nil in production.
@@ -753,11 +755,15 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // live now — otherwise the granted claim is refused one step later. Retirement
         // (privacy/route) still refuses, because a retired turn is not admitted work. Absent by
         // default, so a direct-constructed sink keeps the live-origin-only fence.
-        admittedWorkAuthority: (() -> GracePeriodSignal.AdmittedWorkAuthority?)? = nil
+        admittedWorkAuthority: (() -> GracePeriodSignal.AdmittedWorkAuthority?)? = nil,
+        // Called ONCE per turn at the dispatch admission boundary (see `routePrepared`), so the
+        // grace signal can record the dispatch for BOTH dispatch paths.
+        dispatchAdmissionBoundary: ((String) -> Void)? = nil
     ) {
         self.onGracePlaybackHoldBegin = onGracePlaybackHoldBegin
         self.onGracePlaybackHoldEnd = onGracePlaybackHoldEnd
         self.admittedWorkAuthority = admittedWorkAuthority
+        self.dispatchAdmissionBoundary = dispatchAdmissionBoundary
         self.clientFactory = clientFactory
         self.isConfigured = isConfigured
         self.conversationManager = conversationManager
@@ -1183,6 +1189,13 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             conversation = prepared
             preparedObserver?(prepared)
         }
+
+        // DISPATCH ADMISSION BOUNDARY (reviewer, PR 136): the conversation is prepared and the
+        // turn is about to go on the wire on BOTH paths (model-chosen and escalation). This is
+        // where the dispatch is recorded, so a wake that lands after this point reaches the turn
+        // as barge-in (cloud-assistant.md) instead of discarding its records — while a turn that
+        // claimed and was refused before reaching here stays fenced as stale work.
+        dispatchAdmissionBoundary?(utteranceId)
 
         // The client that opened early is the client this turn uses: a connection is only usable
         // by the transport that holds it, so creating a second client here would discard the
