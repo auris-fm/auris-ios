@@ -7,7 +7,7 @@ final class InterruptionHandlingTests: XCTestCase {
 
     func test_beganInterruption_stopsService() async {
         let assembly = VoiceControlAssembly()
-        let service = assembly.buildVoiceControlService()!
+        let service = assembly.buildVoiceControlService(inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
 
         // Start the service (this sets up the gate subscription)
         service.startIfAllowed()
@@ -45,7 +45,7 @@ final class InterruptionHandlingTests: XCTestCase {
 
     func test_endedInterruptionWithShouldResume_reactivatesSession() async {
         let assembly = VoiceControlAssembly()
-        let service = assembly.buildVoiceControlService()!
+        let service = assembly.buildVoiceControlService(inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
 
         service.startIfAllowed()
 

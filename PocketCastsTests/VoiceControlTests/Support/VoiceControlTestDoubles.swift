@@ -92,6 +92,18 @@ final class FakeAsrBackend: AsrBackend {
 }
 
 
+/// An OFFLINE LFM model store for integration controls: the assets are seeded into a throwaway
+/// directory, so the arm path's router preload finds the model ready and never fetches the real
+/// manifest or release assets. Pair it with `FakeAsrBackend` at `buildVoiceControlService` call
+/// sites: `asrBackend: { FakeAsrBackend() }, modelManager: offlineModelManagerForTesting()`.
+func offlineModelManagerForTesting() -> ModelManager {
+    let manager = ModelManager(
+        storageDir: FileManager.default.temporaryDirectory
+            .appendingPathComponent("offline-lfm-\(UUID().uuidString)"))
+    seedLfmAssetsForTestingForPositive(manager: manager)
+    return manager
+}
+
 /// Seeds a `ModelManager`'s LFM assets so `LfmIntentRouter.ensureReady()` succeeds without the real
 /// model. Readiness goes through the manager, so injecting an inference alone is not enough.
 func seedLfmAssetsForTestingForPositive(manager: ModelManager, labelMap: String = #"{"labels":["cloud_route:"]}"#) {

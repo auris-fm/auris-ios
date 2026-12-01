@@ -214,6 +214,7 @@ final class SinglePredecessorInterruptionControl: XCTestCase {
                 ).client
             },
             cloudConfig: CloudConfig(defaults: UserDefaults(suiteName: self.defaultsSuite)!),
+            asrBackend: { FakeAsrBackend() },
             onInputTerminal: { input, outcome in terminals.record(input.utteranceId, outcome) },
             parsedIntentObserverFactory: { [queuedClassifications] input in
                 queuedClassifications.record(input.utteranceId ?? "-")
