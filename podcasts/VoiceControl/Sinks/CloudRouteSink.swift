@@ -1374,10 +1374,20 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     if case .interruptSent(.submitted) = interruptionResolution,
                        playbackOwner === interruptedPriorToken {
                         // The DELIVERED interrupt told the server the user interrupted; stop the
-                        // predecessor's output, and release the hold only after the CONFIRMED
-                        // stop — through the agreed cleanup, never an unconfirmed release.
+                        // predecessor's output. The cleanup is HOLD-ONLY and identity-gated
+                        // (reviewer cae7ce7a): releasing the hold CANNOT re-arm the current
+                        // window (the hold's generation must be live to matter), and the
+                        // transient audio state is NOT restored — the release waits for the
+                        // CONFIRMED stop and never touches the podcast pause the PREDECESSOR's
+                        // window owns.
                         let stopEpoch = audioPlayer.cancel()
-                        releaseOwnHoldAfterStop(turnHold, stopEpoch: stopEpoch)
+                        if audioPlayer.confirmedStopEpoch() >= stopEpoch,
+                           let acquired = heldPlaybackToken, acquired === turnHold {
+                            heldPlaybackToken = nil
+                            onGracePlaybackHoldEnd?(acquired)
+                        } else if let acquired = heldPlaybackToken, acquired === turnHold {
+                            pendingHoldRelease = (hold: acquired, epoch: stopEpoch)
+                        }
                         return CloudRouteResult(response: .silent, outcome: .refused)
                     }
                 }
