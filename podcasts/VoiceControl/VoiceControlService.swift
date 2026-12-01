@@ -828,6 +828,15 @@ class VoiceControlService: ObservableObject {
             self?.enqueueRoutingInput(input, captureContext: captureContext, origin: nil) ?? false
         }
 
+        // BARGE-IN AT ONSET (cloud-assistant.md → Interruption): genuine speech over a playing
+        // cloud answer stops it immediately — before recognition, before routing, whatever the
+        // utterance later turns out to be. The audio-thread callback hops to main (a real hop:
+        // the sink is main-actor) where the sink decides whether anything is audible.
+        asrEngine.onGenuineSpeechOnset = { [weak self] in
+            DispatchQueue.main.async {
+                self?.cloudRouteSink?.stopOutputForSpeechOnset()
+            }
+        }
         asrEngine.onWakeWordDetected = { [weak self] in
             self?.gracePeriodSignal.onWakeWordDetected()
             Task { @MainActor in self?.audioRenderer.playEarcon(.wakeWord) }

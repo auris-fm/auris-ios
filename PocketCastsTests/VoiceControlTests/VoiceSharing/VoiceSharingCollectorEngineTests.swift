@@ -231,10 +231,10 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
             XCTAssertEqual(address, expectedAddress, "engine copied PCM before admission")
         }
         let installed = segmenter.onSpeechAccumulated
-        segmenter.onSpeechAccumulated = { samples, total in
+        segmenter.onSpeechAccumulated = { samples, capturedAt, total in
             samples.withUnsafeBufferPointer { buffer in
                 expectedAddress = buffer.baseAddress.map { UInt(bitPattern: $0) }
-                installed?(samples, total)
+                installed?(samples, capturedAt, total)
             }
         }
         var recognizedSegments: [[Float]] = []
@@ -1708,15 +1708,32 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
                 released = true
                 return true
             }
+            let watermarkDate = Date()
             let watermark = await recordWatermark()
             // A neighbour's record, still undelivered when this case's watermark was taken, lands
             // AFTER it and is "fresh" for this case — exactly the leak where an unobserved
             // row read a record that carried an outcome member. Seed that neighbour
             // deterministically: an entry with an outcome member, created inside this case's
             // fresh window, oldest-first in the queue.
+            // The decoy's oldest-first position must rest on the queue's `created.at` stamp,
+            // not on the file-system-date fallback: its stamp is OLDER than its own
+            // filesystem date, and a sibling decoy carries the inverted pair. The queue must
+            // order them by stamp — the control's premise, asserted here so a fallback
+            // change cannot quietly detach the decoy from the ordering it reproduces.
             try seedQueueRecord(
                 name: "decoy-\(label)", captureID: "dedec0d1-0000-0000-0000-000000000000",
-                executionOutcome: ["outcome": "success", "reason": "seed"])
+                executionOutcome: ["outcome": "success", "reason": "seed"],
+                creationDate: watermarkDate.addingTimeInterval(-30))
+            try seedQueueRecord(
+                name: "decoy-newer-\(label)", captureID: "dedec0d2-0000-0000-0000-000000000000",
+                executionOutcome: ["outcome": "success", "reason": "seed"],
+                creationDate: watermarkDate.addingTimeInterval(-10),
+                backdate: true)
+            let decoyOrder = await queue.entries().map { $0.name }
+            XCTAssertLessThan(
+                decoyOrder.firstIndex(of: "decoy-\(label)") ?? Int.max,
+                decoyOrder.firstIndex(of: "decoy-newer-\(label)") ?? Int.max - 1,
+                "\(label): the queue orders decoys by their created.at stamps, not by file dates")
             await chain.backend.emitSpeechThenSilence(
                 level: 0.6, speechSamples: 20 * 160, silenceSamples: 20 * 160)
             let deadline = Date().addingTimeInterval(5)
@@ -2300,9 +2317,27 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
     /// Writes an entry straight into the queue directory, standing in for a
     /// neighbour's record that lands after this case's watermark. The audio
     /// file exists but is empty: the read-back reads metadata only.
-    private func seedQueueRecord(name: String, captureID: String, executionOutcome: [String: Any]) throws {
+    /// Seeds a queue entry the way the production writer does: with an explicit `created.at`
+    /// stamp. `backdate` inverts the pair on purpose — it backdates the DIRECTORY's own
+    /// filesystem date too, so a seed with an OLD stamp gets a NEW filesystem date (and the
+    /// stamp-new sibling gets the older filesystem date): if the queue ever ordered by the
+    /// file-system fallback instead of the stamp, the assertion at the call site fails.
+    private func seedQueueRecord(
+        name: String, captureID: String, executionOutcome: [String: Any],
+        creationDate: Date? = nil, backdate: Bool = false) throws {
         let directory = root.appendingPathComponent(name, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        if let creationDate {
+            try String(VoiceSharingQueue.creationStamp(for: creationDate))
+                .write(to: directory.appendingPathComponent("created.at"), atomically: true,
+                       encoding: .utf8)
+            if backdate {
+                try FileManager.default.setAttributes(
+                    [.creationDate: creationDate.addingTimeInterval(-60),
+                     .modificationDate: creationDate.addingTimeInterval(-60)],
+                    ofItemAtPath: directory.path)
+            }
+        }
         let record: [String: Any] = [
             "capture_id": captureID,
             "observations": ["execution": executionOutcome],
