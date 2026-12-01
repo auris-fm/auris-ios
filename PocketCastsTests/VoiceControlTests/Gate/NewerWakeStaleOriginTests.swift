@@ -266,6 +266,151 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         )
     }
 
+    /// THE TRANSPORT WINDOW THIS FIX EXISTS FOR: the turn passed every wait, and its producer
+    /// is parked INSIDE the token lookup. A wake lands there — the turn is still unsent, so it
+    /// must be fenced at the authentication-send boundary, which sits AFTER this lookup: zero
+    /// authentication frames, silent end, and the podcast it paused restored.
+    @MainActor
+    func testUnsentTurnIsFencedWhenAWakeLandsDuringItsTokenLookup() async throws {
+        let tokenHold = HoldLatch()
+        let tokenEntered = Promise<Void>()
+        let fixture = Fixture(tokenHold: tokenHold, tokenEntered: tokenEntered)
+        let signal = fixture.signal
+        let manager = fixture.manager
+        let sink = fixture.sink
+
+        signal.onWakeWordDetected()
+        let originA = signal.currentGeneration()
+        manager.registerLiveOrigin(originA)
+        signal.admitInFlightTurn(utteranceId: "token-turn", origin: originA)
+
+        let turn = Task { @MainActor in
+            await sink.routeToCloud(
+                request: "one question", tier: .free, context: fixture.context,
+                origin: originA, selection: .wakeWord, utteranceId: "token-turn"
+            )
+        }
+        // CONTROLLED ENTRY: the producer is parked in the token lookup.
+        await tokenEntered.value()
+
+        // A WAKE lands while the turn is parked in the token lookup, unsent.
+        signal.onWakeWordDetected()
+        manager.registerLiveOrigin(signal.currentGeneration())
+
+        tokenHold.release()
+        let result = await turn.value
+        XCTAssertEqual(result.response, .silent, "a superseded unsent turn is dropped silently")
+        XCTAssertEqual(result.outcome, .earlyClose, "the turn must not dispatch after the wake fenced it")
+        XCTAssertEqual(
+            fixture.sentAuthenticateFrameCount(task: 0), 0,
+            "the fence sits AFTER the token lookup: the turn travelled through it and still sent nothing"
+        )
+        XCTAssertTrue(
+            fixture.recordingSink.resumedAfterPausing,
+            "a turn refused at the boundary must restore the playback it paused"
+        )
+    }
+
+    /// A NEWER TURN OWNS PLAYBACK: the superseded waiter's cleanup must not resume over it.
+    /// The successor dispatches under the new window while the fenced turn still waits; when
+    /// the fenced turn's wait resolves it must end without touching the audio the successor
+    /// now owns — exactly one pause (the inherited one) and exactly one resume (the
+    /// successor's own end-of-turn restore).
+    @MainActor
+    func testSupersededTurnDoesNotResumeAudioANewerTurnOwns() async throws {
+        let predecessorHold = HoldLatch()
+        let newerHold = HoldLatch()
+        // Hold order = client-creation order: predecessor, the fenced turn (parked forever —
+        // it submits nothing), and the newer turn, which must stay LIVE on its answer.
+        let fencedParkedHold = HoldLatch()
+        let fixture = Fixture(firstReceiveHolds: [predecessorHold, fencedParkedHold, newerHold])
+        let signal = fixture.signal
+        let manager = fixture.manager
+        let sink = fixture.sink
+
+        signal.onWakeWordDetected()
+        let originA = signal.currentGeneration()
+        manager.registerLiveOrigin(originA)
+
+        // The PREDECESSOR owns the live socket, its terminal withheld.
+        signal.admitInFlightTurn(utteranceId: "predecessor", origin: originA)
+        fixture.queueFixture(.done)
+        let predecessor = Task { @MainActor in
+            await sink.routeToCloud(
+                request: "first question", tier: .free, context: fixture.context,
+                origin: originA, selection: .wakeWord, utteranceId: "predecessor"
+            )
+        }
+        let predecessorLive = await fixture.waitUntilSent(
+            containing: "\"type\":\"authenticate\"", inTask: 0, deadline: 5
+        )
+        XCTAssertTrue(predecessorLive, "premise: the predecessor must be live on its socket")
+
+        // The SUCCESSOR claims, interrupts the predecessor, and parks in its acknowledgement
+        // wait (the fenced turn of this case).
+        signal.admitInFlightTurn(utteranceId: "fenced", origin: originA)
+        fixture.queueFixture(.done)
+        let fenced = Task { @MainActor in
+            await sink.routeToCloud(
+                request: "second question", tier: .free, context: fixture.context,
+                origin: originA, selection: .wakeWord, utteranceId: "fenced"
+            )
+        }
+        let fencedWaiting = await fixture.waitUntilSent(
+            containing: "\"type\":\"interrupt\"", inTask: 0, deadline: 5
+        )
+        XCTAssertTrue(fencedWaiting, "premise: the fenced turn must be parked in its acknowledgement wait")
+
+        // A WAKE supersedes the window, and a NEWER turn dispatches under the new one. It
+        // takes playback ownership (the inherited pause is not re-paused).
+        signal.onWakeWordDetected()
+        let originB = signal.currentGeneration()
+        manager.registerLiveOrigin(originB)
+        signal.admitInFlightTurn(utteranceId: "newer", origin: originB)
+        fixture.queueFixture(.done)
+        let newer = Task { @MainActor in
+            await sink.routeToCloud(
+                request: "third question", tier: .free, context: fixture.context,
+                origin: originB, selection: .wakeWord, utteranceId: "newer"
+            )
+        }
+        let newerLive = await fixture.waitUntilSent(
+            containing: "\"type\":\"authenticate\"", inTask: 2, deadline: 5
+        )
+        XCTAssertTrue(newerLive, "premise: the newer turn must dispatch under the new window")
+        XCTAssertEqual(
+            fixture.recordingSink.pausedCount, 1,
+            "the newer turn inherits the pause; only the first turn pauses the podcast"
+        )
+        XCTAssertEqual(
+            fixture.recordingSink.resumeCount, 0,
+            "nobody may resume while the newer turn owns the answer hold"
+        )
+
+        // The predecessor settles. The fenced turn's wait resolves — and it must end WITHOUT
+        // resuming the audio the newer turn still owns: while the newer turn holds its answer,
+        // nobody may have resumed.
+        predecessorHold.release()
+        let fencedResult = await fenced.value
+        XCTAssertEqual(fencedResult.response, .silent, "the fenced turn ends silently")
+        XCTAssertEqual(
+            fixture.recordingSink.resumeCount, 0,
+            "the fenced turn's cleanup must not resume over the pause the newer turn owns"
+        )
+        XCTAssertEqual(
+            fixture.sentAuthenticateFrameCount(task: 1), 0,
+            "the fenced turn submitted nothing"
+        )
+        // The newer turn's own completion performs the ONE legitimate resume.
+        newerHold.release()
+        await newer.value
+        await predecessor.value
+        XCTAssertEqual(
+            fixture.recordingSink.resumeCount, 1,
+            "exactly one resume — the newer turn's own end-of-turn restore"
+        )
+    }
+
     /// A CLAIM IS NOT A DISPATCH: a turn that claimed and was then refused before the send
     /// boundary stays fenced by a later wake (it never went on the wire), and the refusal says so.
     @MainActor
@@ -394,6 +539,7 @@ private final class RecordingPlaybackSink: VoicePlaybackSink {
     }
     func resume() -> VoiceResponse {
         lock.lock(); playing = true; resumeCount += 1; lock.unlock()
+        print("SINKLOG resume stack:\n" + Thread.callStackSymbols.prefix(12).joined(separator: "\n"))
         return VoiceResponse.silent
     }
     /// True when at least one resume followed at least one pause — the observable signature of
@@ -408,6 +554,25 @@ private final class RecordingPlaybackSink: VoicePlaybackSink {
     func nextEpisode() -> VoiceResponse { VoiceResponse.silent }
 }
 
+/// A credential provider whose lookup PARKS until explicitly released: the deterministic
+/// control for the token-lookup window between the waits and the authentication-send boundary.
+private final class LatchedTokenProvider: CloudTokenProviding {
+    private let latch: HoldLatch
+    private let entered: Promise<Void>
+
+    init(latch: HoldLatch, entered: Promise<Void>) {
+        self.latch = latch
+        self.entered = entered
+    }
+
+    func token() async -> String? {
+        entered.resolve(())
+        await latch.waitUntilReleased()
+        return "test_token"
+    }
+    func handleUnauthorized(rejectedToken: String?) async {}
+}
+
 /// MARK: - Controlled transport for production-route drives
 ///
 /// A loopback-pinned `CloudConfig` and a stubbed `CloudRouteClient` per turn, in the shape the
@@ -419,6 +584,10 @@ private final class FixtureProviderBox {
     var fixture: String? { owner?.currentFixture() }
     var cloudConfigured: Bool { !(owner?.cloudBaseUrl.isEmpty ?? true) }
     func takePendingHold() -> HoldLatch? { owner?.takePendingHold() }
+    func takePendingTokenProvider() -> CloudTokenProviding? {
+        guard let hold = owner?.takeTokenHold(), let entered = owner?.takeTokenEntered() else { return nil }
+        return LatchedTokenProvider(latch: hold, entered: entered)
+    }
     func record(_ task: StubWebSocketTask) { owner?.record(task) }
 }
 
@@ -432,13 +601,18 @@ private final class Fixture {
     let sink: CloudRouteSink
     let context: PlaybackContext
     let recordingSink = RecordingPlaybackSink()
+    private var pendingTokenHold: HoldLatch?
+    private var pendingTokenEntered: Promise<Void>?
     /// The stub sockets the factory created, in creation order (one client per route call).
     private let tasksLock = NSLock()
     private var createdTasks: [StubWebSocketTask] = []
     private var pendingFixture: String?
-    private var pendingFirstReceiveHold: HoldLatch?
+    private var pendingFirstReceiveHolds: [HoldLatch] = []
 
-    init(firstReceiveHold: HoldLatch? = nil) {
+    init(firstReceiveHold: HoldLatch? = nil, firstReceiveHolds: [HoldLatch] = [], tokenHold: HoldLatch? = nil, tokenEntered: Promise<Void>? = nil) {
+        pendingFirstReceiveHolds = firstReceiveHolds + (firstReceiveHold.map { [$0] } ?? [])
+        pendingTokenHold = tokenHold
+        pendingTokenEntered = tokenEntered
         defaults = UserDefaults(suiteName: "NewerWakeStaleOriginTests-\(UUID().uuidString)")!
         defaults.set("https://127.0.0.1:1", forKey: "auris_cloud_base_url")
         cloudConfig = CloudConfig(defaults: defaults)
@@ -449,7 +623,6 @@ private final class Fixture {
             referencePositionMs: 1_000, clientPositionMs: 1_100,
             recentReferencePositions: [], previousReferencePositionMs: nil
         )
-        pendingFirstReceiveHold = firstReceiveHold
         let fixtureProviderBox = FixtureProviderBox()
         sink = CloudRouteSink(
             clientFactory: {
@@ -461,7 +634,8 @@ private final class Fixture {
                         if let hold = fixtureProviderBox?.takePendingHold() {
                             task.holdFirstReceiveUntilReleased(hold)
                         }
-                    }
+                    },
+                tokenProvider: fixtureProviderBox.takePendingTokenProvider()
                 )
                 return built.client
             },
@@ -485,7 +659,7 @@ private final class Fixture {
     fileprivate func sentAuthenticateFrameCount(task index: Int) -> Int {
         tasksLock.lock(); let tasks = createdTasks; tasksLock.unlock()
         guard index < tasks.count else { return -1 }
-        return tasks[index].sent.filter {
+        return tasks[index].sentSnapshot().filter {
             if case let .string(text) = $0 { return text.contains("\"type\":\"authenticate\"") }
             return false
         }.count
@@ -499,7 +673,7 @@ private final class Fixture {
         while Date() < end {
             tasksLock.lock(); let tasks = createdTasks; tasksLock.unlock()
             if index < tasks.count {
-                let found = tasks[index].sent.contains {
+                let found = tasks[index].sentSnapshot().contains {
                     if case let .string(sent) = $0 { return sent.contains(text) }
                     return false
                 }
@@ -516,8 +690,18 @@ private final class Fixture {
     }
 
     func takePendingHold() -> HoldLatch? {
-        defer { pendingFirstReceiveHold = nil }
-        return pendingFirstReceiveHold
+        guard !pendingFirstReceiveHolds.isEmpty else { return nil }
+        return pendingFirstReceiveHolds.removeFirst()
+    }
+
+    func takeTokenHold() -> HoldLatch? {
+        defer { pendingTokenHold = nil }
+        return pendingTokenHold
+    }
+
+    func takeTokenEntered() -> Promise<Void>? {
+        defer { pendingTokenEntered = nil }
+        return pendingTokenEntered
     }
 
     var cloudBaseUrl: String { cloudConfig.baseUrl }
