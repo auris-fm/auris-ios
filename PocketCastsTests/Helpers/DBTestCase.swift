@@ -43,7 +43,7 @@ class DBTestCase: XCTestCase {
         episode.podcastUuid = podcast.uuid
         episode.podcast_id = podcast.id
         episode.addedDate = podcast.addedDate
-        episode.downloadUrl = "http://google.com"
+        episode.downloadUrl = try LoopbackDownloadServer.shared.url(path: "episode.mp3").absoluteString
         episode.playingStatus = PlayingStatus.notPlayed.rawValue
 
         dataManager.save(episode: episode)
