@@ -59,6 +59,13 @@ class GracePeriodSignal: ObservableObject {
     /// honoured twice, and privacy/route invalidation clears them all (see `retireInFlightTurns`).
     private var inFlightTurns: [String: Int] = [:]
 
+    /// Origins a NEWER WAKE has superseded while turns admitted under them were still in
+    /// recognition. A wake is a new user-initiated act (`voice-intents.md` Executor step 1:
+    /// a stale origin is discarded without dispatch), so admitted work under a superseded
+    /// origin must not dispatch into it — unlike an inactivity expiry, which admission exists
+    /// to survive. Entries die with the last in-flight turn of that origin.
+    private var originsSupersededByWake: Set<Int> = []
+
     /// The admitted-work authority a downstream dispatch fence consults. It answers ONE
     /// question about ONE turn: does this exact turn still hold admitted work under this origin?
     ///
@@ -81,10 +88,12 @@ class GracePeriodSignal: ObservableObject {
         AdmittedWorkAuthority(
             isAdmittedWork: { [weak self] utteranceId, origin in
                 guard let self else { return false }
+                guard !self.originsSupersededByWake.contains(origin) else { return false }
                 return self.admittedOriginForTurn(utteranceId: utteranceId) == origin
             },
             hasAdmittedWork: { [weak self] origin in
                 guard let self else { return false }
+                guard !self.originsSupersededByWake.contains(origin) else { return false }
                 return self.inFlightTurns.values.contains(origin)
             }
         )
@@ -221,7 +230,8 @@ class GracePeriodSignal: ObservableObject {
         // Not the live window: honoured only if THIS turn was admitted while a window with this
         // origin was live and has not yet completed. Requiring the id — not just the origin — is
         // what stops an unrelated turn from borrowing a reservation it never made.
-        guard let utteranceId, inFlightTurns[utteranceId] == origin else { return nil }
+        guard let utteranceId, inFlightTurns[utteranceId] == origin,
+              !originsSupersededByWake.contains(origin) else { return nil }
         return origin
     }
 
@@ -304,6 +314,12 @@ class GracePeriodSignal: ObservableObject {
         let releasedOrigin = inFlightTurns.removeValue(forKey: utteranceId)
         retiredTurns.remove(utteranceId)
         if let releasedOrigin {
+            // The superseded record dies with its last owner, so the set cannot grow without
+            // bound and a LATER window that reuses the origin value stays clean.
+            if originsSupersededByWake.contains(releasedOrigin),
+               !inFlightTurns.values.contains(releasedOrigin) {
+                originsSupersededByWake.remove(releasedOrigin)
+            }
             onInFlightTurnReleased?(utteranceId, releasedOrigin)
         }
     }
@@ -429,6 +445,14 @@ class GracePeriodSignal: ObservableObject {
         // value let Combine condition refreshes resolve the wrong listening mode.
         let becameActive = !isActive
         if becameActive || opensGeneration {
+            // A wake that supersedes a LIVE window records that origin as superseded: work
+            // admitted under it is still in recognition, but the newer wake ended its claim
+            // (a stale origin is discarded without dispatch). A window that was already
+            // closed (expiry, privacy) superseded nothing — its admitted turns keep the
+            // eligibility admission gave them.
+            if opensGeneration, !becameActive {
+                originsSupersededByWake.insert(generation)
+            }
             generation += 1   // a window belongs to a generation
         }
         isActive = true
