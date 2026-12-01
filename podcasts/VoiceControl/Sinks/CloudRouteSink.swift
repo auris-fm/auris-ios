@@ -1644,6 +1644,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             )
         }
         let pendingInterruptReport = interruptionState.takePendingReport()
+        let boundaryRefusal = BoundaryRefusalFlag()
         let routed = client.routeWithResultSocket(
             request: request,
             context: routeContext,
@@ -1660,34 +1661,59 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             onReportAttached: { [weak self] requestId in
                 await MainActor.run { self?.interruptionState.confirmReportAttached(requestId: requestId) }
             },
-            onAuthenticationSend: { [weak self] in
-                guard let self else { return true }
-                let stale = await MainActor.run {
-                    guard let origin else { return false }
-                    return self.admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true
-                }
-                if stale {
-                    // REFUSAL CLEANUP at the boundary. The turn already owns its hold and may have
-                    // paused the user's podcast for its answer; returning without restoring would
-                    // leave the inherited state held past a turn that sent nothing.
-                    await MainActor.run {
+            onAuthenticationSend: { [weak self] lifetime in
+                guard let self else { return false }
+                // ONE ORDERED TRANSITION, one main-actor hop: the stale recheck, the dispatch
+                // mark, and the transport's commitment to send. Wakes are processed on the main
+                // actor too, so nothing can land between the check and the mark; commitment
+                // (`authSendInvoked`) is set INSIDE this block, only when the send is allowed,
+                // so a socket whose authentication will be refused stays abandonment-eligible —
+                // a barge-in never interrupts a turn that is about to be refused.
+                return await MainActor.run {
+                    if let origin,
+                       self.admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
+                        boundaryRefusal.mark()
+                        // RESTORE ONLY WHAT THIS TURN OWNS. A newer turn that already took
+                        // playback ownership also took over the pause; resuming here would undo
+                        // ITS pause. Ownership is read before the tokens are cleared.
+                        let ownedThePause = self.playbackOwner === turnToken || self.activeTurn === turnToken
                         if self.activeTurn === turnToken { self.activeTurn = nil }
                         if self.playbackOwner === turnToken { self.playbackOwner = nil }
-                        self.restoreTransientAudioState(owning: turnHold)
+                        if ownedThePause {
+                            self.restoreTransientAudioState(owning: turnHold)
+                        }
                         FileLog.shared.addMessage(
                             "[CloudRoute] dispatch dropped at the authentication boundary (origin superseded by a newer wake) — \(utteranceId ?? "-")"
                         )
+                        return false
                     }
-                    return false
+                    // THE DISPATCH IS RECORDED HERE — the boundary the turn actually crosses to
+                    // reach the wire, after every wait and the token lookup, immediately before
+                    // the frame is written, on BOTH paths (model-chosen and escalation). A wake
+                    // landing after this instant reaches the turn as barge-in; a turn refused
+                    // before it stays fenced.
+                    self.dispatchAdmissionBoundary?(utteranceId)
+                    return lifetime?.beginAuthenticationSend() ?? true
                 }
-                // THE DISPATCH IS RECORDED HERE — the boundary the turn actually crosses to reach
-                // the wire, after every wait and the token lookup, immediately before the frame is
-                // written, on BOTH paths (model-chosen and escalation). A wake landing after this
-                // instant reaches the turn as barge-in; a turn refused before it stays fenced.
-                await MainActor.run { self.dispatchAdmissionBoundary?(utteranceId) }
-                return true
             }
         )
+        // CARRY THE REFUSAL DISPOSITION THROUGH STREAM CLEANUP. A boundary-refused turn has no
+        // consumer side: its producer returned without committing, so touching the result
+        // binding, the cancel flag, or the audio state here could clobber a successor turn that
+        // already owns them. Dropping the finished stream fires its `.cancelled` termination,
+        // which closes THIS turn's lifetime and retires only its own registration.
+        if boundaryRefusal.marked {
+            interruptionState.recordRefusal(
+                forRequestId: turnRequestId,
+                retainingReport: .init(
+                    requestId: turnRequestId,
+                    playbackPositionMs: nil,
+                    conversationId: turnConversationId
+                )
+            )
+            turnToken.markAcknowledgement(.failed)
+            return CloudRouteResult(response: .silent, outcome: .earlyClose)
+        }
         // The turn's own result socket: sends bind to THIS registration, so a superseded turn's
         // late results can never ride a successor's socket.
         activeResultBinding = ResultSocketBinding(socket: routed.resultSocket, owner: turnToken, client: client)
@@ -3494,5 +3520,23 @@ extension CloudRouteSink {
         // must not find a stale binding and report an interruption of audio nobody stopped.
         interruptionState.clearBufferedPlaybackOwner(ifOwnedBy: deferred.owner)
         restoreTransientAudioState(owning: deferred.owner.acquiredHold)
+    }
+}
+
+
+/// Call-scoped flag the authentication-send gate sets when it refuses a turn: the producer
+/// returned without committing anything, so the sink must not run the turn's consumer side
+/// (bindings, cancel flags, audio cleanup) that a successor turn may already own.
+private final class BoundaryRefusalFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var refused = false
+
+    func mark() {
+        lock.lock(); refused = true; lock.unlock()
+    }
+
+    var marked: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return refused
     }
 }

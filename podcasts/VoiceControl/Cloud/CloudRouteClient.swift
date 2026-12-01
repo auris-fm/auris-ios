@@ -204,7 +204,7 @@ final class CloudRouteClient {
         pendingInterruptReport: CloudInterruptionState.PendingReport? = nil,
         onRequestSent: (@Sendable (MonotonicTime) -> Void)? = nil,
         onReportAttached: (@Sendable (String) async -> Void)? = nil,
-        onAuthenticationSend: (@Sendable () async -> Bool)? = nil
+        onAuthenticationSend: (@Sendable (TurnSocketLifetime?) async -> Bool)? = nil
     ) -> (stream: AsyncStream<CloudRouteEvent>, resultSocket: AppOperationResultSocket) {
         let socket = AppOperationResultSocket(requestId: turn.requestId)
         let lifetime = TurnSocketLifetime()
@@ -326,7 +326,12 @@ final class CloudRouteClient {
         /// Marks the authentication send as invoked, or refuses it because the lifetime already
         /// closed. Called by the producer immediately before the send, under the same lock the
         /// abandonment decision takes, so exactly one of the two wins.
-        fileprivate func beginAuthenticationSend() -> Bool {
+        /// The transport's commitment to send: sets `authSendInvoked` under the same lock that
+        /// governs closure, so a barge-in either wins before it (the turn is abandoned, the
+        /// socket stays interrupt-eligible for whoever owns it next) or loses (the turn is on
+        /// the wire). The sink's authentication-send gate calls this as the LAST step of its
+        /// one ordered transition.
+        func beginAuthenticationSend() -> Bool {
             closeLock.lock()
             defer { closeLock.unlock() }
             if closed { return false }
@@ -414,7 +419,7 @@ final class CloudRouteClient {
         pendingInterruptReport: CloudInterruptionState.PendingReport? = nil,
         onRequestSent: (@Sendable (MonotonicTime) -> Void)? = nil,
         onReportAttached: (@Sendable (String) async -> Void)? = nil,
-        onAuthenticationSend: (@Sendable () async -> Bool)? = nil
+        onAuthenticationSend: (@Sendable (TurnSocketLifetime?) async -> Bool)? = nil
     ) -> AsyncStream<CloudRouteEvent> {
         AsyncStream { continuation in
             let task = Task {
@@ -673,7 +678,7 @@ final class CloudRouteClient {
         pendingInterruptReport: CloudInterruptionState.PendingReport? = nil,
         onRequestSent: (@Sendable (MonotonicTime) -> Void)? = nil,
         onReportAttached: (@Sendable (String) async -> Void)? = nil,
-        onAuthenticationSend: (@Sendable () async -> Bool)? = nil
+        onAuthenticationSend: (@Sendable (TurnSocketLifetime?) async -> Bool)? = nil
     ) async -> Bool {
         let playbackTiming = playbackTimingFactory(turn.requestId)
         defer { playbackTiming?.receiverEnded() }
@@ -877,7 +882,23 @@ final class CloudRouteClient {
             // ONE transition under the lifetime's lock, so a barge-in either wins here and this
             // turn never authenticates, or loses and takes the interrupt path. A refused mark means
             // the turn was abandoned before submission: end it without sending anything.
-            if let lifetime, !lifetime.beginAuthenticationSend() {
+            // THE COMMITMENT. With a gate, the ordered transition — stale recheck, dispatch
+            // mark, and `beginAuthenticationSend` — runs as ONE step inside the gate, so a wake
+            // cannot land between the check and the mark, and `authSendInvoked` is set only
+            // when the send is allowed. Until commitment wins, the socket stays eligible for
+            // abandonment: a barge-in never targets a socket whose authentication the gate will
+            // refuse. Without a gate the commitment is the direct transition.
+            let committed: Bool
+            if let lifetime, let onAuthenticationSend {
+                committed = await onAuthenticationSend(lifetime)
+            } else if let lifetime {
+                committed = lifetime.beginAuthenticationSend()
+            } else if let onAuthenticationSend {
+                committed = await onAuthenticationSend(nil)
+            } else {
+                committed = true
+            }
+            if !committed {
                 retireSocket(requestId: turn.requestId, identity: socketRegistration)
                 wsTask.cancel(with: .goingAway, reason: nil)
                 FileLog.shared.addMessage(
@@ -893,21 +914,6 @@ final class CloudRouteClient {
                 // silent), which is what abandonment is. The successor cancels this turn's token at
                 // its admission, but that happens AFTER its interruption decision, so relying on the
                 // cancelled-owner guard in the error path would leave the symptom to scheduling luck.
-                continuation.finish()
-                return true
-            }
-            // THE AUTHENTICATION-SEND BOUNDARY. This is the last instant before the frame can
-            // leave, and it sits AFTER the token lookup — so a caller-provided gate here is
-            // ordered against everything that can happen while the turn waited: a newer wake,
-            // a predecessor settlement, an expiry. Returning false aborts with the SAME
-            // disposition as an abandonment: the registration retires, the socket closes, the
-            // stream ends, and NOTHING was submitted — the frame provably never left.
-            if let onAuthenticationSend, await onAuthenticationSend() == false {
-                retireSocket(requestId: turn.requestId, identity: socketRegistration)
-                wsTask.cancel(with: .goingAway, reason: nil)
-                FileLog.shared.addMessage(
-                    "[CloudRoute] turn refused at the authentication boundary — nothing submitted (request_id=\(turn.requestId))"
-                )
                 continuation.finish()
                 return true
             }
