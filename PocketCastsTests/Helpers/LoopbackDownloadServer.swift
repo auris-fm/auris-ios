@@ -5,6 +5,13 @@ import Network
 /// It exists so download fixtures can point episode URLs at `http://127.0.0.1:<port>/…`
 /// instead of a real host: the tests prove their bookkeeping against a download that
 /// actually runs, without leaving the machine. The network guard exempts loopback.
+enum LoopbackDownloadServerError: Error {
+    /// The listener failed to bind or start.
+    case serverFailed(Error)
+    /// The listener did not report a bound port within the bounded wait.
+    case notReady
+}
+
 final class LoopbackDownloadServer {
     static let shared = LoopbackDownloadServer()
 
@@ -19,9 +26,9 @@ final class LoopbackDownloadServer {
 
     /// Binds the listener ONCE, waits for it to become ready (or fail), and returns the
     /// base URL for fixtures. The listener binds 127.0.0.1 ONLY — the fixture must not be
-    /// reachable from another machine. Bind failure propagates: the calling test fails
-    /// instead of silently pointing fixtures at a dead port.
-    func baseURL() -> URL {
+    /// reachable from another machine. Bind failure and readiness timeout are THROWN, so
+    /// the calling test fails alone; a crash here would take the whole test process down.
+    func baseURL() throws -> URL {
         if listener == nil { start() }
         // Readiness is delivered on the listener queue and stored under the lock; the
         // bounded wait below cannot read a torn port or miss a failure.
@@ -29,7 +36,7 @@ final class LoopbackDownloadServer {
         while Date() < deadline {
             stateLock.lock()
             let ready = portValue != 0
-            let failed = startError != nil
+            let error = startError
             stateLock.unlock()
             if ready {
                 stateLock.lock()
@@ -37,19 +44,16 @@ final class LoopbackDownloadServer {
                 stateLock.unlock()
                 return URL(string: "http://127.0.0.1:\(p)/")!
             }
-            if failed {
-                stateLock.lock()
-                let error = startError!
-                stateLock.unlock()
-                fatalError("loopback download server failed to bind: \(error)")
+            if let error {
+                throw LoopbackDownloadServerError.serverFailed(error)
             }
             Thread.sleep(forTimeInterval: 0.02)
         }
-        fatalError("loopback download server did not become ready within 5 s")
+        throw LoopbackDownloadServerError.notReady
     }
 
-    func url(path: String) -> URL {
-        baseURL().appendingPathComponent(path)
+    func url(path: String) throws -> URL {
+        try baseURL().appendingPathComponent(path)
     }
 
     private func start() {
