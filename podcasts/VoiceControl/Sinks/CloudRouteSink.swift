@@ -527,6 +527,11 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// confirmation instead of firing at rollback time.
     private var pendingHoldRelease: (hold: GracePeriodSignal.PlaybackHoldToken, epoch: Int)?
     var pendingHoldReleaseEpochForTesting: Int? { pendingHoldRelease?.epoch }
+    /// HOLD-ONLY deferral (reviewer round-11): a release that must end the hold when the stop
+    /// confirms but must NEVER restore transient audio — the S1 delivered cleanup, where the
+    /// podcast pause belongs to the PREDECESSOR's window, not this turn's.
+    private var pendingHoldOnlyRelease: (hold: GracePeriodSignal.PlaybackHoldToken, epoch: Int)?
+    var pendingHoldOnlyReleaseEpochForTesting: Int? { pendingHoldOnlyRelease?.epoch }
     private let onGracePlaybackHoldBegin: ((Int?) -> GracePeriodSignal.PlaybackHoldToken?)?
     private let onGracePlaybackHoldEnd: ((GracePeriodSignal.PlaybackHoldToken?) -> Void)?
     /// The in-flight turn. A new turn supersedes it: the older turn stops
@@ -1386,7 +1391,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                             heldPlaybackToken = nil
                             onGracePlaybackHoldEnd?(acquired)
                         } else if let acquired = heldPlaybackToken, acquired === turnHold {
-                            pendingHoldRelease = (hold: acquired, epoch: stopEpoch)
+                            pendingHoldOnlyRelease = (hold: acquired, epoch: stopEpoch)
                         }
                         return CloudRouteResult(response: .silent, outcome: .refused)
                     }
@@ -1797,15 +1802,14 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     if let origin,
                        self.admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
                         boundaryRefusal.mark()
-                        // RESTORE ONLY WHAT THIS TURN OWNS. A newer turn that already took
-                        // playback ownership also took over the pause; resuming here would undo
-                        // ITS pause. Ownership is read before the tokens are cleared.
-                        let ownedThePause = self.playbackOwner === turnToken || self.activeTurn === turnToken
+                        // ONE SETTLER (reviewer round-11): the restore and hold release go
+                        // through the same ownership-gated settler as every other pre-commit
+                        // exit. Ownership is read while the tokens are still in place — settle
+                        // restores only what THIS turn owns; a successor that took playback
+                        // also took over the pause. The token clears run after.
+                        _ = settle(owner: turnToken, awaitedStopEpoch: nil)
                         if self.activeTurn === turnToken { self.activeTurn = nil }
                         if self.playbackOwner === turnToken { self.playbackOwner = nil }
-                        if ownedThePause {
-                            self.restoreTransientAudioState(owning: turnHold)
-                        }
                         FileLog.shared.addMessage(
                             "[CloudRoute] dispatch dropped at the authentication boundary (origin superseded by a newer wake) — \(utteranceId ?? "-")"
                         )
@@ -2309,15 +2313,9 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // touches shared audio or playback state a successor turn may already own — skipped
         // entirely here. The turn-wide defer still runs, identity-guarded: it retires only
         // THIS turn's socket, cancel flag, and binding.
-        if boundaryRefusal.marked || (!transportCommitted.marked && {
-            if let origin, admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
-                FileLog.shared.addMessage(
-                    "[CloudRoute] dispatch dropped: stream ended uncommitted for a wake-superseded turn — \(utteranceId ?? "-")"
-                )
-                return true
-            }
-            return false
-        }()) {
+        if boundaryRefusal.marked {
+            // The gate refused: committed nothing, and the gate's own closure already restored
+            // what this turn owned. End silently with the refusal recorded.
             interruptionState.recordRefusal(
                 forRequestId: turnRequestId,
                 retainingReport: .init(
@@ -2328,6 +2326,19 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             )
             turnToken.markAcknowledgement(.failed)
             return CloudRouteResult(response: .silent, outcome: .earlyClose, fact: Self.aggregateActionFact(turnActionFacts))
+        }
+        // UNCOMMITTED AND FENCED, WITHOUT THE GATE'S REFUSAL (reviewer round-11): the stream
+        // ended eventlessly — abandoned before its bind, or the commitment lost to a winning
+        // abandonment before the fence was marked. The ONE settler applies: ownership-gated
+        // restore of the pause this turn still owns, identity-gated hold release, silent end.
+        if !transportCommitted.marked,
+           let origin,
+           admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
+            FileLog.shared.addMessage(
+                "[CloudRoute] dispatch dropped: stream ended uncommitted for a wake-superseded turn — \(utteranceId ?? "-")"
+            )
+            let settled = settle(owner: turnToken, awaitedStopEpoch: nil)
+            return CloudRouteResult(response: settled.response, outcome: .earlyClose, fact: Self.aggregateActionFact(turnActionFacts))
         }
         // The stream ended or the owner was cancelled: the early-close classification below
         // cancels the player, so take the instant first.
@@ -3657,6 +3668,17 @@ extension CloudRouteSink {
                 // guarded by the same flags as every other restore.
                 onGracePlaybackHoldEnd?(pending.hold)
                 restoreTransientAudioState(owning: nil)
+            }
+        }
+        // The HOLD-ONLY deferral (S1 delivered): the stop confirmed, so the hold ends — but the
+        // transient audio state is deliberately NOT restored: the podcast pause this release
+        // could resume belongs to the PREDECESSOR's window, and this turn's cleanup must not
+        // reach across into it.
+        if let pending = pendingHoldOnlyRelease, drainEpoch >= pending.epoch {
+            pendingHoldOnlyRelease = nil
+            if heldPlaybackToken === pending.hold {
+                heldPlaybackToken = nil
+                onGracePlaybackHoldEnd?(pending.hold)
             }
         }
         // The player has drained its buffer and stopped output. This is when a

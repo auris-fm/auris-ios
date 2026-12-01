@@ -553,6 +553,10 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         let priorAuthenticated = await waitUntil(timeout: 15) { !self.authFrames(for: "u-prior").isEmpty }
         XCTAssertTrue(priorAuthenticated, "premise: turn 1 must be authenticated before the barge-in")
 
+        // ADMIT BEFORE THE ENQUEUE (reviewer round-10): mirror the engine's admission BEFORE the
+        // utterance enters the serial chain, exactly as the capture path does — the
+        // `onRoutingInput` seam this harness drives skips the engine's `onTurnAdmitted` callback.
+        await MainActor.run { signal.admitInFlightTurnForTesting(utteranceId: "u-barge", origin: 2) }
         speak(service, "play the next one", "u-barge")
         let interrupted = await waitUntil(timeout: 15) { !self.interruptFrames().isEmpty }
         XCTAssertTrue(interrupted, "premise: the barge-in must emit an interrupt; frames=\(self.allFrames())")
@@ -560,10 +564,6 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
             await MainActor.run { state.heldFollowUpForTesting?.utteranceId == "u-barge" }
         }
         XCTAssertTrue(held, "premise: the follow-up must be retained")
-        // MIRROR THE ENGINE'S ADMISSION: the `onRoutingInput` seam this harness drives skips the
-        // engine's `onTurnAdmitted` callback, so the reservation the real capture carries is
-        // registered here explicitly — the hand-off below must NOT release it.
-        await MainActor.run { signal.admitInFlightTurnForTesting(utteranceId: "u-barge", origin: 2) }
 
         // FIRST: the queue link ends as the explicit hand-off (its terminal proves the order).
         // The reservation must SURVIVE it.
@@ -594,16 +594,89 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         let taken = await waitUntil(timeout: 20) { self.bridgeTakes.contains("u-barge@origin2") }
         XCTAssertTrue(taken, "the acknowledgement must release the follow-up to the bridge; takes=\(self.bridgeTakes.all)")
 
-        // THE FENCED FOLLOW-UP IS DROPPED SILENTLY: zero authentication frames for it, ever.
+        // THE FENCED FOLLOW-UP ENDS SILENTLY AND THE BRIDGE RELEASES ITS RESERVATION (reviewer
+        // round-10): settle on the bridge's own terminal — no sleeps. Zero authentication frames
+        // for it, ever; the reservation that survived the hand-off is gone once the bridge has
+        // dropped the submission; and the release does not revive the fence.
+        // The reservation surviving the hand-off is gone once the bridge has settled its
+        // dropped submission: the release IS the settlement signal.
         let settled = await waitUntil(timeout: 20) {
-            self.dispatches.all.contains("u-barge:owner") || self.terminals.contains("u-barge-done")
+            await MainActor.run { signal.inFlightCountForTesting == 0 }
         }
-        _ = settled
-        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertTrue(
+            settled,
+            "the bridge must release the reservation when it settles the dropped submission; "
+            + "terminals=\(self.terminals.all)"
+        )
         XCTAssertEqual(
             authFrames(for: "u-barge").count, 0,
             "a wake-fenced follow-up must never dispatch; frames=\(self.allFrames()) dispatches=\(self.dispatches.all)"
         )
+    }
+
+    /// ORDINARY-EXPIRY CONTROL AT THE BRIDGE (reviewer round-10): the window's ordinary
+    /// inactivity expiry is NOT a retirement — the follow-up's reservation survives it, so the
+    /// bridge can still submit the retained utterance after the window closed.
+    @MainActor
+    func testOrdinaryExpiryDoesNotFenceAnInFlightTurn() {
+        let signal = GracePeriodSignal(timeout: 30)
+        signal.onWakeWordDetected()
+        let origin = signal.currentGeneration()
+        signal.admitInFlightTurn(utteranceId: "held", origin: origin)
+
+        signal.deactivateForTesting(trigger: "timeout")
+
+        XCTAssertFalse(
+            signal.isTurnSuperseded(utteranceId: "held", origin: origin),
+            "ordinary expiry must not fence admitted work"
+        )
+        XCTAssertEqual(signal.inFlightCountForTesting, 1, "the reservation survives ordinary expiry")
+        signal.releaseInFlightTurn(utteranceId: "held")
+        XCTAssertEqual(signal.inFlightCountForTesting, 0)
+    }
+
+    /// SERVER REFUSAL AND FAILED SEND RELEASE THE RESERVATION EXACTLY ONCE (reviewer round-11):
+    /// both discard paths resolve through the interruption state's `onFollowUpDiscarded` hook —
+    /// the same terminal the suppression path uses — so a retained follow-up never strands a
+    /// reservation.
+    func testServerRefusalReleasesTheRetainedReservation() {
+        let state = CloudInterruptionState()
+        var released: [String] = []
+        state.onFollowUpDiscarded = { released.append($0) }
+
+        XCTAssertTrue(state.claimInterruptEmission(forRequestId: "u-prior"))
+        XCTAssertTrue(
+            state.hold(request: "play the next one", utteranceId: "u-barge", origin: nil,
+                       forRequestId: "u-prior"),
+            "premise: the utterance is retained"
+        )
+        XCTAssertTrue(
+            state.recordRefusal(
+                forRequestId: "u-prior",
+                retainingReport: CloudInterruptionState.PendingReport(
+                    requestId: "u-prior", playbackPositionMs: nil, conversationId: "conv"
+                )
+            ),
+            "premise: the refusal resolves the interruption"
+        )
+        XCTAssertEqual(released, ["u-barge"], "the refusal discards — and releases — the reservation")
+        XCTAssertTrue(state.isSuppressed("u-barge"), "the discarded utterance stays suppressed")
+    }
+
+    func testFailedSendReleasesTheRetainedReservation() {
+        let state = CloudInterruptionState()
+        var released: [String] = []
+        state.onFollowUpDiscarded = { released.append($0) }
+
+        XCTAssertTrue(state.claimInterruptEmission(forRequestId: "u-prior"))
+        XCTAssertTrue(
+            state.hold(request: "play the next one", utteranceId: "u-barge", origin: nil,
+                       forRequestId: "u-prior"),
+            "premise: the utterance is retained"
+        )
+        state.releaseUnsentHold(forRequestId: "u-prior")
+        XCTAssertEqual(released, ["u-barge"], "the failed send discards — and releases — the reservation")
+        XCTAssertTrue(state.isSuppressed("u-barge"), "the discarded utterance stays suppressed")
     }
 
     // SinglePredecessorInterruptionControl covers final zero-auth disposal with one A/B pair.
