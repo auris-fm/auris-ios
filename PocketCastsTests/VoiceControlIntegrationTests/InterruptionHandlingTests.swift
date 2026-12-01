@@ -55,20 +55,12 @@ final class InterruptionHandlingTests: XCTestCase {
         XCTAssertTrue(service.isListening,
                       "precondition: the gate must be listening (grant microphone on this simulator)")
 
-        // Post interruption ended with shouldResume
-        NotificationCenter.default.post(
-            name: AVAudioSession.interruptionNotification,
-            object: nil,
-            userInfo: [
-                AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue,
-                AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue
-            ]
-        )
-
-        // `service` is non-optional, so asserting it is non-nil could never fail and
-        // proved nothing. What this case can actually observe is that an ended
-        // interruption clears the stopped state a began interruption left behind:
-        // post began, wait for the stop to land, then end it and wait for the release.
+        // Post interruption began: this is the state the ended case must clear.
+        // (An earlier revision posted an artificial `ended + shouldResume` here
+        // first; that fires `onInterruptionEnded`, which runs a synchronous
+        // `AVAudioSession.setActive(true)` on the main queue, and on a contended
+        // audio HAL that blocked past this test's windows — Buildkite #366. The
+        // real shouldResume path is still exercised by the `ended` below.)
         NotificationCenter.default.post(
             name: AVAudioSession.interruptionNotification,
             object: nil,
