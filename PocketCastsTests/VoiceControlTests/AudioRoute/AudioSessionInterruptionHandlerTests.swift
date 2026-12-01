@@ -93,7 +93,7 @@ final class AudioSessionInterruptionHandlerTests: XCTestCase {
                       "the failed reactivation is held for release on the next unrelated emission")
     }
 
-    func test_endedNotificationWithoutShouldResume_setsIsInterruptedFalseButDoesNotCallOnInterruptionEnded() {
+    func test_endedNotificationWithoutShouldResume_keepsTheHoldAndDoesNotCallOnInterruptionEnded() {
         let handler = AudioSessionInterruptionHandler()
         let endedExpectation = expectation(description: "onInterruptionEnded NOT called")
         endedExpectation.isInverted = true

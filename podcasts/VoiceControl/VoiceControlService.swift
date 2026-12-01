@@ -1920,6 +1920,7 @@ final class MicLifecycleLogger {
         if !posture.conflicts.batteryOk.isAllowed { reasons.append("BatteryOk") }
         if !posture.conflicts.otherAppPlaying.isAllowed { reasons.append("OtherAppPlaying") }
         if posture.context == .none { reasons.append("ListeningContext") }
+        if posture.offReason == .audioSessionInterrupted { reasons.append("AudioSessionInterrupted") }
         if posture.micExposure == .noMic { reasons.append("NoMic") }
         if posture.micExposure == .exposed { reasons.append("ExposedMic") }
         return reasons

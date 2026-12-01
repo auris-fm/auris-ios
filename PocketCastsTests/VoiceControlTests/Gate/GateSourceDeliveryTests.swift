@@ -122,8 +122,9 @@ final class GateSourceDeliveryTests: XCTestCase {
                       "the isInterrupted clear must happen on main, not just the callback")
     }
 
-    /// Ended without shouldResume clears the state but must NOT call back. Both the
-    /// write's thread and the callback's silence are asserted.
+    /// Ended without shouldResume keeps the gate closed (the hold is recorded) but
+    /// must NOT call back. The hold's thread, the callback's silence, and the
+    /// release's thread are asserted.
     func test_interruption_endedWithoutResume_holdsTheGateClosedOnMainAndStaysSilent() async {
         let handler = AudioSessionInterruptionHandler()
         handler.isInterrupted = true

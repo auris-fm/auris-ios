@@ -169,10 +169,9 @@ final class InterruptionHandlingTests: XCTestCase {
         postRouteChange()
         let dropped = await waitUntil(timeout: 5) { service.micExposure == .noMic }
         XCTAssertTrue(dropped, "route re-evaluation observed (exposure dropped)")
-        // Give a WRONGFULLY scheduled acquisition a main-queue tick to touch the
-        // session before asserting it never happened - the settle only ever
-        // strengthens the negative assertion.
-        try? await Task.sleep(for: .milliseconds(100))
+        // Give a WRONGFULLY scheduled acquisition its turn before asserting it
+        // never happened - the drain only ever strengthens the negative assertion.
+        await drainMainQueue()
         XCTAssertFalse(service.isListening)
         XCTAssertEqual(session.configureCount, 0,
                        "a closed-by-interruption gate schedules no acquisition")
@@ -220,11 +219,14 @@ final class InterruptionHandlingTests: XCTestCase {
 
     /// A FAILED session reactivation must not arm capture: the gate stays closed
     /// (the same hold as a no-resume ended) and reopens only on the next
-    /// unrelated emission.
+    /// unrelated emission. The route here is acquisition-eligible (no input but
+    /// an available external candidate), so the no-acquisition assertion is
+    /// real: a wrongfully scheduled acquisition would proceed and move the
+    /// session counts.
     func test_aFailedReactivationHoldsTheGateClosedUntilTheNextEmission() async {
         let session = FakeAudioSessionControlling()
         session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
-        session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.availableAfterConfigure = [hfpPort("bt-mic", .bluetoothHFP)]
         let capture = SessionAwareCapture(monitorSession: session)
         var failReactivation = false
         let handler = AudioSessionInterruptionHandler()
@@ -256,29 +258,45 @@ final class InterruptionHandlingTests: XCTestCase {
         service.startIfAllowed()
 
         let listening = await waitUntil(timeout: 5) { service.isListening }
-        XCTAssertTrue(listening, "precondition: listening on the fake isolated route")
+        XCTAssertTrue(listening, "precondition: listening via acquisition on the candidate route")
+        let configuresAtListen = session.configureCount
+        XCTAssertGreaterThanOrEqual(configuresAtListen, 1,
+                                    "the initial arm went through the acquisition path")
 
         postInterruption(.began)
         let stopped = await waitUntil(timeout: 5) { !service.isListening }
         XCTAssertTrue(stopped, "began stops listening")
+        let configuresAfterBegan = session.configureCount
 
         failReactivation = true
         postEnded(shouldResume: true)
         let held = await waitUntil(timeout: 5) { handler.endedWithoutResume }
         XCTAssertTrue(held, "a failed reactivation records the hold instead of reopening the gate")
-        // Give a wrongful start a main-queue tick to surface before the negative
-        // assertion - the settle only ever strengthens it.
-        try? await Task.sleep(for: .milliseconds(100))
+        // Let a wrongful start AND its acquisition task their turn before
+        // asserting neither happened - the drain only ever strengthens the
+        // negative assertion.
+        await drainMainQueue()
         XCTAssertFalse(service.isListening,
                        "capture must not start on a session whose reactivation failed")
-        XCTAssertEqual(session.configureCount, 0, "no acquisition either")
+        XCTAssertEqual(session.configureCount, configuresAfterBegan,
+                       "the closed gate schedules no acquisition")
 
         failReactivation = false
         session.inputs = [hfpPort("bt-mic-2", .bluetoothHFP)]
         postRouteChange()
         let resumed = await waitUntil(timeout: 5) { service.isListening }
         XCTAssertTrue(resumed, "the next unrelated emission releases the hold")
-        XCTAssertEqual(session.configureCount, 0)
+    }
+
+    /// Ordered main-queue drain: enqueue a marker behind everything already
+    /// queued (notification deliveries, gate evaluations, scheduled acquisition
+    /// tasks); when it runs, all of them have run. Replaces fixed sleeps.
+    private func drainMainQueue(times: Int = 2) async {
+        for _ in 0..<times {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                DispatchQueue.main.async { continuation.resume() }
+            }
+        }
     }
 
     private func hfpPort(_ uid: String, _ type: AVAudioSession.Port) -> AudioPort {
