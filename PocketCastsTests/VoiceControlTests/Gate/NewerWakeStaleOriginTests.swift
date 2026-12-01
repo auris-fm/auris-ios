@@ -229,14 +229,19 @@ final class NewerWakeStaleOriginTests: XCTestCase {
                 origin: originA, selection: .wakeWord, utteranceId: "successor"
             )
         }
-        // Give the successor time to enter its acknowledgement wait.
-        try await Task.sleep(nanoseconds: 500_000_000)
+        // CONTROLLED ENTRY, not a sleep: the successor is in its acknowledgement wait once it has
+        // sent the interrupt frame over the PREDECESSOR's still-open socket (task 0).
+        let successorInterrupted = await fixture.waitUntilSent(
+            containing: "\"type\":\"interrupt\"", inTask: 0, deadline: 5
+        )
+        XCTAssertTrue(successorInterrupted, "premise: the successor must be parked in its acknowledgement wait")
 
         // A WAKE lands while the successor waits, unsent. The successor's origin is superseded.
         signal.onWakeWordDetected()
 
         // The predecessor settles, so the successor's acknowledgement wait resolves — and the
-        // successor must then be refused at the send boundary, silently.
+        // successor must then be refused AT THE AUTHENTICATION-SEND BOUNDARY, after the token
+        // lookup, before any frame can leave.
         hold.release()
         let successorResult = await successor.value
         XCTAssertEqual(
@@ -244,10 +249,21 @@ final class NewerWakeStaleOriginTests: XCTestCase {
             "a superseded unsent turn must be dropped silently, with no error chime"
         )
         XCTAssertEqual(
-            successorResult.outcome, .refused,
+            successorResult.outcome, .earlyClose,
             "the unsent successor must not dispatch after its window was superseded mid-wait"
         )
+        // ZERO SUCCESSOR AUTHENTICATION FRAMES — the fence fired at the transport boundary, not
+        // anywhere earlier: the successor travelled through admission, claim, prepare and the
+        // token lookup, and still submitted nothing.
+        let successorFrames = fixture.sentAuthenticateFrameCount(task: 1)
+        XCTAssertEqual(successorFrames, 0, "the fenced successor must not authenticate after the wake")
         await predecessor.value
+        // THE REFUSAL RESTORES INHERITED PLAYBACK: the successor paused the podcast for its
+        // answer, sent nothing, so the user's podcast must resume.
+        XCTAssertTrue(
+            fixture.recordingSink.resumedAfterPausing,
+            "a turn refused at the boundary must restore the playback it paused"
+        )
     }
 
     /// A CLAIM IS NOT A DISPATCH: a turn that claimed and was then refused before the send
@@ -304,11 +320,12 @@ final class NewerWakeStaleOriginTests: XCTestCase {
             "premise: the wake fenced the turn"
         )
 
-        // The fenced turn's owner releases. The record must die with it.
+        // The fenced turn's owner releases. The record must die with it — proven with the SAME
+        // utterance id, so a missing cleanup leaves this very id fenced and fails the test.
         signal.releaseInFlightTurn(utteranceId: "old-turn")
-        signal.admitInFlightTurnForTesting(utteranceId: "later-turn", origin: originA)
+        signal.admitInFlightTurnForTesting(utteranceId: "old-turn", origin: originA)
         XCTAssertEqual(
-            signal.claimDispatchOwnership(capturedOrigin: originA, utteranceId: "later-turn"),
+            signal.claimDispatchOwnership(capturedOrigin: originA, utteranceId: "old-turn"),
             originA,
             "a lingering fence from a released owner would refuse work the fence no longer covers"
         )
@@ -331,11 +348,12 @@ final class NewerWakeStaleOriginTests: XCTestCase {
             "premise: the wake fenced the turn"
         )
 
-        // The production route-invalidation path retires everything at once.
+        // The production route-invalidation path retires everything at once — proven with the
+        // SAME utterance id, so a missing cleanup leaves this very id fenced and fails the test.
         signal.onAudioRouteChanged()
-        signal.admitInFlightTurnForTesting(utteranceId: "post-retirement-turn", origin: originA)
+        signal.admitInFlightTurnForTesting(utteranceId: "old-turn", origin: originA)
         XCTAssertEqual(
-            signal.claimDispatchOwnership(capturedOrigin: originA, utteranceId: "post-retirement-turn"),
+            signal.claimDispatchOwnership(capturedOrigin: originA, utteranceId: "old-turn"),
             originA,
             "a fence surviving the retirement would leak state no release will ever prune"
         )
@@ -361,6 +379,35 @@ private struct StubFingerprintMapper: FingerprintMappingProviding {
     func isBracketedReference(_ referenceTime: TimeInterval) -> Bool { false }
 }
 
+/// A playback sink that records what the turn did to the user's audio, so a refusal can be
+/// shown to restore the pause it took.
+private final class RecordingPlaybackSink: VoicePlaybackSink {
+    private let lock = NSLock()
+    private(set) var pausedCount = 0
+    private(set) var resumeCount = 0
+    var isPlaying: Bool { lock.lock(); defer { lock.unlock() }; return playing }
+    private var playing = true
+
+    func pause() -> VoiceResponse {
+        lock.lock(); playing = false; pausedCount += 1; lock.unlock()
+        return VoiceResponse.silent
+    }
+    func resume() -> VoiceResponse {
+        lock.lock(); playing = true; resumeCount += 1; lock.unlock()
+        return VoiceResponse.silent
+    }
+    /// True when at least one resume followed at least one pause — the observable signature of
+    /// `restoreTransientAudioState` undoing the turn's own auto-pause.
+    var resumedAfterPausing: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return pausedCount > 0 && resumeCount > 0
+    }
+    func seekRelative(deltaSeconds: Int?, direction: SeekDirection) -> VoiceResponse { VoiceResponse.silent }
+    func seekTo(positionSeconds: Int) -> VoiceResponse { VoiceResponse.silent }
+    func seekTo(positionSeconds: Int, episodeDurationSeconds: Int) -> VoiceResponse { VoiceResponse.silent }
+    func nextEpisode() -> VoiceResponse { VoiceResponse.silent }
+}
+
 /// MARK: - Controlled transport for production-route drives
 ///
 /// A loopback-pinned `CloudConfig` and a stubbed `CloudRouteClient` per turn, in the shape the
@@ -372,6 +419,7 @@ private final class FixtureProviderBox {
     var fixture: String? { owner?.currentFixture() }
     var cloudConfigured: Bool { !(owner?.cloudBaseUrl.isEmpty ?? true) }
     func takePendingHold() -> HoldLatch? { owner?.takePendingHold() }
+    func record(_ task: StubWebSocketTask) { owner?.record(task) }
 }
 
 private final class Fixture {
@@ -383,6 +431,10 @@ private final class Fixture {
     let manager: CloudConversationManager
     let sink: CloudRouteSink
     let context: PlaybackContext
+    let recordingSink = RecordingPlaybackSink()
+    /// The stub sockets the factory created, in creation order (one client per route call).
+    private let tasksLock = NSLock()
+    private var createdTasks: [StubWebSocketTask] = []
     private var pendingFixture: String?
     private var pendingFirstReceiveHold: HoldLatch?
 
@@ -404,8 +456,9 @@ private final class Fixture {
                 let built = CloudRouteClient.stubbed(
                     baseURL: "https://127.0.0.1:1",
                     fixture: fixtureProviderBox.fixture ?? Fixture.doneOnly,
-                    prepareTask: { task in
-                        if let hold = fixtureProviderBox.takePendingHold() {
+                    prepareTask: { [weak fixtureProviderBox] task in
+                        fixtureProviderBox?.record(task)
+                        if let hold = fixtureProviderBox?.takePendingHold() {
                             task.holdFirstReceiveUntilReleased(hold)
                         }
                     }
@@ -413,7 +466,7 @@ private final class Fixture {
                 return built.client
             },
             isConfigured: { fixtureProviderBox.cloudConfigured },
-            playbackSink: StubPlaybackSink(),
+            playbackSink: recordingSink,
             fingerprintMapper: StubFingerprintMapper(),
             playbackPositionMs: { 0 },
             cloudPlaybackContextState: CloudPlaybackContextState(),
@@ -422,6 +475,39 @@ private final class Fixture {
             dispatchAdmissionBoundary: { [signal] in signal.markTurnDispatched(utteranceId: $0) }
         )
         fixtureProviderBox.owner = self
+    }
+
+    fileprivate func record(_ task: StubWebSocketTask) {
+        tasksLock.lock(); createdTasks.append(task); tasksLock.unlock()
+    }
+
+    /// Number of authentication frames the Nth created socket sent (0-based order of creation).
+    fileprivate func sentAuthenticateFrameCount(task index: Int) -> Int {
+        tasksLock.lock(); let tasks = createdTasks; tasksLock.unlock()
+        guard index < tasks.count else { return -1 }
+        return tasks[index].sent.filter {
+            if case let .string(text) = $0 { return text.contains("\"type\":\"authenticate\"") }
+            return false
+        }.count
+    }
+
+    /// Polls until the Nth created socket has SENT a frame containing `text` (0-based order of
+    /// creation), or the deadline passes. Deterministic replacement for sleeps: a frame on the
+    /// wire is the observable that the turn reached the stage the case needs it to reach.
+    fileprivate func waitUntilSent(containing text: String, inTask index: Int, deadline seconds: TimeInterval) async -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            tasksLock.lock(); let tasks = createdTasks; tasksLock.unlock()
+            if index < tasks.count {
+                let found = tasks[index].sent.contains {
+                    if case let .string(sent) = $0 { return sent.contains(text) }
+                    return false
+                }
+                if found { return true }
+            }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return false
     }
 
     func currentFixture() -> String {
