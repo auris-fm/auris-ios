@@ -325,6 +325,14 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     private let conversationSelectionProvider: () -> CloudConversationSelection
     /// Cross-turn interruption state: the retained follow-up and the pending report.
     private let interruptionState: CloudInterruptionState
+
+    /// Invoked when a HELD FOLLOW-UP is discarded (suppressed) instead of handed to the bridge
+    /// (retained-follow-up ownership transfer, reviewer 58189bcd): the reservation holder
+    /// releases the utterance's admission records through it.
+    var onHeldFollowUpDiscarded: ((String) -> Void)? {
+        get { interruptionState.onFollowUpDiscarded }
+        set { interruptionState.onFollowUpDiscarded = newValue }
+    }
     /// The predecessor whose interrupt frame an ONSET barge-in already sent. Set only between the
     /// onset send and `emitBargeIn`'s decision; the state's own resolution clears the underlying
     /// emission claim, after which this must not re-authorize anything.
@@ -1097,7 +1105,17 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             // The window closed (or the record was replaced) between admission and dispatch: this
             // caller owns no live turn. Settle EVERY admitted caller (itself included) with the
             // record's terminal result and release, so nothing is abandoned (reviewer be89233d).
-            let settlement = CloudRouteResult(response: .earcon(.error), outcome: .refused)
+            // THE HOP INTO THE SINK (design S0): the off-main `beginDispatch` decision and this
+            // main-actor hop can span a wake, whose detach is exactly the not-live case. A turn
+            // the fence refuses is stale work: SILENT — never the error earcon.
+            let staleAtDispatch: Bool = {
+                guard let origin, let authority = admittedWorkAuthority?() else { return false }
+                return authority.isStaleBySupersession(utteranceId, origin)
+            }()
+            let settlement = CloudRouteResult(
+                response: staleAtDispatch ? .silent : .earcon(.error),
+                outcome: .refused
+            )
             settle(record, with: settlement)
             return settlement
         }
@@ -1199,8 +1217,19 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // belongs to. A turn that arrives while another utterance owns it takes a fresh client
         // instead of sending on a socket opened for a different command — and leaves that
         // connection for its own turn, or for the server to close.
+        // ONE OWNER FOR THE UNCONSUMED CONNECTION (design review, guru item 2): armed at
+        // adoption, disarmed when the producer starts (the transport owns the connection from
+        // there and reads `earlyConnection` off-main). Fires on EVERY sink exit in between —
+        // stale or live — so neither a fenced turn nor a genuine failure leaks the socket.
+        var connectionUnconsumed = false
+        defer {
+            if connectionUnconsumed {
+                client.discardEarlyConnection(reason: "turn ended before its connection was consumed")
+            }
+        }
         if let earlyClient = earlyRouteClient, earlyRouteUtteranceId != nil, earlyRouteUtteranceId == utteranceId {
             client = earlyClient
+            connectionUnconsumed = true
             // The connection now belongs to this turn. The tag and owner go with it, so a
             // predecessor settling later cannot claim or close what this turn is using.
             earlyRouteClient = nil
@@ -1215,6 +1244,9 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             }
             MainActor.assumeIsolated { clientCreationCountForTesting += 1 }
             client = clientFactory()
+            // A plain client holds no early connection, so the janitor is a no-op for it; arm it
+            // anyway so the flag's lifetime does not depend on which branch adopted.
+            connectionUnconsumed = true
         }
         let routeContext = CloudRouteContext(from: context)
 
@@ -1304,7 +1336,39 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 latency: latency,
                 forRequestId: priorRequestId
             )
-            switch await interruptPriorTurn(forRequestId: priorRequestId) {
+            let interruptionResolution = await interruptPriorTurn(forRequestId: priorRequestId)
+            // FENCE AT THE SEND'S RETURN (design S1, guru round-9): the onset or interrupt send
+            // can span a wake. Before ANY branch below mutates shared state or returns user
+            // feedback, the fence is rechecked — non-reverting, so a retired turn is refused
+            // equally. The PREDECESSOR's interruption settles by its OWN identity, per the
+            // send's result: abandoned → nothing; undelivered → suppress; delivered → suppress
+            // the held follow-up NOW, and stop the predecessor's local output only if it still
+            // owns playback (spec ruling on msg ca881913: the server was told the user
+            // interrupted, and the newer wake is itself an interruption).
+            if let origin,
+               admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
+                switch interruptionResolution {
+                case .abandoned:
+                    break
+                case .interruptSent(.undelivered), .interruptSent(.submitted):
+                    interruptionState.suppressHeldFollowUp(forRequestId: priorRequestId)
+                    if case .interruptSent(.submitted) = interruptionResolution,
+                       playbackOwner === interruptedPriorToken {
+                        _ = audioPlayer.cancel()
+                    }
+                }
+                FileLog.shared.addMessage(
+                    "[CloudRoute] dispatch dropped at the interrupt send's return (origin superseded by a newer wake) — \(utteranceId ?? "-")"
+                )
+                // S1–S3 settle rules: resume NOTHING (this turn owns no pause token yet); the
+                // hold it took at admission is released identity-gated.
+                if let acquired = heldPlaybackToken, acquired === turnHold {
+                    heldPlaybackToken = nil
+                    onGracePlaybackHoldEnd?(acquired)
+                }
+                return CloudRouteResult(response: .silent, outcome: .refused)
+            }
+            switch interruptionResolution {
             case .abandoned:
                 // THE PREDECESSOR NEVER AUTHENTICATED. Nothing of it was submitted, so the server
                 // is not generating an answer to talk over and holds no turn to settle. Its hold
@@ -1443,10 +1507,6 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             FileLog.shared.addMessage(
                 "[CloudRoute] dispatch dropped after the acknowledgement wait (origin superseded by a newer wake) — \(utteranceId ?? "-")"
             )
-            // The turn already ADOPTED the early connection (or built its own); its producer
-            // never starts on this path, so the transport cleanup cannot run. Discard the
-            // connection explicitly — a no-op when this turn built a plain client.
-            client.discardEarlyConnection(reason: "turn refused after the acknowledgement wait — origin superseded")
             if let acquired = heldPlaybackToken, acquired === turnHold {
                 heldPlaybackToken = nil
                 onGracePlaybackHoldEnd?(acquired)
@@ -1558,9 +1618,6 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 FileLog.shared.addMessage(
                     "[CloudRoute] dispatch dropped after the playback quiescence wait (origin superseded by a newer wake) — \(utteranceId ?? "-")"
                 )
-                // The producer never starts on this path: discard the adopted connection
-                // explicitly (a no-op for a plain client).
-                client.discardEarlyConnection(reason: "turn refused after the quiescence wait — origin superseded")
                 restoreTransientAudioState(owning: turnHold)
                 if let acquired = heldPlaybackToken, acquired === turnHold {
                     heldPlaybackToken = nil
@@ -1687,6 +1744,13 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         }
         let pendingInterruptReport = interruptionState.takePendingReport()
         let boundaryRefusal = BoundaryRefusalFlag()
+        // The transport's COMMITMENT flag: set only when the authentication-send gate allowed
+        // the frame. "Not committed" — not the error code — is what a fenced turn keys on (S7).
+        let transportCommitted = BoundaryRefusalFlag()
+        // The producer starts here: the transport owns the connection from this instant, so
+        // the sink's janitor disarms (guru item 2 — `earlyConnection` is read off-main once
+        // the producer runs).
+        connectionUnconsumed = false
         let routed = client.routeWithResultSocket(
             request: request,
             context: routeContext,
@@ -1735,6 +1799,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     // the mark lands in the same breath, so a later wake reaches the turn as
                     // barge-in, never as a re-fence.
                     guard lifetime?.beginAuthenticationSend() ?? true else { return false }
+                    transportCommitted.mark()
                     self.dispatchAdmissionBoundary?(utteranceId)
                     return true
                 }
@@ -2135,11 +2200,16 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     // run, so the fence is applied HERE. A stale turn drops SILENTLY — the
                     // error earcon is exactly what a superseded turn must never play. A LIVE
                     // turn keeps the genuine unauthorized below, untouched.
-                    if code == "unauthorized",
+                    if !transportCommitted.marked,
                        let origin,
                        admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
+                        // STALE AND NOT COMMITTED (design S7): the fence keys on "not committed",
+                        // not the error code — a wake during the token lookup surfaces as
+                        // `unauthorized`, but `connection_lost` and `invalid_request` reach this
+                        // loop just as uncommitted. A fenced turn drops SILENTLY; a live turn
+                        // keeps the genuine failure below, untouched.
                         FileLog.shared.addMessage(
-                            "[CloudRoute] dispatch dropped: token lookup failed for a wake-superseded turn — \(utteranceId ?? "-")"
+                            "[CloudRoute] dispatch dropped: turn superseded before commitment (code=\(code)) — \(utteranceId ?? "-")"
                         )
                         // The turn still owns its pause here (a dispatched successor would
                         // have cancelled the token above), so the drop restores it and
@@ -2227,7 +2297,15 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // touches shared audio or playback state a successor turn may already own — skipped
         // entirely here. The turn-wide defer still runs, identity-guarded: it retires only
         // THIS turn's socket, cancel flag, and binding.
-        if boundaryRefusal.marked {
+        if boundaryRefusal.marked || (!transportCommitted.marked && {
+            if let origin, admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
+                FileLog.shared.addMessage(
+                    "[CloudRoute] dispatch dropped: stream ended uncommitted for a wake-superseded turn — \(utteranceId ?? "-")"
+                )
+                return true
+            }
+            return false
+        }()) {
             interruptionState.recordRefusal(
                 forRequestId: turnRequestId,
                 retainingReport: .init(

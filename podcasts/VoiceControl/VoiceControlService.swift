@@ -82,6 +82,14 @@ class VoiceControlService: ObservableObject {
             .store(in: &cancellables)
         // The manager's prepare fence must admit a claimed-but-expired origin too, or the granted
         // claim is refused one step later at prepare.
+        // A held follow-up that is DISCARDED (suppressed) rather than submitted ends its
+        // ownership here: the admission records release on the utterance's own identity
+        // (retained-follow-up ownership transfer, reviewer 58189bcd).
+        Task { @MainActor in
+            cloudRouteSink?.onHeldFollowUpDiscarded = { [weak gracePeriodSignal] utteranceId in
+                gracePeriodSignal?.releaseInFlightTurn(utteranceId: utteranceId)
+            }
+        }
         liveOriginManager.admittedWorkAuthority = { [weak gracePeriodSignal] in
             gracePeriodSignal?.admittedWorkAuthority
         }
@@ -647,6 +655,14 @@ class VoiceControlService: ObservableObject {
                     if self?.consumeContinuationEnqueued(input.utteranceId) == true {
                         // This link handed ownership on; the continuation released it when IT
                         // reached its own terminal outcome.
+                    } else if terminal == .handedOffToFollowUpSubmission {
+                        // RETAINED-FOLLOW-UP HANDOFF IS AN OWNERSHIP TRANSFER (reviewer
+                        // 58189bcd, spec msg 58189bcd thread): the follow-up submitter is now
+                        // the ONE execution path for this utterance, and it releases the
+                        // reservation when it submits or discards. Releasing here would clear
+                        // the wake fence BEFORE the predecessor settles, so a newer wake could
+                        // no longer fence the follow-up: the queue link ending first, a wake
+                        // second, the acknowledgement third would let a stale origin dispatch.
                     } else {
                         self?.gracePeriodSignal.releaseInFlightTurn(utteranceId: input.utteranceId)
                     }
@@ -675,7 +691,15 @@ class VoiceControlService: ObservableObject {
                 // would have already stopped the user's audio and interrupted a turn for an input
                 // that is then rejected. The same check that gates the dispatch therefore gates
                 // the eager step, using the SAME window identity captured at admission.
-                let stillOwnedForEagerEffect = self?.isCaptureStillCurrent(epoch: epoch) ?? false
+                // The EAGER step's fence (design S8, guru round-9): a wake does not change the
+                // capture epoch, so the fence is checked BESIDE it. A fenced utterance must not
+                // stop shared audio, interrupt the live turn, or take the follow-up hold.
+                let supersededForEagerEffect: Bool = {
+                    guard let self else { return false }
+                    return self.gracePeriodSignal.isTurnSuperseded(utteranceId: input.utteranceId, origin: capturedOrigin)
+                }()
+                let stillOwnedForEagerEffect =
+                    (self?.isCaptureStillCurrent(epoch: epoch) ?? false) && !supersededForEagerEffect
                 var retainedByInterruption = false
                 if stillOwnedForEagerEffect {
                     retainedByInterruption = await self?.emitEagerBargeInIfNeeded(

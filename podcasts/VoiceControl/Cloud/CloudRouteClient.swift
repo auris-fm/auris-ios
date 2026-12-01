@@ -686,6 +686,9 @@ final class CloudRouteClient {
             // A distinguishable message, so a run's export says WHICH construction step failed rather
             // than reporting both under `invalid_request`.
             FileLog.shared.addMessage("[CloudRoute] invalid_request: websocket URL could not be built from baseURL='\(baseURL)'")
+            // The turn ends before the early connection is adopted (:745): close the held
+            // connection here, so no pre-adoption return leaks it (design review, guru item 2).
+            discardEarlyConnection(reason: "route producer failed before adoption: invalid_request")
             continuation.yield(.error(source: .requestConstruction, code: "invalid_request", message: "request could not be built"))
             continuation.finish()
             return true
@@ -703,6 +706,8 @@ final class CloudRouteClient {
             // No credential: fail closed with a terminal event, so the sink can
             // speak/earcon the failure. Finishing silently would leave the user
             // with no error and no outcome.
+            // Same ownership: the lookup failed before adoption — close the held connection.
+            discardEarlyConnection(reason: "route producer failed before adoption: token lookup failed")
             continuation.yield(.error(source: .requestConstruction, code: "unauthorized", message: ""))
             continuation.finish()
             return true

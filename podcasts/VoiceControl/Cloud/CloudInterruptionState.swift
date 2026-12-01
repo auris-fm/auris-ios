@@ -359,7 +359,16 @@ final class CloudInterruptionState: @unchecked Sendable {
         suppressedUtterances.insert(held.utteranceId)
         self.held = nil
         if interruptSentForRequestId == requestId { interruptSentForRequestId = nil }
+        // The suppressed utterance is DISCARDED (design: the retained follow-up's eligibility
+        // lasts until the bridge submits or discards it). Discarding here is the ownership end:
+        // the reservation holder releases so the records cannot leak.
+        let discardedUtteranceId = held.utteranceId
+        onFollowUpDiscarded?(discardedUtteranceId)
     }
+
+    /// Invoked when a held follow-up is DISCARDED (suppressed) rather than handed to the bridge.
+    /// The owner releases the utterance's admission reservation through it.
+    var onFollowUpDiscarded: ((String) -> Void)?
 
     /// Drop a hold because the predecessor it was taken for will never be submitted at all.
     ///
