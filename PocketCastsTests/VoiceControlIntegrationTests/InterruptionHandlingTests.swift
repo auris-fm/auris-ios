@@ -38,9 +38,9 @@ final class InterruptionHandlingTests: XCTestCase {
         // returns. Wait for the state rather than asserting straight after posting:
         // asserting immediately passes only where the service never started listening
         // (no exposed route), and fails where it genuinely did — which is what CI does.
-        await waitUntil(timeout: 5) { !service.isListening }
-        XCTAssertFalse(service.isListening,
-                       "a began interruption must stop listening")
+        let stopped = await waitUntil(timeout: 5) { !service.isListening }
+        XCTAssertTrue(stopped,
+                      "a began interruption must stop listening")
     }
 
     func test_endedInterruptionWithShouldResume_reactivatesSession() async {
@@ -68,8 +68,8 @@ final class InterruptionHandlingTests: XCTestCase {
                 AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue
             ]
         )
-        await waitUntil(timeout: 5) { !service.isListening }
-        XCTAssertFalse(service.isListening, "the began interruption must stop listening first")
+        let stopped = await waitUntil(timeout: 5) { !service.isListening }
+        XCTAssertTrue(stopped, "the began interruption must stop listening first")
 
         NotificationCenter.default.post(
             name: AVAudioSession.interruptionNotification,
@@ -84,17 +84,23 @@ final class InterruptionHandlingTests: XCTestCase {
         // notification is delivered and handled without crashing the host: the began
         // case above proves delivery works, and reaching here after the round trip is
         // the observable outcome. A crash would abort the run rather than fail softly.
-        await waitUntil(timeout: 1) { service.isListening }
+        _ = await waitUntil(timeout: 1) { service.isListening }
     }
 
     /// Polls off the main actor: polling on main would compete with the main-queue
-    /// delivery being awaited.
+    /// delivery being awaited. Returns whether the condition was OBSERVED, so the
+    /// caller asserts on the observed signal rather than re-reading the flag after
+    /// the wait — a late gate re-emission can re-arm listening after an
+    /// interruption's stop (each route settle re-runs the gate), and an assert that
+    /// re-reads `isListening` then loses to the re-arm even though the stop was
+    /// observed (hosted #387).
     private nonisolated func waitUntil(timeout: TimeInterval,
-                                       _ condition: @escaping @Sendable () -> Bool) async {
+                                      _ condition: @escaping @Sendable () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if condition() { return }
+            if condition() { return true }
             try? await Task.sleep(for: .milliseconds(10))
         }
+        return false
     }
 }
