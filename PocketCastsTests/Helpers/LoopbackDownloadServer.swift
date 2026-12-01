@@ -13,18 +13,39 @@ final class LoopbackDownloadServer {
 
     private var listener: NWListener?
     private let queue = DispatchQueue(label: "loopback-download-server")
-    private(set) var port: UInt16 = 0
+    private let stateLock = NSLock()
+    private var portValue: UInt16 = 0
+    private var startError: Error?
 
-    /// Starts the listener once and returns the base URL for fixtures.
+    /// Binds the listener ONCE, waits for it to become ready (or fail), and returns the
+    /// base URL for fixtures. The listener binds 127.0.0.1 ONLY — the fixture must not be
+    /// reachable from another machine. Bind failure propagates: the calling test fails
+    /// instead of silently pointing fixtures at a dead port.
     func baseURL() -> URL {
         if listener == nil { start() }
-        // The listener binds an ephemeral port; wait until it reports one.
+        // Readiness is delivered on the listener queue and stored under the lock; the
+        // bounded wait below cannot read a torn port or miss a failure.
         let deadline = Date().addingTimeInterval(5)
-        while port == 0 && Date() < deadline {
+        while Date() < deadline {
+            stateLock.lock()
+            let ready = portValue != 0
+            let failed = startError != nil
+            stateLock.unlock()
+            if ready {
+                stateLock.lock()
+                let p = portValue
+                stateLock.unlock()
+                return URL(string: "http://127.0.0.1:\(p)/")!
+            }
+            if failed {
+                stateLock.lock()
+                let error = startError!
+                stateLock.unlock()
+                fatalError("loopback download server failed to bind: \(error)")
+            }
             Thread.sleep(forTimeInterval: 0.02)
         }
-        precondition(port != 0, "loopback download server failed to start")
-        return URL(string: "http://127.0.0.1:\(port)/")!
+        fatalError("loopback download server did not become ready within 5 s")
     }
 
     func url(path: String) -> URL {
@@ -34,32 +55,66 @@ final class LoopbackDownloadServer {
     private func start() {
         do {
             let params = NWParameters.tcp
-            let listener = try NWListener(using: params, on: .any)
+            // Loopback ONLY: a fixture server must not listen on every interface.
+            params.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
+            let listener = try NWListener(using: params)
             listener.newConnectionHandler = { [weak self] connection in self?.handle(connection) }
             listener.stateUpdateHandler = { [weak self] state in
-                if case .ready = state { self?.port = listener.port?.rawValue ?? 0 }
+                guard let self else { return }
+                switch state {
+                case .ready:
+                    self.stateLock.lock()
+                    self.portValue = listener.port?.rawValue ?? 0
+                    self.stateLock.unlock()
+                case .failed(let error):
+                    self.stateLock.lock()
+                    self.startError = error
+                    self.stateLock.unlock()
+                default:
+                    break
+                }
             }
             listener.start(queue: queue)
             self.listener = listener
         } catch {
-            preconditionFailure("loopback download server could not listen: \(error)")
+            stateLock.lock()
+            startError = error
+            stateLock.unlock()
         }
     }
 
     private func handle(_ connection: NWConnection) {
         connection.start(queue: queue)
-        receiveRequest(on: connection)
+        receiveRequest(on: connection, buffered: Data())
     }
 
-    private func receiveRequest(on connection: NWConnection) {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 16 * 1024) { [weak self] data, _, _, _ in
-            guard let self, let data, data.contains("\r\n\r\n".data(using: .utf8)!) else {
+    /// Reads until the request's header terminator has arrived. A single TCP receive
+    /// may deliver only a fragment of the request head, so fragments accumulate until
+    /// the `\r\n\r\n` terminator is seen before anything is answered.
+    private func receiveRequest(on connection: NWConnection, buffered: Data) {
+        let terminator = Data("\r\n\r\n".data(using: .utf8)!)
+        guard buffered.range(of: terminator) == nil else {
+            respond(on: connection)
+            return
+        }
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 16 * 1024) { [weak self] data, _, isComplete, error in
+            guard let self, error == nil, !isComplete else {
                 connection.cancel()
                 return
             }
-            let head = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: \(Self.body.count)\r\nConnection: close\r\n\r\n"
-            let payload = head.data(using: .utf8)! + Self.body
-            connection.send(content: payload, completion: .contentProcessed { _ in connection.cancel() })
+            var accumulated = buffered
+            if let data { accumulated.append(data) }
+            if accumulated.range(of: terminator) != nil {
+                self.respond(on: connection)
+            } else {
+                self.receiveRequest(on: connection, buffered: accumulated)
+            }
         }
+    }
+
+    private func respond(on connection: NWConnection) {
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: \(Self.body.count)\r\nConnection: close\r\n\r\n"
+        let payload = head.data(using: .utf8)! + Self.body
+        connection.send(content: payload, completion: .contentProcessed { _ in connection.cancel() })
     }
 }
