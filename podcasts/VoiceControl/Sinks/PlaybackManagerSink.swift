@@ -9,8 +9,8 @@ protocol PlaybackManagerProtocol {
     /// this to decide whether a turn may pause and later release playback (a
     /// pause the user made themselves must not be released).
     var isPlaying: Bool { get }
-    func duration() -> TimeInterval
-    func currentTime() -> TimeInterval
+    var duration: TimeInterval { get }
+    var currentTime: TimeInterval { get }
     func seekTo(time: TimeInterval)
     func pause()
     func play()
@@ -93,8 +93,8 @@ class PlaybackManagerSink: VoicePlaybackSink {
             deltaMs = (direction == .backward ? -1 : 1) * interval * 1000
         }
 
-        let currentPos = Int(playbackManager.currentTime() * 1000)
-        let duration = Int(playbackManager.duration() * 1000)
+        let currentPos = Int(playbackManager.currentTime * 1000)
+        let duration = Int(playbackManager.duration * 1000)
         let clamped = max(0, min(duration, currentPos + deltaMs))
         AnalyticsPlaybackHelper.shared.currentSource = .voiceCommands
         playbackManager.seekTo(time: TimeInterval(clamped) / 1000.0)
@@ -116,7 +116,7 @@ class PlaybackManagerSink: VoicePlaybackSink {
         } else {
             position = Double(positionSeconds)
         }
-        let duration = playbackManager.duration()
+        let duration = playbackManager.duration
         let clamped = max(0.0, min(duration, position))
         AnalyticsPlaybackHelper.shared.currentSource = .voiceCommands
         playbackManager.seekTo(time: clamped)
@@ -126,7 +126,7 @@ class PlaybackManagerSink: VoicePlaybackSink {
     /// Single-argument form: resolves the episode duration itself, then applies the
     /// same negative-offset resolution and clamping as the two-argument form.
     func seekTo(positionSeconds: Int) -> VoiceResponse {
-        seekTo(positionSeconds: positionSeconds, episodeDurationSeconds: Int(playbackManager.duration()))
+        seekTo(positionSeconds: positionSeconds, episodeDurationSeconds: Int(playbackManager.duration))
     }
 
     func nextEpisode() -> VoiceResponse {
