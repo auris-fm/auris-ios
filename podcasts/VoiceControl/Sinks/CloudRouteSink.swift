@@ -1531,29 +1531,15 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             // (review 4fc59e2c).
             returnedEarly = false
         }
-        // THE SEND BOUNDARY (voice-intents.md Executor step 1 + cloud-assistant.md barge-in).
-        // The waits above — the predecessor's acknowledgement, the playback quiescence — can span
-        // a newer wake. A turn whose origin that wake superseded while it waited is stale work
-        // that has NOT yet dispatched, so it must not send: the stale origin is discarded without
-        // dispatch, and the turn ends locally and silently.
-        if let origin,
-           admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
-            if activeTurn === turnToken { activeTurn = nil }
-            if playbackOwner === turnToken { playbackOwner = nil }
-            if let acquired = heldPlaybackToken, acquired === admittedHold {
-                heldPlaybackToken = nil
-                onGracePlaybackHoldEnd?(acquired)
-            }
-            FileLog.shared.addMessage(
-                "[CloudRoute] dispatch dropped (origin superseded by a newer wake while waiting) — \(utteranceId ?? "-")"
-            )
-            return CloudRouteResult(response: .silent, outcome: .refused)
-        }
-        // THE DISPATCH IS RECORDED HERE, at the boundary the turn actually crosses to reach the
-        // wire — after every wait, immediately before the send, on BOTH paths (model-chosen and
-        // escalation). A wake landing after this point reaches the turn as barge-in
-        // (cloud-assistant.md); a turn refused before this point stays fenced as stale work.
-        dispatchAdmissionBoundary?(utteranceId)
+        // THE SEND BOUNDARY LIVES IN THE TRANSPORT (voice-intents.md Executor step 1 +
+        // cloud-assistant.md barge-in). The waits above — the predecessor's acknowledgement, the
+        // playback quiescence — AND the token lookup that follows routeWithResultSocket can all
+        // span a newer wake. Marking the dispatch HERE would preserve an unsent turn: the producer
+        // task still awaits the token before it writes the authentication frame. So both the stale
+        // recheck and the dispatch mark are ordered at the client's authentication-send boundary
+        // (`onAuthenticationSend` below): after the token await, before the frame can leave. A turn
+        // refused there has provably submitted nothing; a turn that passes is marked dispatched in
+        // the same breath, so a later wake reaches it as barge-in.
 
         // THE MODE IS DECIDED HERE, at the send, from what this turn actually continues.
         //
@@ -1673,6 +1659,33 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             // must not destroy a correction the user still owes the server.
             onReportAttached: { [weak self] requestId in
                 await MainActor.run { self?.interruptionState.confirmReportAttached(requestId: requestId) }
+            },
+            onAuthenticationSend: { [weak self] in
+                guard let self else { return true }
+                let stale = await MainActor.run {
+                    guard let origin else { return false }
+                    return self.admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true
+                }
+                if stale {
+                    // REFUSAL CLEANUP at the boundary. The turn already owns its hold and may have
+                    // paused the user's podcast for its answer; returning without restoring would
+                    // leave the inherited state held past a turn that sent nothing.
+                    await MainActor.run {
+                        if self.activeTurn === turnToken { self.activeTurn = nil }
+                        if self.playbackOwner === turnToken { self.playbackOwner = nil }
+                        self.restoreTransientAudioState(owning: turnHold)
+                        FileLog.shared.addMessage(
+                            "[CloudRoute] dispatch dropped at the authentication boundary (origin superseded by a newer wake) — \(utteranceId ?? "-")"
+                        )
+                    }
+                    return false
+                }
+                // THE DISPATCH IS RECORDED HERE — the boundary the turn actually crosses to reach
+                // the wire, after every wait and the token lookup, immediately before the frame is
+                // written, on BOTH paths (model-chosen and escalation). A wake landing after this
+                // instant reaches the turn as barge-in; a turn refused before it stays fenced.
+                await MainActor.run { self.dispatchAdmissionBoundary?(utteranceId) }
+                return true
             }
         )
         // The turn's own result socket: sends bind to THIS registration, so a superseded turn's

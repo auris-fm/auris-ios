@@ -203,7 +203,8 @@ final class CloudRouteClient {
         // BEFORE assembling model input, so it must ride the auth frame rather than the turn body.
         pendingInterruptReport: CloudInterruptionState.PendingReport? = nil,
         onRequestSent: (@Sendable (MonotonicTime) -> Void)? = nil,
-        onReportAttached: (@Sendable (String) async -> Void)? = nil
+        onReportAttached: (@Sendable (String) async -> Void)? = nil,
+        onAuthenticationSend: (@Sendable () async -> Bool)? = nil
     ) -> (stream: AsyncStream<CloudRouteEvent>, resultSocket: AppOperationResultSocket) {
         let socket = AppOperationResultSocket(requestId: turn.requestId)
         let lifetime = TurnSocketLifetime()
@@ -231,7 +232,8 @@ final class CloudRouteClient {
             sourceLanguage: sourceLanguage,
             pendingInterruptReport: pendingInterruptReport,
             onRequestSent: onRequestSent,
-            onReportAttached: onReportAttached
+            onReportAttached: onReportAttached,
+            onAuthenticationSend: onAuthenticationSend
         )
         return (stream, socket)
     }
@@ -411,11 +413,12 @@ final class CloudRouteClient {
         sourceLanguage: String? = nil,
         pendingInterruptReport: CloudInterruptionState.PendingReport? = nil,
         onRequestSent: (@Sendable (MonotonicTime) -> Void)? = nil,
-        onReportAttached: (@Sendable (String) async -> Void)? = nil
+        onReportAttached: (@Sendable (String) async -> Void)? = nil,
+        onAuthenticationSend: (@Sendable () async -> Bool)? = nil
     ) -> AsyncStream<CloudRouteEvent> {
         AsyncStream { continuation in
             let task = Task {
-                await self.performWebSocket(request: request, context: context, turn: turn, continuation: continuation, resultSocket: resultSocket, lifetime: lifetime, sourceTranscript: sourceTranscript, sourceLanguage: sourceLanguage, pendingInterruptReport: pendingInterruptReport, onRequestSent: onRequestSent, onReportAttached: onReportAttached)
+                await self.performWebSocket(request: request, context: context, turn: turn, continuation: continuation, resultSocket: resultSocket, lifetime: lifetime, sourceTranscript: sourceTranscript, sourceLanguage: sourceLanguage, pendingInterruptReport: pendingInterruptReport, onRequestSent: onRequestSent, onReportAttached: onReportAttached, onAuthenticationSend: onAuthenticationSend)
             }
             continuation.onTermination = { [lifetime] reason in
                 task.cancel()
@@ -669,7 +672,8 @@ final class CloudRouteClient {
         sourceLanguage: String?,
         pendingInterruptReport: CloudInterruptionState.PendingReport? = nil,
         onRequestSent: (@Sendable (MonotonicTime) -> Void)? = nil,
-        onReportAttached: (@Sendable (String) async -> Void)? = nil
+        onReportAttached: (@Sendable (String) async -> Void)? = nil,
+        onAuthenticationSend: (@Sendable () async -> Bool)? = nil
     ) async -> Bool {
         let playbackTiming = playbackTimingFactory(turn.requestId)
         defer { playbackTiming?.receiverEnded() }
@@ -889,6 +893,21 @@ final class CloudRouteClient {
                 // silent), which is what abandonment is. The successor cancels this turn's token at
                 // its admission, but that happens AFTER its interruption decision, so relying on the
                 // cancelled-owner guard in the error path would leave the symptom to scheduling luck.
+                continuation.finish()
+                return true
+            }
+            // THE AUTHENTICATION-SEND BOUNDARY. This is the last instant before the frame can
+            // leave, and it sits AFTER the token lookup — so a caller-provided gate here is
+            // ordered against everything that can happen while the turn waited: a newer wake,
+            // a predecessor settlement, an expiry. Returning false aborts with the SAME
+            // disposition as an abandonment: the registration retires, the socket closes, the
+            // stream ends, and NOTHING was submitted — the frame provably never left.
+            if let onAuthenticationSend, await onAuthenticationSend() == false {
+                retireSocket(requestId: turn.requestId, identity: socketRegistration)
+                wsTask.cancel(with: .goingAway, reason: nil)
+                FileLog.shared.addMessage(
+                    "[CloudRoute] turn refused at the authentication boundary — nothing submitted (request_id=\(turn.requestId))"
+                )
                 continuation.finish()
                 return true
             }
