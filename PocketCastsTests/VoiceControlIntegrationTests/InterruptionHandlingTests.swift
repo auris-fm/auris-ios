@@ -95,114 +95,164 @@ final class InterruptionHandlingTests: XCTestCase {
         await waitUntil(timeout: 1) { service.isListening }
     }
 
+    /// Capture double that records whether the session was ACTIVE when capture
+    /// (re)started, so the control can prove reactivation precedes capture.
+    final class SessionAwareCapture: NativeAudioCapture {
+        let monitorSession: FakeAudioSessionControlling
+        private(set) var activeAtLastStart: Bool?
+        init(monitorSession: FakeAudioSessionControlling) {
+            self.monitorSession = monitorSession
+            super.init(session: FakeCaptureAudioSession())
+        }
+        override func start() throws {
+            activeAtLastStart = monitorSession.isActive
+        }
+    }
+
     /// A began interruption must hold the gate CLOSED, not just stop capture once:
     /// every gate-input emission (route settle, context flip, grace tick) re-runs
     /// `start(in:)`, so without the interruption as an input the mic re-arms during
     /// a phone call or Siri. Fully offline: a fake session presents an eligible
-    /// (isolated) route, a succeeding capture stands in for the shared engine, and
-    /// no timing sleeps gate any assertion. Covers both `ended` options and the
-    /// ordered-stop diagnostic.
+    /// (isolated) route, offline ASR/router model doubles stand in for the real
+    /// models, and the session reactivation is the injected fake - no host audio
+    /// hardware, no sleeps.
     func test_anActiveInterruptionKeepsTheGateClosedThroughRouteReevaluation() async {
         let session = FakeAudioSessionControlling()
         session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
         session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
         let lifecycle = RecordingMicLifecycleSink()
-        let service = VoiceControlAssembly().buildVoiceControlService(
-            audioSession: session, lifecycleSink: lifecycle, capture: SucceedingCapture()
+        let capture = SessionAwareCapture(monitorSession: session)
+        let modelManager = ModelManager(
+            storageDir: FileManager.default.temporaryDirectory
+                .appendingPathComponent("interruption_gate_\(UUID().uuidString)")
+        )
+        seedLfmAssetsForTestingForPositive(manager: modelManager)
+        let suiteName = "interruption_gate_\(UUID().uuidString)"
+        let cloudDefaults = UserDefaults(suiteName: suiteName)!
+        cloudDefaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
+        addTeardownBlock { cloudDefaults.removePersistentDomain(forName: suiteName) }
+        let assembly = VoiceControlAssembly()
+        let service = assembly.buildVoiceControlService(
+            audioSession: session,
+            lifecycleSink: lifecycle,
+            conditionMonitor: eligibleConditionMonitor(),
+            capture: capture,
+            inference: FakeLfmInference(),
+            modelManager: modelManager,
+            clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
+            cloudConfig: CloudConfig(defaults: cloudDefaults),
+            asrBackend: { FakeAsrBackend() }
         )!
+        let handler = try! XCTUnwrap(assembly.builtInterruptionHandler)
         service.startIfAllowed()
 
-        await waitUntil(timeout: 5) { service.isListening }
+        let listening = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(listening, "precondition: the gate must reach listening on the fake isolated route")
         XCTAssertEqual(session.configureCount, 0,
                        "an already-isolated route reaches capture without an acquisition")
+        XCTAssertNotNil(capture.activeAtLastStart)
 
-        NotificationCenter.default.post(
-            name: AVAudioSession.interruptionNotification,
-            object: nil,
-            userInfo: [
-                AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue
-            ]
-        )
-        await waitUntil(timeout: 5) { !service.isListening }
+        postInterruption(.began)
+        let stopped = await waitUntil(timeout: 5) { !service.isListening }
+        XCTAssertTrue(stopped, "began stops listening")
         XCTAssertTrue(lifecycle.records.contains {
             $0.event == "mic_capture_stopped" && $0.reasons == ["audio_session_reclaimed"]
         }, "the ordered stop keeps the audio_session_reclaimed diagnostic")
         XCTAssertEqual(session.configureCount, 0, "began cancels acquisition, none was running")
 
         // Route re-evaluation #1 while the interruption is active: the route drops
-        // to no input. Observed, not slept: the wait is on the exposure flip itself.
+        // to no input. The candidate stays available AFTER configure, so if the
+        // closed gate wrongly scheduled an acquisition it would fully proceed and
+        // the counts below would move.
+        session.availableAfterConfigure = [hfpPort("bt-mic-x", .bluetoothHFP)]
         session.inputs = []
-        NotificationCenter.default.post(
-            name: AVAudioSession.routeChangeNotification,
-            object: nil,
-            userInfo: [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.categoryChange.rawValue]
-        )
-        await waitUntil(timeout: 5) { service.micExposure == .noMic }
+        postRouteChange()
+        let dropped = await waitUntil(timeout: 5) { service.micExposure == .noMic }
+        XCTAssertTrue(dropped, "route re-evaluation observed (exposure dropped)")
         XCTAssertFalse(service.isListening)
         XCTAssertEqual(session.configureCount, 0,
                        "a closed-by-interruption gate schedules no acquisition")
 
         // Route re-evaluation #2: an eligible (isolated) route returns. The gate
-        // must STILL be closed — this is the emission that re-armed capture before
+        // must STILL be closed - this is the emission that re-armed capture before
         // the interruption became a gate input.
         session.inputs = [hfpPort("bt-mic-2", .bluetoothHFP)]
-        NotificationCenter.default.post(
-            name: AVAudioSession.routeChangeNotification,
-            object: nil,
-            userInfo: [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.categoryChange.rawValue]
-        )
-        await waitUntil(timeout: 5) { service.micExposure == .isolated }
+        postRouteChange()
+        let reisolated = await waitUntil(timeout: 5) { service.micExposure == .isolated }
+        XCTAssertTrue(reisolated, "route re-evaluation observed (exposure isolated again)")
         XCTAssertFalse(service.isListening,
                        "an active interruption keeps the gate closed through a route re-evaluation")
         XCTAssertEqual(session.configureCount, 0)
 
-        // ended WITHOUT shouldResume: the system declined resume. The gate stays
-        // closed on the ended itself; the NEXT unrelated emission releases the hold.
-        NotificationCenter.default.post(
-            name: AVAudioSession.interruptionNotification,
-            object: nil,
-            userInfo: [
-                AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue,
-                AVAudioSessionInterruptionOptionKey: 0
-            ]
-        )
+        // ended WITHOUT shouldResume: the system declined resume. First OBSERVE
+        // that the ended was processed (the hold flips on), THEN assert nothing
+        // started, THEN drive the next unrelated emission - the hold release.
+        postEnded(shouldResume: false)
+        let holdRecorded = await waitUntil(timeout: 5) { handler.endedWithoutResume }
+        XCTAssertTrue(holdRecorded, "the no-resume ended was processed and left the hold standing")
         XCTAssertFalse(service.isListening,
                        "an ended without resume must not start capture or acquisition on its own")
+        XCTAssertEqual(session.configureCount, 0)
         session.inputs = [hfpPort("bt-mic-3", .bluetoothHFP)]
-        NotificationCenter.default.post(
-            name: AVAudioSession.routeChangeNotification,
-            object: nil,
-            userInfo: [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.categoryChange.rawValue]
-        )
-        await waitUntil(timeout: 5) { service.isListening }
+        postRouteChange()
+        let resumedAfterRelease = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(resumedAfterRelease, "the released hold resumes through the normal gate path")
         XCTAssertEqual(session.configureCount, 0,
-                       "the released hold resumes through the normal gate path, no acquisition")
+                       "resume needs no acquisition on the isolated fake route")
 
-        // A full began → ended WITH shouldResume: reactivation lands before the
-        // gate reopens, and capture resumes through the supported path.
-        NotificationCenter.default.post(
-            name: AVAudioSession.interruptionNotification,
-            object: nil,
-            userInfo: [
-                AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue
-            ]
-        )
-        await waitUntil(timeout: 5) { !service.isListening }
-        NotificationCenter.default.post(
-            name: AVAudioSession.interruptionNotification,
-            object: nil,
-            userInfo: [
-                AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue,
-                AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue
-            ]
-        )
+        // A full began → ended WITH shouldResume: reactivation (the injected fake
+        // session) lands BEFORE capture restarts.
+        postInterruption(.began)
+        _ = await waitUntil(timeout: 5) { !service.isListening }
+        postEnded(shouldResume: true)
         let resumed = await waitUntil(timeout: 5) { service.isListening }
         XCTAssertTrue(resumed, "ended with shouldResume reopens the gate and capture resumes")
+        XCTAssertTrue(capture.activeAtLastStart ?? false,
+                      "reactivation precedes capture: capture restarted on an active session")
         XCTAssertEqual(session.configureCount, 0)
     }
 
     private func hfpPort(_ uid: String, _ type: AVAudioSession.Port) -> AudioPort {
         AudioPort(portType: type, uid: uid)
+    }
+
+    private func postInterruption(_ type: AVAudioSession.InterruptionType) {
+        NotificationCenter.default.post(
+            name: AVAudioSession.interruptionNotification,
+            object: nil,
+            userInfo: [AVAudioSessionInterruptionTypeKey: type.rawValue]
+        )
+    }
+
+    private func postEnded(shouldResume: Bool) {
+        NotificationCenter.default.post(
+            name: AVAudioSession.interruptionNotification,
+            object: nil,
+            userInfo: [
+                AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue,
+                AVAudioSessionInterruptionOptionKey:
+                    shouldResume ? AVAudioSession.InterruptionOptions.shouldResume.rawValue : 0
+            ]
+        )
+    }
+
+    private func postRouteChange() {
+        NotificationCenter.default.post(
+            name: AVAudioSession.routeChangeNotification,
+            object: nil,
+            userInfo: [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.categoryChange.rawValue]
+        )
+    }
+
+    private func eligibleConditionMonitor() -> LiveConditionMonitor {
+        let monitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal())
+        monitor.conflicts = GateConflicts(
+            notOnCall: .allowed,
+            notCasting: .allowed,
+            batteryOk: .allowed,
+            otherAppPlaying: .allowed
+        )
+        return monitor
     }
 
     /// Polls off the main actor: polling on main would compete with the main-queue

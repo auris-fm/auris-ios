@@ -9,6 +9,10 @@ class VoiceControlAssembly {
     /// Retains the route-scope subscription for the lifetime of the assembly. The
     /// service holds the engine, so the binding must live at least as long.
     private var cancellables = Set<AnyCancellable>()
+    /// The interruption handler the last `buildVoiceControlService` wired, exposed
+    /// so controls can observe hold state directly instead of inferring it from
+    /// timing. Nil until a build succeeds.
+    private(set) var builtInterruptionHandler: AudioSessionInterruptionHandler?
     /// The client factory the assembly used, retained so the acceptance operator entry submits through
     /// the SAME client the sink was built with rather than constructing a second one. Set when the
     /// service is built; production and tests both flow through it.
@@ -99,6 +103,7 @@ class VoiceControlAssembly {
                 .production(provider: playbackContextAvailable).publisher
         )
         let interruptionHandler = AudioSessionInterruptionHandler()
+        builtInterruptionHandler = interruptionHandler
 
         let locale = Locale.current
         guard let asrBackend = resolveAsrBackend(locale: locale, override: injectedBackend) else {
@@ -443,6 +448,7 @@ class VoiceControlAssembly {
             conditionMonitor: conditionMonitor,
             routeMonitor: routeMonitor,
             interruptionHandler: interruptionHandler,
+            sessionReactivator: { [audioSession] in try? audioSession.setSessionActive(true) },
             lifecycleSink: lifecycleSink,
             asrEngine: asrEngine,
             wakeWordDetector: wakeWordDetector,

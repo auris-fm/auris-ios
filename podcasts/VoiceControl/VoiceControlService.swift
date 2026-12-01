@@ -332,6 +332,7 @@ class VoiceControlService: ObservableObject {
         conditionMonitor: LiveConditionMonitor,
         routeMonitor: IOSAudioRouteMonitor,
         interruptionHandler: AudioSessionInterruptionHandler,
+        sessionReactivator: (() throws -> Void)? = nil,
         lifecycleSink: MicLifecycleLogSink? = nil,
         asrEngine: VoiceAsrEngine,
         wakeWordDetector: WakeWordDetectorProtocol,
@@ -398,10 +399,15 @@ class VoiceControlService: ObservableObject {
             }
         }
 
-        interruptionHandler.onInterruptionEnded = { [weak self] in
-            // Reactivate audio session
-            try? AVAudioSession.sharedInstance().setActive(true)
-            // Gate will recompute the mode via CombineLatest4 — no explicit restart needed
+        // Reactivate the audio session through the injected session controller
+        // (the assembly passes its route monitor's session, real or fake). The
+        // gate input clears only after this returns, so the synchronous gate
+        // delivery never starts capture against a session the app has not
+        // taken back.
+        let reactivate = sessionReactivator ?? { try? AVAudioSession.sharedInstance().setActive(true) }
+        interruptionHandler.onInterruptionEnded = {
+            // Reactivate audio session; the gate will recompute on the input flip.
+            try? reactivate()
         }
 
         // Wired at construction, not at start: a route change before the first
