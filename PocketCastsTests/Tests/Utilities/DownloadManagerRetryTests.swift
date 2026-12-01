@@ -92,6 +92,9 @@ final class DownloadManagerRetryTests: DBTestCase {
     }
 
     func testPerformDownload_WithoutRetryFlag_CreatesNormalTaskDescription() async throws {
+        // The gate holds the response so the download is IN FLIGHT while the
+        // task-description assertions below run.
+        LoopbackDownloadServer.shared.armGate()
         await downloadManager.performDownload(
             episode: episode,
             url: episode.downloadUrl ?? "",
