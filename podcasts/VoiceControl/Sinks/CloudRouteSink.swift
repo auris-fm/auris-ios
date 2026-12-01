@@ -312,7 +312,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// `origin`? Nil means the sink was constructed without one and fences on the live origin
     /// alone (the pre-existing behaviour).
     private let admittedWorkAuthority: (() -> GracePeriodSignal.AdmittedWorkAuthority?)?
-    /// Called at the dispatch admission boundary: the turn's request is committed to the wire.
+    /// Called at the send boundary: the turn's request is committed to the wire.
     private let dispatchAdmissionBoundary: ((String) -> Void)?
 
     /// TEST-only: an interleaving barrier invoked inside the coherent admission block, before the
@@ -756,8 +756,9 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // (privacy/route) still refuses, because a retired turn is not admitted work. Absent by
         // default, so a direct-constructed sink keeps the live-origin-only fence.
         admittedWorkAuthority: (() -> GracePeriodSignal.AdmittedWorkAuthority?)? = nil,
-        // Called ONCE per turn at the dispatch admission boundary (see `routePrepared`), so the
-        // grace signal can record the dispatch for BOTH dispatch paths.
+        // Called ONCE per turn at the send boundary (the point after which a newer wake treats
+        // the turn as barge-in), so the grace signal records the dispatch for BOTH dispatch
+        // paths: the model-chosen cloud route and the escalation route.
         dispatchAdmissionBoundary: ((String) -> Void)? = nil
     ) {
         self.onGracePlaybackHoldBegin = onGracePlaybackHoldBegin
@@ -1190,13 +1191,6 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             preparedObserver?(prepared)
         }
 
-        // DISPATCH ADMISSION BOUNDARY (reviewer, PR 136): the conversation is prepared and the
-        // turn is about to go on the wire on BOTH paths (model-chosen and escalation). This is
-        // where the dispatch is recorded, so a wake that lands after this point reaches the turn
-        // as barge-in (cloud-assistant.md) instead of discarding its records — while a turn that
-        // claimed and was refused before reaching here stays fenced as stale work.
-        dispatchAdmissionBoundary?(utteranceId)
-
         // The client that opened early is the client this turn uses: a connection is only usable
         // by the transport that holds it, so creating a second client here would discard the
         // handshake the early open paid for and leave its socket orphaned.
@@ -1537,6 +1531,30 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             // (review 4fc59e2c).
             returnedEarly = false
         }
+        // THE SEND BOUNDARY (voice-intents.md Executor step 1 + cloud-assistant.md barge-in).
+        // The waits above — the predecessor's acknowledgement, the playback quiescence — can span
+        // a newer wake. A turn whose origin that wake superseded while it waited is stale work
+        // that has NOT yet dispatched, so it must not send: the stale origin is discarded without
+        // dispatch, and the turn ends locally and silently.
+        if let origin,
+           admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
+            if activeTurn === turnToken { activeTurn = nil }
+            if playbackOwner === turnToken { playbackOwner = nil }
+            if let acquired = heldPlaybackToken, acquired === admittedHold {
+                heldPlaybackToken = nil
+                onGracePlaybackHoldEnd?(acquired)
+            }
+            FileLog.shared.addMessage(
+                "[CloudRoute] dispatch dropped (origin superseded by a newer wake while waiting) — \(utteranceId ?? "-")"
+            )
+            return CloudRouteResult(response: .silent, outcome: .refused)
+        }
+        // THE DISPATCH IS RECORDED HERE, at the boundary the turn actually crosses to reach the
+        // wire — after every wait, immediately before the send, on BOTH paths (model-chosen and
+        // escalation). A wake landing after this point reaches the turn as barge-in
+        // (cloud-assistant.md); a turn refused before this point stays fenced as stale work.
+        dispatchAdmissionBoundary?(utteranceId)
+
         // THE MODE IS DECIDED HERE, at the send, from what this turn actually continues.
         //
         // Preparation happens at the top of this function, before the supersede block above waits

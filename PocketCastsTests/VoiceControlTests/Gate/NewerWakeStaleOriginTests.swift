@@ -141,99 +141,116 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         )
     }
 
-    /// BOUNDED STATE: a wake over a window with NO admitted turns records nothing, so the
-    /// superseded set cannot grow past the turns that actually need fencing.
+    /// THE STALE-ORIGIN DISCARD COVERS ONLY TURNS ADMITTED BUT NOT YET DISPATCHED
+    /// (`voice-intents.md` Executor step 1). A turn that SUBMITTED before the newer wake is
+    /// barge-in territory (`cloud-assistant.md`): nothing about it is refused, its dispatch and
+    /// conversation records stay resolvable. Driven through the PRODUCTION route with a
+    /// controlled transport, so the sink's own send boundary records the dispatch.
     @MainActor
-    func testAWakeOverAnIdleWindowRecordsNoSupersededTurn() {
-        let signal = GracePeriodSignal(timeout: 30)
-        signal.onWakeWordDetected()
-        let idleOrigin = signal.currentGeneration()
-
-        signal.onWakeWordDetected()
-
-        XCTAssertEqual(
-            signal.claimDispatchOwnership(capturedOrigin: idleOrigin, utteranceId: "never-admitted"),
-            nil,
-            "an origin nobody was admitted under needs no fence — the live-window refusal already covers it"
-        )
-        XCTAssertTrue(signal.supersededTurnsForTesting.isEmpty)
-    }
-
-    /// CLEANUP PATH: privacy/route retirement clears every reservation at once, so the
-    /// superseded records must die there too (there is no later release to prune them).
-    @MainActor
-    func testRetirementClearsTheSupersededRecords() {
-        let signal = GracePeriodSignal(timeout: 30)
-        signal.onWakeWordDetected()
-        let originA = signal.currentGeneration()
-        signal.admitInFlightTurn(utteranceId: "old-turn", origin: originA)
-
-        signal.onWakeWordDetected()
-        XCTAssertTrue(signal.supersededTurnsForTesting.contains("old-turn"))
-
-        signal.retireInFlightTurnsForTesting()
-        XCTAssertTrue(
-            signal.supersededTurnsForTesting.isEmpty,
-            "retired turns are refused outright by the retired set; a lingering stale-origin record would only leak"
-        )
-    }
-
-    /// SPEC SCOPE (PR 136 thread): the stale-origin discard covers only turns ADMITTED BUT NOT
-    /// YET DISPATCHED. A turn that dispatched BEFORE the newer wake is barge-in territory
-    /// (`cloud-assistant.md`): nothing about it is refused, its dispatch and conversation
-    /// records stay resolvable, and the barge-in path runs as today.
-    @MainActor
-    func testDispatchedTurnIsNotFencedByTheNewerWake() {
-        let signal = GracePeriodSignal(timeout: 30)
-        let manager = CloudConversationManager()
-        let sink = CloudRouteSink(
-            playbackSink: StubPlaybackSink(),
-            fingerprintMapper: StubFingerprintMapper(),
-            playbackPositionMs: { 0 },
-            cloudPlaybackContextState: CloudPlaybackContextState(),
-            conversationManager: manager,
-            admittedWorkAuthority: { signal.admittedWorkAuthority }
-        )
+    func testSubmittedTurnSurvivesAWakeThatFollowsItsSubmission() async throws {
+        let fixture = Fixture()
+        let signal = fixture.signal
+        let manager = fixture.manager
+        let sink = fixture.sink
 
         signal.onWakeWordDetected()
         let originA = signal.currentGeneration()
         manager.registerLiveOrigin(originA)
         signal.admitInFlightTurn(utteranceId: "sent-turn", origin: originA)
 
-        // The turn DISPATCHES while its window is live — as production does: the service
-        // claims, then the sink's ADMISSION BOUNDARY records the dispatch.
-        XCTAssertEqual(
-            signal.claimDispatchOwnership(capturedOrigin: originA, utteranceId: "sent-turn"),
-            originA,
-            "premise: the live window grants the claim"
+        // The turn SUBMITS and completes while its window is live.
+        let result = await sink.routeToCloud(
+            request: "play something", tier: .free, context: fixture.context,
+            origin: originA, selection: .wakeWord, utteranceId: "sent-turn"
         )
-        signal.markTurnDispatched(utteranceId: "sent-turn")
-        guard case .owner = sink.beginDispatch(utteranceId: "sent-turn", origin: originA) else {
-            XCTFail("premise: the turn must dispatch while its window is live")
-            return
-        }
+        XCTAssertEqual(result.outcome, .completed, "premise: the turn must complete before the wake")
 
-        // A newer wake supersedes the window while the turn is on the wire.
+        // A newer wake supersedes the window after the submission.
         signal.onWakeWordDetected()
         let originB = signal.currentGeneration()
         manager.registerLiveOrigin(originB)
         sink.retireRetainedDispatchesIfWindowChanged(to: originB)
 
-        // The wake fences nothing about the dispatched turn, and its records survive the
-        // window change: the retained record is still nameable, and the admitted-work
-        // authority still answers for it so its conversation is not retired.
-        XCTAssertFalse(signal.supersededTurnsForTesting.contains("sent-turn"))
+        // The wake fences nothing about the submitted turn: its record survives the window
+        // sweep and the authority still answers for its origin, so its conversation settles
+        // through the barge-in path.
         XCTAssertNotNil(
             sink.recordInstanceForTesting(utteranceId: "sent-turn"),
-            "the dispatched turn's record must survive the newer wake"
+            "the submitted turn's record must survive the newer wake"
         )
         XCTAssertTrue(
             signal.admittedWorkAuthority.hasAdmittedWork(originA),
-            "the dispatched turn's origin must keep its retention, so its conversation settles through the barge-in path"
+            "the submitted turn's origin must keep its retention"
         )
     }
 
-    /// A CLAIM IS NOT A DISPATCH: a turn that claimed and was then refused before the admission
+    /// AN UNSENT TURN IS FENCED DURING ITS OWN ACKNOWLEDGEMENT WAIT. The turn claimed, prepared,
+    /// and is waiting for its predecessor's interruption acknowledgement when a wake supersedes
+    /// its window. It has NOT crossed the send boundary, so it is stale work: when the wait
+    /// resolves, the eligibility recheck refuses it before anything is submitted — silently.
+    @MainActor
+    func testUnsentTurnIsFencedWhenAWakeLandsDuringItsAcknowledgementWait() async throws {
+        let hold = HoldLatch()
+        let fixture = Fixture(firstReceiveHold: hold)
+        let signal = fixture.signal
+        let manager = fixture.manager
+        let sink = fixture.sink
+
+        signal.onWakeWordDetected()
+        let originA = signal.currentGeneration()
+        manager.registerLiveOrigin(originA)
+
+        // The PREDECESSOR owns the live socket, its terminal withheld.
+        signal.admitInFlightTurn(utteranceId: "predecessor", origin: originA)
+        fixture.queueFixture(.done)
+        let predecessor = Task { @MainActor in
+            await sink.routeToCloud(
+                request: "first question", tier: .free, context: fixture.context,
+                origin: originA, selection: .wakeWord, utteranceId: "predecessor"
+            )
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if sink.activeResultSocketForTesting?.requestId == "predecessor" { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(
+            sink.activeResultSocketForTesting?.requestId, "predecessor",
+            "premise: the predecessor must own the live socket"
+        )
+
+        // The SUCCESSOR claims and prepares under the same live window, then blocks in the
+        // interruption acknowledgement wait (the predecessor's terminal is withheld).
+        signal.admitInFlightTurn(utteranceId: "successor", origin: originA)
+        fixture.queueFixture(.done)
+        let successor = Task { @MainActor in
+            await sink.routeToCloud(
+                request: "second question", tier: .free, context: fixture.context,
+                origin: originA, selection: .wakeWord, utteranceId: "successor"
+            )
+        }
+        // Give the successor time to enter its acknowledgement wait.
+        try await Task.sleep(nanoseconds: 500_000_000)
+
+        // A WAKE lands while the successor waits, unsent. The successor's origin is superseded.
+        signal.onWakeWordDetected()
+
+        // The predecessor settles, so the successor's acknowledgement wait resolves — and the
+        // successor must then be refused at the send boundary, silently.
+        hold.release()
+        let successorResult = await successor.value
+        XCTAssertEqual(
+            successorResult.response, .silent,
+            "a superseded unsent turn must be dropped silently, with no error chime"
+        )
+        XCTAssertEqual(
+            successorResult.outcome, .refused,
+            "the unsent successor must not dispatch after its window was superseded mid-wait"
+        )
+        await predecessor.value
+    }
+
+    /// A CLAIM IS NOT A DISPATCH: a turn that claimed and was then refused before the send
     /// boundary stays fenced by a later wake (it never went on the wire), and the refusal says so.
     @MainActor
     func testClaimedButRefusedTurnIsStillFencedAndReportsStaleRefusal() {
@@ -271,46 +288,57 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         XCTAssertFalse(signal.lastRefusalWasSupersededTurn(utteranceId: "some-other-turn"))
     }
 
-    /// THE MODEL-CHOSEN CLOUD PATH is recorded too: after it dispatches, a wake that opens a
-    /// successor must not discard its records.
+    /// BOUNDED STATE: the superseded record dies with its turn's release. A later turn of the
+    /// same origin (reachable only through the admission test seam) must not stay fenced by a
+    /// record its owner already released.
     @MainActor
-    func testModelChosenCloudPathIsRecordedAtAdmission() {
+    func testTheSupersededRecordDiesWithItsOwnersRelease() {
         let signal = GracePeriodSignal(timeout: 30)
-        let manager = CloudConversationManager()
-        let sink = CloudRouteSink(
-            playbackSink: StubPlaybackSink(),
-            fingerprintMapper: StubFingerprintMapper(),
-            playbackPositionMs: { 0 },
-            cloudPlaybackContextState: CloudPlaybackContextState(),
-            conversationManager: manager,
-            admittedWorkAuthority: { signal.admittedWorkAuthority },
-            dispatchAdmissionBoundary: { signal.markTurnDispatched(utteranceId: $0) }
-        )
-
         signal.onWakeWordDetected()
         let originA = signal.currentGeneration()
-        manager.registerLiveOrigin(originA)
-        signal.admitInFlightTurn(utteranceId: "cloud-turn", origin: originA)
-
-        // The model chose the cloud: claim, then the sink's admission boundary.
-        XCTAssertEqual(signal.claimDispatchOwnership(capturedOrigin: originA, utteranceId: "cloud-turn"), originA)
-        guard case .owner = sink.beginDispatch(utteranceId: "cloud-turn", origin: originA) else {
-            XCTFail("premise: the turn must dispatch while its window is live")
-            return
-        }
-        signal.markTurnDispatched(utteranceId: "cloud-turn")
+        signal.admitInFlightTurn(utteranceId: "old-turn", origin: originA)
 
         signal.onWakeWordDetected()
-        let originB = signal.currentGeneration()
-        manager.registerLiveOrigin(originB)
-        sink.retireRetainedDispatchesIfWindowChanged(to: originB)
-
-        XCTAssertFalse(signal.supersededTurnsForTesting.contains("cloud-turn"))
-        XCTAssertNotNil(
-            sink.recordInstanceForTesting(utteranceId: "cloud-turn"),
-            "the model-chosen turn's record must survive the wake that followed its dispatch"
+        XCTAssertNil(
+            signal.claimDispatchOwnership(capturedOrigin: originA, utteranceId: "old-turn"),
+            "premise: the wake fenced the turn"
         )
-        XCTAssertTrue(signal.admittedWorkAuthority.hasAdmittedWork(originA))
+
+        // The fenced turn's owner releases. The record must die with it.
+        signal.releaseInFlightTurn(utteranceId: "old-turn")
+        signal.admitInFlightTurnForTesting(utteranceId: "later-turn", origin: originA)
+        XCTAssertEqual(
+            signal.claimDispatchOwnership(capturedOrigin: originA, utteranceId: "later-turn"),
+            originA,
+            "a lingering fence from a released owner would refuse work the fence no longer covers"
+        )
+    }
+
+    /// CLEANUP PATH: the route-invalidation retirement (production `onAudioRouteChanged`) clears
+    /// every reservation at once, so the superseded records die there too — there is no later
+    /// release to prune them. Observable behaviorally: a turn admitted under the old origin AFTER
+    /// the retirement is no longer fenced.
+    @MainActor
+    func testRouteInvalidationClearsTheSupersededRecords() {
+        let signal = GracePeriodSignal(timeout: 30)
+        signal.onWakeWordDetected()
+        let originA = signal.currentGeneration()
+        signal.admitInFlightTurn(utteranceId: "old-turn", origin: originA)
+
+        signal.onWakeWordDetected()
+        XCTAssertNil(
+            signal.claimDispatchOwnership(capturedOrigin: originA, utteranceId: "old-turn"),
+            "premise: the wake fenced the turn"
+        )
+
+        // The production route-invalidation path retires everything at once.
+        signal.onAudioRouteChanged()
+        signal.admitInFlightTurnForTesting(utteranceId: "post-retirement-turn", origin: originA)
+        XCTAssertEqual(
+            signal.claimDispatchOwnership(capturedOrigin: originA, utteranceId: "post-retirement-turn"),
+            originA,
+            "a fence surviving the retirement would leak state no release will ever prune"
+        )
     }
 }
 
@@ -331,4 +359,108 @@ private struct StubFingerprintMapper: FingerprintMappingProviding {
     func playbackTime(forReferenceTime referenceTime: TimeInterval) -> TimeInterval? { nil }
     func observedOffsetSeconds(beforeReferenceTime referenceTime: TimeInterval) -> Double? { nil }
     func isBracketedReference(_ referenceTime: TimeInterval) -> Bool { false }
+}
+
+/// MARK: - Controlled transport for production-route drives
+///
+/// A loopback-pinned `CloudConfig` and a stubbed `CloudRouteClient` per turn, in the shape the
+/// provenance work standardized (loopback factory, defaults suite so tests never share pins).
+/// Indirection so the client factory closure can read the per-turn fixture without capturing
+/// `self` before the fixture is fully initialized.
+private final class FixtureProviderBox {
+    weak var owner: Fixture?
+    var fixture: String? { owner?.currentFixture() }
+    var cloudConfigured: Bool { !(owner?.cloudBaseUrl.isEmpty ?? true) }
+    func takePendingHold() -> HoldLatch? { owner?.takePendingHold() }
+}
+
+private final class Fixture {
+    enum Frame { case done }
+
+    private let defaults: UserDefaults
+    let cloudConfig: CloudConfig
+    let signal: GracePeriodSignal
+    let manager: CloudConversationManager
+    let sink: CloudRouteSink
+    let context: PlaybackContext
+    private var pendingFixture: String?
+    private var pendingFirstReceiveHold: HoldLatch?
+
+    init(firstReceiveHold: HoldLatch? = nil) {
+        defaults = UserDefaults(suiteName: "NewerWakeStaleOriginTests-\(UUID().uuidString)")!
+        defaults.set("https://127.0.0.1:1", forKey: "auris_cloud_base_url")
+        cloudConfig = CloudConfig(defaults: defaults)
+        signal = GracePeriodSignal(timeout: 30)
+        manager = CloudConversationManager()
+        context = PlaybackContext(
+            episodeId: "ep", podcastId: "pod",
+            referencePositionMs: 1_000, clientPositionMs: 1_100,
+            recentReferencePositions: [], previousReferencePositionMs: nil
+        )
+        pendingFirstReceiveHold = firstReceiveHold
+        let fixtureProviderBox = FixtureProviderBox()
+        sink = CloudRouteSink(
+            clientFactory: {
+                let built = CloudRouteClient.stubbed(
+                    baseURL: "https://127.0.0.1:1",
+                    fixture: fixtureProviderBox.fixture ?? Fixture.doneOnly,
+                    prepareTask: { task in
+                        if let hold = fixtureProviderBox.takePendingHold() {
+                            task.holdFirstReceiveUntilReleased(hold)
+                        }
+                    }
+                )
+                return built.client
+            },
+            isConfigured: { fixtureProviderBox.cloudConfigured },
+            playbackSink: StubPlaybackSink(),
+            fingerprintMapper: StubFingerprintMapper(),
+            playbackPositionMs: { 0 },
+            cloudPlaybackContextState: CloudPlaybackContextState(),
+            conversationManager: manager,
+            admittedWorkAuthority: { [signal] in signal.admittedWorkAuthority },
+            dispatchAdmissionBoundary: { [signal] in signal.markTurnDispatched(utteranceId: $0) }
+        )
+        fixtureProviderBox.owner = self
+    }
+
+    func currentFixture() -> String {
+        defer { pendingFixture = nil }
+        return pendingFixture ?? Fixture.doneOnly
+    }
+
+    func takePendingHold() -> HoldLatch? {
+        defer { pendingFirstReceiveHold = nil }
+        return pendingFirstReceiveHold
+    }
+
+    var cloudBaseUrl: String { cloudConfig.baseUrl }
+
+    func queueFixture(_ frame: Frame) {
+        pendingFixture = """
+            event: connected
+            data: {"codec":"json"}
+
+            event: action
+            data: {"operation_id":"op","capability_version":"v1","tool":"playback","action":"resume","params":{}}
+
+            event: done
+            data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+            """
+    }
+
+    func takeFixture() -> String {
+        defer { pendingFixture = nil }
+        return pendingFixture ?? Self.doneOnly
+    }
+
+    static let doneOnly = """
+        event: connected
+        data: {"codec":"json"}
+
+        event: done
+        data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+        """
 }
