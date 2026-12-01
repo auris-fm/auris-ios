@@ -1443,6 +1443,10 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             FileLog.shared.addMessage(
                 "[CloudRoute] dispatch dropped after the acknowledgement wait (origin superseded by a newer wake) — \(utteranceId ?? "-")"
             )
+            // The turn already ADOPTED the early connection (or built its own); its producer
+            // never starts on this path, so the transport cleanup cannot run. Discard the
+            // connection explicitly — a no-op when this turn built a plain client.
+            client.discardEarlyConnection(reason: "turn refused after the acknowledgement wait — origin superseded")
             if let acquired = heldPlaybackToken, acquired === turnHold {
                 heldPlaybackToken = nil
                 onGracePlaybackHoldEnd?(acquired)
@@ -1541,6 +1545,28 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 // Reported like every other terminal: a turn that never reached audio is the case
                 // the record exists for, so it must not be the one that goes unrecorded.
                 return CloudRouteResult(response: .silent, outcome: .earlyClose)
+            }
+            // SUPERSESSION RECHECK AFTER PLAYBACK QUIESCENCE — a wake alone leaves
+            // `activeTurn` unchanged, so the guard above passes a turn the wake fenced.
+            // Everything from here on mutates shared state (cancelling the pending seek
+            // correction, discarding a pending interruption report, publishing the result
+            // binding), so the fence is rechecked BEFORE any of it. The rollback touches only
+            // what this turn still owns: it passed the ownership guard, so it owns the pause
+            // and the hold.
+            if let origin,
+               admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
+                FileLog.shared.addMessage(
+                    "[CloudRoute] dispatch dropped after the playback quiescence wait (origin superseded by a newer wake) — \(utteranceId ?? "-")"
+                )
+                // The producer never starts on this path: discard the adopted connection
+                // explicitly (a no-op for a plain client).
+                client.discardEarlyConnection(reason: "turn refused after the quiescence wait — origin superseded")
+                restoreTransientAudioState(owning: turnHold)
+                if let acquired = heldPlaybackToken, acquired === turnHold {
+                    heldPlaybackToken = nil
+                    onGracePlaybackHoldEnd?(acquired)
+                }
+                return CloudRouteResult(response: .silent, outcome: .refused)
             }
             // Success: the scoped rollback above must not fire on fall-through — B keeps the
             // active ownership, playback ownership, and admitted hold through its stream
@@ -2104,6 +2130,31 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     // Task.cancel) classifies as an incomplete turn via the owner-cancel path
                     // below — never as a connection failure it did not observe.
                     guard !turnToken.isCancelled && !Task.isCancelled else { break turnLoop }
+                    // A WAKE FENCED THIS TURN AND ITS CREDENTIAL RESOLVED TO NOTHING: the
+                    // transport reports `unauthorized` BEFORE the authentication-send gate can
+                    // run, so the fence is applied HERE. A stale turn drops SILENTLY — the
+                    // error earcon is exactly what a superseded turn must never play. A LIVE
+                    // turn keeps the genuine unauthorized below, untouched.
+                    if code == "unauthorized",
+                       let origin,
+                       admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
+                        FileLog.shared.addMessage(
+                            "[CloudRoute] dispatch dropped: token lookup failed for a wake-superseded turn — \(utteranceId ?? "-")"
+                        )
+                        // The turn still owns its pause here (a dispatched successor would
+                        // have cancelled the token above), so the drop restores it and
+                        // releases the hold under the same identity rules as every refusal.
+                        if activeTurn === turnToken {
+                            restoreTransientAudioState(owning: turnHold)
+                            if let acquired = heldPlaybackToken, acquired === turnHold {
+                                heldPlaybackToken = nil
+                                onGracePlaybackHoldEnd?(acquired)
+                            }
+                        }
+                        turnResponse = .silent
+                        turnResult = .earlyClose
+                        break turnLoop
+                    }
                     // INTERRUPTION, REFUSAL-FIRST ORDERING (cloud-assistant.md → Interruption,
                     // spec c5fe3416): a refusal before any terminal acknowledgement DISCARDS the
                     // retained follow-up and retains the pending interruption report for a later
