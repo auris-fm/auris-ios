@@ -36,6 +36,7 @@ class VoiceControlAssembly {
     @MainActor
     func buildVoiceControlService(
         audioSession: AudioSessionControlling = RealAudioSession(),
+        lifecycleSink: MicLifecycleLogSink? = nil,
         conditionMonitor: LiveConditionMonitor? = nil,
         capture injectedCapture: (any AudioCaptureSource)? = nil,
         inference injectedInference: (any LfmInference)? = nil,
@@ -442,6 +443,7 @@ class VoiceControlAssembly {
             conditionMonitor: conditionMonitor,
             routeMonitor: routeMonitor,
             interruptionHandler: interruptionHandler,
+            lifecycleSink: lifecycleSink,
             asrEngine: asrEngine,
             wakeWordDetector: wakeWordDetector,
             intentRouter: intentRouter,

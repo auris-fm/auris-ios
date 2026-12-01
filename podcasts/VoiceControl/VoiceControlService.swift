@@ -294,7 +294,7 @@ class VoiceControlService: ObservableObject {
     private var intentRouterReadyTask: Task<Void, Never>?
 
     /// Owns the mic lifecycle logging rules (event choice, severity, dedup).
-    private let lifecycleLogger = MicLifecycleLogger(sink: OSLogMicLifecycleSink())
+    private let lifecycleLogger: MicLifecycleLogger
 
     /// Route-acquisition attempt. Cancelled when the gate stops requiring it;
     /// a late completion is discarded rather than starting capture.
@@ -332,6 +332,7 @@ class VoiceControlService: ObservableObject {
         conditionMonitor: LiveConditionMonitor,
         routeMonitor: IOSAudioRouteMonitor,
         interruptionHandler: AudioSessionInterruptionHandler,
+        lifecycleSink: MicLifecycleLogSink? = nil,
         asrEngine: VoiceAsrEngine,
         wakeWordDetector: WakeWordDetectorProtocol,
         intentRouter: any IntentClassifying,
@@ -361,6 +362,9 @@ class VoiceControlService: ObservableObject {
         self.conditionMonitor = conditionMonitor
         self.routeMonitor = routeMonitor
         self.interruptionHandler = interruptionHandler
+        // The OSLog sink is the production default; a control injects a recording
+        // sink to assert which lifecycle events fired (constructor injection only).
+        self.lifecycleLogger = MicLifecycleLogger(sink: lifecycleSink ?? OSLogMicLifecycleSink())
         self.asrEngine = asrEngine
         self.wakeWordDetector = wakeWordDetector
         self.intentRouter = intentRouter
@@ -484,6 +488,17 @@ class VoiceControlService: ObservableObject {
     /// starts or stops capture; every caller establishes that before entering.
     @MainActor
     private func applyGate(_ gate: VoiceControlGate) {
+        // A stale no-resume hold: the gate is still closed by the interruption,
+        // but the interruption already ended without resume, and THIS emission is
+        // an unrelated input change. Release the hold; the `isInterrupted` flip
+        // re-runs the gate through the normal path. Re-entrant delivery lands
+        // before the outer call returns, and the outer call then returns without
+        // acting on its already-stale snapshot.
+        if gate.posture.offReason == .audioSessionInterrupted,
+           interruptionHandler.endedWithoutResume {
+            interruptionHandler.releaseEndedWithoutResumeHold()
+            return
+        }
         let previous = gateState
         gateState = gate.state
         gatePosture = gate.posture
