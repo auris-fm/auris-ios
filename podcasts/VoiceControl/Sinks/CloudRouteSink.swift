@@ -1433,6 +1433,22 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             }
         }
 
+        // SUPERSESSION RECHECK AFTER THE ACKNOWLEDGEMENT WAIT — the wait above can span a
+        // wake, and EVERYTHING below strikes shared state first: cancelling the active turn,
+        // transferring ownership, pausing playback. A turn the wake fenced is stale work that
+        // has not dispatched; it must not cancel a successor that dispatched during the wait.
+        // The transport boundary below keeps covering wakes during the token lookup.
+        if let origin,
+           admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
+            FileLog.shared.addMessage(
+                "[CloudRoute] dispatch dropped after the acknowledgement wait (origin superseded by a newer wake) — \(utteranceId ?? "-")"
+            )
+            if let acquired = heldPlaybackToken, acquired === turnHold {
+                heldPlaybackToken = nil
+                onGracePlaybackHoldEnd?(acquired)
+            }
+            return CloudRouteResult(response: .silent, outcome: .refused)
+        }
         // Supersede any in-flight turn (double wake / barge-in) before touching
         // shared per-turn state. Only a turn that will actually run supersedes.
         let turnToken = CloudTurnToken()
@@ -1687,33 +1703,17 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                         )
                         return false
                     }
-                    // THE DISPATCH IS RECORDED HERE — the boundary the turn actually crosses to
-                    // reach the wire, after every wait and the token lookup, immediately before
-                    // the frame is written, on BOTH paths (model-chosen and escalation). A wake
-                    // landing after this instant reaches the turn as barge-in; a turn refused
-                    // before it stays fenced.
+                    // THE COMMITMENT FIRST, THE MARK SECOND — same hop. A lifetime that was
+                    // already abandoned (a barge-in won the boundary) must never have this turn
+                    // marked dispatched: nothing will go out for it. Once commitment succeeds,
+                    // the mark lands in the same breath, so a later wake reaches the turn as
+                    // barge-in, never as a re-fence.
+                    guard lifetime?.beginAuthenticationSend() ?? true else { return false }
                     self.dispatchAdmissionBoundary?(utteranceId)
-                    return lifetime?.beginAuthenticationSend() ?? true
+                    return true
                 }
             }
         )
-        // CARRY THE REFUSAL DISPOSITION THROUGH STREAM CLEANUP. A boundary-refused turn has no
-        // consumer side: its producer returned without committing, so touching the result
-        // binding, the cancel flag, or the audio state here could clobber a successor turn that
-        // already owns them. Dropping the finished stream fires its `.cancelled` termination,
-        // which closes THIS turn's lifetime and retires only its own registration.
-        if boundaryRefusal.marked {
-            interruptionState.recordRefusal(
-                forRequestId: turnRequestId,
-                retainingReport: .init(
-                    requestId: turnRequestId,
-                    playbackPositionMs: nil,
-                    conversationId: turnConversationId
-                )
-            )
-            turnToken.markAcknowledgement(.failed)
-            return CloudRouteResult(response: .silent, outcome: .earlyClose)
-        }
         // The turn's own result socket: sends bind to THIS registration, so a superseded turn's
         // late results can never ride a successor's socket.
         activeResultBinding = ResultSocketBinding(socket: routed.resultSocket, owner: turnToken, client: client)
@@ -1744,7 +1744,11 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // task's cancellation), so no unstructured polling task exists to mask it.
         defer {
             routed.resultSocket.finishTurn()
-            currentOwnerCancelFlag = nil
+            // Identity-guarded: a successor that already published ITS cancel flag is never
+            // cleared by this turn's exit.
+            if currentOwnerCancelFlag === ownerCancelledFlag {
+                currentOwnerCancelFlag = nil
+            }
             // A finished turn's socket must not stay named as the turn to interrupt: a barge-in
             // reads the socket to learn WHICH turn it is interrupting, and a retired registration
             // can neither deliver the interrupt nor acknowledge it. Identity-guarded, so a
@@ -2166,6 +2170,23 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             // later path re-running it is harmless; a successor turn's socket is never touched.
             ownerCancelledFlag.mark()
             turnSocket.finishTurn()
+        }
+        // BOUNDARY REFUSAL, handled AFTER the stream has ended: the producer was fenced at the
+        // authentication-send boundary and committed nothing. Every fallback cleanup below
+        // touches shared audio or playback state a successor turn may already own — skipped
+        // entirely here. The turn-wide defer still runs, identity-guarded: it retires only
+        // THIS turn's socket, cancel flag, and binding.
+        if boundaryRefusal.marked {
+            interruptionState.recordRefusal(
+                forRequestId: turnRequestId,
+                retainingReport: .init(
+                    requestId: turnRequestId,
+                    playbackPositionMs: nil,
+                    conversationId: turnConversationId
+                )
+            )
+            turnToken.markAcknowledgement(.failed)
+            return CloudRouteResult(response: .silent, outcome: .earlyClose, fact: Self.aggregateActionFact(turnActionFacts))
         }
         // The stream ended or the owner was cancelled: the early-close classification below
         // cancels the player, so take the instant first.
