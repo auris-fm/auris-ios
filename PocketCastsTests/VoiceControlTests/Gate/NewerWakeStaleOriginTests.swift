@@ -249,8 +249,8 @@ final class NewerWakeStaleOriginTests: XCTestCase {
             "a superseded unsent turn must be dropped silently, with no error chime"
         )
         XCTAssertEqual(
-            successorResult.outcome, .earlyClose,
-            "the unsent successor must not dispatch after its window was superseded mid-wait"
+            successorResult.outcome, .refused,
+            "the wait spanning the wake is rechecked at its resolution: the turn is refused BEFORE it transfers ownership or cancels the active turn"
         )
         // ZERO SUCCESSOR AUTHENTICATION FRAMES — the fence fired at the transport boundary, not
         // anywhere earlier: the successor travelled through admission, claim, prepare and the
@@ -311,19 +311,25 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         )
     }
 
-    /// A NEWER TURN OWNS PLAYBACK: the superseded waiter's cleanup must not resume over it.
-    /// The successor dispatches under the new window while the fenced turn still waits; when
-    /// the fenced turn's wait resolves it must end without touching the audio the successor
-    /// now owns — exactly one pause (the inherited one) and exactly one resume (the
-    /// successor's own end-of-turn restore).
+    /// A NEWER TURN OWNS PLAYBACK AND ITS STATE SURVIVES THE REFUSAL: the fenced turn is
+    /// parked INSIDE the token lookup when the newer turn dispatches and takes everything —
+    /// the active socket, the answer hold, the pause. Settling the fenced turn must refuse it
+    /// without touching any of that: the newer binding stays bound, the newer audio plan
+    /// stays in place, and the ONE resume is the newer turn's own end-of-turn restore.
     @MainActor
     func testSupersededTurnDoesNotResumeAudioANewerTurnOwns() async throws {
-        let predecessorHold = HoldLatch()
+        let tokenHold = HoldLatch()
+        let tokenEntered = Promise<Void>()
+        // Hold order = client-creation order: the fenced turn parks in the token lookup before
+        // any receive, so its slot goes unused; the newer turn parks on ITS first receive and
+        // stays live on its answer.
         let newerHold = HoldLatch()
-        // Hold order = client-creation order: predecessor, the fenced turn (parked forever —
-        // it submits nothing), and the newer turn, which must stay LIVE on its answer.
-        let fencedParkedHold = HoldLatch()
-        let fixture = Fixture(firstReceiveHolds: [predecessorHold, fencedParkedHold, newerHold])
+        let fencedSlot = HoldLatch()
+        let fixture = Fixture(
+            firstReceiveHolds: [fencedSlot, newerHold],
+            tokenHold: tokenHold,
+            tokenEntered: tokenEntered
+        )
         let signal = fixture.signal
         let manager = fixture.manager
         let sink = fixture.sink
@@ -331,38 +337,18 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         signal.onWakeWordDetected()
         let originA = signal.currentGeneration()
         manager.registerLiveOrigin(originA)
-
-        // The PREDECESSOR owns the live socket, its terminal withheld.
-        signal.admitInFlightTurn(utteranceId: "predecessor", origin: originA)
-        fixture.queueFixture(.done)
-        let predecessor = Task { @MainActor in
-            await sink.routeToCloud(
-                request: "first question", tier: .free, context: fixture.context,
-                origin: originA, selection: .wakeWord, utteranceId: "predecessor"
-            )
-        }
-        let predecessorLive = await fixture.waitUntilSent(
-            containing: "\"type\":\"authenticate\"", inTask: 0, deadline: 5
-        )
-        XCTAssertTrue(predecessorLive, "premise: the predecessor must be live on its socket")
-
-        // The SUCCESSOR claims, interrupts the predecessor, and parks in its acknowledgement
-        // wait (the fenced turn of this case).
         signal.admitInFlightTurn(utteranceId: "fenced", origin: originA)
-        fixture.queueFixture(.done)
+
         let fenced = Task { @MainActor in
             await sink.routeToCloud(
-                request: "second question", tier: .free, context: fixture.context,
+                request: "old question", tier: .free, context: fixture.context,
                 origin: originA, selection: .wakeWord, utteranceId: "fenced"
             )
         }
-        let fencedWaiting = await fixture.waitUntilSent(
-            containing: "\"type\":\"interrupt\"", inTask: 0, deadline: 5
-        )
-        XCTAssertTrue(fencedWaiting, "premise: the fenced turn must be parked in its acknowledgement wait")
+        await tokenEntered.value() // premise: the fenced turn is parked in the token lookup
 
-        // A WAKE supersedes the window, and a NEWER turn dispatches under the new one. It
-        // takes playback ownership (the inherited pause is not re-paused).
+        // A WAKE supersedes the window; a NEWER turn dispatches under the new one and takes
+        // ownership of the socket, the hold, and the pause.
         signal.onWakeWordDetected()
         let originB = signal.currentGeneration()
         manager.registerLiveOrigin(originB)
@@ -370,41 +356,39 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         fixture.queueFixture(.done)
         let newer = Task { @MainActor in
             await sink.routeToCloud(
-                request: "third question", tier: .free, context: fixture.context,
+                request: "new question", tier: .free, context: fixture.context,
                 origin: originB, selection: .wakeWord, utteranceId: "newer"
             )
         }
         let newerLive = await fixture.waitUntilSent(
-            containing: "\"type\":\"authenticate\"", inTask: 2, deadline: 5
+            containing: "\"type\":\"authenticate\"", inTask: 1, deadline: 5
         )
-        XCTAssertTrue(newerLive, "premise: the newer turn must dispatch under the new window")
+        XCTAssertTrue(newerLive, "premise: the newer turn must be live on its answer")
         XCTAssertEqual(
-            fixture.recordingSink.pausedCount, 1,
-            "the newer turn inherits the pause; only the first turn pauses the podcast"
+            sink.activeResultSocketForTesting?.requestId, "newer",
+            "premise: the newer turn owns the active socket while the fenced turn is parked"
         )
-        XCTAssertEqual(
-            fixture.recordingSink.resumeCount, 0,
-            "nobody may resume while the newer turn owns the answer hold"
-        )
+        XCTAssertEqual(fixture.recordingSink.pausedCount, 1, "the newer turn inherits the pause")
+        XCTAssertEqual(fixture.recordingSink.resumeCount, 0, "nobody resumes while the newer turn owns the answer")
 
-        // The predecessor settles. The fenced turn's wait resolves — and it must end WITHOUT
-        // resuming the audio the newer turn still owns: while the newer turn holds its answer,
-        // nobody may have resumed.
-        predecessorHold.release()
+        // The fenced turn settles — refused at the boundary, having committed nothing.
+        tokenHold.release()
         let fencedResult = await fenced.value
         XCTAssertEqual(fencedResult.response, .silent, "the fenced turn ends silently")
+        XCTAssertEqual(fencedResult.outcome, .earlyClose, "the fenced turn dispatches nothing")
+        XCTAssertEqual(fixture.sentAuthenticateFrameCount(task: 0), 0, "the fenced turn sent nothing")
+        // THE NEWER TURN'S STATE SURVIVES: its binding is untouched, its audio plan is intact,
+        // and the refusal resumed nothing over its pause.
         XCTAssertEqual(
-            fixture.recordingSink.resumeCount, 0,
-            "the fenced turn's cleanup must not resume over the pause the newer turn owns"
+            sink.activeResultSocketForTesting?.requestId, "newer",
+            "the refused turn's cleanup must not unbind the newer turn's socket"
         )
-        XCTAssertEqual(
-            fixture.sentAuthenticateFrameCount(task: 1), 0,
-            "the fenced turn submitted nothing"
-        )
-        // The newer turn's own completion performs the ONE legitimate resume.
+        XCTAssertEqual(fixture.recordingSink.resumeCount, 0, "the refusal must not resume over the newer turn's pause")
+        // The newer turn completes normally — its own restore is the ONE resume.
         newerHold.release()
-        await newer.value
-        await predecessor.value
+        let newerResult = await newer.value
+        XCTAssertEqual(newerResult.outcome, .completed, "the newer turn must complete untouched")
+        XCTAssertEqual(fixture.sentAuthenticateFrameCount(task: 1), 1, "premise: the newer turn dispatched exactly once")
         XCTAssertEqual(
             fixture.recordingSink.resumeCount, 1,
             "exactly one resume — the newer turn's own end-of-turn restore"
@@ -539,7 +523,6 @@ private final class RecordingPlaybackSink: VoicePlaybackSink {
     }
     func resume() -> VoiceResponse {
         lock.lock(); playing = true; resumeCount += 1; lock.unlock()
-        print("SINKLOG resume stack:\n" + Thread.callStackSymbols.prefix(12).joined(separator: "\n"))
         return VoiceResponse.silent
     }
     /// True when at least one resume followed at least one pause — the observable signature of
