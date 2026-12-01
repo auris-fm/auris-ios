@@ -192,9 +192,9 @@ final class AudioSessionInterruptionHandlerTests: XCTestCase {
                        "the published state must be cleared by the same ordered main delivery")
     }
 
-    /// Ended WITHOUT shouldResume still clears the published state, and that write
-    /// must also happen on main — it is not gated on the callback firing.
-    func test_endedWithoutShouldResumePostedOffMain_clearsStateOnMain() {
+    /// Ended WITHOUT shouldResume records the hold instead of reopening the gate,
+    /// and that write must happen on main — it is not gated on the callback firing.
+    func test_endedWithoutShouldResumePostedOffMain_recordsTheHoldOnMain() {
         let handler = AudioSessionInterruptionHandler()
         handler.isInterrupted = true
         let notCalled = expectation(description: "onInterruptionEnded not called")
