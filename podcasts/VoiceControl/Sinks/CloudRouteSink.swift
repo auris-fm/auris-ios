@@ -1270,6 +1270,25 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             onGracePlaybackHoldEnd?(predecessor)
         }
 
+        let turnToken = CloudTurnToken()
+        // THE SETTLE — the ONE exit for every pre-commit fence refusal in this function
+        // (design: a single owner for an undispatched turn). Silent, never user feedback.
+        // Playback resumes ONLY when this turn owns the window (`activeTurn === turnToken`)
+        // and, when a stop was awaited, that stop is confirmed; the S1–S3 sites pass
+        // `owner: nil`, so they resume nothing — the predecessor restores its own pause. The
+        // hold releases identity-gated in every case.
+        func settle(owner: CloudTurnToken?, awaitedStopEpoch: Int?) -> CloudRouteResult {
+            if let owner, activeTurn === owner,
+               awaitedStopEpoch == nil || audioPlayer.confirmedStopEpoch() >= awaitedStopEpoch! {
+                restoreTransientAudioState(owning: turnHold)
+            }
+            if let acquired = heldPlaybackToken, acquired === turnHold {
+                heldPlaybackToken = nil
+                onGracePlaybackHoldEnd?(acquired)
+            }
+            return CloudRouteResult(response: .silent, outcome: .refused)
+        }
+
         // INTERRUPT THE OPEN PRIOR SOCKET (cloud-assistant.md → Interruption, spec c5fe3416).
         //
         // Barge-in means the user spoke over an answer. That is a DIFFERENT act from a local
@@ -1336,7 +1355,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 latency: latency,
                 forRequestId: priorRequestId
             )
-            let interruptionResolution = await interruptPriorTurn(forRequestId: priorRequestId)
+        let interruptionResolution = await interruptPriorTurn(forRequestId: priorRequestId)
             // FENCE AT THE SEND'S RETURN (design S1, guru round-9): the onset or interrupt send
             // can span a wake. Before ANY branch below mutates shared state or returns user
             // feedback, the fence is rechecked — non-reverting, so a retired turn is refused
@@ -1354,19 +1373,18 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     interruptionState.suppressHeldFollowUp(forRequestId: priorRequestId)
                     if case .interruptSent(.submitted) = interruptionResolution,
                        playbackOwner === interruptedPriorToken {
-                        _ = audioPlayer.cancel()
+                        // The DELIVERED interrupt told the server the user interrupted; stop the
+                        // predecessor's output, and release the hold only after the CONFIRMED
+                        // stop — through the agreed cleanup, never an unconfirmed release.
+                        let stopEpoch = audioPlayer.cancel()
+                        releaseOwnHoldAfterStop(turnHold, stopEpoch: stopEpoch)
+                        return CloudRouteResult(response: .silent, outcome: .refused)
                     }
                 }
                 FileLog.shared.addMessage(
                     "[CloudRoute] dispatch dropped at the interrupt send's return (origin superseded by a newer wake) — \(utteranceId ?? "-")"
                 )
-                // S1–S3 settle rules: resume NOTHING (this turn owns no pause token yet); the
-                // hold it took at admission is released identity-gated.
-                if let acquired = heldPlaybackToken, acquired === turnHold {
-                    heldPlaybackToken = nil
-                    onGracePlaybackHoldEnd?(acquired)
-                }
-                return CloudRouteResult(response: .silent, outcome: .refused)
+                return settle(owner: nil, awaitedStopEpoch: nil)
             }
             switch interruptionResolution {
             case .abandoned:
@@ -1507,15 +1525,10 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             FileLog.shared.addMessage(
                 "[CloudRoute] dispatch dropped after the acknowledgement wait (origin superseded by a newer wake) — \(utteranceId ?? "-")"
             )
-            if let acquired = heldPlaybackToken, acquired === turnHold {
-                heldPlaybackToken = nil
-                onGracePlaybackHoldEnd?(acquired)
-            }
-            return CloudRouteResult(response: .silent, outcome: .refused)
+            return settle(owner: nil, awaitedStopEpoch: nil)
         }
         // Supersede any in-flight turn (double wake / barge-in) before touching
         // shared per-turn state. Only a turn that will actually run supersedes.
-        let turnToken = CloudTurnToken()
         let playbackPredecessor = playbackOwner
         activeTurn?.cancel()
         // Transfer happens AT ADMISSION, before the quiescence wait: a turn that supersedes US
@@ -1618,12 +1631,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 FileLog.shared.addMessage(
                     "[CloudRoute] dispatch dropped after the playback quiescence wait (origin superseded by a newer wake) — \(utteranceId ?? "-")"
                 )
-                restoreTransientAudioState(owning: turnHold)
-                if let acquired = heldPlaybackToken, acquired === turnHold {
-                    heldPlaybackToken = nil
-                    onGracePlaybackHoldEnd?(acquired)
-                }
-                return CloudRouteResult(response: .silent, outcome: .refused)
+                return settle(owner: turnToken, awaitedStopEpoch: retireEpoch)
             }
             // Success: the scoped rollback above must not fire on fall-through — B keeps the
             // active ownership, playback ownership, and admitted hold through its stream
@@ -2212,16 +2220,10 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                             "[CloudRoute] dispatch dropped: turn superseded before commitment (code=\(code)) — \(utteranceId ?? "-")"
                         )
                         // The turn still owns its pause here (a dispatched successor would
-                        // have cancelled the token above), so the drop restores it and
-                        // releases the hold under the same identity rules as every refusal.
-                        if activeTurn === turnToken {
-                            restoreTransientAudioState(owning: turnHold)
-                            if let acquired = heldPlaybackToken, acquired === turnHold {
-                                heldPlaybackToken = nil
-                                onGracePlaybackHoldEnd?(acquired)
-                            }
-                        }
-                        turnResponse = .silent
+                        // have cancelled the token above); the settler's ownership-gated
+                        // restore and hold release apply unchanged.
+                        let settled = settle(owner: turnToken, awaitedStopEpoch: nil)
+                        turnResponse = settled.response
                         turnResult = .earlyClose
                         break turnLoop
                     }
@@ -3057,6 +3059,17 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // as a barge-in made the successor hand its execution to a bridge that would never submit
         // it, silently losing the turn.
         guard activeResultSocket?.requestId != utteranceId else { return nil }
+        // THE EAGER FENCE, ON THE SINK'S MAIN ACTOR (design review round-10): the service
+        // checked staleness before hopping here, but a wake between that check and this one
+        // leaves the capture epoch current while the fence is live. Recheck BEFORE the claim,
+        // the hold, or any audio stop: a fenced utterance retains nothing.
+        if let origin,
+           admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
+            FileLog.shared.addMessage(
+                "[VoicePipeline] eager barge-in dropped for a wake-superseded utterance — \(utteranceId ?? "-")"
+            )
+            return nil
+        }
         guard let priorRequestId = activeResultSocket?.requestId,
               (activeResultSocketOwner.map { !$0.isCancelled }) ?? false else {
             return nil

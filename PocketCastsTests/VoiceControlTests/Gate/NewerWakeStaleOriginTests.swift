@@ -601,6 +601,217 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         XCTAssertEqual(fixture.sentAuthenticateFrameCount(task: 1), 1, "the successor dispatched exactly once")
     }
 
+    /// S0, THE HOP INTO THE SINK: a dispatch whose record was detached by the window change
+    /// between the off-main decision and the main-actor hop ends SILENTLY when the fence
+    /// refuses — never the error earcon.
+    @MainActor
+    func testDetachedRecordDispatchEndsSilently() async throws {
+        let fixture = Fixture()
+        let signal = fixture.signal
+        let manager = fixture.manager
+        let sink = fixture.sink
+
+        signal.onWakeWordDetected()
+        let originA = signal.currentGeneration()
+        manager.registerLiveOrigin(originA)
+        signal.admitInFlightTurn(utteranceId: "fenced", origin: originA)
+
+        // The off-main decision: ownership GRANTED, record published.
+        let ownership = sink.beginDispatch(utteranceId: "fenced", origin: originA)
+        guard case .owner = ownership else {
+            return XCTFail("premise: the dispatch must be granted before the window changes")
+        }
+
+        // A WAKE opens a new window (fencing the utterance) and the retained records detach.
+        signal.onWakeWordDetected()
+        manager.registerLiveOrigin(signal.currentGeneration())
+        sink.retireRetainedDispatchesIfWindowChanged(to: signal.currentGeneration())
+
+        let result = await sink.routeToCloud(
+            request: "question", tier: .free, context: fixture.context,
+            origin: originA, selection: .wakeWord, utteranceId: "fenced",
+            ownership: ownership
+        )
+        XCTAssertEqual(
+            result.response, .silent,
+            "a fenced dispatch at the hop ends silently — never the error earcon"
+        )
+        XCTAssertEqual(result.outcome, .refused)
+        XCTAssertLessThanOrEqual(fixture.sentAuthenticateFrameCount(task: 0), 0, "no socket ever submitted for the fenced dispatch")
+    }
+
+    /// S7, A NON-`unauthorized` PRE-COMMIT FAILURE: a fenced turn whose socket closes before
+    /// submission surfaces `connection_lost` — the fence keys on NOT COMMITTED, so the turn
+    /// drops silently and restores the pause it still owns.
+    @MainActor
+    func testUncommittedStaleTurnDropsSilentlyOnConnectionLost() async throws {
+        let tokenHold = HoldLatch()
+        let tokenEntered = Promise<Void>()
+        let fixture = Fixture(tokenHold: tokenHold, tokenEntered: tokenEntered)
+        let signal = fixture.signal
+        let manager = fixture.manager
+        let sink = fixture.sink
+
+        signal.onWakeWordDetected()
+        let originA = signal.currentGeneration()
+        manager.registerLiveOrigin(originA)
+        signal.admitInFlightTurn(utteranceId: "fenced", origin: originA)
+
+        let turn = Task { @MainActor in
+            await sink.routeToCloud(
+                request: "question", tier: .free, context: fixture.context,
+                origin: originA, selection: .wakeWord, utteranceId: "fenced"
+            )
+        }
+        await tokenEntered.value() // parked inside the token lookup
+
+        // The wake fences the turn; then the socket dies BEFORE the gate can run.
+        signal.onWakeWordDetected()
+        manager.registerLiveOrigin(signal.currentGeneration())
+        fixture.tasks[0].receiveError = URLError(.networkConnectionLost)
+
+        tokenHold.release()
+        let result = await turn.value
+        XCTAssertEqual(
+            result.response, .silent,
+            "connection_lost on a fenced, uncommitted turn must never reach the user"
+        )
+        XCTAssertEqual(result.outcome, .earlyClose)
+        XCTAssertEqual(fixture.sentAuthenticateFrameCount(task: 0), 0, "nothing was submitted")
+        XCTAssertTrue(
+            fixture.recordingSink.resumedAfterPausing,
+            "the settler restores the pause the fenced turn still owns"
+        )
+    }
+
+    /// S7, THE EVENTLESS END (guru round-10 regression): a newer turn WINS ABANDONMENT while
+    /// the older turn is parked, so the older producer exits at the bind guard — the gate never
+    /// runs and no refusal is marked. The stale-uncommitted settler still applies the
+    /// ownership-gated cleanup, and the newer turn's state survives untouched.
+    @MainActor
+    func testEventlessAbandonmentLossStillSettlesTheFencedTurn() async throws {
+        let fencedTokenHold = HoldLatch()
+        let fencedTokenEntered = Promise<Void>()
+        let newerTokenHold = HoldLatch()
+        let newerTokenEntered = Promise<Void>()
+        let fencedSlot = HoldLatch()
+        let newerHold = HoldLatch()
+        let fixture = Fixture(
+            firstReceiveHolds: [fencedSlot, newerHold],
+            tokenHolds: [fencedTokenHold, newerTokenHold],
+            tokenEntereds: [fencedTokenEntered, newerTokenEntered]
+        )
+        let signal = fixture.signal
+        let manager = fixture.manager
+        let sink = fixture.sink
+
+        signal.onWakeWordDetected()
+        let originA = signal.currentGeneration()
+        manager.registerLiveOrigin(originA)
+        signal.admitInFlightTurn(utteranceId: "fenced", origin: originA)
+
+        let fenced = Task { @MainActor in
+            await sink.routeToCloud(
+                request: "old question", tier: .free, context: fixture.context,
+                origin: originA, selection: .wakeWord, utteranceId: "fenced"
+            )
+        }
+        await fencedTokenEntered.value() // parked inside the token lookup
+
+        // The NEWER turn commits FIRST (its token is released immediately): its commitment wins
+        // abandonment and closes the older lifetime while the older turn is still parked.
+        signal.onWakeWordDetected()
+        let originB = signal.currentGeneration()
+        manager.registerLiveOrigin(originB)
+        signal.admitInFlightTurn(utteranceId: "newer", origin: originB)
+        fixture.queueFixture(.done)
+        let newer = Task { @MainActor in
+            await sink.routeToCloud(
+                request: "new question", tier: .free, context: fixture.context,
+                origin: originB, selection: .wakeWord, utteranceId: "newer"
+            )
+        }
+        // The NEWER turn's ADMISSION (before its own token lookup) wins abandonment and closes
+        // the older lifetime while the older turn is still parked. The newer turn parks itself.
+        await newerTokenEntered.value()
+
+        // Only NOW the older credential resolves: the bind guard finds the lifetime already
+        // closed, so the gate NEVER RUNS and no refusal is marked — the stream ends without a
+        // single event.
+        fencedTokenHold.release()
+        let fencedResult = await fenced.value
+        XCTAssertEqual(fencedResult.response, .silent, "the abandoned loser ends silently")
+        XCTAssertEqual(fencedResult.outcome, .earlyClose)
+        XCTAssertEqual(fixture.sentAuthenticateFrameCount(task: 0), 0, "the older turn sent nothing")
+        XCTAssertEqual(
+            sink.activeResultSocketForTesting?.requestId, "newer",
+            "the newer turn's binding survives the older turn's settlement"
+        )
+        XCTAssertEqual(fixture.recordingSink.resumeCount, 0, "the settlement resumes nothing over the newer turn's window")
+
+        // The newer turn still needs its own credential to dispatch and answer.
+        newerTokenHold.release()
+        let newerLive = await fixture.waitUntilSent(
+            containing: "\"type\":\"authenticate\"", inTask: 1, deadline: 5
+        )
+        XCTAssertTrue(newerLive, "the newer turn dispatches normally")
+        newerHold.release()
+        let newerResult = await newer.value
+        XCTAssertEqual(newerResult.outcome, .completed, "the newer turn completes untouched")
+        XCTAssertEqual(fixture.recordingSink.resumeCount, 1, "exactly one resume — the newer turn's own restore")
+    }
+
+    /// S8, THE EAGER FENCE ON THE SINK'S MAIN ACTOR: a wake between the service's staleness
+    /// check and the sink's hop leaves the capture epoch current while the fence is live —
+    /// `emitBargeIn` rechecks BEFORE the claim, the hold, or any audio stop.
+    @MainActor
+    func testEagerBargeInRefusesAFencedUtteranceBeforeClaimOrStop() async throws {
+        let priorHold = HoldLatch()
+        let fixture = Fixture(firstReceiveHolds: [priorHold])
+        let signal = fixture.signal
+        let manager = fixture.manager
+        let sink = fixture.sink
+
+        signal.onWakeWordDetected()
+        let originA = signal.currentGeneration()
+        manager.registerLiveOrigin(originA)
+        signal.admitInFlightTurn(utteranceId: "prior", origin: originA)
+        fixture.queueFixture(.done)
+        let prior = Task { @MainActor in
+            await sink.routeToCloud(
+                request: "first question", tier: .free, context: fixture.context,
+                origin: originA, selection: .wakeWord, utteranceId: "prior"
+            )
+        }
+        let priorLive = await fixture.waitUntilSent(
+            containing: "\"type\":\"authenticate\"", inTask: 0, deadline: 5
+        )
+        XCTAssertTrue(priorLive, "premise: the predecessor is live on its answer")
+
+        // The barge-in utterance is admitted, then a WAKE fences it before the sink's hop.
+        let originB = signal.currentGeneration()
+        signal.admitInFlightTurn(utteranceId: "barge", origin: originB)
+        signal.onWakeWordDetected()
+        manager.registerLiveOrigin(signal.currentGeneration())
+
+        let retained = await sink.emitBargeIn(
+            request: "play the next one",
+            utteranceId: "barge",
+            origin: originB,
+            selection: .wakeWord
+        )
+        XCTAssertNil(retained, "a fenced utterance retains nothing")
+        XCTAssertNil(
+            sink.interruptionStateForTesting.heldFollowUpForTesting,
+            "the follow-up hold is never taken"
+        )
+        XCTAssertEqual(fixture.recordingSink.pausedCount, 1, "no NEW audio stop: only the predecessor's own admission pause exists")
+        XCTAssertEqual(fixture.sentAuthenticateFrameCount(task: 1), -1, "no second socket was ever created")
+
+        priorHold.release()
+        _ = await prior.value
+    }
+
     /// A CLAIM IS NOT A DISPATCH: a turn that claimed and was then refused before the send
     /// boundary stays fenced by a later wake (it never went on the wire), and the refusal says so.
     @MainActor
@@ -802,7 +1013,7 @@ private final class FixtureProviderBox {
 }
 
 private final class Fixture {
-    enum Frame { case done }
+    enum Frame { case done, endWithoutTerminal, error(String) }
 
     private let defaults: UserDefaults
     let cloudConfig: CloudConfig
@@ -869,6 +1080,12 @@ private final class Fixture {
         fixtureProviderBox.owner = self
     }
 
+    /// The Nth created socket (0-based), for direct controls such as injecting a receive error.
+    fileprivate var tasks: [StubWebSocketTask] {
+        tasksLock.lock(); defer { tasksLock.unlock() }
+        return createdTasks
+    }
+
     fileprivate func record(_ task: StubWebSocketTask) {
         tasksLock.lock(); createdTasks.append(task); tasksLock.unlock()
     }
@@ -922,17 +1139,35 @@ private final class Fixture {
     var cloudBaseUrl: String { cloudConfig.baseUrl }
 
     func queueFixture(_ frame: Frame) {
-        pendingFixture = """
-            event: connected
-            data: {"codec":"json"}
+        switch frame {
+        case .done:
+            pendingFixture = """
+                event: connected
+                data: {"codec":"json"}
 
-            event: action
-            data: {"operation_id":"op","capability_version":"v1","tool":"playback","action":"resume","params":{}}
+                event: action
+                data: {"operation_id":"op","capability_version":"v1","tool":"playback","action":"resume","params":{}}
 
-            event: done
-            data: {"usage":{"input_tokens":1,"output_tokens":1}}
+                event: done
+                data: {"usage":{"input_tokens":1,"output_tokens":1}}
 
-            """
+                """
+        case let .error(code):
+            pendingFixture = """
+                event: connected
+                data: {"codec":"json"}
+
+                event: error
+                data: {"code":"\(code)","message":""}
+
+                """
+        case .endWithoutTerminal:
+            pendingFixture = """
+                event: connected
+                data: {"codec":"json"}
+
+                """
+        }
     }
 
     func takeFixture() -> String {

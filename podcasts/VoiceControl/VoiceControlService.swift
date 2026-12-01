@@ -1095,6 +1095,11 @@ class VoiceControlService: ObservableObject {
             origin: released.origin,
             selection: released.selection
         )
+        // THE BRIDGE ENDS THE OWNERSHIP TRANSFER (reviewer round-10): the hand-off skipped the
+        // queue link's release, so the bridge releases the reservation exactly once when the
+        // submission settles — success, silent stale drop, or any other terminal. The
+        // suppression/failed-send discards release through the interruption state's hook.
+        gracePeriodSignal.releaseInFlightTurn(utteranceId: released.utteranceId)
     }
 
     /// Returns the actual routing disposition, distinguishing capture loss from interruption suppression.
