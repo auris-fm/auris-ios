@@ -42,16 +42,6 @@ enum NetworkDependencyGuard {
     /// Recorded violations, one line per request: "<test name> <URL>".
     private static var violations: [String] = []
     private static var swizzled = false
-    /// When true, `record` only records — used by the control test, whose
-    /// deliberate request cannot go through `XCTExpectFailure` (async context).
-    private static var immediateFailureSuspended = false
-
-    /// Suspends or resumes the immediate per-test failure for violations.
-    static func suspendImmediateFailure(_ suspended: Bool) {
-        lock.lock()
-        defer { lock.unlock() }
-        immediateFailureSuspended = suspended
-    }
 
     /// Swizzles URLSession's two session factories. Idempotent.
     static func install() {
@@ -105,13 +95,27 @@ enum NetworkDependencyGuard {
     @discardableResult
     static func record(_ request: URLRequest) -> String? {
         guard !isLoopback(request.url?.host) else { return nil }
-        let line = "\(RunningTestObservation.current ?? "<no test running>") \(request.url?.absoluteString ?? "<no url>")"
+        // ONE snapshot of name + case, so a violation can never carry one
+        // test's name and another test's case.
+        let who = RunningTestObservation.snapshot()
+        let line = "\(who.name ?? "<no test running>") \(request.url?.absoluteString ?? "<no url>")"
         lock.lock()
-        let suspended = immediateFailureSuspended
         violations.append(line)
         lock.unlock()
-        if !suspended {
-            RunningTestObservation.failCurrentTest(reason: "test reached the real network: \(line)")
+        let issue = XCTIssue(type: .assertionFailure,
+                             compactDescription: "test reached the real network: \(line)",
+                             detailedDescription: "test reached the real network: \(line)")
+        if let testCase = who.testCase {
+            // Recorded directly on the captured case from the loading queue:
+            // XCTest attributes record() regardless of thread (measured), and
+            // this needs no main-queue round trip, so a synchronous caller on
+            // main waiting for the request cannot deadlock the loader.
+            testCase.record(issue)
+        } else {
+            // No test was running (a request between tests, or from the host
+            // app). Held so it cannot be silently discarded; delivered at the
+            // next suite boundary.
+            RunningTestObservation.holdUnattributed(issue)
         }
         return line
     }
@@ -190,30 +194,35 @@ enum RunningTestObservation {
         return name
     }
 
-    static func install() {
-        XCTestObservationCenter.shared.addTestObserver(TestNameObserver.shared)
+    /// One atomic snapshot of the running test's name and case.
+    static func snapshot() -> (name: String?, testCase: XCTestCase?) {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return (name, currentTestCase)
     }
 
-    /// Fails the running test at once (issue recording is thread-safe), so a
-    /// swallowed connection error cannot hide the network use.
-    static func failCurrentTest(reason: String) {
+    private static var unattributed: [XCTIssue] = []
+
+    /// Holds violations recorded while no test was running.
+    static func holdUnattributed(_ issue: XCTIssue) {
         stateLock.lock()
-        let testCase = currentTestCase
+        unattributed.append(issue)
         stateLock.unlock()
-        let issue = XCTIssue(type: .assertionFailure,
-                             compactDescription: reason,
-                             detailedDescription: reason)
-        // XCTExpectFailure only absorbs issues recorded on the main thread
-        // (measured: an issue recorded from the URL loading queue is attached
-        // to the test but "none recorded" by the expectation scope), and the
-        // test's main thread is free here because an async test awaiting its
-        // request is suspended. Sync dispatch keeps the ordering — the issue
-        // is recorded before the request's didFailWithError returns.
-        if Thread.isMainThread {
-            testCase?.record(issue)
-        } else {
-            DispatchQueue.main.sync { testCase?.record(issue) }
-        }
+    }
+
+    /// Suite-level failure path: drains violations recorded outside any test
+    /// and attaches them to the nearest available context so they can never
+    /// vanish silently.
+    static func drainUnattributed() -> [XCTIssue] {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        let all = unattributed
+        unattributed = []
+        return all
+    }
+
+    static func install() {
+        XCTestObservationCenter.shared.addTestObserver(TestNameObserver.shared)
     }
 
     fileprivate static func set(currentTestName: String?, testCase: XCTestCase?) {
@@ -233,6 +242,14 @@ private final class TestNameObserver: NSObject, XCTestObservation {
     }
 
     func testCaseDidFinish(_ testCase: XCTestCase) {
+        // Suite-level failure path for violations recorded outside any test:
+        // attach them to the finishing context, clearly marked, so a request
+        // made between tests or by the host app still turns the run red.
+        let held = RunningTestObservation.drainUnattributed()
+        for var issue in held {
+            issue.compactDescription = "unattributed (no test was running): \(issue.compactDescription)"
+            testCase.record(issue)
+        }
         RunningTestObservation.set(currentTestName: nil, testCase: nil)
     }
 }
@@ -271,7 +288,9 @@ final class GuardURLProtocol: URLProtocol {
 class NetworkDependencyGuardTestCase: XCTestCase {
     override func setUp() {
         super.setUp()
-        NetworkDependencyGuard.install()
+        // No install() here: the Obj-C +load bootstrap is the sole installer,
+        // so a broken bootstrap makes the controls red instead of silently
+        // re-installing from a test. Drain only clears earlier violations.
         _ = NetworkDependencyGuard.drainViolations()
     }
 

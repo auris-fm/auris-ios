@@ -11,28 +11,33 @@ final class NetworkDependencyGuardControlTests: NetworkDependencyGuardTestCase {
     /// behaviour from any live service.
     private let controlURL = URL(string: "https://unit-guard-control.invalid/")!
 
-    func test_ordinarySessionRequestToReservedHostIsRefusedAndRecorded() async throws {
-        NetworkDependencyGuard.install()
+    /// End-to-end control through the INSTALLED path only: the Obj-C `+load`
+    /// bootstrap is the sole installer — this test does not call install().
+    /// An ordinary `URLSession(configuration: .default)` session, exactly as
+    /// production builds one, makes a request whose error is swallowed and the
+    /// caller returns immediately. The guard must (1) refuse the request
+    /// in-process, (2) record it, and (3) fail THIS test — wrapped in
+    /// XCTExpectFailure so a matcher miss turns the suite red. Synchronous on
+    /// the main thread on purpose: XCTExpectFailure does not absorb issues
+    /// recorded across an async `await` boundary (measured), but does absorb
+    /// them in a synchronous test, which is also exactly the hard case — the
+    /// caller blocks on the request, and the loader must still deliver the
+    /// failure without a main-queue round trip.
+    func test_ordinarySessionRequestToReservedHostIsRefusedRecordedAndFailsThisTest() {
         _ = NetworkDependencyGuard.drainViolations()
 
-        // An ORDINARY session, exactly like production code builds one: a
-        // default configuration, untouched by the guard API. The factory
-        // swizzle must have armed it at bundle load. (.shared is not usable
-        // for the control: the host app creates it before this bundle loads,
-        // so its resolved protocol stack predates the guard — see the
-        // guard's header.) Immediate-fail is suspended here because
-        // XCTExpectFailure does not absorb issues recorded across the async
-        // await boundary (measured); this control's own test proves the
-        // immediate-fail path separately and synchronously below.
-        NetworkDependencyGuard.suspendImmediateFailure(true)
-        defer { NetworkDependencyGuard.suspendImmediateFailure(false) }
+        XCTExpectFailure("the guard must fail this test for the deliberate request") { issue in
+            issue.compactDescription.contains("reached the real network")
+        }
 
         let session = URLSession(configuration: .default)
-        do {
-            // The code under test swallows the error and carries on — the
-            // pattern that makes a connection error alone insufficient.
-            _ = try? await session.data(from: controlURL)
-        }
+        let finished = DispatchSemaphore(value: 0)
+        // The code under test swallows the error and returns immediately —
+        // the pattern that makes a connection error alone insufficient.
+        let task = session.dataTask(with: controlURL) { _, _, _ in finished.signal() }
+        task.resume()
+        _ = finished.wait(timeout: .now() + 10)
+        _ = task.error // swallowed, like production code does
 
         let lines = NetworkDependencyGuard.drainViolations()
         XCTAssertEqual(lines.count, 1, "expected exactly one recorded violation, got \(lines)")
@@ -44,7 +49,6 @@ final class NetworkDependencyGuardControlTests: NetworkDependencyGuardTestCase {
     /// own (synchronous) execution context becomes an unexpected failure the
     /// matcher absorbs; a matcher miss turns this suite red.
     func test_immediateFailureIsRecordedAgainstTheRunningTest() {
-        NetworkDependencyGuard.install()
         _ = NetworkDependencyGuard.drainViolations()
 
         XCTExpectFailure("the guard must fail the offending test immediately") { issue in
@@ -57,7 +61,6 @@ final class NetworkDependencyGuardControlTests: NetworkDependencyGuardTestCase {
     }
 
     func test_existingStubStillWinsOverTheGuard() async throws {
-        NetworkDependencyGuard.install()
         _ = NetworkDependencyGuard.drainViolations()
 
         let config = URLSessionConfiguration.ephemeral
