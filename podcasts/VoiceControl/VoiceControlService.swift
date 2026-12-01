@@ -404,10 +404,14 @@ class VoiceControlService: ObservableObject {
         // gate input clears only after this returns, so the synchronous gate
         // delivery never starts capture against a session the app has not
         // taken back.
-        let reactivate = sessionReactivator ?? { try? AVAudioSession.sharedInstance().setActive(true) }
+        let reactivate = sessionReactivator
+            ?? { try AVAudioSession.sharedInstance().setActive(true) }
         interruptionHandler.onInterruptionEnded = {
-            // Reactivate audio session; the gate will recompute on the input flip.
-            try? reactivate()
+            // Reactivate audio session; the gate clears only after this
+            // SUCCEEDS. A failure propagates: the handler keeps the gate closed
+            // (the same hold as a no-resume ended) rather than arming capture
+            // on a dead session, until the next unrelated emission releases it.
+            try reactivate()
         }
 
         // Wired at construction, not at start: a route change before the first

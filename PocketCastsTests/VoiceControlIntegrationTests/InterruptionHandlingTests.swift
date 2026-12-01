@@ -131,7 +131,8 @@ final class InterruptionHandlingTests: XCTestCase {
         let cloudDefaults = UserDefaults(suiteName: suiteName)!
         cloudDefaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
         addTeardownBlock { cloudDefaults.removePersistentDomain(forName: suiteName) }
-        let assembly = VoiceControlAssembly()
+        let handler = AudioSessionInterruptionHandler()
+        let assembly = VoiceControlAssembly(interruptionHandler: handler)
         let service = assembly.buildVoiceControlService(
             audioSession: session,
             lifecycleSink: lifecycle,
@@ -143,7 +144,6 @@ final class InterruptionHandlingTests: XCTestCase {
             cloudConfig: CloudConfig(defaults: cloudDefaults),
             asrBackend: { FakeAsrBackend() }
         )!
-        let handler = try! XCTUnwrap(assembly.builtInterruptionHandler)
         service.startIfAllowed()
 
         let listening = await waitUntil(timeout: 5) { service.isListening }
@@ -169,6 +169,10 @@ final class InterruptionHandlingTests: XCTestCase {
         postRouteChange()
         let dropped = await waitUntil(timeout: 5) { service.micExposure == .noMic }
         XCTAssertTrue(dropped, "route re-evaluation observed (exposure dropped)")
+        // Give a WRONGFULLY scheduled acquisition a main-queue tick to touch the
+        // session before asserting it never happened - the settle only ever
+        // strengthens the negative assertion.
+        try? await Task.sleep(for: .milliseconds(100))
         XCTAssertFalse(service.isListening)
         XCTAssertEqual(session.configureCount, 0,
                        "a closed-by-interruption gate schedules no acquisition")
@@ -203,12 +207,77 @@ final class InterruptionHandlingTests: XCTestCase {
         // A full began → ended WITH shouldResume: reactivation (the injected fake
         // session) lands BEFORE capture restarts.
         postInterruption(.began)
-        _ = await waitUntil(timeout: 5) { !service.isListening }
+        let stoppedAgain = await waitUntil(timeout: 5) { !service.isListening }
+        XCTAssertTrue(stoppedAgain, "the second began actually stops capture")
+        session.isActive = false  // reset: only the reactivation under test may set it
         postEnded(shouldResume: true)
         let resumed = await waitUntil(timeout: 5) { service.isListening }
         XCTAssertTrue(resumed, "ended with shouldResume reopens the gate and capture resumes")
         XCTAssertTrue(capture.activeAtLastStart ?? false,
                       "reactivation precedes capture: capture restarted on an active session")
+        XCTAssertEqual(session.configureCount, 0)
+    }
+
+    /// A FAILED session reactivation must not arm capture: the gate stays closed
+    /// (the same hold as a no-resume ended) and reopens only on the next
+    /// unrelated emission.
+    func test_aFailedReactivationHoldsTheGateClosedUntilTheNextEmission() async {
+        let session = FakeAudioSessionControlling()
+        session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
+        session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
+        let capture = SessionAwareCapture(monitorSession: session)
+        var failReactivation = false
+        let handler = AudioSessionInterruptionHandler()
+        let assembly = VoiceControlAssembly(interruptionHandler: handler)
+        let modelManager = ModelManager(
+            storageDir: FileManager.default.temporaryDirectory
+                .appendingPathComponent("interruption_react_\(UUID().uuidString)")
+        )
+        seedLfmAssetsForTestingForPositive(manager: modelManager)
+        let suiteName = "interruption_react_\(UUID().uuidString)"
+        let cloudDefaults = UserDefaults(suiteName: suiteName)!
+        cloudDefaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
+        addTeardownBlock { cloudDefaults.removePersistentDomain(forName: suiteName) }
+        let service = assembly.buildVoiceControlService(
+            audioSession: session,
+            sessionReactivator: {
+                if failReactivation {
+                    throw NSError(domain: "reactivation", code: 1,
+                                  userInfo: [NSLocalizedDescriptionKey: "reactivation failed"])
+                }
+            },
+            capture: capture,
+            inference: FakeLfmInference(),
+            modelManager: modelManager,
+            clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
+            cloudConfig: CloudConfig(defaults: cloudDefaults),
+            asrBackend: { FakeAsrBackend() }
+        )!
+        service.startIfAllowed()
+
+        let listening = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(listening, "precondition: listening on the fake isolated route")
+
+        postInterruption(.began)
+        let stopped = await waitUntil(timeout: 5) { !service.isListening }
+        XCTAssertTrue(stopped, "began stops listening")
+
+        failReactivation = true
+        postEnded(shouldResume: true)
+        let held = await waitUntil(timeout: 5) { handler.endedWithoutResume }
+        XCTAssertTrue(held, "a failed reactivation records the hold instead of reopening the gate")
+        // Give a wrongful start a main-queue tick to surface before the negative
+        // assertion - the settle only ever strengthens it.
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(service.isListening,
+                       "capture must not start on a session whose reactivation failed")
+        XCTAssertEqual(session.configureCount, 0, "no acquisition either")
+
+        failReactivation = false
+        session.inputs = [hfpPort("bt-mic-2", .bluetoothHFP)]
+        postRouteChange()
+        let resumed = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(resumed, "the next unrelated emission releases the hold")
         XCTAssertEqual(session.configureCount, 0)
     }
 
@@ -262,7 +331,10 @@ final class InterruptionHandlingTests: XCTestCase {
                                        _ condition: @escaping @Sendable () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if condition() { return true }
+            // Read on the main actor: the notifications and their synchronous
+            // gate evaluations are delivered on main, so polling there never
+            // races a half-applied emission.
+            if await MainActor.run { condition() } { return true }
             try? await Task.sleep(for: .milliseconds(10))
         }
         return false

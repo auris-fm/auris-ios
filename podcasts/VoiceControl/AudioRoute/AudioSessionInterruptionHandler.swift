@@ -38,7 +38,11 @@ class AudioSessionInterruptionHandler: ObservableObject {
     /// Main-actor for the same reason as `onInterruptionBegan`: it reactivates the
     /// audio session and recomputes the mode, both main-actor work, and it is
     /// invoked from the same arbitrarily-threaded notification.
-    @MainActor var onInterruptionEnded: (@MainActor () -> Void)?
+    /// Throwing: a failed session reactivation must NOT clear the gate input.
+    /// The sink records a hold instead, and the gate reopens on the next
+    /// unrelated emission - the same defer-to-lateral-change behaviour as an
+    /// ended without `shouldResume`.
+    @MainActor var onInterruptionEnded: (@MainActor () throws -> Void)?
 
     init() {
         NotificationCenter.default
@@ -76,8 +80,15 @@ class AudioSessionInterruptionHandler: ObservableObject {
                         // delivers synchronously, so flipping before reactivation
                         // would let `start(in:)` run against a session the app
                         // has not taken back yet.
-                        self.onInterruptionEnded?()
-                        self.isInterrupted = false
+                        do {
+                            try self.onInterruptionEnded?()
+                            self.isInterrupted = false
+                        } catch {
+                            FileLog.shared.addMessage(
+                                "[VoicePipeline] Ended — reactivation failed; holding the gate closed until the next unrelated emission"
+                            )
+                            self.endedWithoutResume = true
+                        }
                     } else {
                         self.endedWithoutResume = true
                     }

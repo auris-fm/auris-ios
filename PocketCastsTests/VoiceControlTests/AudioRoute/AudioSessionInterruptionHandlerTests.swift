@@ -65,6 +65,34 @@ final class AudioSessionInterruptionHandlerTests: XCTestCase {
         XCTAssertFalse(handler.endedWithoutResume)
     }
 
+    func test_endedWithShouldResume_failedReactivationHoldsTheGateClosed() {
+        let handler = AudioSessionInterruptionHandler()
+        handler.isInterrupted = true
+        handler.onInterruptionEnded = {
+            throw NSError(domain: "reactivation", code: 1)
+        }
+        let holdRecorded = expectation(description: "hold recorded")
+        let subscription = handler.$endedWithoutResume.dropFirst().sink { held in
+            if held { holdRecorded.fulfill() }
+        }
+        _ = subscription
+
+        NotificationCenter.default.post(
+            name: AVAudioSession.interruptionNotification,
+            object: nil,
+            userInfo: [
+                AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue,
+                AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue
+            ]
+        )
+
+        wait(for: [holdRecorded], timeout: 1.0)
+        XCTAssertTrue(handler.isInterrupted,
+                      "a failed reactivation keeps the gate closed")
+        XCTAssertTrue(handler.endedWithoutResume,
+                      "the failed reactivation is held for release on the next unrelated emission")
+    }
+
     func test_endedNotificationWithoutShouldResume_setsIsInterruptedFalseButDoesNotCallOnInterruptionEnded() {
         let handler = AudioSessionInterruptionHandler()
         let endedExpectation = expectation(description: "onInterruptionEnded NOT called")
