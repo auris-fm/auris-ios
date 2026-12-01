@@ -5,6 +5,8 @@ import PocketCastsDataModel
 final class DownloadManagerRetryTests: DBTestCase {
 
     override func tearDown() {
+        // Release any download the gate held so a later suite never waits on it.
+        LoopbackDownloadServer.shared.teardown()
         super.tearDown()
         cleanupDownloadManager()
     }
@@ -12,6 +14,9 @@ final class DownloadManagerRetryTests: DBTestCase {
     // MARK: - Retry Without User-Agent Tests
 
     func testRetryDownloadWithoutUserAgent_CallsPerformDownloadWithCorrectParameters() async throws {
+        // The gate holds the response so the download is IN FLIGHT while the retry
+        // bookkeeping below runs — a fast 200 must not complete the download under it.
+        LoopbackDownloadServer.shared.armGate()
         // Create a mock episode with download URL
         let mockEpisode = Episode()
         mockEpisode.uuid = UUID().uuidString
@@ -63,6 +68,9 @@ final class DownloadManagerRetryTests: DBTestCase {
     // MARK: - Integration Tests
 
     func testPerformDownload_WithRetryFlag_CreatesTaskWithRetryDescription() async throws {
+        // The gate holds the response so the download is IN FLIGHT while the
+        // retry-tracking assertions below run.
+        LoopbackDownloadServer.shared.armGate()
         await downloadManager.performDownload(
             episode: episode,
             url: episode.downloadUrl ?? "",
