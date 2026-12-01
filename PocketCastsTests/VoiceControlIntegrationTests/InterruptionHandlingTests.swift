@@ -95,14 +95,70 @@ final class InterruptionHandlingTests: XCTestCase {
         await waitUntil(timeout: 1) { service.isListening }
     }
 
+    /// A began interruption must hold the gate CLOSED, not just stop capture once:
+    /// every gate-input emission (route settle, context flip, grace tick) re-runs
+    /// `start(in:)`, so without the interruption as an input the mic re-arms during
+    /// a phone call or Siri. Red-first: fails on the tree where `isInterrupted` is
+    /// not a gate input, because the route re-evaluation below re-arms capture.
+    func test_anActiveInterruptionKeepsTheGateClosedThroughRouteReevaluation() async {
+        let assembly = VoiceControlAssembly()
+        let service = assembly.buildVoiceControlService()!
+        service.startIfAllowed()
+
+        await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(service.isListening,
+                      "precondition: the gate must be listening (grant microphone on this simulator)")
+
+        NotificationCenter.default.post(
+            name: AVAudioSession.interruptionNotification,
+            object: nil,
+            userInfo: [
+                AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue
+            ]
+        )
+        await waitUntil(timeout: 5) { !service.isListening }
+        XCTAssertFalse(service.isListening, "began must stop listening")
+
+        // A route re-evaluation while the interruption is still active: the route
+        // monitor republishes `micExposure`, the gate pipeline re-emits, and the
+        // gate must stay closed. The monitor hops the notification to the main
+        // queue at the source, so a bounded settle lets that hop land before the
+        // (negative) assertion — the settle gates the OBSERVATION, never the
+        // pass: if capture re-arms, it re-arms inside this window.
+        NotificationCenter.default.post(
+            name: AVAudioSession.routeChangeNotification,
+            object: nil,
+            userInfo: [
+                AVAudioSessionRouteChangeReasonKey:
+                    AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+            ]
+        )
+        try? await Task.sleep(for: .milliseconds(150))
+        XCTAssertFalse(service.isListening,
+                       "an active interruption must keep the gate closed through a route re-evaluation")
+
+        NotificationCenter.default.post(
+            name: AVAudioSession.interruptionNotification,
+            object: nil,
+            userInfo: [
+                AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue,
+                AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue
+            ]
+        )
+        let resumed = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(resumed, "ended must let the gate reopen and capture resume")
+    }
+
     /// Polls off the main actor: polling on main would compete with the main-queue
     /// delivery being awaited.
+    @discardableResult
     private nonisolated func waitUntil(timeout: TimeInterval,
-                                       _ condition: @escaping @Sendable () -> Bool) async {
+                                       _ condition: @escaping @Sendable () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if condition() { return }
+            if condition() { return true }
             try? await Task.sleep(for: .milliseconds(10))
         }
+        return false
     }
 }

@@ -422,24 +422,32 @@ class VoiceControlService: ObservableObject {
         // Include grace `$isActive` so mode flips wakeWord ↔ continuous when the
         // 30s timer starts or expires (CombineLatest4 alone never saw that change).
         Publishers.CombineLatest(
-            Publishers.CombineLatest4(
-                conditionMonitor.$setup,
-                conditionMonitor.$conflicts,
-                conditionMonitor.$context,
-                routeMonitor.$micExposure
+            Publishers.CombineLatest(
+                Publishers.CombineLatest4(
+                    conditionMonitor.$setup,
+                    conditionMonitor.$conflicts,
+                    conditionMonitor.$context,
+                    routeMonitor.$micExposure
+                ),
+                gracePeriodSignal.$isActive
             ),
-            gracePeriodSignal.$isActive
+            // The active interruption is a gate INPUT: began closes the gate, ended
+            // re-runs it. Without it, any other input emission re-arms capture while
+            // the interruption is live.
+            interruptionHandler.$isInterrupted
         )
         // Pass the published Bool through — do not re-read the signal inside the
         // gate (that raced with log-before-assign and inverted wakeWord/continuous).
-        .map { [weak routeMonitor] tuple, graceActive in
-            let (setup, conflicts, context, exposure) = tuple
+        .map { [weak routeMonitor] tuple, interrupted in
+            let (inner, graceActive) = tuple
+            let (setup, conflicts, context, exposure) = inner
             return VoiceControlGate(
                 setup: setup,
                 conflicts: conflicts,
                 context: context,
                 micExposure: exposure,
                 gracePeriodActive: graceActive,
+                interruptionActive: interrupted,
                 // Debug simulator only; `false` everywhere else by construction.
                 admitsBuiltInMicForSimulatorDiagnostic: DiagnosticMicOverride.isActive,
                 // Only ever consulted when the diagnostic is active; a real external microphone
@@ -500,7 +508,14 @@ class VoiceControlService: ObservableObject {
         switch gate.state {
         case .off:
             stopCapture()
-            considerAcquisition(for: gate.posture)
+            // Closed by an active interruption: hold, do not acquire. An
+            // acquisition launched now would (a) open an input route during a
+            // phone call or Siri, and (b) burn the route's one-shot dedup, so
+            // the legitimate re-acquisition after `ended` is skipped and
+            // capture never comes back.
+            if gate.posture.offReason != .audioSessionInterrupted {
+                considerAcquisition(for: gate.posture)
+            }
         case .listening(let mode):
             // The acquisition's own exposure flip publishes synchronously
             // from inside `acquireExternalInput`. Cancelling here would
