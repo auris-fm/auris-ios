@@ -725,4 +725,45 @@ awk '/^  lane :auris_beta_build/,/^  end/' "$FASTFILE" | grep -q 'buildlog_path:
   || fail "pipeline declares artifacts/*.log but the lane writes its build log elsewhere"
 echo "ok: pipeline gates the upload step correctly and keeps the archive"
 
+
+# ---------------------------------------------------------------------------
+# App identity: the TestFlight upload must look the app up by the bundle id
+# the project actually builds (config/PocketCasts.base.xcconfig). A stale
+# upstream id in the Fastfile constant or the Appfile makes pilot resolve a
+# different app than the one just archived, and every upload fails. This
+# checks the WORKING TREE only (never a git ref, so it stays meaningful after
+# the fix lands). The argument must appear inside the `upload_to_testflight`
+# CALL's argument block within the `auris_beta_upload` lane — not merely
+# somewhere in the lane — and comment lines don't count. The red run against
+# the pre-fix tree is recorded in the PR description.
+# ---------------------------------------------------------------------------
+app_identity_check() {
+  local root id lane_body call_block
+  root=$(sed -ne 's/^[[:space:]]*PRODUCT_BUNDLE_IDENTIFIER_ROOT[[:space:]]*=[[:space:]]*//p' \
+    "$ROOT/config/PocketCasts.base.xcconfig" | head -1)
+  [ -n "$root" ] || { echo "FAIL: no PRODUCT_BUNDLE_IDENTIFIER_ROOT in config/PocketCasts.base.xcconfig"; return 1; }
+
+  id=$(sed -ne "s/^[[:space:]]*AURIS_APP_BUNDLE_IDENTIFIER[[:space:]]*=[[:space:]]*'\([^']*\)'.*/\1/p" \
+    "$ROOT/fastlane/Fastfile" | head -1)
+  [ "$id" = "$root" ] || { echo "FAIL: Fastfile AURIS_APP_BUNDLE_IDENTIFIER ('$id') != xcconfig root ('$root')"; return 1; }
+
+  # The lane body: from `lane :auris_beta_upload do` to the next indented `end`.
+  lane_body=$(awk '/^[[:space:]]*lane :auris_beta_upload do/{f=1} f{print} f&&/^[[:space:]]*end[[:space:]]*$/{exit}' \
+    "$ROOT/fastlane/Fastfile")
+  [ -n "$lane_body" ] || { echo "FAIL: no auris_beta_upload lane in the Fastfile"; return 1; }
+
+  # The upload call's argument block: from the `upload_to_testflight(` line
+  # to its closing parenthesis line.
+  call_block=$(echo "$lane_body" | awk '/upload_to_testflight[[:space:]]*\(/{f=1} f{print} f&&/^[[:space:]]*\)[[:space:]]*$/{exit}')
+  echo "$call_block" | grep -q 'upload_to_testflight[[:space:]]*(' || { echo "FAIL: auris_beta_upload does not call upload_to_testflight"; return 1; }
+  echo "$call_block" | grep -vE '^[[:space:]]*#' | grep -q 'app_identifier: AURIS_APP_BUNDLE_IDENTIFIER' || {
+    echo "FAIL: the upload_to_testflight call does not pass app_identifier: AURIS_APP_BUNDLE_IDENTIFIER"; return 1; }
+
+  id=$(sed -ne "s/^[[:space:]]*app_identifier[[:space:]]*'\([^']*\)'.*/\1/p" "$ROOT/fastlane/Appfile" | head -1)
+  [ "$id" = "$root" ] || { echo "FAIL: Appfile app_identifier ('$id') != xcconfig root ('$root')"; return 1; }
+  echo "ok: upload app identity agrees with the xcconfig root ($root)"
+}
+
+app_identity_check || fail "app identity check failed on the working tree"
+
 echo "all auris-beta-upload self-tests passed"
