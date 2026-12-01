@@ -533,6 +533,81 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
 
     // SinglePredecessorInterruptionControl covers final zero-auth disposal with one A/B pair.
 
+    /// OWNERSHIP TRANSFER ORDERING (reviewer 58189bcd, spec directive): the queue link ends
+    /// FIRST (the hand-off), a NEWER WAKE arrives SECOND, and the predecessor acknowledges
+    /// THIRD. The hand-off is an ownership transfer — the queue link must NOT release the
+    /// utterance's reservation, or releasing it would clear the wake fence before the
+    /// predecessor settles and the stale origin would dispatch. The follow-up must be dropped
+    /// SILENTLY: taken by the bridge, refused by the fence, zero authentication frames.
+    func testAWakeFencingAHandedOffFollowUpDropsItSilently() async throws {
+        let service = try await readyService(fixture: { self.doneFixture })
+        let sink = service.executorForTesting.cloudRouteSinkForTesting
+        let state = sink.interruptionStateForTesting
+        let signal = service.gracePeriodSignalForTesting
+
+        speak(service, "first question", "u-prior")
+        let priorLive = await waitUntil(timeout: 15) {
+            await MainActor.run { sink.activeResultSocketForTesting?.requestId == "u-prior" }
+        }
+        XCTAssertTrue(priorLive, "premise: turn 1 must be in flight")
+        let priorAuthenticated = await waitUntil(timeout: 15) { !self.authFrames(for: "u-prior").isEmpty }
+        XCTAssertTrue(priorAuthenticated, "premise: turn 1 must be authenticated before the barge-in")
+
+        speak(service, "play the next one", "u-barge")
+        let interrupted = await waitUntil(timeout: 15) { !self.interruptFrames().isEmpty }
+        XCTAssertTrue(interrupted, "premise: the barge-in must emit an interrupt; frames=\(self.allFrames())")
+        let held = await waitUntil(timeout: 5) {
+            await MainActor.run { state.heldFollowUpForTesting?.utteranceId == "u-barge" }
+        }
+        XCTAssertTrue(held, "premise: the follow-up must be retained")
+        // MIRROR THE ENGINE'S ADMISSION: the `onRoutingInput` seam this harness drives skips the
+        // engine's `onTurnAdmitted` callback, so the reservation the real capture carries is
+        // registered here explicitly — the hand-off below must NOT release it.
+        await MainActor.run { signal.admitInFlightTurnForTesting(utteranceId: "u-barge", origin: 2) }
+
+        // FIRST: the queue link ends as the explicit hand-off (its terminal proves the order).
+        // The reservation must SURVIVE it.
+        let handedOff = await waitUntil(timeout: 15) {
+            self.terminals.outcomes(for: "u-barge") == [.handedOffToFollowUpSubmission]
+        }
+        XCTAssertTrue(handedOff, "premise: the queue link must end as the hand-off; terminals=\(self.terminals.all)")
+
+        // SECOND: a newer wake opens a new window. The follow-up's reservation still belongs to
+        // its admitted capture, so the wake FENCES it.
+        let inFlightBeforeWake = await MainActor.run { signal.inFlightCountForTesting }
+        XCTAssertGreaterThan(inFlightBeforeWake, 0, "premise: the hand-off left the follow-up's reservation in place")
+        service.gracePeriodSignalForTesting.onWakeWordDetected()
+        let fenced = await waitUntil(timeout: 5) {
+            await MainActor.run {
+                signal.isTurnSuperseded(utteranceId: "u-barge", origin: 2)
+            }
+        }
+        let generationAfterWake = await MainActor.run { signal.currentGeneration() }
+        XCTAssertTrue(
+            fenced,
+            "the hand-off must not have released the reservation: the wake fences the follow-up "
+            + "(inFlight=\(inFlightBeforeWake), generation=\(generationAfterWake))"
+        )
+
+        // THIRD: the predecessor acknowledges. The bridge takes the follow-up and routes it.
+        firstTurnLatch.release()
+        let taken = await waitUntil(timeout: 20) { self.bridgeTakes.contains("u-barge@origin2") }
+        XCTAssertTrue(taken, "the acknowledgement must release the follow-up to the bridge; takes=\(self.bridgeTakes.all)")
+
+        // THE FENCED FOLLOW-UP IS DROPPED SILENTLY: zero authentication frames for it, ever.
+        let settled = await waitUntil(timeout: 20) {
+            self.dispatches.all.contains("u-barge:owner") || self.terminals.contains("u-barge-done")
+        }
+        _ = settled
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(
+            authFrames(for: "u-barge").count, 0,
+            "a wake-fenced follow-up must never dispatch; frames=\(self.allFrames()) dispatches=\(self.dispatches.all)"
+        )
+    }
+
+    // SinglePredecessorInterruptionControl covers final zero-auth disposal with one A/B pair.
+
     /// REFUSAL FIRST — a refused interruption never submits its retained utterance.
     ///
     /// Asserted at the state boundary the contract names, because driving the ordering through the

@@ -311,12 +311,15 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         )
     }
 
-    /// A NEWER TURN OWNS PLAYBACK AND ITS STATE SURVIVES THE REFUSAL — DETERMINISTICALLY. The
-    /// fenced turn parks inside its token lookup; the newer turn is admitted under the new
-    /// window and parks inside ITS token lookup, so it cannot commit (and cannot win
-    /// abandonment) before the fenced turn's gate has run. The ordering is then exact: the
-    /// fenced turn's gate refuses and marks the boundary refusal, the newer turn commits and
-    /// dispatches afterwards, and the ONE resume is the newer turn's own end-of-turn restore.
+    /// ABANDONMENT COVERAGE, NOT boundary refusal (reviewer round-8): the newer turn decides
+    /// abandonment at its admission, BEFORE its own token lookup, so it can close the older
+    /// lifetime while the older turn is parked — the older producer may exit at the bind guard
+    /// without ever reaching the gate. What this case proves is disposition-independent: WHICHEVER
+    /// way the older turn ends (boundary refusal or abandonment), the newer turn's binding
+    /// survives, nothing resumes over its window, and it completes with exactly one (its own)
+    /// resume. The boundary refusal itself is proven by
+    /// `testBoundaryRefusalWithAnAdmittedButUnroutedSuccessor` below, which removes the
+    /// abandonment race entirely.
     @MainActor
     func testSupersededTurnDoesNotResumeAudioANewerTurnOwns() async throws {
         let fencedTokenHold = HoldLatch()
@@ -492,6 +495,110 @@ final class NewerWakeStaleOriginTests: XCTestCase {
             result.outcome, .failed(code: "unauthorized"),
             "the genuine unauthorized failure is preserved for a live turn"
         )
+    }
+
+    /// THE NON-REVERTING FENCE: a turn whose reservation was RETIRED (route change while the
+    /// token lookup is parked) is refused at the gate exactly like a fenced one. Release or
+    /// retirement of the records must never make a fenced turn live again.
+    @MainActor
+    func testRetiredTurnIsRefusedAtTheGate() async throws {
+        let tokenHold = HoldLatch()
+        let tokenEntered = Promise<Void>()
+        let fixture = Fixture(tokenHold: tokenHold, tokenEntered: tokenEntered)
+        let signal = fixture.signal
+        let manager = fixture.manager
+        let sink = fixture.sink
+
+        signal.onWakeWordDetected()
+        let originA = signal.currentGeneration()
+        manager.registerLiveOrigin(originA)
+        signal.admitInFlightTurn(utteranceId: "fenced", origin: originA)
+
+        let turn = Task { @MainActor in
+            await sink.routeToCloud(
+                request: "question", tier: .free, context: fixture.context,
+                origin: originA, selection: .wakeWord, utteranceId: "fenced"
+            )
+        }
+        await tokenEntered.value() // premise: parked inside the token lookup
+
+        // A WAKE fences the turn; then a ROUTE CHANGE retires the reservation. Both records
+        // moving must not let the gate pass the turn.
+        signal.onWakeWordDetected()
+        manager.registerLiveOrigin(signal.currentGeneration())
+        signal.deactivateForTesting(trigger: "route changed")
+
+        tokenHold.release()
+        let result = await turn.value
+        XCTAssertEqual(
+            result.response, .silent,
+            "a retired turn is refused like a fenced one: silently, no error earcon"
+        )
+        XCTAssertEqual(result.outcome, .earlyClose, "the retired turn dispatches nothing")
+        XCTAssertEqual(fixture.sentAuthenticateFrameCount(task: 0), 0, "nothing was sent after the retirement")
+        XCTAssertTrue(
+            fixture.recordingSink.resumedAfterPausing,
+            "the turn still owned its pause when refused, so the refusal restores it"
+        )
+    }
+
+    /// THE BOUNDARY REFUSAL, PROVEN: the successor is ADMITTED under the new window but never
+    /// routed, so no second client exists and the abandonment race cannot close the older
+    /// lifetime. The fenced turn's gate therefore RUNS: the refusal is marked, the turn ends
+    /// silently having sent nothing, its own pause is restored, and the admitted successor's
+    /// state is untouched — it routes and completes normally afterwards.
+    @MainActor
+    func testBoundaryRefusalWithAnAdmittedButUnroutedSuccessor() async throws {
+        let tokenHold = HoldLatch()
+        let tokenEntered = Promise<Void>()
+        let fixture = Fixture(tokenHold: tokenHold, tokenEntered: tokenEntered)
+        let signal = fixture.signal
+        let manager = fixture.manager
+        let sink = fixture.sink
+
+        signal.onWakeWordDetected()
+        let originA = signal.currentGeneration()
+        manager.registerLiveOrigin(originA)
+        signal.admitInFlightTurn(utteranceId: "fenced", origin: originA)
+
+        let fenced = Task { @MainActor in
+            await sink.routeToCloud(
+                request: "old question", tier: .free, context: fixture.context,
+                origin: originA, selection: .wakeWord, utteranceId: "fenced"
+            )
+        }
+        await tokenEntered.value() // premise: parked inside the token lookup
+
+        // A WAKE opens the new window; a successor is ADMITTED under it — but NOT routed, so
+        // no abandonment decision can intervene.
+        signal.onWakeWordDetected()
+        let originB = signal.currentGeneration()
+        manager.registerLiveOrigin(originB)
+        signal.admitInFlightTurn(utteranceId: "newer", origin: originB)
+
+        // The fenced turn settles through its GATE.
+        tokenHold.release()
+        let fencedResult = await fenced.value
+        XCTAssertEqual(fencedResult.response, .silent, "the fenced turn ends silently")
+        XCTAssertEqual(fencedResult.outcome, .earlyClose, "the fence refused it at the boundary")
+        XCTAssertEqual(fixture.sentAuthenticateFrameCount(task: 0), 0, "the fenced turn sent nothing")
+        XCTAssertTrue(
+            fixture.recordingSink.resumedAfterPausing,
+            "no successor owns playback, so the gate's ownership-gated restore fires"
+        )
+        XCTAssertNil(
+            sink.activeResultSocketForTesting,
+            "the refused turn's exit retires only its own binding"
+        )
+
+        // The admitted successor routes and completes untouched by the refusal.
+        fixture.queueFixture(.done)
+        let newer = await sink.routeToCloud(
+            request: "new question", tier: .free, context: fixture.context,
+            origin: originB, selection: .wakeWord, utteranceId: "newer"
+        )
+        XCTAssertEqual(newer.outcome, .completed, "the admitted successor completes normally")
+        XCTAssertEqual(fixture.sentAuthenticateFrameCount(task: 1), 1, "the successor dispatched exactly once")
     }
 
     /// A CLAIM IS NOT A DISPATCH: a turn that claimed and was then refused before the send
