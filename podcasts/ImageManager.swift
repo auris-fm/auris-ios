@@ -33,7 +33,7 @@ class ImageManager {
     }()
 
     // user episode image cache
-    private var userEpisodeCache = ImageCache(name: "userEpisodeImageCache")
+    lazy var userEpisodeCache = ImageCache(name: "userEpisodeImageCache")
 
     // Discover Cache
     let discoverCache = ImageCache(name: "discoverCache")

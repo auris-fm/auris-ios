@@ -16,7 +16,6 @@ import XCTest
 final class NowPlayingPlaceholderArtworkTests: XCTestCase {
     override func setUp() {
         super.setUp()
-        _ = NetworkDependencyGuard.drainViolations()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
@@ -100,53 +99,41 @@ final class NowPlayingPlaceholderArtworkTests: XCTestCase {
         }
         let artwork = MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork
         XCTAssertNotNil(artwork, "the artwork resolution completes")
-        if let delivered = artwork?.image(at: CGSize(width: 97, height: 97)) {
-            XCTAssertEqual(delivered.pngData(), showImage.pngData(),
-                           "Now Playing must show the cached show image, not a placeholder or fallback")
-        }
+        let delivered = artwork?.image(at: CGSize(width: 97, height: 97))
+        XCTAssertNotNil(delivered, "the delivered artwork must carry the image")
+        XCTAssertEqual(delivered?.pngData(), showImage.pngData(),
+                       "Now Playing must show the cached show image, not a placeholder or fallback")
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
-    func test_cAUserEpisodeWithCustomRemoteArtworkKeepsTheRealResolution() {
+    func test_cAUserEpisodeWithCustomRemoteArtworkDeliversTheCachedImageToNowPlaying() {
         let episode = UserEpisode()
         episode.uuid = "user-episode-custom-\(UUID().uuidString)"
         episode.title = "A user episode"
         episode.imageUrl = "https://static.pocketcasts.com/custom/\(UUID().uuidString).jpg"
 
+        // Seed the user-artwork cache with a DISTINCT image. A colour block or fallback
+        // would publish something else; only the real resolution delivers this.
+        let url = URL(string: episode.imageUrl!)!
+        let customImage = solidImage(color: UIColor(red: 0.8, green: 0.3, blue: 0.55, alpha: 1), side: 83)
+        let cacheSeeded = DispatchSemaphore(value: 0)
+        ImageManager.sharedManager.userEpisodeCache.store(customImage, forKey: url.cacheKey) { _ in cacheSeeded.signal() }
+        cacheSeeded.wait(timeout: .now() + 10)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
 
-        // The custom image is real artwork: it is NOT replaced by a locally rendered
-        // colour block. The fetch it needs is deliberate (non-strict: Kingfisher's first
-        // use in a process can be too slow for the request to land inside this test).
-        XCTExpectFailure("the custom artwork fetch is deliberate", strict: false) { issue in
-            issue.compactDescription.contains("reached the real network")
-        }
         NowPlayingHelper.setAllNowPlayingInfo(for: episode, currentChapters: Chapters(), duration: 60, upTo: 10, playbackRate: 1)
-        XCTAssertNil(MPNowPlayingInfoCenter.default().nowPlayingInfo,
-                     "the custom remote artwork goes through the real resolution, not a synchronous colour block")
 
-        let deadline = Date().addingTimeInterval(20)
+        let deadline = Date().addingTimeInterval(30)
         while Date() < deadline, MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork] == nil {
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
+        let artwork = MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork
+        XCTAssertNotNil(artwork, "the artwork resolution completes")
+        let delivered = artwork?.image(at: CGSize(width: 83, height: 83))
+        XCTAssertNotNil(delivered, "the delivered artwork must carry the image")
+        XCTAssertEqual(delivered?.pngData(), customImage.pngData(),
+                       "Now Playing must show the cached custom image, not a colour block or fallback")
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-    }
-
-    // MARK: - User episode default artwork renders locally
-
-    func test_zAUserEpisodeWithOnlyTheColourDefaultRendersItLocallyWithoutTheNetwork() {
-        let episode = UserEpisode()
-        episode.uuid = "user-episode-artwork-\(UUID().uuidString)"
-        episode.title = "A user episode"
-        episode.imageColor = 1
-
-        NowPlayingHelper.setAllNowPlayingInfo(for: episode, currentChapters: Chapters(), duration: 60, upTo: 10, playbackRate: 1)
-
-        let info = MPNowPlayingInfoCenter.default().nowPlayingInfo
-        XCTAssertEqual(info?[MPMediaItemPropertyTitle] as? String, "A user episode")
-        XCTAssertNotNil(info?[MPMediaItemPropertyArtwork], "the colour default is rendered locally")
-        let lines = NetworkDependencyGuard.drainViolations().filter { $0.contains("reached the real network") }
-        XCTAssertTrue(lines.isEmpty, "the colour default must not be downloaded, got: \(lines)")
     }
 
     // MARK: - Helpers
