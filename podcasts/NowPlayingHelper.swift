@@ -42,20 +42,15 @@ class NowPlayingHelper {
         // artwork is an HTTP fetch, and the lock-screen artwork is decorative — the downloaded
         // feed artwork arrives through `.episodeEmbeddedArtworkLoaded`, which re-runs this
         // path. Publishing the placeholder now keeps a launch with nothing to play offline.
-        // Any artwork URL that is not a local file is an HTTP fetch, and at this call site the
-        // fetch has nobody to serve: it can run from `PlaybackManager.shared`'s init, for
-        // whatever episode the container last had, before any playback exists. A podcast
-        // episode publishes the bundled placeholder; a user episode's default artwork is a
-        // solid colour, which is rendered locally instead of downloaded.
+        // A user episode whose artwork is only the server's solid-colour default would need an
+        // HTTP fetch; that colour is rendered locally instead. Podcast artwork (the show image)
+        // is real content, so it keeps the fetch — including when playback starts.
         if let userEpisode = episode as? UserEpisode {
             let remoteColor: Int? = userEpisode.imageColor > 0 ? Int(userEpisode.imageColor) : (userEpisode.urlForImage().isFileURL ? nil : 1)
             if let remoteColor {
                 publishColorArtwork(color: AppTheme.userEpisodeColor(number: remoteColor), size: CGFloat(size), into: nowPlayingInfoWithProgress)
                 return
             }
-        } else {
-            publishPlaceholderArtwork(size: CGFloat(size), into: nowPlayingInfoWithProgress)
-            return
         }
 
         ImageManager.sharedManager.imageForEpisode(episode, size: .page) { image in
@@ -76,14 +71,6 @@ class NowPlayingHelper {
             color.setFill()
             context.fill(CGRect(x: 0, y: 0, width: size, height: size))
         }
-        let artwork = MPMediaItemArtwork(boundsSize: CGSize(width: size, height: size), requestHandler: { _ in imageToUse })
-        nowPlayingInfo[MPMediaItemPropertyArtwork] = artwork
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
-    }
-
-    private class func publishPlaceholderArtwork(size: CGFloat, into nowPlayingInfo: [String: AnyObject]) {
-        var nowPlayingInfo = nowPlayingInfo
-        let imageToUse = UIImage(named: "noartwork-page")!
         let artwork = MPMediaItemArtwork(boundsSize: CGSize(width: size, height: size), requestHandler: { _ in imageToUse })
         nowPlayingInfo[MPMediaItemPropertyArtwork] = artwork
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo

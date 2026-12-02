@@ -124,8 +124,11 @@ class PlaybackManager: ServerPlaybackDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(handleCurrentlyPlayingEpisodeUpdated), name: Constants.Notifications.currentlyPlayingEpisodeUpdated, object: nil)
 
         // run these on a background queue because some of them might call our singleton instance back, causing a crash because PlaybackManager.shared is called from the init method
+        // Now-playing info is deliberately NOT published here: at init there is no playback,
+        // and publishing for the queue's restored top episode would resolve its lock-screen
+        // artwork over the network before any playback exists. Playback and session-restore
+        // paths publish it when they actually run (updateAllNowPlayingData call sites).
         DispatchQueue.global().async {
-            self.updateAllNowPlayingData()
             self.updateChapterInfo()
             self.queue.updateUpNextInfo()
         }
