@@ -30,7 +30,7 @@ final class NowPlayingPlaceholderArtworkTests: XCTestCase {
     /// Runs first in this class on purpose: it must be the first touch of
     /// `PlaybackManager.shared` in the process for the init assertions to mean anything.
 
-    func test_aPlaybackManagerInitPublishesNoNowPlayingInfoAndFetchesNothing() {
+    func test_aPlaybackManagerInitPublishesRestoredInfoWithOfflineArtworkAndFetchesNothing() {
         let originalManager = DataManager.sharedManager
         defer { DataManager.sharedManager = originalManager }
 
@@ -41,8 +41,10 @@ final class NowPlayingPlaceholderArtworkTests: XCTestCase {
         _ = PlaybackManager.shared
         settleInitWork()
 
-        XCTAssertNil(MPNowPlayingInfoCenter.default().nowPlayingInfo,
-                     "init must not publish now-playing info for an episode nobody is playing")
+        let info = MPNowPlayingInfoCenter.default().nowPlayingInfo
+        XCTAssertEqual(info?[MPMediaItemPropertyTitle] as? String, "Restored top episode",
+                       "the lock screen still shows the restored episode")
+        XCTAssertNotNil(info?[MPMediaItemPropertyArtwork], "offline artwork is published (the colour default, rendered locally)")
         let lines = NetworkDependencyGuard.drainViolations().filter { $0.contains("reached the real network") }
         XCTAssertTrue(lines.isEmpty, "init must not fetch artwork, got: \(lines)")
     }
