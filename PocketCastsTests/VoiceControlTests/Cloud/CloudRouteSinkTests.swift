@@ -3609,10 +3609,10 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     }
 
     /// Owning-Task cancellation regression, attribution-corrected: an identified pause turn has
-    /// EXPECTED lifecycle auto-pause (CloudRouteSink.swift:315, when playing before hold) plus the
-    /// action effect (line 551). Cancellation must not add a second effect execution: total pauses
-    /// ≤ 1 lifecycle + 1 effect, and a claimed-but-interrupted operation stays reconstructable
-    /// unknown, never re-executed, never `cancelled`.
+    /// EXPECTED lifecycle auto-pause (`routeToCloud`'s hold, when playing before hold) plus the
+    /// action effect (`executeAction` / `executeCloudMutation`). Cancellation must not add a second
+    /// effect execution: total pauses ≤ 1 lifecycle + 1 effect, and a claimed-but-interrupted
+    /// operation stays reconstructable unknown, never re-executed, never `cancelled`.
     func testOwnerTaskCancellationDoesNotDoubleExecuteTheIdentifiedMutation() async throws {
         self.pendingFixture = """
             event: action

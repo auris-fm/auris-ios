@@ -198,11 +198,6 @@ enum AudioSessionError: Error {
 class IOSAudioRouteMonitor: ObservableObject {
     @Published var currentRoute: AudioRoute = .unknown
     @Published var micExposure: MicExposure = .noMic
-    /// Whether ANY external microphone is available to capture from right now.
-    ///
-    /// The Debug-simulator diagnostic exception must apply ONLY when this is false. Reading it
-    /// from the session keeps the exception pinned to "the simulator genuinely has no external
-    /// route" rather than "the gate happens to be off".
     /// Whether an external microphone is or COULD BE available.
     ///
     /// Deliberately conservative in the direction that preserves the requirement: it is true if an

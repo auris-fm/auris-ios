@@ -54,8 +54,8 @@ public final class GatewayURLProvider {
             && !isDirectUpstreamForced()
     }
 
-    /// Collapses to gateway when cutover is active; otherwise returns `upstream`.
-    /// Always returns a trailing-slash URL to match existing iOS call sites.
+    /// Collapses to gateway when cutover is active; otherwise returns `upstream` as supplied.
+    /// The gateway result always carries a trailing slash to match existing iOS call sites.
     public func resolve(upstream: String) -> String {
         let gateway = configuredGatewayURL().trimmingCharacters(in: .whitespacesAndNewlines)
         let direct = isDirectUpstreamForced()

@@ -11,12 +11,6 @@ struct LogEntry {
         "\(LogEntryFormat.timestampField(of: timestamp)) \(message)"
     }
 
-    // MARK: - Private Properties
-
-    private var formatter: DateFormatter {
-        DateFormatHelper.sharedHelper.localTimeJsonDateFormatter
-    }
-
     // MARK: - Initializers
 
     init(_ message: String, timestamp: Date) {

@@ -134,11 +134,11 @@ class VoiceAsrEngine {
     /// lag tracking.) PROVISIONAL, like the threshold and the windows; device check.
     static let onsetFitCredibilityRatio: Float = 0.75
 
-    /// Residual energy that counts as user speech after the echo subtraction. 10x the
-    /// segmenter's default energy bar (`NativeVadSegmenter.defaultThreshold`, 0.002): far above
-    /// the floor any plausible gain or alignment error leaves on the device's own output, far
-    /// below real speech. Kept as its own constant rather than coupled to the VAD so a VAD
-    /// retune cannot silently change barge-in behavior.
+    /// Residual energy that counts as user speech after the echo subtraction. The same value as
+    /// the production segmenter's energy bar (0.020, configured at the assembly call site; the
+    /// type's `defaultThreshold` is 0.002): far above the floor any plausible gain or alignment
+    /// error leaves on the device's own output, far below real speech. Kept as its own constant
+    /// rather than coupled to the VAD so a VAD retune cannot silently change barge-in behavior.
     static let onsetResidualSpeechRms: Float = 0.02
     /// Consecutive frames the residual must hold before the onset fires: about 60 ms at the
     /// capture rate. Long enough that a single mis-placed frame cannot fire the barge-in, short

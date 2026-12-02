@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Voice Sharing settings — BUILT disabled.
 ///
-/// Renders nothing unless `VoiceSharingSettingsModel.surfaceEnabled` is true (compiled `false`).
+/// Renders nothing unless `VoiceSharingSettingsModel.surfaceEnabled` is true (compiled `false`
+/// outside STAGING).
 /// No control here can enable collection: toggles that exist are local preferences, deletion routes
 /// through the queue's owner-wide purge, and every state value is a READ-only projection.
 ///
@@ -381,29 +382,6 @@ struct VoiceSharingAccountSections: View {
                         await accountModel.deleteAcceptedData(confirmed: true) }
     }
 
-    private var cleanupNeedsAttention: Bool {
-        guard let result = accountModel.localCleanup else { return accountModel.localCleanupUnavailable }
-        switch result.disposition {
-        case .reconciled(_, let disqualified): return disqualified > 0
-        case .incomplete, .refused: return true
-        }
-    }
-
-    private var membershipSummary: String {
-        switch accountModel.membershipStatus {
-        case .idle: return ""
-        case .loading: return L10n.voiceSharingAccountChecking
-        case .disclosureUnavailable: return L10n.voiceSharingAccountDisclosureUnavailable
-        case .confirmationRequired: return L10n.voiceSharingAccountConfirmDisclosure
-        case .unavailable: return L10n.voiceSharingAccountOperationFailed
-        case .conflict: return L10n.voiceSharingAccountConflict
-        case .unauthorized: return L10n.voiceSharingAccountSignInAgain
-        case .refused: return L10n.voiceSharingAccountRefused
-        case .enrolled: return L10n.voiceSharingAccountEnrolled
-        case .withdrawnServerConfirmed: return L10n.voiceSharingAccountWithdrawn
-        case .withdrawalUnconfirmed: return L10n.voiceSharingAccountWithdrawalPending
-        }
-    }
     private var deletionSummary: String {
         switch accountModel.deletionStatus {
         case .idle: return ""
@@ -466,18 +444,4 @@ final class VoiceSharingAccountController: PCHostingController<VoiceSharingAccou
         super.init(rootView: VoiceSharingAccountView(accountModel: accountModel, localModel: localModel, surfaceEnabled: surfaceEnabled))
     }
     @MainActor dynamic required init?(coder aDecoder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-}
-
-/// A pushed local-recording destination retains the original account binding too.
-@MainActor
-private struct VoiceSharingAccountLocalView: View {
-    @ObservedObject var accountModel: VoiceSharingAccountModel
-    let localModel: VoiceSharingSettingsModel
-    let originatingSession: String?
-    let surfaceEnabled: () -> Bool
-    var body: some View {
-        if surfaceEnabled() && accountModel.canAct(in: originatingSession) {
-            VoiceSharingSettingsView(model: localModel)
-        } else { Text(L10n.voiceSharingAccountUnavailable) }
-    }
 }

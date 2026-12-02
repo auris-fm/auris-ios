@@ -49,13 +49,6 @@ struct VoiceControlSettingsView: View {
         condition.isAllowed ? "Ready" : "Not ready"
     }
 
-    @ViewBuilder
-    private var statusBadge: some View {
-        let posture = service.gatePosture
-        Text(primaryStatusText(posture))
-            .foregroundColor(posture.allowed ? .green : .red)
-    }
-
     private func statusRow(label: String, value: String) -> some View {
         HStack {
             Text(label)
@@ -64,33 +57,6 @@ struct VoiceControlSettingsView: View {
             Spacer()
             Text(value)
                 .font(.caption)
-        }
-    }
-
-    private func conditionRow(label: String, condition: GateCondition) -> some View {
-        HStack {
-            Text(label)
-                .font(.caption)
-            Spacer()
-            conditionBadge(condition)
-        }
-    }
-
-    @ViewBuilder
-    private func conditionBadge(_ condition: GateCondition) -> some View {
-        switch condition {
-        case .allowed:
-            Text("OK")
-                .font(.caption)
-                .foregroundColor(.green)
-        case .blocked(let reason):
-            Text(reason)
-                .font(.caption)
-                .foregroundColor(.red)
-        case .unknown(let reason):
-            Text(reason)
-                .font(.caption)
-                .foregroundColor(.orange)
         }
     }
 
@@ -139,26 +105,6 @@ struct VoiceControlSettingsView: View {
             return "Active (wake word required)"
         }
         return "Off"
-    }
-
-    private func offReasonText(_ posture: GatePosture) -> String {
-        guard let reason = posture.offReason else { return "none" }
-        switch reason {
-        case .setupNotReady: return "setupNotReady"
-        case .conflictBlocking: return "conflictBlocking"
-        case .noContext: return "noContext"
-        case .noMicrophone: return "noMicrophone"
-        case .exposedMicrophone: return "exposedMicrophone"
-        case .audioSessionInterrupted: return "audioSessionInterrupted"
-        }
-    }
-
-    private func listeningModeText(_ posture: GatePosture) -> String {
-        guard let mode = posture.listeningMode else { return "n/a" }
-        switch mode {
-        case .continuous: return "continuous"
-        case .wakeWord: return "wakeWord"
-        }
     }
 }
 

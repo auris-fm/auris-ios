@@ -10,7 +10,7 @@ import XCTest
 /// not-yet-confirmed path calls `buffer.removeAll()`.
 ///
 /// MEASURED: it does not. `process` appends every above-threshold frame to `buffer` *before* the
-/// confirmation check (NativeVadSegmenter.swift:58-62), so audio is retained from the first energetic
+/// confirmation check (NativeVadSegmenter.swift:330-333), so audio is retained from the first energetic
 /// frame regardless of confirmation. A command starting at capture start survives intact — the first
 /// control below passes and the measured loss is negative (the buffer also carries the closing frame).
 ///

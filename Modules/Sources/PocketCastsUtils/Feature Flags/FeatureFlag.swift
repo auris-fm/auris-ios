@@ -71,7 +71,8 @@ public enum FeatureFlag: String, CaseIterable {
     case cloudContextPrefetch
 
     /// Present Auris-issued access tokens instead of the legacy trust-on-first-use
-    /// bearer. Default **off**: the credential switch must be deferrable
+    /// bearer. Default **off** (DEBUG simulator builds take the bypass in `default`): the
+    /// credential switch must be deferrable
     /// independently of the gateway being configured, because a configured
     /// origin is what makes the assistant work at all (so coupling the two would
     /// switch every configured client to Auris tokens the moment this shipped).

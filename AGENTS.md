@@ -121,10 +121,9 @@ the cache and costs one full rebuild.
 
 The codebase uses Swift Package Manager modules under `Modules/`:
 
-- **DataModel** (`Modules/DataModel/`) - Core data persistence using GRDB. Contains podcast, episode, and playback models. Uses custom GRDB macros for model generation.
-- **Server** (`Modules/Server/`) - API communication layer using Protocol Buffers. Depends on DataModel and Utils.
-- **Utils** (`Modules/Utils/`) - Shared utilities including localization helpers.
-- **DependencyInjection** (`Modules/DependencyInjection/`) - DI container for the app.
+- **DataModel** (`Modules/Sources/PocketCastsDataModel/`) - Core data persistence using GRDB. Contains podcast, episode, and playback models. Uses custom GRDB macros for model generation.
+- **Server** (`Modules/Sources/PocketCastsServer/`) - API communication layer using Protocol Buffers. Depends on DataModel and Utils.
+- **Utils** (`Modules/Sources/PocketCastsUtils/`) - Shared utilities including localization helpers.
 
 ### Main App Structure
 
@@ -148,7 +147,7 @@ The main iOS app lives in `podcasts/` with:
 All data operations go through `DataManager.sharedManager`:
 
 ```swift
-// Located at: Modules/DataModel/Sources/PocketCastsDataModel/Public/DataManager.swift
+// Located at: Modules/Sources/PocketCastsDataModel/Public/DataManager.swift
 let dataManager = DataManager.sharedManager
 
 // Podcast operations
