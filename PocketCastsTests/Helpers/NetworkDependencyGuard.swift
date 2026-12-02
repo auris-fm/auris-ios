@@ -36,6 +36,12 @@ import XCTest
 /// Loopback passes through untouched, because the app's local servers and
 /// fixtures use it.
 ///
+/// WebSocket exclusion, stated explicitly: `URLSessionWebSocketTask` traffic is
+/// NOT observed. URL protocol classes intercept data/upload/download tasks;
+/// they do not see a WebSocket task's handshake or frames, so a `wss://`
+/// endpoint reached through a WebSocket task is outside this guard's observed
+/// interval even though the same URL through a data task would be claimed.
+///
 /// Nothing here ships: the file lives in the test target only.
 enum NetworkDependencyGuard {
     private static let lock = NSLock()
@@ -113,8 +119,10 @@ enum NetworkDependencyGuard {
             testCase.record(issue)
         } else {
             // No test was running (a request between tests, or from the host
-            // app). Held so it cannot be silently discarded; delivered at the
-            // next suite boundary.
+            // app). Held so it cannot be silently discarded within the observed
+            // interval: delivered at the NEXT test boundary. A violation
+            // recorded after the LAST test finishes is outside the observed
+            // interval and is not reported by this mechanism.
             RunningTestObservation.holdUnattributed(issue)
         }
         return line
@@ -211,8 +219,10 @@ enum RunningTestObservation {
     }
 
     /// Suite-level failure path: drains violations recorded outside any test
-    /// and attaches them to the nearest available context so they can never
-    /// vanish silently.
+    /// and attaches them to the nearest available context. Delivered at the
+    /// next test boundary; bounded by the observed interval — after the LAST
+    /// test finishes there is no boundary left, and this mechanism reports
+    /// nothing further.
     static func drainUnattributed() -> [XCTIssue] {
         stateLock.lock()
         defer { stateLock.unlock() }

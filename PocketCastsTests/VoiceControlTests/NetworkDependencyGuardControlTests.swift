@@ -48,16 +48,33 @@ final class NetworkDependencyGuardControlTests: NetworkDependencyGuardTestCase {
     /// Proves the immediate-fail path: a violation recorded from the test's
     /// own (synchronous) execution context becomes an unexpected failure the
     /// matcher absorbs; a matcher miss turns this suite red.
+    private final class IssueSeen {
+        private let lock = NSLock()
+        private var value = false
+        var seen: Bool { lock.withLock { value } }
+        func hit() { lock.withLock { value = true } }
+    }
+
     func test_immediateFailureIsRecordedAgainstTheRunningTest() {
         _ = NetworkDependencyGuard.drainViolations()
 
+        // The matcher runs while the expectation is active — inside THIS test
+        // method. Hitting it proves the guard attached the failure to the
+        // running case during record(), independent of the base class's
+        // teardown drain (which is emptied below, so it cannot carry this
+        // control).
+        let seen = IssueSeen()
         XCTExpectFailure("the guard must fail the offending test immediately") { issue in
-            issue.compactDescription.contains("reached the real network")
+            let match = issue.compactDescription.contains("reached the real network")
+            if match { seen.hit() }
+            return match
         }
         let request = URLRequest(url: controlURL)
         let line = NetworkDependencyGuard.record(request)
         XCTAssertNotNil(line, "a non-loopback request must be recorded as a violation")
         XCTAssertTrue(Thread.isMainThread, "this proof depends on the synchronous main-thread context")
+        _ = NetworkDependencyGuard.drainViolations()
+        XCTAssertTrue(seen.seen, "the failure must be attached during record(), not later via teardown")
     }
 
     func test_existingStubStillWinsOverTheGuard() async throws {
