@@ -74,7 +74,7 @@ final class NowPlayingPlaceholderArtworkTests: XCTestCase {
 
     // MARK: - Playback-time publish still resolves real podcast artwork
 
-    func test_bPublishingNowPlayingForAPodcastEpisodeResolvesShowArtworkThroughThePipeline() {
+    func test_bPublishingNowPlayingForAPodcastEpisodeDeliversTheCachedShowImageToNowPlaying() {
         let originalManager = DataManager.sharedManager
         defer { DataManager.sharedManager = originalManager }
 
@@ -82,39 +82,53 @@ final class NowPlayingPlaceholderArtworkTests: XCTestCase {
         let episode = seededPodcastEpisode(in: mock)
         DataManager.sharedManager = mock
 
-        // The show image is real content: the fetch the resolution makes is
-        // deliberate, and the guard records it whenever Kingfisher issues it
-        // (its first use in a process can take seconds, so the request timing
-        // is not deterministic).
-        // Non-strict on purpose: Kingfisher's first use in a process can take long
-        // enough that the request is not guaranteed to be issued inside the window;
-        // the request's existence is proven by the guard's full-run observation.
-        XCTExpectFailure("the artwork fetch is deliberate: publishing now-playing info resolves the show image", strict: false) { issue in
-            issue.compactDescription.contains("reached the real network")
-        }
+        // Seed the show artwork cache with a DISTINCT image. A synchronous placeholder or a
+        // fallback would publish something else; only the real resolution delivers this.
+        let url = ServerHelper.imageUrl(podcastUuid: episode.podcastUuid ?? "?", size: ImageManager.sizeFor(imageSize: .page))
+        let showImage = solidImage(color: UIColor(red: 0.2, green: 0.75, blue: 0.4, alpha: 1), side: 97)
+        let cacheSeeded = DispatchSemaphore(value: 0)
+        ImageManager.sharedManager.subscribedPodcastsCache.store(showImage, forKey: url.cacheKey) { _ in cacheSeeded.signal() }
+        cacheSeeded.wait(timeout: .now() + 10)
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
 
         NowPlayingHelper.setAllNowPlayingInfo(for: episode, currentChapters: Chapters(), duration: 60, upTo: 10, playbackRate: 1)
 
-        // The show artwork must NOT be short-circuited: the resolution runs through
-        // the real pipeline, so nothing (title included) is published synchronously —
-        // the publish happens when the resolution completes.
-        XCTAssertNil(MPNowPlayingInfoCenter.default().nowPlayingInfo,
-                     "a podcast episode's artwork goes through the real resolution; the publish is not a synchronous placeholder")
-
-        // The resolution pipeline completes and publishes something (the downloaded
-        // image, or the fallback after a refused request).
+        // The cached show image must reach Now Playing.
         let deadline = Date().addingTimeInterval(30)
         while Date() < deadline, MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork] == nil {
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
-        XCTAssertNotNil(MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork],
-                        "the artwork resolution completes")
+        let artwork = MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork
+        XCTAssertNotNil(artwork, "the artwork resolution completes")
+        if let delivered = artwork?.image(at: CGSize(width: 97, height: 97)) {
+            XCTAssertEqual(delivered.pngData(), showImage.pngData(),
+                           "Now Playing must show the cached show image, not a placeholder or fallback")
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    }
 
-        let recorded = NetworkDependencyGuard.drainViolations().filter { $0.contains("reached the real network") }
-        let unattributed = RunningTestObservation.drainUnattributed()
-            .map { $0.compactDescription }.filter { $0.contains("reached the real network") }
-        XCTAssertTrue(recorded.count + unattributed.count <= 1,
-                      "at most the one deliberate artwork request was recorded, got \(recorded) \(unattributed)")
+    func test_cAUserEpisodeWithCustomRemoteArtworkKeepsTheRealResolution() {
+        let episode = UserEpisode()
+        episode.uuid = "user-episode-custom-\(UUID().uuidString)"
+        episode.title = "A user episode"
+        episode.imageUrl = "https://static.pocketcasts.com/custom/\(UUID().uuidString).jpg"
+
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+
+        // The custom image is real artwork: it is NOT replaced by a locally rendered
+        // colour block. The fetch it needs is deliberate (non-strict: Kingfisher's first
+        // use in a process can be too slow for the request to land inside this test).
+        XCTExpectFailure("the custom artwork fetch is deliberate", strict: false) { issue in
+            issue.compactDescription.contains("reached the real network")
+        }
+        NowPlayingHelper.setAllNowPlayingInfo(for: episode, currentChapters: Chapters(), duration: 60, upTo: 10, playbackRate: 1)
+        XCTAssertNil(MPNowPlayingInfoCenter.default().nowPlayingInfo,
+                     "the custom remote artwork goes through the real resolution, not a synchronous colour block")
+
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline, MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork] == nil {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
@@ -165,6 +179,13 @@ final class NowPlayingPlaceholderArtworkTests: XCTestCase {
     /// prove it did not start) before asserting.
     private func settleInitWork(after seconds: TimeInterval = 2) {
         RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+    }
+}
+
+private func solidImage(color: UIColor, side: CGFloat) -> UIImage {
+    UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
+        color.setFill()
+        context.fill(CGRect(x: 0, y: 0, width: side, height: side))
     }
 }
 

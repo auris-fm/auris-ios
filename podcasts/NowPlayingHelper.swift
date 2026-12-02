@@ -42,15 +42,14 @@ class NowPlayingHelper {
         // artwork is an HTTP fetch, and the lock-screen artwork is decorative — the downloaded
         // feed artwork arrives through `.episodeEmbeddedArtworkLoaded`, which re-runs this
         // path. Publishing the placeholder now keeps a launch with nothing to play offline.
-        // A user episode whose artwork is only the server's solid-colour default would need an
-        // HTTP fetch; that colour is rendered locally instead. Podcast artwork (the show image)
-        // is real content, so it keeps the fetch — including when playback starts.
-        if let userEpisode = episode as? UserEpisode {
-            let remoteColor: Int? = userEpisode.imageColor > 0 ? Int(userEpisode.imageColor) : (userEpisode.urlForImage().isFileURL ? nil : 1)
-            if let remoteColor {
-                publishColorArtwork(color: AppTheme.userEpisodeColor(number: remoteColor), size: CGFloat(size), into: nowPlayingInfoWithProgress)
-                return
-            }
+        // A user episode whose artwork is one of the server's solid-colour DEFAULTS would
+        // need an HTTP fetch; that colour is rendered locally instead. A user episode with a
+        // custom remote image (imageColor == 0 with an imageUrl) has real artwork, and so does
+        // a podcast episode (the show image) — both keep the fetch, including when playback
+        // starts.
+        if let userEpisode = episode as? UserEpisode, userEpisode.imageColor > 0 {
+            publishColorArtwork(color: AppTheme.userEpisodeColor(number: Int(userEpisode.imageColor)), size: CGFloat(size), into: nowPlayingInfoWithProgress)
+            return
         }
 
         ImageManager.sharedManager.imageForEpisode(episode, size: .page) { image in
@@ -89,11 +88,8 @@ class NowPlayingHelper {
         let info = nowPlayingInfo(for: episode, currentChapters: Chapters())
         let size = CGFloat(ImageManager.sizeFor(imageSize: .page))
         var artwork: MPMediaItemArtwork?
-        if let userEpisode = episode as? UserEpisode {
-            let colour = userEpisode.imageColor > 0 ? Int(userEpisode.imageColor) : (userEpisode.urlForImage().isFileURL ? nil : 1)
-            if let colour {
-                artwork = colourArtwork(color: AppTheme.userEpisodeColor(number: colour), size: size)
-            }
+        if let userEpisode = episode as? UserEpisode, userEpisode.imageColor > 0 {
+            artwork = colourArtwork(color: AppTheme.userEpisodeColor(number: Int(userEpisode.imageColor)), size: size)
         }
         publish(info, artwork: artwork ?? bundledPlaceholderArtwork(size: size))
     }
