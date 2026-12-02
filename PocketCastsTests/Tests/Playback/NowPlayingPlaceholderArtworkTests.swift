@@ -3,10 +3,10 @@ import PocketCastsDataModel
 import XCTest
 
 @testable import PocketCastsDataModel
-
 @testable import podcasts
 @testable import PocketCastsServer
 @testable import PocketCastsUtils
+import Kingfisher
 
 /// Now-playing artwork must never be fetched from `PlaybackManager.shared`'s init: at init
 /// there is no playback, so the fetch would run for the queue's restored top episode before
@@ -106,33 +106,65 @@ final class NowPlayingPlaceholderArtworkTests: XCTestCase {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
-    func test_cAUserEpisodeWithCustomRemoteArtworkDeliversTheCachedImageToNowPlaying() {
+    func test_bPublishingNowPlayingForAUserEpisodeWithAColourDefaultRendersTheColourLocally() {
+        let episode = UserEpisode()
+        episode.uuid = "user-episode-colour-\(UUID().uuidString)"
+        episode.title = "A user episode"
+        episode.imageColor = 3
+
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+
+        NowPlayingHelper.setAllNowPlayingInfo(for: episode, currentChapters: Chapters(), duration: 60, upTo: 10, playbackRate: 1)
+
+        let artwork = MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork
+        XCTAssertNotNil(artwork, "the colour default publishes synchronously without the network")
+        let delivered = artwork?.image(at: CGSize(width: 280, height: 280))
+        XCTAssertNotNil(delivered, "the delivered artwork must carry the image")
+        XCTAssertNotNil(pixel(delivered, at: CGPoint(x: 140, y: 140)), "the delivered artwork has pixels")
+        let expectedColor = AppTheme.userEpisodeColor(number: 3)
+        let expectedPixel = pixel(solidImage(color: expectedColor, side: 280), at: CGPoint(x: 140, y: 140)) ?? expectedColor
+        XCTAssertEqual(pixel(delivered, at: CGPoint(x: 140, y: 140)), expectedPixel,
+                       "the colour default must render locally, not fetch or fall back")
+        XCTAssertTrue(NetworkDependencyGuard.drainViolations().isEmpty,
+                      "a colour-default publish must not touch the network")
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    }
+
+    func test_cAUserEpisodeWithCustomRemoteArtworkDownloadsAndDeliversItToNowPlaying() {
         let episode = UserEpisode()
         episode.uuid = "user-episode-custom-\(UUID().uuidString)"
         episode.title = "A user episode"
         episode.imageUrl = "https://static.pocketcasts.com/custom/\(UUID().uuidString).jpg"
 
-        // Seed the user-artwork cache with a DISTINCT image. A colour block or fallback
-        // would publish something else; only the real resolution delivers this.
-        let url = URL(string: episode.imageUrl!)!
-        let customImage = solidImage(color: UIColor(red: 0.8, green: 0.3, blue: 0.55, alpha: 1), side: 83)
-        let cacheSeeded = DispatchSemaphore(value: 0)
-        ImageManager.sharedManager.userEpisodeCache.store(customImage, forKey: url.cacheKey) { _ in cacheSeeded.signal() }
-        cacheSeeded.wait(timeout: .now() + 10)
+        // Serve the custom artwork through a stubbed URL protocol carried by a dedicated
+        // downloader's session: the download is deliberate, and its DISTINCT image must
+        // reach Now Playing, so a colour block or fallback fails the comparison. No guard
+        // suppression.
+        let stubData = solidImage(color: UIColor(red: 0.8, green: 0.3, blue: 0.55, alpha: 1), side: 83).pngData()!
+        let configuration = URLSessionConfiguration.default
+        configuration.protocolClasses = [CustomArtworkServingURLProtocol.self]
+        let downloader = ImageDownloader(name: "now-playing-custom-artwork")
+        downloader.sessionConfiguration = configuration
+        let originalDownloader = KingfisherManager.shared.downloader
+        KingfisherManager.shared.downloader = downloader
+        defer { KingfisherManager.shared.downloader = originalDownloader }
+        CustomArtworkServingURLProtocol.reset()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
 
         NowPlayingHelper.setAllNowPlayingInfo(for: episode, currentChapters: Chapters(), duration: 60, upTo: 10, playbackRate: 1)
 
-        let deadline = Date().addingTimeInterval(30)
+        let deadline = Date().addingTimeInterval(60)
         while Date() < deadline, MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork] == nil {
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
         let artwork = MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork
-        XCTAssertNotNil(artwork, "the artwork resolution completes")
+        XCTAssertNotNil(artwork, "the custom artwork resolution completes")
+        XCTAssertGreaterThan(CustomArtworkServingURLProtocol.servedRequests, 0, "the custom artwork download was made")
         let delivered = artwork?.image(at: CGSize(width: 83, height: 83))
         XCTAssertNotNil(delivered, "the delivered artwork must carry the image")
-        XCTAssertEqual(delivered?.pngData(), customImage.pngData(),
-                       "Now Playing must show the cached custom image, not a colour block or fallback")
+        let expectedPixel = pixel(UIImage(data: stubData)!, at: CGPoint(x: 41, y: 41))
+        XCTAssertEqual(pixel(delivered, at: CGPoint(x: 41, y: 41)), expectedPixel,
+                       "Now Playing must show the downloaded custom image, not a colour block or fallback")
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
@@ -167,6 +199,35 @@ final class NowPlayingPlaceholderArtworkTests: XCTestCase {
     private func settleInitWork(after seconds: TimeInterval = 2) {
         RunLoop.current.run(until: Date().addingTimeInterval(seconds))
     }
+}
+
+/// Counts and serves the stubbed custom-artwork download while installed in a session.
+final class CustomArtworkServingURLProtocol: URLProtocol {
+    nonisolated(unsafe) static var servedRequests = 0
+
+    static func reset() { servedRequests = 0 }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        Self.servedRequests += 1
+        let data = solidImage(color: UIColor(red: 0.8, green: 0.3, blue: 0.55, alpha: 1), side: 83).pngData()!
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "image/png"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+private func pixel(_ image: UIImage?, at point: CGPoint) -> UIColor? {
+    guard let image, let cgImage = image.cgImage else { return nil }
+    var pixel = [UInt8](repeating: 0, count: 4)
+    let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    context.interpolationQuality = .none
+    context.draw(cgImage, in: CGRect(x: -CGFloat(point.x), y: -CGFloat(point.y), width: CGFloat(cgImage.width), height: CGFloat(cgImage.height)))
+    return UIColor(red: CGFloat(pixel[0]) / 255, green: CGFloat(pixel[1]) / 255, blue: CGFloat(pixel[2]) / 255, alpha: CGFloat(pixel[3]) / 255)
 }
 
 private func solidImage(color: UIColor, side: CGFloat) -> UIImage {
