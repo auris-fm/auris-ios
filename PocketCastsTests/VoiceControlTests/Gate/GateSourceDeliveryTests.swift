@@ -122,34 +122,57 @@ final class GateSourceDeliveryTests: XCTestCase {
                       "the isInterrupted clear must happen on main, not just the callback")
     }
 
-    /// Ended without shouldResume clears the state but must NOT call back. Both the
-    /// write's thread and the callback's silence are asserted.
-    func test_interruption_endedWithoutResume_clearsStateOnMainAndStaysSilent() async {
+    /// Ended without shouldResume keeps the gate closed (the hold is recorded) but
+    /// must NOT call back. The hold's thread, the callback's silence, and the
+    /// release's thread are asserted.
+    func test_interruption_endedWithoutResume_holdsTheGateClosedOnMainAndStaysSilent() async {
         let handler = AudioSessionInterruptionHandler()
         handler.isInterrupted = true
         let notCalled = expectation(description: "onInterruptionEnded not called")
         notCalled.isInverted = true
         handler.onInterruptionEnded = { notCalled.fulfill() }
 
-        let emitted = expectation(description: "isInterrupted false emitted")
+        // An ended without shouldResume keeps the gate input closed; the hold is
+        // recorded on main for the service to release on the next unrelated
+        // emission. The hold release itself clears on main.
+        let held = expectation(description: "no-resume hold recorded")
         let threads = ThreadRecord()
-        let subscription = handler.$isInterrupted
-            .filter { !$0 }
-            .sink { _ in
-                threads.record(Thread.isMainThread)
-                emitted.fulfill()
+        var cancellables = Set<AnyCancellable>()
+        handler.$endedWithoutResume
+            .dropFirst()
+            .sink { held_ in
+                if held_ {
+                    threads.record(Thread.isMainThread)
+                    held.fulfill()
+                }
             }
+            .store(in: &cancellables)
 
         // The option key is present with no flags set, which is how the system reports
         // an interruption that ended without resuming. Omitting the key entirely would
         // exercise a different case, and the app's own PlaybackManager force-unwraps it.
         await postInterruptionOffMain(type: .ended, options: [])
 
-        await fulfillment(of: [emitted], timeout: 5)
-        subscription.cancel()
+        await fulfillment(of: [held, notCalled], timeout: 5)
         XCTAssertTrue(threads.allOnMain,
-                      "ended without shouldResume still clears the state, and on main")
-        await fulfillment(of: [notCalled], timeout: 1)
+                      "the hold is recorded on main")
+        XCTAssertTrue(handler.isInterrupted,
+                      "ended without shouldResume keeps the gate closed")
+        let released = expectation(description: "hold release emits on main")
+        handler.$isInterrupted
+            .dropFirst()
+            .filter { !$0 }
+            .sink { _ in
+                threads.record(Thread.isMainThread)
+                released.fulfill()
+            }
+            .store(in: &cancellables)
+        handler.releaseEndedWithoutResumeHold()
+        await fulfillment(of: [released], timeout: 5)
+        XCTAssertTrue(threads.allOnMain,
+                      "the release clears the state, and on main")
+        XCTAssertFalse(handler.isInterrupted)
+        XCTAssertFalse(handler.endedWithoutResume)
     }
 
     // MARK: - Helpers
