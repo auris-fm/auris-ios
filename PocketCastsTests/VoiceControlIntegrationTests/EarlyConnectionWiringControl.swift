@@ -21,20 +21,6 @@ final class EarlyConnectionWiringControl: XCTestCase {
     /// Every case here asserts wiring, not a dial, so all of them get a loopback route client
     /// through the assembly's factory seam; the injected cloud config keeps the sink's own
     /// configured predicate true with a loopback origin.
-    /// Offline playback sink: the class asserts wiring, not host playback, and the real
-    /// PlaybackManagerSink's Now-Playing paths reach the network (user-episode artwork).
-    private struct UnusedPlaybackSink: VoicePlaybackSink {
-        var isPlaying: Bool { false }
-        func pause() -> VoiceResponse { .silent }
-        func resume() -> VoiceResponse { .silent }
-        func seekRelative(deltaSeconds: Int?, direction: SeekDirection) -> VoiceResponse { .silent }
-        func seekTo(positionSeconds: Int) -> VoiceResponse { .silent }
-        func seekTo(positionSeconds: Int, episodeDurationSeconds: Int) -> VoiceResponse { .silent }
-        func nextEpisode() -> VoiceResponse { .silent }
-        func pauseWithFact() -> (response: VoiceResponse, fact: SinkActionFact?) { (.silent, nil) }
-        func nextEpisodeWithFact() -> (response: VoiceResponse, fact: SinkActionFact?) { (.silent, nil) }
-    }
-
     private func makeService() -> VoiceControlService? {
         let loopbackClient: () -> CloudRouteClient = { CloudRouteClient(baseURL: "127.0.0.1:1") }
         let modelManager = ModelManager(
@@ -63,10 +49,8 @@ final class EarlyConnectionWiringControl: XCTestCase {
             inference: FakeLfmInference(),
             modelManager: modelManager,
             clientFactory: loopbackClient,
-            playbackSink: UnusedPlaybackSink(),
             cloudConfig: CloudConfig(defaults: cloudDefaults),
-            asrBackend: { SuspendedAsrBackend(text: "hello") },
-            isPlaybackActive: { false }
+            asrBackend: { SuspendedAsrBackend(text: "hello") }
         )
     }
 
