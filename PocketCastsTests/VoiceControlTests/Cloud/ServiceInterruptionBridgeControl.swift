@@ -159,6 +159,21 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     private var pendingAudioPlayer: CloudAudioPlayer?
     private var pendingFeedbackRenderer: AudioFeedbackRenderer?
 
+    /// Offline playback sink: the class observes the injected audio player and the wire, not
+    /// host playback, and the real PlaybackManagerSink reaches the network (artwork) on its
+    /// own paths.
+    private struct UnusedPlaybackSink: VoicePlaybackSink {
+        var isPlaying: Bool { false }
+        func pause() -> VoiceResponse { .silent }
+        func resume() -> VoiceResponse { .silent }
+        func seekRelative(deltaSeconds: Int?, direction: SeekDirection) -> VoiceResponse { .silent }
+        func seekTo(positionSeconds: Int) -> VoiceResponse { .silent }
+        func seekTo(positionSeconds: Int, episodeDurationSeconds: Int) -> VoiceResponse { .silent }
+        func nextEpisode() -> VoiceResponse { .silent }
+        func pauseWithFact() -> (response: VoiceResponse, fact: SinkActionFact?) { (.silent, nil) }
+        func nextEpisodeWithFact() -> (response: VoiceResponse, fact: SinkActionFact?) { (.silent, nil) }
+    }
+
     private func buildService(fixture: @escaping () -> String) -> VoiceControlService? {
         let inference = FakeLfmInference()
         bridgeInference = inference
@@ -203,11 +218,13 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
             },
             audioPlayer: self.pendingAudioPlayer,
             audioFeedbackRenderer: self.pendingFeedbackRenderer,
+            playbackSink: UnusedPlaybackSink(),
             cloudConfig: CloudConfig(defaults: UserDefaults(suiteName: self.defaultsSuite)!),
             asrBackend: { FakeAsrBackend() },
             onInputTerminal: { [terminals] input, outcome in
                 terminals.record(input.utteranceId, outcome)
-            }
+            },
+            isPlaybackActive: { false }
         )
         if let built {
             asr = built.asrEngineForTesting
@@ -1212,6 +1229,17 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         let reportFrame = try XCTUnwrap(authFrames(for: "u-next").first)
         XCTAssertTrue(reportFrame.contains("\"interrupts\""), "the report rides the next auth frame")
         XCTAssertTrue(reportFrame.contains("\"request_id\":\"u-report\""), "naming the interrupted turn")
+        // DETERMINISTIC PREMISE for step 5: u-next's socket must be FINISHED before the audible
+        // turn routes. If u-live arrives while the socket is still open (the done frame lands
+        // late under load), u-live is a GENUINE eager barge-in of u-next — it claims the
+        // emission and sends the interrupt itself — and the later onset legitimately finds the
+        // slot claimed: PATH 1 (live-socket interrupt) is the correct production disposition,
+        // not a lost report. Waiting here pins the arc this test exists for: predecessor
+        // settled, then an audible turn, then an onset that must queue its own report.
+        let nextSettled = await waitUntil(timeout: 15) {
+            await MainActor.run { sink.activeResultSocketForTesting?.isTurnFinished != false }
+        }
+        XCTAssertTrue(nextSettled, "premise: u-next's socket finished before the audible turn routes")
 
         // 5. A LATER AUDIBLE turn is still interruptable: onset did not latch anything.
         nextTurnAudio = audio
