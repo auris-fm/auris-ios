@@ -272,7 +272,9 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
         let originA = signal.currentGeneration()
         signal.admitInFlightTurn(utteranceId: "turn-a", origin: originA)
 
-        // A later wake opens window 2 while A is STILL in recognition (A was never retired).
+        // A's window expires (production expiry path) — that is the transition admission
+        // protects through. The successor wake then opens window 2 and supersedes nothing.
+        signal.expireForTesting()
         signal.onWakeWordDetected()
         let originB = signal.currentGeneration()
         XCTAssertNotEqual(originA, originB, "a new wake must open a distinct window")
@@ -365,9 +367,11 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
     }
 
     /// Overlapping A then a new wake B: A was admitted under window 1 and must keep that window's
-    /// eligibility even though a new wake opened window 2 mid-flight.
+    /// A wake that opens a successor window while A is still in recognition makes A's origin
+    /// STALE (voice-intents.md Executor step 1: a stale origin is discarded without dispatch).
+    /// Only an expiry preserves admission (`voice-control-core.md`); supersession refuses.
     @MainActor
-    func test_overlappingTurnA_survivesNewWakeB() async {
+    func test_overlappingTurnA_isRefusedByTheNewWakeThatSupersededIt() async {
         let signal = GracePeriodSignal(timeout: 30)
         signal.onWakeWordDetected()                 // window 1: turn A admitted
         let originA = signal.currentGeneration()
@@ -380,10 +384,14 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
 
         signal.expireForTesting()                   // window 2 ends for new follow-ups
 
-        XCTAssertEqual(
+        XCTAssertNil(
             signal.claimDispatchOwnership(capturedOrigin: originA, utteranceId: "turn-a"),
-            originA,
-            "turn A must keep the eligibility of the window it was admitted into"
+            "the wake superseded A's origin, so A is stale and dispatches nothing"
+        )
+        XCTAssertEqual(
+            signal.claimDispatchOwnership(capturedOrigin: originB, utteranceId: "turn-b"),
+            originB,
+            "turn B was admitted under its own window and keeps its eligibility"
         )
     }
 
@@ -485,6 +493,10 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
         let originA = signal.currentGeneration()
         signal.admitInFlightTurn(utteranceId: "A-1", origin: originA)
 
+        // A's window then ends by EXPIRY (the production expiry path, not a successor wake):
+        // admission keeps A eligible through it, and the successor wake supersedes nothing.
+        signal.expireForTesting()
+
         // A second wake opens the LIVE window B, which prepares: this opens B's conversation.
         signal.onWakeWordDetected()
         let originB = signal.currentGeneration()
@@ -526,6 +538,9 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
         let originA = signal.currentGeneration()
         signal.admitInFlightTurn(utteranceId: "A-1", origin: originA)
 
+        // A's window expires first (production expiry path); the successor wake supersedes
+        // nothing and A's admission keeps it eligible.
+        signal.expireForTesting()
         signal.onWakeWordDetected()
         let originB = signal.currentGeneration()
         manager.registerLiveOrigin(originB)
@@ -561,6 +576,10 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
         signal.admitInFlightTurn(utteranceId: "A-1", origin: originA)
         let a = try XCTUnwrap(manager.prepare(selection: .wakeWord, origin: originA, utteranceId: "A-1"))
         XCTAssertEqual(a.mode, "create")
+
+        // A's window then expires (production expiry path): A's turn stays eligible and its
+        // prepared conversation stays nameable; B supersedes nothing.
+        signal.expireForTesting()
 
         // B opens next, replacing the live origin. A is still in recognition.
         signal.onWakeWordDetected()
@@ -601,6 +620,9 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
         signal.admitInFlightTurn(utteranceId: "A-1", origin: originA)
         _ = try XCTUnwrap(manager.prepare(selection: .wakeWord, origin: originA, utteranceId: "A-1"))
 
+        // A's window expires (production expiry path) before B opens, so B supersedes
+        // nothing and A's admitted work stays eligible.
+        signal.expireForTesting()
         signal.onWakeWordDetected()
         let originB = signal.currentGeneration()
         manager.registerLiveOrigin(originB)
@@ -642,7 +664,11 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
         signal.admitInFlightTurn(utteranceId: "A-2", origin: originA)
         let a = try XCTUnwrap(manager.prepare(selection: .wakeWord, origin: originA, utteranceId: "A-1"))
 
-        // B opens, replacing the live origin; both A turns are still admitted.
+        // A's window expires first (production expiry path); B supersedes nothing and both
+        // A turns stay admitted.
+        signal.expireForTesting()
+
+        // B opens, replacing the live origin.
         signal.onWakeWordDetected()
         let originB = signal.currentGeneration()
         manager.registerLiveOrigin(originB)
@@ -714,6 +740,10 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
             return
         }
 
+        // Window A then expires (production expiry path) — admission keeps A's ownership
+        // joinable, and the successor wake supersedes nothing.
+        signal.expireForTesting()
+
         // Window B opens and a DIFFERENT turn reuses the id.
         signal.onWakeWordDetected()
         let originB = signal.currentGeneration()
@@ -777,7 +807,10 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
         signal.admitInFlightTurn(utteranceId: "u", origin: originA)
         _ = sink.beginDispatch(utteranceId: "u", origin: originA)
 
-        // B opens; the retained dispatches sweep runs, and A is retained as admitted work.
+        // A's window expires first (production expiry path): admission keeps A eligible,
+        // so the successor wake supersedes nothing. B opens; the retained dispatches sweep
+        // runs, and A is retained as admitted work.
+        signal.expireForTesting()
         signal.onWakeWordDetected()
         let originB = signal.currentGeneration()
         manager.registerLiveOrigin(originB)

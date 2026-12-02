@@ -10935,6 +10935,10 @@ final class CloudRouteExpiredConversationTests: SocketCapturingTestCase {
         )
         XCTAssertFalse(hold.released, "premise: the delayed turn's terminal is still withheld")
 
+        // The older window then expires (production expiry path) — admission keeps the turn
+        // eligible through it, so the successor wake supersedes nothing.
+        signal.expireForTesting()
+
         // A NEWER WINDOW opens its own conversation while that turn is still waiting for its answer.
         // Prepared directly at the manager: this is the state a second window leaves behind, and it
         // keeps the older turn live so its refusal is actually processed.
