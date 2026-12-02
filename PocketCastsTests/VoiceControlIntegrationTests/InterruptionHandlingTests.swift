@@ -5,9 +5,48 @@ import AVFoundation
 @MainActor
 final class InterruptionHandlingTests: XCTestCase {
 
+    /// Shared offline fixture: fake session with an isolated route, offline
+    /// ASR/router model doubles, loopback client, injected reactivation. No host
+    /// audio hardware, no live downloads, on any cache state.
+    private func makeOfflineGateService(
+        session: FakeAudioSessionControlling,
+        capture: SessionAwareCapture,
+        handler: AudioSessionInterruptionHandler,
+        prefix: String
+    ) -> VoiceControlService {
+        let modelManager = ModelManager(
+            storageDir: FileManager.default.temporaryDirectory
+                .appendingPathComponent("\(prefix)_\(UUID().uuidString)")
+        )
+        seedLfmAssetsForTestingForPositive(manager: modelManager)
+        let suiteName = "\(prefix)_\(UUID().uuidString)"
+        let cloudDefaults = UserDefaults(suiteName: suiteName)!
+        cloudDefaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
+        addTeardownBlock { cloudDefaults.removePersistentDomain(forName: suiteName) }
+        let assembly = VoiceControlAssembly(interruptionHandler: handler)
+        return assembly.buildVoiceControlService(
+            audioSession: session,
+            sessionReactivator: { [session] in try session.setSessionActive(true) },
+            conditionMonitor: eligibleConditionMonitor(),
+            capture: capture,
+            inference: FakeLfmInference(),
+            modelManager: modelManager,
+            clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
+            cloudConfig: CloudConfig(defaults: cloudDefaults),
+            asrBackend: { FakeAsrBackend() }
+        )!
+    }
+
     func test_beganInterruption_stopsService() async {
-        let assembly = VoiceControlAssembly()
-        let service = assembly.buildVoiceControlService()!
+        let session = FakeAudioSessionControlling()
+        session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
+        session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
+        let service = makeOfflineGateService(
+            session: session,
+            capture: SessionAwareCapture(monitorSession: session),
+            handler: AudioSessionInterruptionHandler(),
+            prefix: "interruption_began"
+        )
 
         // Start the service (this sets up the gate subscription)
         service.startIfAllowed()
@@ -53,28 +92,12 @@ final class InterruptionHandlingTests: XCTestCase {
         session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
         session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
         let capture = SessionAwareCapture(monitorSession: session)
-        let modelManager = ModelManager(
-            storageDir: FileManager.default.temporaryDirectory
-                .appendingPathComponent("interruption_resume_\(UUID().uuidString)")
-        )
-        seedLfmAssetsForTestingForPositive(manager: modelManager)
-        let suiteName = "interruption_resume_\(UUID().uuidString)"
-        let cloudDefaults = UserDefaults(suiteName: suiteName)!
-        cloudDefaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
-        addTeardownBlock { cloudDefaults.removePersistentDomain(forName: suiteName) }
-        let handler = AudioSessionInterruptionHandler()
-        let assembly = VoiceControlAssembly(interruptionHandler: handler)
-        let service = assembly.buildVoiceControlService(
-            audioSession: session,
-            sessionReactivator: { [session] in try session.setSessionActive(true) },
-            conditionMonitor: eligibleConditionMonitor(),
+        let service = makeOfflineGateService(
+            session: session,
             capture: capture,
-            inference: FakeLfmInference(),
-            modelManager: modelManager,
-            clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
-            cloudConfig: CloudConfig(defaults: cloudDefaults),
-            asrBackend: { FakeAsrBackend() }
-        )!
+            handler: AudioSessionInterruptionHandler(),
+            prefix: "interruption_resume"
+        )
         service.startIfAllowed()
 
         let listening = await waitUntil(timeout: 5) { service.isListening }
