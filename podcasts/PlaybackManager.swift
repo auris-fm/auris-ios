@@ -131,6 +131,8 @@ class PlaybackManager: ServerPlaybackDelegate {
         // path (updateAllNowPlayingData call sites), whose fetch replaces the offline image.
         DispatchQueue.global().async {
             #if !os(watchOS) && !APPCLIP
+            // MUST publish through publishRestoredNowPlayingInfo and never fetch: at init
+            // nobody is playing, so any artwork request here lands in arbitrary hosts.
             NowPlayingHelper.publishRestoredNowPlayingInfo(for: self.queue.currentEpisode())
             #endif
             self.updateChapterInfo()
