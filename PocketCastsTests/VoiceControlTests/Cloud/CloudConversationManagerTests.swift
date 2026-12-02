@@ -56,6 +56,10 @@ final class CloudConversationManagerTests: XCTestCase {
         signal.admitInFlightTurn(utteranceId: "old-1", origin: olderOrigin)
         let older = try XCTUnwrap(manager.prepare(selection: .wakeWord, origin: olderOrigin, utteranceId: "old-1"))
 
+        // The older window ends by EXPIRY (production expiry path): its turn stays eligible, its
+        // conversation stays nameable, and the successor wake supersedes nothing.
+        signal.expireForTesting()
+
         // A newer window opens its own conversation while the older turn is still in flight.
         signal.onWakeWordDetected()
         let liveOrigin = signal.currentGeneration()
@@ -550,13 +554,14 @@ final class CloudConversationManagerTests: XCTestCase {
 
     /// TWO WINDOWS CAN EACH HAVE A CREATE IN FLIGHT, and both must be acknowledged.
     ///
-    /// A delayed admitted turn prepares under its OWN origin while the live window is already
-    /// opening a conversation, so two unacknowledged creates coexist. Keeping one of them is
-    /// enough for the second `connected` to land on nothing: that window's conversation is never
-    /// recorded, and every follow-up in it opens a new conversation, losing the thread.
+    /// A delayed admitted turn prepares under its OWN origin while its window is already gone
+    /// and the live window is opening a conversation, so two unacknowledged creates coexist.
+    /// The older window here ends by EXPIRY: admission keeps its turn eligible through an
+    /// expiry (voice-control-core.md). A newer WAKE is the other case — supersession — and it
+    /// refuses, not acknowledges (see NewerWakeStaleOriginTests' mirror case).
     ///
     /// The test drives the real authority (`GracePeriodSignal`) so the delayed turn is admitted
-    /// work rather than a hand-set flag.
+    /// work rather than a hand-set flag, and the older window ends on the production expiry path.
     func testEveryWindowWithACreateInFlightCanBeAcknowledged() throws {
         let signal = GracePeriodSignal(timeout: 30)
         manager.admittedWorkAuthority = { signal.admittedWorkAuthority }
@@ -569,6 +574,10 @@ final class CloudConversationManagerTests: XCTestCase {
         let older = try XCTUnwrap(
             manager.prepare(selection: .wakeWord, origin: olderOrigin, utteranceId: "old-create")
         )
+
+        // …then the window expires (the production expiry path): the turn's admission keeps it
+        // eligible, but the window itself is no longer live.
+        signal.expireForTesting()
 
         // …and the live window opens ITS conversation before either is acknowledged.
         signal.onWakeWordDetected()

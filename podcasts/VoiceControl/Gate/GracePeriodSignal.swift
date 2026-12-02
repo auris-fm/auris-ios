@@ -59,6 +59,22 @@ class GracePeriodSignal: ObservableObject {
     /// honoured twice, and privacy/route invalidation clears them all (see `retireInFlightTurns`).
     private var inFlightTurns: [String: Int] = [:]
 
+    /// Turns admitted under an origin that a NEWER WAKE superseded while they were still in
+    /// recognition and that had NOT yet dispatched. A wake is a new user-initiated act
+    /// (`voice-intents.md` Executor step 1: a stale origin is discarded without dispatch), so
+    /// such a turn must not dispatch into the superseded origin — unlike an inactivity expiry,
+    /// which admission exists to survive. The state covers only turns ADMITTED BUT NOT YET
+    /// DISPATCHED: a turn that already dispatched is barge-in territory
+    /// (`cloud-assistant.md`), its conversation and dispatch records are kept, so it is never
+    /// fenced here. Entries die when the turn dispatches, is released/refused, or on
+    /// privacy/route retirement — bounded by real in-flight ownership.
+    private var supersededTurns: Set<String> = []
+
+    /// Turns whose dispatch reached the ADMISSION boundary — the sink is about to dispatch, so
+    /// the turn is on the wire. Recorded here (not at the claim) so a later wake never fences a
+    /// turn that already dispatched, while a turn that claimed and was then refused stays fenced.
+    private var dispatchedTurns: Set<String> = []
+
     /// The admitted-work authority a downstream dispatch fence consults. It answers ONE
     /// question about ONE turn: does this exact turn still hold admitted work under this origin?
     ///
@@ -72,6 +88,10 @@ class GracePeriodSignal: ObservableObject {
         /// Whether ANY admitted turn currently holds work under this origin. Used to retire
         /// per-origin conversation state only once nothing can still reach it.
         let hasAdmittedWork: (Int) -> Bool
+        /// Whether this exact turn was fenced by a NEWER WAKE while it was admitted and still
+        /// unsent. Unlike `isAdmittedWork`, it answers only the supersession question: a turn
+        /// that was never admitted (or already released) is NOT stale — other fences govern it.
+        let isStaleBySupersession: (String, Int) -> Bool
     }
 
     /// A live view over this signal's admission state, for the dispatch fence. `isAdmittedWork`
@@ -81,11 +101,27 @@ class GracePeriodSignal: ObservableObject {
         AdmittedWorkAuthority(
             isAdmittedWork: { [weak self] utteranceId, origin in
                 guard let self else { return false }
+                guard !self.supersededTurns.contains(utteranceId) else { return false }
                 return self.admittedOriginForTurn(utteranceId: utteranceId) == origin
             },
             hasAdmittedWork: { [weak self] origin in
                 guard let self else { return false }
-                return self.inFlightTurns.values.contains(origin)
+                // True when ANY in-flight turn of this origin survives fencing — in particular
+                // a turn that dispatched BEFORE the newer wake keeps its records (barge-in
+                // territory, not stale-origin discard).
+                return self.inFlightTurns.contains { id, turnOrigin in
+                    turnOrigin == origin && !self.supersededTurns.contains(id)
+                }
+            },
+            isStaleBySupersession: { [weak self] utteranceId, origin in
+                guard let self else { return false }
+                // NON-REVERTING: a turn the wake fenced stays
+                // fenced for its lifetime, and a turn whose reservation was RETIRED (route
+                // change, background, context lost) is refused equally — releasing or retiring
+                // the records must never make a fenced turn live again.
+                if self.retiredTurns.contains(utteranceId) { return true }
+                return self.supersededTurns.contains(utteranceId)
+                    && self.inFlightTurns[utteranceId] == origin
             }
         )
     }
@@ -221,8 +257,35 @@ class GracePeriodSignal: ObservableObject {
         // Not the live window: honoured only if THIS turn was admitted while a window with this
         // origin was live and has not yet completed. Requiring the id — not just the origin — is
         // what stops an unrelated turn from borrowing a reservation it never made.
-        guard let utteranceId, inFlightTurns[utteranceId] == origin else { return nil }
+        guard let utteranceId, inFlightTurns[utteranceId] == origin,
+              !supersededTurns.contains(utteranceId) else { return nil }
         return origin
+    }
+
+    /// Whether the last refused claim was refused because a NEWER WAKE superseded the turn's
+    /// origin. Such a refusal is not the user's mistake and not a spent allowance: it is our own
+    /// stale work, so the caller drops it SILENTLY (no error chime, no allowance accounting).
+    /// Read immediately after a `nil` claim on the same queue turn.
+    func lastRefusalWasSupersededTurn(utteranceId: String?) -> Bool {
+        let read = { [self] in
+            guard let utteranceId else { return false }
+            return supersededTurns.contains(utteranceId)
+        }
+        if Thread.isMainThread { return read() }
+        return DispatchQueue.main.sync(execute: read)
+    }
+
+    /// Records that a turn reached the DISPATCH admission boundary — its request is on the wire.
+    /// Called by the sink at the exact point it commits to dispatch, for BOTH the model-chosen
+    /// cloud path and the escalation path. A turn that only claimed (and was then refused) is
+    /// never recorded, so the newer-wake fence still covers it.
+    func markTurnDispatched(utteranceId: String?) {
+        guard let utteranceId else { return }
+        let apply = { [self] in
+            guard inFlightTurns[utteranceId] != nil else { return }
+            dispatchedTurns.insert(utteranceId)
+        }
+        if Thread.isMainThread { apply() } else { DispatchQueue.main.sync(execute: apply) }
     }
 
     /// Records that a turn was ADMITTED under the live window, so an inactivity expiry later
@@ -279,6 +342,25 @@ class GracePeriodSignal: ObservableObject {
 
     /// Whether this turn was admitted and has since been retired. The caller treats this as a final
     /// refusal rather than falling back to live state.
+    /// Service-side fence check for the EAGER barge-in step:
+    /// runs beside the capture-epoch check, because a wake does not change the epoch. A fenced
+    /// utterance must not stop shared audio, interrupt the live turn, or take the follow-up hold.
+    func isTurnSuperseded(utteranceId: String, origin: Int?) -> Bool {
+        if Thread.isMainThread { return isTurnSupersededOnMain(utteranceId, origin) }
+        var result = false
+        DispatchQueue.main.sync { result = isTurnSupersededOnMain(utteranceId, origin) }
+        return result
+    }
+
+    private func isTurnSupersededOnMain(_ utteranceId: String, _ origin: Int?) -> Bool {
+        guard let admittedWorkAuthorityForChecks else { return false }
+        return admittedWorkAuthorityForChecks.isStaleBySupersession(utteranceId, origin ?? -1)
+    }
+
+    /// The authority closure this signal's own `admittedWorkAuthority` computes, kept for the
+    /// service-side checks that have no sink in scope.
+    private var admittedWorkAuthorityForChecks: AdmittedWorkAuthority? { admittedWorkAuthority }
+
     func isRetiredTurn(_ utteranceId: String) -> Bool {
         if Thread.isMainThread { return retiredTurns.contains(utteranceId) }
         var result = false
@@ -303,6 +385,11 @@ class GracePeriodSignal: ObservableObject {
     private func releaseInFlightTurnOnMain(_ utteranceId: String) {
         let releasedOrigin = inFlightTurns.removeValue(forKey: utteranceId)
         retiredTurns.remove(utteranceId)
+        // The turn's fence records die with the turn: a released or refused turn can never
+        // dispatch again, so neither its supersession record nor its dispatch record has a
+        // reader. (A later window reusing the id stays clean.)
+        supersededTurns.remove(utteranceId)
+        dispatchedTurns.remove(utteranceId)
         if let releasedOrigin {
             onInFlightTurnReleased?(utteranceId, releasedOrigin)
         }
@@ -316,6 +403,10 @@ class GracePeriodSignal: ObservableObject {
         // back to whatever window is live by then (a new wake must not adopt a retired turn).
         retiredTurns.formUnion(inFlightTurns.keys)
         inFlightTurns.removeAll()
+        // Retirement ends every reservation at once, so the fence records die here instead of
+        // lingering until releases that will never come.
+        supersededTurns.removeAll()
+        dispatchedTurns.removeAll()
     }
 
     /// The generation a turn is running under, for stamping an intent that was
@@ -429,6 +520,20 @@ class GracePeriodSignal: ObservableObject {
         // value let Combine condition refreshes resolve the wrong listening mode.
         let becameActive = !isActive
         if becameActive || opensGeneration {
+            // A wake that supersedes a LIVE window records that origin as superseded: work
+            // admitted under it is still in recognition, but the newer wake ended its claim
+            // (a stale origin is discarded without dispatch). A window that was already
+            // closed (expiry, privacy) superseded nothing — its admitted turns keep the
+            // eligibility admission gave them.
+            if opensGeneration, !becameActive {
+                // Fence only the turns of the superseded window that are ADMITTED BUT NOT YET
+                // DISPATCHED. A turn already on the wire keeps its
+                // records; the newer wake reaches it as barge-in, not as stale-origin discard.
+                for (id, origin) in inFlightTurns
+                where origin == generation && !dispatchedTurns.contains(id) {
+                    supersededTurns.insert(id)
+                }
+            }
             generation += 1   // a window belongs to a generation
         }
         isActive = true

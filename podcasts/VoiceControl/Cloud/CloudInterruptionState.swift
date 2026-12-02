@@ -246,6 +246,9 @@ final class CloudInterruptionState: @unchecked Sendable {
         // reach the wire. The contract forbids submitting it after a refusal.
         if let held, held.interruptedRequestId == requestId {
             suppressedUtterances.insert(held.utteranceId)
+            // The refusal DISCARDS the held utterance: its reservation is released here, exactly
+            // once — the same terminal the suppression path uses.
+            onFollowUpDiscarded?(held.utteranceId)
         }
         held = nil
         if interruptSentForRequestId == requestId { interruptSentForRequestId = nil }
@@ -342,6 +345,9 @@ final class CloudInterruptionState: @unchecked Sendable {
         // cases), so a caller-side suppression added afterwards would find the hold already gone
         // and do nothing — which is exactly the defect this replaces.
         suppressedUtterances.insert(current.utteranceId)
+        // The send FAILED — the held utterance is discarded, never submitted: release its
+        // reservation here, exactly once, like every other discard path.
+        onFollowUpDiscarded?(current.utteranceId)
         held = nil
         if interruptSentForRequestId == requestId { interruptSentForRequestId = nil }
     }
@@ -359,7 +365,16 @@ final class CloudInterruptionState: @unchecked Sendable {
         suppressedUtterances.insert(held.utteranceId)
         self.held = nil
         if interruptSentForRequestId == requestId { interruptSentForRequestId = nil }
+        // The suppressed utterance is DISCARDED (design: the retained follow-up's eligibility
+        // lasts until the bridge submits or discards it). Discarding here is the ownership end:
+        // the reservation holder releases so the records cannot leak.
+        let discardedUtteranceId = held.utteranceId
+        onFollowUpDiscarded?(discardedUtteranceId)
     }
+
+    /// Invoked when a held follow-up is DISCARDED (suppressed) rather than handed to the bridge.
+    /// The owner releases the utterance's admission reservation through it.
+    var onFollowUpDiscarded: ((String) -> Void)?
 
     /// Drop a hold because the predecessor it was taken for will never be submitted at all.
     ///

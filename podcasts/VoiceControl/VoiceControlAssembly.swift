@@ -51,6 +51,10 @@ class VoiceControlAssembly {
         modelManager injectedModelManager: ModelManager? = nil,
         clientFactory injectedClientFactory: (() -> CloudRouteClient)? = nil,
         audioPlayer injectedAudioPlayer: CloudAudioPlayer? = nil,
+        // Test-only injection: controls that must observe the FEEDBACK channel's outputs
+        // (error earcons, local speech) supply the renderer; nil in production — the real
+        // renderer is built unchanged.
+        audioFeedbackRenderer injectedAudioFeedbackRenderer: AudioFeedbackRenderer? = nil,
         playbackSink injectedPlaybackSink: VoicePlaybackSink? = nil,
         graceTimeout injectedGraceTimeout: TimeInterval? = nil,
         cloudConfig injectedCloudConfig: CloudConfig? = nil,
@@ -421,7 +425,11 @@ class VoiceControlAssembly {
                 // Eligibility survives the window it was admitted under (voice-control-core.md:270),
                 // so the dispatch fence must admit a claimed-but-expired origin. This is the
                 // PRODUCTION registration path; the authority reads the live admission state.
-                admittedWorkAuthority: { gracePeriodSignal.admittedWorkAuthority }
+                admittedWorkAuthority: { gracePeriodSignal.admittedWorkAuthority },
+                // The dispatch is recorded where it is actually ADMITTED (the sink's boundary),
+                // not at the claim: a claimed-but-refused turn must stay fenced as stale work,
+                // while a dispatched turn must never be discarded by a later wake.
+                dispatchAdmissionBoundary: { gracePeriodSignal.markTurnDispatched(utteranceId: $0) }
             ),
             playbackContextProvider: playbackContextProvider,
             gracePeriodSignal: gracePeriodSignal,
@@ -438,7 +446,8 @@ class VoiceControlAssembly {
         earconPlayer.emittedPCMReference = echoReference
         earconPlayer.handoff = echoHandoff
         let ttsEngine = AVSpeechTtsEngine()
-        let audioRenderer = AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: ttsEngine)
+        let audioRenderer = injectedAudioFeedbackRenderer
+            ?? AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: ttsEngine)
 
         // Pre-warm TTS engine so first speak has no init penalty.
         // Language matches the device locale (same as ASR pipeline).

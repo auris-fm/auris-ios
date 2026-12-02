@@ -82,6 +82,14 @@ class VoiceControlService: ObservableObject {
             .store(in: &cancellables)
         // The manager's prepare fence must admit a claimed-but-expired origin too, or the granted
         // claim is refused one step later at prepare.
+        // A held follow-up that is DISCARDED (suppressed) rather than submitted ends its
+        // ownership here: the admission records release on the utterance's own identity
+        // (retained-follow-up ownership transfer).
+        Task { @MainActor in
+            cloudRouteSink?.onHeldFollowUpDiscarded = { [weak gracePeriodSignal] utteranceId in
+                gracePeriodSignal?.releaseInFlightTurn(utteranceId: utteranceId)
+            }
+        }
         liveOriginManager.admittedWorkAuthority = { [weak gracePeriodSignal] in
             gracePeriodSignal?.admittedWorkAuthority
         }
@@ -687,6 +695,14 @@ class VoiceControlService: ObservableObject {
                     if self?.consumeContinuationEnqueued(input.utteranceId) == true {
                         // This link handed ownership on; the continuation released it when IT
                         // reached its own terminal outcome.
+                    } else if terminal == .handedOffToFollowUpSubmission {
+                        // RETAINED-FOLLOW-UP HANDOFF IS AN OWNERSHIP TRANSFER: the follow-up
+                        // submitter is now
+                        // the ONE execution path for this utterance, and it releases the
+                        // reservation when it submits or discards. Releasing here would clear
+                        // the wake fence BEFORE the predecessor settles, so a newer wake could
+                        // no longer fence the follow-up: the queue link ending first, a wake
+                        // second, the acknowledgement third would let a stale origin dispatch.
                     } else {
                         self?.gracePeriodSignal.releaseInFlightTurn(utteranceId: input.utteranceId)
                     }
@@ -715,7 +731,15 @@ class VoiceControlService: ObservableObject {
                 // would have already stopped the user's audio and interrupted a turn for an input
                 // that is then rejected. The same check that gates the dispatch therefore gates
                 // the eager step, using the SAME window identity captured at admission.
-                let stillOwnedForEagerEffect = self?.isCaptureStillCurrent(epoch: epoch) ?? false
+                // The EAGER step's fence: a wake does not change the
+                // capture epoch, so the fence is checked BESIDE it. A fenced utterance must not
+                // stop shared audio, interrupt the live turn, or take the follow-up hold.
+                let supersededForEagerEffect: Bool = {
+                    guard let self else { return false }
+                    return self.gracePeriodSignal.isTurnSuperseded(utteranceId: input.utteranceId, origin: capturedOrigin)
+                }()
+                let stillOwnedForEagerEffect =
+                    (self?.isCaptureStillCurrent(epoch: epoch) ?? false) && !supersededForEagerEffect
                 var retainedByInterruption = false
                 if stillOwnedForEagerEffect {
                     retainedByInterruption = await self?.emitEagerBargeInIfNeeded(
@@ -1111,6 +1135,11 @@ class VoiceControlService: ObservableObject {
             origin: released.origin,
             selection: released.selection
         )
+        // THE BRIDGE ENDS THE OWNERSHIP TRANSFER: the hand-off skipped the
+        // queue link's release, so the bridge releases the reservation exactly once when the
+        // submission settles — success, silent stale drop, or any other terminal. The
+        // suppression/failed-send discards release through the interruption state's hook.
+        gracePeriodSignal.releaseInFlightTurn(utteranceId: released.utteranceId)
     }
 
     /// Returns the actual routing disposition, distinguishing capture loss from interruption suppression.
@@ -1503,6 +1532,17 @@ class VoiceControlService: ObservableObject {
                 )
             }
             if escalation == .escalate, dispatchGeneration == nil {
+                // A NEWER WAKE superseded this turn's origin while it was in recognition: the
+                // stale origin is discarded without dispatch (voice-intents.md Executor step 1),
+                // and that is OUR stale work, not the user's mistake — drop it silently, with no
+                // error chime and no allowance accounting.
+                if gracePeriodSignal.lastRefusalWasSupersededTurn(utteranceId: input.utteranceId) {
+                    FileLog.shared.addMessage(
+                        "[VoicePipeline] cloud escalation dropped (origin superseded by a newer wake) ← '\(transcript)'"
+                    )
+                    settleOwnedCapture(captureContext, cancelled: true, reason: "stale_origin_superseded")
+                    return .dropped
+                }
                 // Eligible, but this window's allowance is spent. A refused
                 // budget is a local failure and speaks on the *first* refusal:
                 // leaving it to the debounce gave the user silence for their next
