@@ -92,9 +92,6 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// True when a live record exists for the utterance.
     /// The terminal settlement stored on the utterance's record, if it settled.
     @MainActor
-    func terminalResultForTesting(utteranceId: String) -> CloudRouteResult? {
-        recordForTesting(utteranceId: utteranceId)?.terminalResult
-    }
 
     func hasLiveRecordForTesting(utteranceId: String) -> Bool {
         ownershipLock.lock(); defer { ownershipLock.unlock() }

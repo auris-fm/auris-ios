@@ -835,15 +835,42 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         )
     }
 
-    /// S1 DELIVERED, THE REAL SEND (reviewer round-12): the interrupt send is PARKED IN FLIGHT,
+    /// S1 DELIVERED, THE REAL SEND (reviewer round-13): the interrupt send is PARKED IN FLIGHT,
     /// the wake lands while it is parked, and the send then completes delivered — so B's route
-    /// reaches the true S1 delivered-stale branch. The hold ends IMMEDIATELY (identity-gated,
-    /// hold-only), and the predecessor's podcast pause is NEVER restored, even after the stop
-    /// confirms later.
+    /// reaches the true S1 delivered-stale branch. The hold END is recorded through the sink's
+    /// injected grace-hold callback, the stop confirmation is HELD by the test's capture and
+    /// delivered explicitly, and the podcast pause is never restored — before or after the
+    /// delayed stop. No sleeps.
     @MainActor
     func testDeliveredInterruptEndsTheHoldImmediatelyWithoutRestoring() async throws {
         let priorHold = HoldLatch()
-        let fixture = Fixture(firstReceiveHolds: [priorHold])
+        // The stop-notification capture: the player's stop confirmation is DELIVERED BY THE
+        // TEST, at the chosen moment, exactly as CloudAudioPlayerStopIdentityTests control it.
+        let controls = CloudAudioPlayerControls()
+        final class StopCapture: @unchecked Sendable {
+            private let lock = NSLock()
+            private var stored: (epoch: Int, confirm: () -> Void)?
+            func hold(_ epoch: Int, _ confirm: @escaping () -> Void) {
+                lock.lock(); stored = (epoch, confirm); lock.unlock()
+            }
+            var heldEpoch: Int? {
+                lock.lock(); defer { lock.unlock() }
+                return stored?.epoch
+            }
+            func deliver() {
+                lock.lock(); let confirm = stored?.confirm; stored = nil; lock.unlock()
+                confirm?()
+            }
+        }
+        let stopCapture = StopCapture()
+        let player = CloudAudioPlayer(controls: controls)
+        // The capture installs only after the player has wired its controls.
+        controls.setStopNotificationCapture { [stopCapture] epoch, confirm in
+            stopCapture.hold(epoch, confirm)
+        }
+        let fixture = Fixture(
+            firstReceiveHolds: [priorHold], withPlaybackHolds: true, audioPlayer: player
+        )
         let signal = fixture.signal
         let manager = fixture.manager
         let sink = fixture.sink
@@ -879,6 +906,10 @@ final class NewerWakeStaleOriginTests: XCTestCase {
                 origin: originB, selection: .wakeWord, utteranceId: "barge"
             )
         }
+        // B's own grace hold mints at its admitted dispatch, BEFORE the interrupt send parks.
+        let bargeMinted = await fixture.waitUntil(timeout: 5) { fixture.holdJournal.beginCount() == 2 }
+        XCTAssertTrue(bargeMinted, "premise: B's hold began")
+        let bargeHold = try XCTUnwrap(fixture.holdJournal.lastBegun(), "B's hold token")
         _ = await interruptEntered.value() // premise: the interrupt send is parked in flight
 
         // THE WAKE LANDS WHILE THE SEND IS IN FLIGHT, then the send completes delivered.
@@ -897,12 +928,119 @@ final class NewerWakeStaleOriginTests: XCTestCase {
             fixture.tasks[0].sentTextFrames.contains { $0.contains("\"interrupt\"") },
             "premise: the interrupt frame was recorded on the live socket"
         )
-        // The stop confirms asynchronously; the hold ended immediately, and the podcast pause is
-        // never restored by this turn's cleanup.
-        try await Task.sleep(nanoseconds: 300_000_000)
+        // THE STOP was requested and its confirmation is HELD by the capture: the player's
+        // cancel routes its stop notification through the test-installed capture, so the
+        // delivery moment is the test's, not a sleep's.
+        let fencedAtSignal = signal.isTurnSuperseded(utteranceId: "barge", origin: originB)
+        let held = await fixture.waitUntil(timeout: 5) { stopCapture.heldEpoch != nil }
+        XCTAssertTrue(
+            held,
+            "the delivered interrupt's stop must sit in the test's capture; "
+            + "fenced=\(fencedAtSignal) "
+            + "begins=\(fixture.holdJournal.beginsSnapshot()) ends=\(fixture.holdJournal.endsSnapshot()) "
+            + "outcome=\(result.outcome)"
+        )
+
+        // THE HOLD ENDED IMMEDIATELY — B's own hold released through the injected callback,
+        // observed while the stop confirmation is still HELD by the capture.
+        XCTAssertEqual(
+            fixture.holdJournal.ends(of: bargeHold), 1,
+            "the hold-only end fires the injected callback the moment the fence lands"
+        )
+
+        // THE DELAYED STOP, controlled and OBSERVED: the test delivers the held confirmation
+        // and waits on the player's confirmed identity.
+        let heldEpoch = stopCapture.heldEpoch ?? -1
+        stopCapture.deliver()
+        let confirmed = await fixture.waitUntil(timeout: 5) {
+            player.confirmedStopEpoch() >= heldEpoch
+        }
+        XCTAssertTrue(confirmed, "the delayed stop must confirm through the player's identity")
+
+        // Even AFTER the stop confirms, the podcast pause was never restored: the hold-only
+        // end carries no restore, and no later path resumes over the predecessor's window.
         XCTAssertEqual(
             fixture.recordingSink.resumeCount, 0,
             "the immediate hold-only end must never restore the podcast pause"
+        )
+
+        priorHold.release()
+        _ = await prior.value
+    }
+
+    /// S1 AFTER ADOPTION (reviewer round-13 ruling): unlike the bridge cases (where the fence
+    /// drops the turn before the sink ever adopts its early connection, and the held connection
+    /// is replaced by the next open), here B ENTERS THE SINK with its tagged connection. The
+    /// sink ADOPTS it, B's interrupt send is parked, B is fenced, and B's own socket CLOSES —
+    /// the janitor defer — with no later open and no successor inheriting it.
+    @MainActor
+    func testS1AfterAdoptionClosesTheAdoptedEarlyConnection() async throws {
+        let priorHold = HoldLatch()
+        let fixture = Fixture(firstReceiveHolds: [priorHold])
+        let signal = fixture.signal
+        let manager = fixture.manager
+        let sink = fixture.sink
+
+        signal.onWakeWordDetected()
+        let originA = signal.currentGeneration()
+        manager.registerLiveOrigin(originA)
+        signal.admitInFlightTurn(utteranceId: "prior", origin: originA)
+        fixture.queueFixture(.done)
+        let prior = Task { @MainActor in
+            await sink.routeToCloud(
+                request: "first question", tier: .free, context: fixture.context,
+                origin: originA, selection: .wakeWord, utteranceId: "prior"
+            )
+        }
+        let priorLive = await fixture.waitUntilSent(
+            containing: "\"type\":\"authenticate\"", inTask: 0, deadline: 5
+        )
+        XCTAssertTrue(priorLive, "premise: the predecessor is live and owns the paused window")
+
+        // B's early connection opens and is claimed by B's utterance — the REAL admission
+        // sequence (tag minted at trailing silence, claim at admission).
+        let tag = CloudRouteSink.mintEarlyConnectionTag()
+        let opened = sink.beginEarlyConnection(tag: tag)
+        XCTAssertEqual(opened, tag, "the connection opens for B")
+        sink.claimEarlyConnection(tag: tag, utteranceId: "barge")
+        XCTAssertEqual(fixture.tasks.count, 2, "the early connection is its own socket")
+
+        // B routes into the interrupt send, which PARKS mid-flight.
+        let originB = signal.currentGeneration()
+        manager.registerLiveOrigin(originB)
+        signal.admitInFlightTurn(utteranceId: "barge", origin: originB)
+        let interruptGate = Gate()
+        let interruptEntered = Promise<Void>()
+        fixture.tasks[0].holdInterruptSendUntilReleased(interruptGate, entered: interruptEntered)
+
+        let barge = Task { @MainActor in
+            await sink.routeToCloud(
+                request: "play the next one", tier: .free, context: fixture.context,
+                origin: originB, selection: .wakeWord, utteranceId: "barge"
+            )
+        }
+        _ = await interruptEntered.value() // premise: the interrupt send is parked in flight
+
+        // THE WAKE lands while the send is in flight; the send completes delivered.
+        signal.onWakeWordDetected()
+        manager.registerLiveOrigin(signal.currentGeneration())
+        interruptGate.release()
+
+        let result = await barge.value
+        XCTAssertEqual(result.response, .silent, "the fenced turn ends silently")
+        XCTAssertEqual(result.outcome, .refused)
+        XCTAssertEqual(fixture.sentAuthenticateFrameCount(task: 1), 0, "B sent nothing on its connection")
+
+        // THE ADOPTED CONNECTION CLOSES — B's own socket is cancelled by the sink's janitor,
+        // and NO later open replaces it: the socket count never grows past the early
+        // connection, and the sink holds no connection for a successor to inherit.
+        let earlySocket = fixture.tasks[1]
+        let closed = await fixture.waitUntil(timeout: 5) { earlySocket.cancelled != nil }
+        XCTAssertTrue(closed, "the adopted connection must close on the fenced turn's exit")
+        XCTAssertEqual(fixture.tasks.count, 2, "no subsequent open created a replacement socket")
+        XCTAssertFalse(
+            sink.hasEarlyConnectionForTesting,
+            "no successor inherits the fenced turn's connection"
         )
 
         priorHold.release()
@@ -1020,6 +1158,28 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         let originB = signal.currentGeneration()
         manager.registerLiveOrigin(originB)
         signal.admitInFlightTurn(utteranceId: "barge", origin: originB)
+        // OBSERVE THE ABANDONMENT ITSELF (reviewer round-13): the socket's abandon hook is the
+        // ONE decision point `interruptPriorTurn` consults before it would ever send an
+        // interrupt on a pre-auth socket. Wrapping the production hook proves the eager step
+        // actually REACHED and PERFORMED the abandonment — the asserts below cannot pass
+        // because the eager step did nothing.
+        final class AbandonObservation: @unchecked Sendable {
+            let lock = NSLock()
+            var fired = false
+            var productionAnswer: Bool?
+        }
+        let observation = AbandonObservation()
+        guard let abandonedSocket = sink.activeResultSocketForTesting else {
+            XCTFail("premise: the parked turn's socket is bound")
+            return
+        }
+        let productionHook = abandonedSocket.abandonBeforeAuthenticationHook
+        abandonedSocket.abandonBeforeAuthenticationHook = { [observation] in
+            observation.lock.lock(); observation.fired = true; observation.lock.unlock()
+            let answer = productionHook?() ?? true
+            observation.lock.lock(); observation.productionAnswer = answer; observation.lock.unlock()
+            return answer
+        }
         let eager = await sink.emitBargeIn(
             request: "play the next one",
             utteranceId: "barge",
@@ -1029,6 +1189,17 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         XCTAssertNil(
             eager,
             "the abandoned predecessor hands B nothing to hold: it proceeds as a fresh turn"
+        )
+        observation.lock.lock(); let abandonedFired = observation.fired
+        let productionAnswer = observation.productionAnswer
+        observation.lock.unlock()
+        XCTAssertTrue(
+            abandonedFired,
+            "the eager step consulted and performed the abandonment on A's socket"
+        )
+        XCTAssertEqual(
+            productionAnswer, true,
+            "the production abandonment decision answered TRUE: A was closed before its auth send"
         )
         XCTAssertEqual(fixture.recordingSink.pausedCount, 1, "B's eager step takes no pause of its own")
 
@@ -1264,8 +1435,48 @@ private final class Fixture {
     private var createdTasks: [StubWebSocketTask] = []
     private var pendingFixture: String?
     private var pendingFirstReceiveHolds: [HoldLatch] = []
+    /// Grace playback-hold observation (the sink's INJECTED begin/end callbacks): each begin
+    /// mints a token for the turn's generation; each end records the token that stopped holding.
+    final class HoldJournal: @unchecked Sendable {
+        private let lock = NSLock()
+        private var begins: [Int] = []
+        private var begunTokens: [GracePeriodSignal.PlaybackHoldToken] = []
+        private var ends: [GracePeriodSignal.PlaybackHoldToken] = []
+        func begin(_ generation: Int) -> GracePeriodSignal.PlaybackHoldToken {
+            let token = GracePeriodSignal.PlaybackHoldToken(generation: generation)
+            lock.lock(); begins.append(generation); begunTokens.append(token); lock.unlock()
+            return token
+        }
+        func end(_ token: GracePeriodSignal.PlaybackHoldToken?) {
+            lock.lock(); if let token { ends.append(token) }; lock.unlock()
+        }
+        func ends(of token: GracePeriodSignal.PlaybackHoldToken) -> Int {
+            lock.lock(); defer { lock.unlock() }
+            return ends.filter { $0 === token }.count
+        }
+        func beginCount() -> Int {
+            lock.lock(); defer { lock.unlock() }
+            return begunTokens.count
+        }
+        func beginsSnapshot() -> [Int] {
+            lock.lock(); defer { lock.unlock() }
+            return begins
+        }
+        func endsSnapshot() -> [Int] {
+            lock.lock(); defer { lock.unlock() }
+            return ends.map(\.generation)
+        }
+        func lastBegun() -> GracePeriodSignal.PlaybackHoldToken? {
+            lock.lock(); defer { lock.unlock() }
+            return begunTokens.last
+        }
+    }
+    let holdJournal = HoldJournal()
+    /// The sink's answer player, when the case needs to control stop confirmation.
+    let audioPlayer: CloudAudioPlayer?
 
-    init(firstReceiveHold: HoldLatch? = nil, firstReceiveHolds: [HoldLatch] = [], tokenHold: HoldLatch? = nil, tokenEntered: Promise<Void>? = nil, tokenHolds: [HoldLatch] = [], tokenEntereds: [Promise<Void>] = [], tokenReturnsNil: [Bool] = []) {
+    init(firstReceiveHold: HoldLatch? = nil, firstReceiveHolds: [HoldLatch] = [], tokenHold: HoldLatch? = nil, tokenEntered: Promise<Void>? = nil, tokenHolds: [HoldLatch] = [], tokenEntereds: [Promise<Void>] = [], tokenReturnsNil: [Bool] = [], withPlaybackHolds: Bool = false, audioPlayer: CloudAudioPlayer? = nil) {
+        self.audioPlayer = audioPlayer
         pendingFirstReceiveHolds = firstReceiveHolds + (firstReceiveHold.map { [$0] } ?? [])
         var parks: [TokenPark] = []
         let holds = (tokenHold.map { [$0] } ?? []) + tokenHolds
@@ -1302,11 +1513,18 @@ private final class Fixture {
                 return built.client
             },
             isConfigured: { fixtureProviderBox.cloudConfigured },
+            audioPlayer: audioPlayer,
             playbackSink: recordingSink,
             fingerprintMapper: StubFingerprintMapper(),
             playbackPositionMs: { 0 },
             cloudPlaybackContextState: CloudPlaybackContextState(),
             conversationManager: manager,
+            onGracePlaybackHoldBegin: withPlaybackHolds ? { [holdJournal] origin in
+                holdJournal.begin(origin ?? -1)
+            } : nil,
+            onGracePlaybackHoldEnd: withPlaybackHolds ? { [holdJournal] token in
+                holdJournal.end(token)
+            } : nil,
             admittedWorkAuthority: { [signal] in signal.admittedWorkAuthority },
             dispatchAdmissionBoundary: { [signal] in signal.markTurnDispatched(utteranceId: $0) }
         )
@@ -1336,6 +1554,16 @@ private final class Fixture {
     /// Polls until the Nth created socket has SENT a frame containing `text` (0-based order of
     /// creation), or the deadline passes. Deterministic replacement for sleeps: a frame on the
     /// wire is the observable that the turn reached the stage the case needs it to reach.
+    /// Polls a synchronous condition to a deadline — the deterministic replacement for sleeps.
+    fileprivate func waitUntil(timeout seconds: TimeInterval, _ condition: @escaping () -> Bool) async -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if condition() { return true }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return condition()
+    }
+
     fileprivate func waitUntilSent(containing text: String, inTask index: Int, deadline seconds: TimeInterval) async -> Bool {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {

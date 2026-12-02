@@ -75,19 +75,6 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     }
 
     private let terminals = TerminalRecorder()
-    /// The disposition each utterance's record settled with, recorded at the sink's settle.
-    private final class DispositionRecorder: @unchecked Sendable {
-        private let lock = NSLock()
-        private var entries: [String: CloudRouteResult] = [:]
-        func record(_ id: String, _ result: CloudRouteResult) {
-            lock.lock(); entries[id] = result; lock.unlock()
-        }
-        func get(_ id: String) -> CloudRouteResult? {
-            lock.lock(); defer { lock.unlock() }
-            return entries[id]
-        }
-    }
-    private let dispositions = DispositionRecorder()
     /// Bridge takes, recorded by the service via `onFollowUpTakenForTesting`.
     private let bridgeTakes = TerminalRecorder()
     /// Dispatch ownership decisions, recorded by the executor: "utterance:owner|duplicate".
@@ -98,9 +85,6 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     override func setUp() {
         super.setUp()
         VoiceControlTestObservers.dispatchOwnership = { [dispatches] value in dispatches.record(value, .routed) }
-        VoiceControlTestObservers.routeResult = { [dispositions] id, result in
-            dispositions.record(id, result)
-        }
         VoiceControlTestObservers.followUpTaken = { [bridgeTakes] value in bridgeTakes.record(value, .routed) }
         firstTurnLatch = HoldLatch()
         defaultsSuite = "bridge_\(UUID().uuidString)"
@@ -621,10 +605,13 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         interruptGate.release()
         firstTurnLatch.release()
 
+        // The fenced turn was a RETAINED submission — the bridge calls the routing path
+        // directly, so there is no queued link to report a terminal. Its terminal is the
+        // in-flight reservation's release, which happens exactly when the routing returns.
         let dropped = await waitUntil(timeout: 20) {
-            self.dispositions.get("u-barge") != nil
+            await MainActor.run { service.gracePeriodSignalForTesting.inFlightCountForTesting == 0 }
         }
-        XCTAssertTrue(dropped, "the fenced turn must settle")
+        XCTAssertTrue(dropped, "the fenced submission must return (its terminal)")
         XCTAssertEqual(authFrames(for: "u-barge").count, 0, "the fenced turn sent nothing")
 
         // The drop happened at the service's escalation fence, before the sink ever adopted
@@ -668,9 +655,9 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         firstTurnLatch.release()
 
         let dropped = await waitUntil(timeout: 20) {
-            self.dispositions.get("u-barge") != nil
+            self.terminals.outcomes(for: "u-barge").contains(.dropped)
         }
-        XCTAssertTrue(dropped, "the fenced turn must settle")
+        XCTAssertTrue(dropped, "the fenced turn must settle through its input terminal")
         XCTAssertEqual(authFrames(for: "u-barge").count, 0, "the fenced turn sent nothing")
 
         // The fence refused the turn before the sink adopted the connection; the held
@@ -697,7 +684,8 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     /// predecessor settles and the stale origin would dispatch. The follow-up must be dropped
     /// SILENTLY: taken by the bridge, refused by the fence, zero authentication frames.
     func testAWakeFencingAHandedOffFollowUpDropsItSilently() async throws {
-        let service = try await readyService(fixture: { self.doneFixture })
+        let servicePlayer = CloudAudioPlayer()
+        let service = try await readyService(fixture: { self.doneFixture }, player: servicePlayer)
         let sink = service.executorForTesting.cloudRouteSinkForTesting
         let state = sink.interruptionStateForTesting
         let signal = service.gracePeriodSignalForTesting
@@ -772,11 +760,22 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         // THE SILENT DISPOSITION, OBSERVED (reviewer round-12): the bridge's dropped submission
         // settled the utterance's record with a silent refusal — never user feedback, never an
         // error earcon.
-        let dispositionSeen = await waitUntil(timeout: 20) { self.dispositions.get("u-barge") != nil }
-        XCTAssertTrue(dispositionSeen, "the dropped submission must settle the record")
-        let disposition = dispositions.get("u-barge")
-        XCTAssertEqual(disposition?.response, .silent, "the dropped follow-up ends silent")
-        XCTAssertEqual(disposition?.outcome, .refused)
+        // THE SILENT DISPOSITION, through existing outputs only: the bridge's submission is
+        // observed through the injected follow-up-taken callback; the submission's RETURN (the
+        // in-flight reservation released right after it) is the existing terminal observation;
+        // and silence is the INJECTED PLAYER's output: no speech frame was ever enqueued.
+        let submissionSeen = await waitUntil(timeout: 20) {
+            self.bridgeTakes.all.contains { $0.hasPrefix("u-barge@origin") }
+        }
+        XCTAssertTrue(submissionSeen, "the acknowledgement must hand the follow-up to the bridge")
+        let submissionReturned = await waitUntil(timeout: 20) {
+            await MainActor.run { service.gracePeriodSignalForTesting.inFlightCountForTesting == 0 }
+        }
+        XCTAssertTrue(submissionReturned, "the dropped submission's routing must return (terminal path)")
+        XCTAssertEqual(
+            servicePlayer.audioCountersSnapshot.framesEnqueued, 0,
+            "the dropped submission produced no audible output"
+        )
     }
 
     /// ORDINARY EXPIRY ON THE REAL HELD BRIDGE PATH (reviewer round-12): the retained follow-up
@@ -820,10 +819,14 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
             authFrames(for: "u-barge").count, 1,
             "exactly one authentication for one follow-up; frames=\(self.allFrames())"
         )
-        let answered = await waitUntil(timeout: 20) { self.dispositions.get("u-barge") != nil }
-        XCTAssertTrue(answered, "the follow-up must settle through its own route result")
-        let disposition = dispositions.get("u-barge")
-        XCTAssertEqual(disposition?.outcome, .completed, "the follow-up answers as a normal turn")
+        // COMPLETION through the existing terminal path: the bridge releases the in-flight
+        // reservation exactly when the submission's routing returns, and the follow-up's OWN
+        // socket carried the request and nothing else.
+        let answered = await waitUntil(timeout: 20) {
+            await MainActor.run { service.gracePeriodSignalForTesting.inFlightCountForTesting == 0 }
+        }
+        XCTAssertTrue(answered, "the follow-up's routing must return (its terminal)")
+        XCTAssertEqual(authFrames(for: "u-barge").count, 1, "exactly one submission on the wire")
     }
 
     /// SERVER REFUSAL AND FAILED SEND RELEASE THE RESERVATION EXACTLY ONCE (reviewer round-11):

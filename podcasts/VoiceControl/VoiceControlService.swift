@@ -1500,13 +1500,6 @@ class VoiceControlService: ObservableObject {
                     FileLog.shared.addMessage(
                         "[VoicePipeline] cloud escalation dropped (origin superseded by a newer wake) ← '\(transcript)'"
                     )
-                    // OBSERVABLE DISPOSITION (nil in production): the drop IS the disposition —
-                    // silent refusal, no user feedback — reported here because no sink route
-                    // runs to settle a record for it.
-                    VoiceControlTestObservers.routeResult?(
-                        input.utteranceId,
-                        CloudRouteResult(response: .silent, outcome: .refused)
-                    )
                     settleOwnedCapture(captureContext, cancelled: true, reason: "stale_origin_superseded")
                     return .dropped
                 }
@@ -1523,12 +1516,6 @@ class VoiceControlService: ObservableObject {
                     : "no open session window"
                 FileLog.shared.addMessage(
                     "[VoicePipeline] cloud escalation refused (\(cause)) ← '\(transcript)' (reason=\(reason ?? "?"))"
-                )
-                // OBSERVABLE DISPOSITION (nil in production): a refused dispatch is silent too —
-                // the first refusal's earcon is feedback about the NEXT attempt, not an answer.
-                VoiceControlTestObservers.routeResult?(
-                    input.utteranceId,
-                    CloudRouteResult(response: .silent, outcome: .refused)
                 )
                 if gracePeriodSignal.claimRefusalTone() {
                     await audioRenderer.playEarcon(.error)

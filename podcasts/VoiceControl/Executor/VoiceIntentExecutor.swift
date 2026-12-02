@@ -375,11 +375,6 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
                 latency: cr.latency,
                 ownership: ownership
             )
-            // OBSERVABLE DISPOSITION (nil in production): the routed result itself — silent vs
-            // spoken vs earcon — independent of the record's lifetime in the sink's map.
-            VoiceControlTestObservers.routeResult?(
-                cr.utteranceId ?? "-", result
-            )
             // A duplicate (a joined or settled copy of the owner's dispatch) observes
             // completion QUIETLY: it must not repeat the owner's analytics, grace renewal, or
             // rendered feedback (reviewer 0c546ce5 item 4).
