@@ -6,9 +6,16 @@ import PocketCastsServer
 import PocketCastsUtils
 
 class VoiceControlAssembly {
+    init(interruptionHandler: AudioSessionInterruptionHandler = AudioSessionInterruptionHandler()) {
+        self.interruptionHandler = interruptionHandler
+    }
     /// Retains the route-scope subscription for the lifetime of the assembly. The
     /// service holds the engine, so the binding must live at least as long.
     private var cancellables = Set<AnyCancellable>()
+    /// The interruption handler this assembly wires into its services.
+    /// Constructor dependency (default: a fresh handler for production), so a
+    /// control can observe hold state on the very handler the service uses.
+    let interruptionHandler: AudioSessionInterruptionHandler
     /// The client factory the assembly used, retained so the acceptance operator entry submits through
     /// the SAME client the sink was built with rather than constructing a second one. Set when the
     /// service is built; production and tests both flow through it.
@@ -36,6 +43,8 @@ class VoiceControlAssembly {
     @MainActor
     func buildVoiceControlService(
         audioSession: AudioSessionControlling = RealAudioSession(),
+        sessionReactivator: (() throws -> Void)? = nil,
+        lifecycleSink: MicLifecycleLogSink? = nil,
         conditionMonitor: LiveConditionMonitor? = nil,
         capture injectedCapture: (any AudioCaptureSource)? = nil,
         inference injectedInference: (any LfmInference)? = nil,
@@ -97,7 +106,7 @@ class VoiceControlAssembly {
             playbackContextPublisher: PlaybackContextConditionSource
                 .production(provider: playbackContextAvailable).publisher
         )
-        let interruptionHandler = AudioSessionInterruptionHandler()
+        let interruptionHandler = self.interruptionHandler
 
         let locale = Locale.current
         guard let asrBackend = resolveAsrBackend(locale: locale, override: injectedBackend) else {
@@ -442,6 +451,8 @@ class VoiceControlAssembly {
             conditionMonitor: conditionMonitor,
             routeMonitor: routeMonitor,
             interruptionHandler: interruptionHandler,
+            sessionReactivator: sessionReactivator ?? { [audioSession] in try audioSession.setSessionActive(true) },
+            lifecycleSink: lifecycleSink,
             asrEngine: asrEngine,
             wakeWordDetector: wakeWordDetector,
             intentRouter: intentRouter,

@@ -1,5 +1,6 @@
 import XCTest
 import AVFoundation
+import Combine
 @testable import podcasts
 
 @MainActor
@@ -9,7 +10,10 @@ final class AudioSessionInterruptionHandlerTests: XCTestCase {
         let handler = AudioSessionInterruptionHandler()
         let beganExpectation = expectation(description: "onInterruptionBegan called")
 
-        handler.onInterruptionBegan = {
+        let stillClearDuringCallback = expectation(description: "callback runs BEFORE the gate input closes")
+        stillClearDuringCallback.isInverted = true
+        handler.onInterruptionBegan = { [weak handler] in
+            if handler?.isInterrupted == true { stillClearDuringCallback.fulfill() }
             beganExpectation.fulfill()
         }
 
@@ -21,20 +25,26 @@ final class AudioSessionInterruptionHandlerTests: XCTestCase {
             ]
         )
 
-        wait(for: [beganExpectation], timeout: 1.0)
+        wait(for: [beganExpectation, stillClearDuringCallback], timeout: 1.0)
         XCTAssertTrue(handler.isInterrupted)
     }
 
-    func test_endedNotificationWithShouldResume_setsIsInterruptedFalseAndCallsOnInterruptionEnded() {
+    func test_endedNotificationWithShouldResume_reactivatesFirstThenReopens() {
         let handler = AudioSessionInterruptionHandler()
-        let endedExpectation = expectation(description: "onInterruptionEnded called")
 
         // First set isInterrupted to true as if began happened
         handler.isInterrupted = true
 
-        handler.onInterruptionEnded = {
+        let endedExpectation = expectation(description: "onInterruptionEnded called")
+        var sawHoldStandingDuringCallback = false
+        handler.onInterruptionEnded = { [weak handler] in
+            sawHoldStandingDuringCallback = handler?.isInterrupted ?? false
             endedExpectation.fulfill()
         }
+        // Observe the published flip in order relative to the callback.
+        var flips: [Bool] = []
+        let subscription = handler.$isInterrupted.dropFirst().sink { flips.append($0) }
+        _ = subscription
 
         NotificationCenter.default.post(
             name: AVAudioSession.interruptionNotification,
@@ -46,10 +56,44 @@ final class AudioSessionInterruptionHandlerTests: XCTestCase {
         )
 
         wait(for: [endedExpectation], timeout: 1.0)
-        XCTAssertFalse(handler.isInterrupted)
+        XCTAssertTrue(sawHoldStandingDuringCallback,
+                      "the reactivation callback runs while the hold is still standing")
+        XCTAssertEqual(flips, [false],
+                       "the gate input clears exactly once, after reactivation")
+        XCTAssertFalse(handler.isInterrupted,
+                       "the hold clears only AFTER the reactivation callback (ordered resume)")
+        XCTAssertFalse(handler.endedWithoutResume)
     }
 
-    func test_endedNotificationWithoutShouldResume_setsIsInterruptedFalseButDoesNotCallOnInterruptionEnded() {
+    func test_endedWithShouldResume_failedReactivationHoldsTheGateClosed() {
+        let handler = AudioSessionInterruptionHandler()
+        handler.isInterrupted = true
+        handler.onInterruptionEnded = {
+            throw NSError(domain: "reactivation", code: 1)
+        }
+        let holdRecorded = expectation(description: "hold recorded")
+        let subscription = handler.$endedWithoutResume.dropFirst().sink { held in
+            if held { holdRecorded.fulfill() }
+        }
+        _ = subscription
+
+        NotificationCenter.default.post(
+            name: AVAudioSession.interruptionNotification,
+            object: nil,
+            userInfo: [
+                AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue,
+                AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue
+            ]
+        )
+
+        wait(for: [holdRecorded], timeout: 1.0)
+        XCTAssertTrue(handler.isInterrupted,
+                      "a failed reactivation keeps the gate closed")
+        XCTAssertTrue(handler.endedWithoutResume,
+                      "the failed reactivation is held for release on the next unrelated emission")
+    }
+
+    func test_endedNotificationWithoutShouldResume_keepsTheHoldAndDoesNotCallOnInterruptionEnded() {
         let handler = AudioSessionInterruptionHandler()
         let endedExpectation = expectation(description: "onInterruptionEnded NOT called")
         endedExpectation.isInverted = true
@@ -70,7 +114,13 @@ final class AudioSessionInterruptionHandlerTests: XCTestCase {
         )
 
         wait(for: [endedExpectation], timeout: 1.0)
+        XCTAssertTrue(handler.isInterrupted,
+                      "an ended without shouldResume keeps the gate closed")
+        XCTAssertTrue(handler.endedWithoutResume,
+                      "the stale hold is recorded for the service to release on the next unrelated emission")
+        handler.releaseEndedWithoutResumeHold()
         XCTAssertFalse(handler.isInterrupted)
+        XCTAssertFalse(handler.endedWithoutResume)
     }
 
     /// The system posts interruption notifications on an arbitrary thread. Everything
@@ -142,9 +192,9 @@ final class AudioSessionInterruptionHandlerTests: XCTestCase {
                        "the published state must be cleared by the same ordered main delivery")
     }
 
-    /// Ended WITHOUT shouldResume still clears the published state, and that write
-    /// must also happen on main — it is not gated on the callback firing.
-    func test_endedWithoutShouldResumePostedOffMain_clearsStateOnMain() {
+    /// Ended WITHOUT shouldResume records the hold instead of reopening the gate,
+    /// and that write must happen on main — it is not gated on the callback firing.
+    func test_endedWithoutShouldResumePostedOffMain_recordsTheHoldOnMain() {
         let handler = AudioSessionInterruptionHandler()
         handler.isInterrupted = true
         let notCalled = expectation(description: "onInterruptionEnded not called")
@@ -168,17 +218,19 @@ final class AudioSessionInterruptionHandlerTests: XCTestCase {
         wait(for: [posted], timeout: 5.0)
         // The state write is delivered on main; wait for it rather than assuming
         // the post was synchronous.
-        let cleared = expectation(description: "isInterrupted cleared on main")
+        let recorded = expectation(description: "ended state recorded on main")
         Task { @MainActor in
             let deadline = Date().addingTimeInterval(5)
-            while handler.isInterrupted, Date() < deadline {
+            while !handler.endedWithoutResume, Date() < deadline {
                 try? await Task.sleep(for: .milliseconds(10))
             }
-            cleared.fulfill()
+            recorded.fulfill()
         }
-        wait(for: [cleared, notCalled], timeout: 6.0)
-        XCTAssertFalse(handler.isInterrupted,
-                       "ended without shouldResume still clears the state, on main")
+        wait(for: [recorded, notCalled], timeout: 6.0)
+        XCTAssertTrue(handler.isInterrupted,
+                      "ended without shouldResume keeps the gate closed, on main")
+        XCTAssertTrue(handler.endedWithoutResume,
+                      "the stale hold is recorded, on main")
     }
 }
 
