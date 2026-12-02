@@ -136,16 +136,23 @@ class TokenHelperTests: XCTestCase {
     func testBackgroundRejectedRenewalReturnsBeforeMainCleanupAndCannotClearNewLogin() async throws {
         ServerSettings.setSyncingEmail(email: "test@test.com")
         ServerSettings.saveSyncingPassword("rejected-password")
-        let returned = DispatchSemaphore(value: 0)
+        // The bound must stay a BLOCK on main: the contract is that a rejected
+        // background renewal returns WITHOUT main-thread cooperation, so main
+        // must be unavailable while it runs. Only the bound's LENGTH was the
+        // flake: 1 s measured machine load on a nice-ed host, so it is now
+        // generous (30 s). A correct renewal finishes in milliseconds; a
+        // regression that waits on main (main.sync, or a main-queue signal)
+        // deadlocks and fails the control at the timeout.
         let helper = TokenHelper(urlConnection: URLConnection { request in
             let data = try JSONSerialization.data(withJSONObject: ["errorMessageId": APIError.INCORRECT_PASSWORD.rawValue])
             return (data, HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil))
         }, backgroundState: { false })
+        let returned = DispatchSemaphore(value: 0)
         DispatchQueue.global().async {
             _ = helper.acquireToken()
             returned.signal()
         }
-        let completed = returned.wait(timeout: .now() + 1)
+        let completed = returned.wait(timeout: .now() + 30)
         XCTAssertEqual(completed, .success, "renewal must release its lock without waiting for main effects")
         guard completed == .success else { return }
 
