@@ -247,7 +247,7 @@ final class CloudInterruptionState: @unchecked Sendable {
         if let held, held.interruptedRequestId == requestId {
             suppressedUtterances.insert(held.utteranceId)
             // The refusal DISCARDS the held utterance: its reservation is released here, exactly
-            // once — the same terminal the suppression path uses. (Reviewer round-10.)
+            // once — the same terminal the suppression path uses.
             onFollowUpDiscarded?(held.utteranceId)
         }
         held = nil
@@ -346,7 +346,7 @@ final class CloudInterruptionState: @unchecked Sendable {
         // and do nothing — which is exactly the defect this replaces.
         suppressedUtterances.insert(current.utteranceId)
         // The send FAILED — the held utterance is discarded, never submitted: release its
-        // reservation here, exactly once, like every other discard path. (Reviewer round-10.)
+        // reservation here, exactly once, like every other discard path.
         onFollowUpDiscarded?(current.utteranceId)
         held = nil
         if interruptSentForRequestId == requestId { interruptSentForRequestId = nil }

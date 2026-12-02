@@ -240,6 +240,24 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         func unduck() {}
     }
 
+    /// A renderer that RECORDS every feedback REQUEST synchronously, at the boundary —
+    /// before any task is spawned. A silent disposition can only sound through a request,
+    /// so the drop control asserts on the recorded requests (no timing dependence): empty
+    /// requests mean nothing could sound, whatever the render tasks do.
+    private final class RecordingFeedbackRenderer: AudioFeedbackRenderer {
+        let requested: OSAllocatedUnfairLock<[String]> = .init(initialState: [])
+        override func render(_ response: VoiceResponse, language: String? = nil) {
+            switch response {
+            case .silent: break
+            case .earcon(let id): requested.withLock { $0.append("earcon:\(id)") }
+            case .spoken(let text): requested.withLock { $0.append("spoken:\(text)") }
+            case .combined(let id, let text):
+                requested.withLock { $0.append("earcon:\(id)"); $0.append("spoken:\(text)") }
+            }
+            super.render(response, language: language)
+        }
+    }
+
     /// A TTS engine that RECORDS local speech the feedback channel actually rendered.
     private final class RecordingTtsEngine: TtsEngineProtocol {
         let spoken: OSAllocatedUnfairLock<[String]> = .init(initialState: [])
@@ -717,7 +735,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
 
     // SinglePredecessorInterruptionControl covers final zero-auth disposal with one A/B pair.
 
-    /// OWNERSHIP TRANSFER ORDERING (reviewer 58189bcd, spec directive): the queue link ends
+    /// OWNERSHIP TRANSFER ORDERING : the queue link ends
     /// FIRST (the hand-off), a NEWER WAKE arrives SECOND, and the predecessor acknowledges
     /// THIRD. The hand-off is an ownership transfer — the queue link must NOT release the
     /// utterance's reservation, or releasing it would clear the wake fence before the
@@ -727,7 +745,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         let servicePlayer = CloudAudioPlayer()
         let feedbackEarcons = RecordingEarconPlayer()
         let feedbackTts = RecordingTtsEngine()
-        let feedbackRenderer = AudioFeedbackRenderer(earconPlayer: feedbackEarcons, ttsEngine: feedbackTts, ducker: NoOpDucker())
+        let feedbackRenderer = RecordingFeedbackRenderer(earconPlayer: feedbackEarcons, ttsEngine: feedbackTts, ducker: NoOpDucker())
         let service = try await readyService(
             fixture: { self.doneFixture },
             player: servicePlayer,
@@ -745,7 +763,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         let priorAuthenticated = await waitUntil(timeout: 15) { !self.authFrames(for: "u-prior").isEmpty }
         XCTAssertTrue(priorAuthenticated, "premise: turn 1 must be authenticated before the barge-in")
 
-        // ADMIT BEFORE THE ENQUEUE (reviewer round-10): mirror the engine's admission BEFORE the
+        // ADMIT BEFORE THE ENQUEUE: mirror the engine's admission BEFORE the
         // utterance enters the serial chain, exactly as the capture path does — the
         // `onRoutingInput` seam this harness drives skips the engine's `onTurnAdmitted` callback.
         await MainActor.run { signal.admitInFlightTurnForTesting(utteranceId: "u-barge", origin: 2) }
@@ -782,16 +800,18 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         )
 
         // THIRD: the predecessor acknowledges. The bridge takes the follow-up and routes it.
+        // The feedback window starts here: setup feedback (the service's listening-start
+        // earcon) already happened, and only the SUBMISSION's disposition is under test.
+        feedbackRenderer.requested.withLock { $0.removeAll() }
         firstTurnLatch.release()
         let taken = await waitUntil(timeout: 20) { self.bridgeTakes.contains("u-barge@origin2") }
         XCTAssertTrue(taken, "the acknowledgement must release the follow-up to the bridge; takes=\(self.bridgeTakes.all)")
 
-        // THE FENCED FOLLOW-UP ENDS SILENTLY AND THE BRIDGE RELEASES ITS RESERVATION (reviewer
-        // round-10): settle on the bridge's own terminal — no sleeps. Zero authentication frames
-        // for it, ever; the reservation that survived the hand-off is gone once the bridge has
-        // dropped the submission; and the release does not revive the fence.
-        // The reservation surviving the hand-off is gone once the bridge has settled its
-        // dropped submission: the release IS the settlement signal.
+        // THE FENCED FOLLOW-UP ENDS SILENTLY AND THE BRIDGE RELEASES ITS RESERVATION: settle
+        // on the bridge's own terminal — no sleeps. Zero authentication frames for it, ever;
+        // the reservation that survived the hand-off is gone once the bridge has dropped the
+        // submission; and the release does not revive the fence. The release IS the
+        // settlement signal.
         let settled = await waitUntil(timeout: 20) {
             await MainActor.run { signal.inFlightCountForTesting == 0 }
         }
@@ -804,7 +824,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
             authFrames(for: "u-barge").count, 0,
             "a wake-fenced follow-up must never dispatch; frames=\(self.allFrames()) dispatches=\(self.dispatches.all)"
         )
-        // THE SILENT DISPOSITION, OBSERVED (reviewer round-12): the bridge's dropped submission
+        // THE SILENT DISPOSITION, OBSERVED: the bridge's dropped submission
         // settled the utterance's record with a silent refusal — never user feedback, never an
         // error earcon.
         // THE SILENT DISPOSITION, through existing outputs only: the bridge's submission is
@@ -824,19 +844,13 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
             "the dropped submission produced no streamed answer"
         )
         // SILENCE THROUGH THE FEEDBACK CHANNEL: the error earcon and local speech travel
-        // through AudioFeedbackRenderer, outside the player's counter. Observe the renderer's
-        // ACTUAL outputs (a recording earcon player and TTS engine behind the injected
-        // renderer). The earcon render path sleeps 0.2s internally, so give the renderer's
-        // task a bounded settle window — ending early if feedback DID appear — before
-        // requiring the records empty.
-        let settledQuiet = await waitUntil(timeout: 1) {
-            !feedbackEarcons.played.withLock { $0 }.isEmpty
-            || !feedbackTts.spoken.withLock { $0 }.isEmpty
-        }
-        XCTAssertFalse(
-            settledQuiet,
-            "no error earcon or local speech may sound for a silent stale drop; "
-            + "earcons=\(feedbackEarcons.played.withLock { $0 }) speech=\(feedbackTts.spoken.withLock { $0 })"
+        // through AudioFeedbackRenderer, outside the player's counter. The injected renderer
+        // records every request SYNCHRONOUSLY at its boundary, so the assertion needs no
+        // settle window: a silent drop must have made NO feedback request at all.
+        XCTAssertEqual(
+            feedbackRenderer.requested.withLock { $0 }, [],
+            "a silent stale drop must request no feedback; "
+            + "requests=\(feedbackRenderer.requested.withLock { $0 })"
         )
     }
 
@@ -844,13 +858,17 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     /// an injected error earcon — the silence assertion above is live, not vacuously empty.
     func testTheRecordingFeedbackRendererObservesAnInjectedErrorEarcon() async throws {
         let earcons = RecordingEarconPlayer()
-        let renderer = AudioFeedbackRenderer(earconPlayer: earcons, ttsEngine: RecordingTtsEngine(), ducker: NoOpDucker())
+        let renderer = RecordingFeedbackRenderer(earconPlayer: earcons, ttsEngine: RecordingTtsEngine(), ducker: NoOpDucker())
         await MainActor.run { renderer.render(.earcon(.error)) }
+        XCTAssertEqual(
+            renderer.requested.withLock { $0 }, ["earcon:\(EarconId.error)"],
+            "the request must be recorded synchronously at the boundary"
+        )
         let seen = await waitUntil(timeout: 5) { !earcons.played.withLock { $0 }.isEmpty }
         XCTAssertTrue(seen, "the recording must capture the injected earcon; played=\(earcons.played.withLock { $0 })")
     }
 
-    /// ORDINARY EXPIRY ON THE REAL HELD BRIDGE PATH (reviewer round-12): the retained follow-up
+    /// ORDINARY EXPIRY ON THE REAL HELD BRIDGE PATH: the retained follow-up
     /// survives the window's ordinary inactivity expiry — the expiry fences nothing — so when
     /// the predecessor acknowledges, the bridge submits the follow-up and it authenticates and
     /// answers EXACTLY ONCE.
@@ -901,7 +919,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         XCTAssertEqual(authFrames(for: "u-barge").count, 1, "exactly one submission on the wire")
     }
 
-    /// SERVER REFUSAL AND FAILED SEND RELEASE THE RESERVATION EXACTLY ONCE (reviewer round-11):
+    /// SERVER REFUSAL AND FAILED SEND RELEASE THE RESERVATION EXACTLY ONCE:
     /// both discard paths resolve through the interruption state's `onFollowUpDiscarded` hook —
     /// the same terminal the suppression path uses — so a retained follow-up never strands a
     /// reservation.

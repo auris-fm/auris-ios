@@ -328,7 +328,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     private let interruptionState: CloudInterruptionState
 
     /// Invoked when a HELD FOLLOW-UP is discarded (suppressed) instead of handed to the bridge
-    /// (retained-follow-up ownership transfer, reviewer 58189bcd): the reservation holder
+    /// (retained-follow-up ownership transfer): the reservation holder
     /// releases the utterance's admission records through it.
     var onHeldFollowUpDiscarded: ((String) -> Void)? {
         get { interruptionState.onFollowUpDiscarded }
@@ -1357,14 +1357,14 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 forRequestId: priorRequestId
             )
         let interruptionResolution = await interruptPriorTurn(forRequestId: priorRequestId)
-            // FENCE AT THE SEND'S RETURN (design S1, guru round-9): the onset or interrupt send
+            // FENCE AT THE SEND'S RETURN : the onset or interrupt send
             // can span a wake. Before ANY branch below mutates shared state or returns user
             // feedback, the fence is rechecked — non-reverting, so a retired turn is refused
             // equally. The PREDECESSOR's interruption settles by its OWN identity, per the
             // send's result: abandoned → nothing; undelivered → suppress; delivered → suppress
             // the held follow-up NOW, and stop the predecessor's local output only if it still
-            // owns playback (spec ruling on msg ca881913: the server was told the user
-            // interrupted, and the newer wake is itself an interruption).
+            // owns playback (spec ruling: the server was told the user interrupted, and
+            // the newer wake is itself an interruption).
             if let origin,
                admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
                 switch interruptionResolution {
@@ -1376,12 +1376,12 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                        playbackOwner === interruptedPriorToken {
                         // The DELIVERED interrupt told the server the user interrupted; stop the
                         // predecessor's output. The cleanup is HOLD-ONLY and identity-gated
-                        // (reviewer cae7ce7a): releasing the hold CANNOT re-arm the current
+                        // : releasing the hold CANNOT re-arm the current
                         // window (the hold's generation must be live to matter), and the
                         // transient audio state is NOT restored — this turn never touches the
                         // podcast pause the PREDECESSOR's window owns.
                         audioPlayer.cancel()
-                        // IMMEDIATE identity-gated hold-only end (spec, reviewer round-12): the
+                        // IMMEDIATE identity-gated hold-only end : the
                         // hold ends HERE, never deferred — and the transient audio state is NOT
                         // restored: the podcast pause belongs to the PREDECESSOR's window, and
                         // this turn's cleanup must not reach across into it.
@@ -1798,7 +1798,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     if let origin,
                        self.admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
                         boundaryRefusal.mark()
-                        // ONE SETTLER (reviewer round-11): the restore and hold release go
+                        // ONE SETTLER: the restore and hold release go
                         // through the same ownership-gated settler as every other pre-commit
                         // exit. Ownership is read while the tokens are still in place — settle
                         // restores only what THIS turn owns; a successor that took playback
@@ -2323,7 +2323,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             turnToken.markAcknowledgement(.failed)
             return CloudRouteResult(response: .silent, outcome: .earlyClose, fact: Self.aggregateActionFact(turnActionFacts))
         }
-        // UNCOMMITTED AND FENCED, WITHOUT THE GATE'S REFUSAL (reviewer round-11): the stream
+        // UNCOMMITTED AND FENCED, WITHOUT THE GATE'S REFUSAL: the stream
         // ended eventlessly — abandoned before its bind, or the commitment lost to a winning
         // abandonment before the fence was marked. The ONE settler applies: ownership-gated
         // restore of the pause this turn still owns, identity-gated hold release, silent end.
@@ -3076,7 +3076,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // as a barge-in made the successor hand its execution to a bridge that would never submit
         // it, silently losing the turn.
         guard activeResultSocket?.requestId != utteranceId else { return nil }
-        // THE EAGER FENCE, ON THE SINK'S MAIN ACTOR (design review round-10): the service
+        // THE EAGER FENCE, ON THE SINK'S MAIN ACTOR: the service
         // checked staleness before hopping here, but a wake between that check and this one
         // leaves the capture epoch current while the fence is live. Recheck BEFORE the claim,
         // the hold, or any audio stop: a fenced utterance retains nothing.

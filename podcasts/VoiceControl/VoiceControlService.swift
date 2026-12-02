@@ -84,7 +84,7 @@ class VoiceControlService: ObservableObject {
         // claim is refused one step later at prepare.
         // A held follow-up that is DISCARDED (suppressed) rather than submitted ends its
         // ownership here: the admission records release on the utterance's own identity
-        // (retained-follow-up ownership transfer, reviewer 58189bcd).
+        // (retained-follow-up ownership transfer).
         Task { @MainActor in
             cloudRouteSink?.onHeldFollowUpDiscarded = { [weak gracePeriodSignal] utteranceId in
                 gracePeriodSignal?.releaseInFlightTurn(utteranceId: utteranceId)
@@ -696,8 +696,8 @@ class VoiceControlService: ObservableObject {
                         // This link handed ownership on; the continuation released it when IT
                         // reached its own terminal outcome.
                     } else if terminal == .handedOffToFollowUpSubmission {
-                        // RETAINED-FOLLOW-UP HANDOFF IS AN OWNERSHIP TRANSFER (reviewer
-                        // 58189bcd, spec msg 58189bcd thread): the follow-up submitter is now
+                        // RETAINED-FOLLOW-UP HANDOFF IS AN OWNERSHIP TRANSFER: the follow-up
+                        // submitter is now
                         // the ONE execution path for this utterance, and it releases the
                         // reservation when it submits or discards. Releasing here would clear
                         // the wake fence BEFORE the predecessor settles, so a newer wake could
@@ -731,7 +731,7 @@ class VoiceControlService: ObservableObject {
                 // would have already stopped the user's audio and interrupted a turn for an input
                 // that is then rejected. The same check that gates the dispatch therefore gates
                 // the eager step, using the SAME window identity captured at admission.
-                // The EAGER step's fence (design S8, guru round-9): a wake does not change the
+                // The EAGER step's fence: a wake does not change the
                 // capture epoch, so the fence is checked BESIDE it. A fenced utterance must not
                 // stop shared audio, interrupt the live turn, or take the follow-up hold.
                 let supersededForEagerEffect: Bool = {
@@ -1135,7 +1135,7 @@ class VoiceControlService: ObservableObject {
             origin: released.origin,
             selection: released.selection
         )
-        // THE BRIDGE ENDS THE OWNERSHIP TRANSFER (reviewer round-10): the hand-off skipped the
+        // THE BRIDGE ENDS THE OWNERSHIP TRANSFER: the hand-off skipped the
         // queue link's release, so the bridge releases the reservation exactly once when the
         // submission settles — success, silent stale drop, or any other terminal. The
         // suppression/failed-send discards release through the interruption state's hook.

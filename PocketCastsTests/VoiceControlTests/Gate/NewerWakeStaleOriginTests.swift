@@ -311,7 +311,7 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         )
     }
 
-    /// ABANDONMENT COVERAGE, NOT boundary refusal (reviewer round-8): the newer turn decides
+    /// ABANDONMENT COVERAGE, NOT boundary refusal: the newer turn decides
     /// abandonment at its admission, BEFORE its own token lookup, so it can close the older
     /// lifetime while the older turn is parked — the older producer may exit at the bind guard
     /// without ever reaching the gate. What this case proves is disposition-independent: WHICHEVER
@@ -684,7 +684,7 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         )
     }
 
-    /// S7, THE EVENTLESS END (guru round-10 regression): a newer turn WINS ABANDONMENT while
+    /// S7, THE EVENTLESS END: a newer turn WINS ABANDONMENT while
     /// the older turn is parked, so the older producer exits at the bind guard — the gate never
     /// runs and no refusal is marked. The stale-uncommitted settler still applies the
     /// ownership-gated cleanup, and the newer turn's state survives untouched.
@@ -1047,7 +1047,7 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         _ = await prior.value
     }
 
-    /// EVENTLESS EXIT SETTLES THROUGH THE ONE SETTLER (reviewer round-11): the loop-end
+    /// EVENTLESS EXIT SETTLES THROUGH THE ONE SETTLER: the loop-end
     /// uncommitted branch and the gate's boundary branch are SEPARATE dispositions — the
     /// eventless exit must go through the same ownership-gated settler, restoring only what the
     /// stale turn still owns. The abandonment this exit depends on is OBSERVED here, on the
@@ -1124,7 +1124,7 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         )
     }
 
-    /// EVENTLESS ABANDONMENT, STALE TURN STILL OWNS THE PAUSE (reviewer round-12): the EAGER
+    /// EVENTLESS ABANDONMENT, STALE TURN STILL OWNS THE PAUSE: the EAGER
     /// barge-in path abandons A's PRE-AUTH socket — no ownership transfer has happened, so A
     /// still owns the paused window when its bind guard exits eventlessly. The settler must
     /// restore A's pause EXACTLY ONCE, and A must send nothing.
@@ -1156,7 +1156,7 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         let originB = signal.currentGeneration()
         manager.registerLiveOrigin(originB)
         signal.admitInFlightTurn(utteranceId: "barge", origin: originB)
-        // OBSERVE THE ABANDONMENT ITSELF (reviewer round-13): the socket's abandon hook is the
+        // OBSERVE THE ABANDONMENT ITSELF: the socket's abandon hook is the
         // ONE decision point `interruptPriorTurn` consults before it would ever send an
         // interrupt on a pre-auth socket. Wrapping the production hook proves the eager step
         // actually REACHED and PERFORMED the abandonment — the asserts below cannot pass
