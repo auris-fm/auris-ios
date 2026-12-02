@@ -115,7 +115,7 @@ class GracePeriodSignal: ObservableObject {
             },
             isStaleBySupersession: { [weak self] utteranceId, origin in
                 guard let self else { return false }
-                // NON-REVERTING (design review, guru item 1): a turn the wake fenced stays
+                // NON-REVERTING: a turn the wake fenced stays
                 // fenced for its lifetime, and a turn whose reservation was RETIRED (route
                 // change, background, context lost) is refused equally — releasing or retiring
                 // the records must never make a fenced turn live again.
@@ -342,7 +342,7 @@ class GracePeriodSignal: ObservableObject {
 
     /// Whether this turn was admitted and has since been retired. The caller treats this as a final
     /// refusal rather than falling back to live state.
-    /// Service-side fence check for the EAGER barge-in step (design review, guru item S8):
+    /// Service-side fence check for the EAGER barge-in step:
     /// runs beside the capture-epoch check, because a wake does not change the epoch. A fenced
     /// utterance must not stop shared audio, interrupt the live turn, or take the follow-up hold.
     func isTurnSuperseded(utteranceId: String, origin: Int?) -> Bool {

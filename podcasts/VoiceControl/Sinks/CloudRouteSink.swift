@@ -1218,7 +1218,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // belongs to. A turn that arrives while another utterance owns it takes a fresh client
         // instead of sending on a socket opened for a different command — and leaves that
         // connection for its own turn, or for the server to close.
-        // ONE OWNER FOR THE UNCONSUMED CONNECTION (design review, guru item 2): armed at
+        // ONE OWNER FOR THE UNCONSUMED CONNECTION: armed at
         // adoption, disarmed when the producer starts (the transport owns the connection from
         // there and reads `earlyConnection` off-main). Fires on EVERY sink exit in between —
         // stale or live — so neither a fenced turn nor a genuine failure leaks the socket.
@@ -1767,7 +1767,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // the frame. "Not committed" — not the error code — is what a fenced turn keys on (S7).
         let transportCommitted = BoundaryRefusalFlag()
         // The producer starts here: the transport owns the connection from this instant, so
-        // the sink's janitor disarms (guru item 2 — `earlyConnection` is read off-main once
+        // the sink's janitor disarms — `earlyConnection` is read off-main once
         // the producer runs).
         connectionUnconsumed = false
         let routed = client.routeWithResultSocket(

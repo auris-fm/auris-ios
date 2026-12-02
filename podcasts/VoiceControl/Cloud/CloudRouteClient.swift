@@ -687,7 +687,7 @@ final class CloudRouteClient {
             // than reporting both under `invalid_request`.
             FileLog.shared.addMessage("[CloudRoute] invalid_request: websocket URL could not be built from baseURL='\(baseURL)'")
             // The turn ends before the early connection is adopted (:745): close the held
-            // connection here, so no pre-adoption return leaks it (design review, guru item 2).
+            // connection here, so no pre-adoption return leaks it.
             discardEarlyConnection(reason: "route producer failed before adoption: invalid_request")
             continuation.yield(.error(source: .requestConstruction, code: "invalid_request", message: "request could not be built"))
             continuation.finish()
