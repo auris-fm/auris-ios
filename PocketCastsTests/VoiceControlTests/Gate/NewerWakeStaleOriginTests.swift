@@ -835,7 +835,7 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         )
     }
 
-    /// S1 DELIVERED, THE REAL SEND (reviewer round-13): the interrupt send is PARKED IN FLIGHT,
+    /// S1 DELIVERED, THE REAL SEND: the interrupt send is PARKED IN FLIGHT,
     /// the wake lands while it is parked, and the send then completes delivered — so B's route
     /// reaches the true S1 delivered-stale branch. The hold END is recorded through the sink's
     /// injected grace-hold callback, the stop confirmation is HELD by the test's capture and
@@ -968,7 +968,7 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         _ = await prior.value
     }
 
-    /// S1 AFTER ADOPTION (reviewer round-13 ruling): unlike the bridge cases (where the fence
+    /// S1 AFTER ADOPTION: unlike the bridge cases (where the fence
     /// drops the turn before the sink ever adopts its early connection, and the held connection
     /// is replaced by the next open), here B ENTERS THE SINK with its tagged connection. The
     /// sink ADOPTS it, B's interrupt send is parked, B is fenced, and B's own socket CLOSES —
@@ -1169,9 +1169,10 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         let observation = AbandonObservation()
         guard let abandonedSocket = sink.activeResultSocketForTesting else {
             XCTFail("premise: the parked turn's socket is bound")
+            fencedTokenHold.release()
             return
         }
-        // The production hook is REQUIRED (round 14): defaulting a missing hook to `true`
+        // The production hook is REQUIRED: defaulting a missing hook to `true`
         // would report success through the very fence the wrapper exists to observe.
         guard let productionHook = abandonedSocket.abandonBeforeAuthenticationHook else {
             XCTFail("premise: the production abandonment hook must be present to wrap")

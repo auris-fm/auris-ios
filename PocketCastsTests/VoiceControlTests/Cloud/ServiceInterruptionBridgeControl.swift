@@ -216,8 +216,18 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
 
     /// An earcon player that RECORDS what the feedback channel actually played — the
     /// disposition is observed where it is produced, not inferred from another counter.
+    /// `.error` is preloaded so the renderer's `hasEarcon` guard passes and the recording
+    /// override is genuinely reachable on the injected path.
     private final class RecordingEarconPlayer: EarconPlayer {
         let played: OSAllocatedUnfairLock<[String]> = .init(initialState: [])
+        init() {
+            super.init(engine: nil)
+            let buffer = AVAudioPCMBuffer(
+                pcmFormat: EarconPlayer.earconFormat(sampleRate: 24_000),
+                frameCapacity: 441
+            )!
+            loadForTesting(.error, buffer: buffer)
+        }
         override func play(_ id: EarconId) {
             played.withLock { $0.append("\(id)") }
             super.play(id)
@@ -715,7 +725,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     /// SILENTLY: taken by the bridge, refused by the fence, zero authentication frames.
     func testAWakeFencingAHandedOffFollowUpDropsItSilently() async throws {
         let servicePlayer = CloudAudioPlayer()
-        let feedbackEarcons = RecordingEarconPlayer(engine: nil)
+        let feedbackEarcons = RecordingEarconPlayer()
         let feedbackTts = RecordingTtsEngine()
         let feedbackRenderer = AudioFeedbackRenderer(earconPlayer: feedbackEarcons, ttsEngine: feedbackTts, ducker: NoOpDucker())
         let service = try await readyService(
@@ -813,12 +823,31 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
             servicePlayer.audioCountersSnapshot.framesEnqueued, 0,
             "the dropped submission produced no streamed answer"
         )
-        // SILENCE THROUGH THE FEEDBACK CHANNEL (round 14): the error earcon and local speech
-        // travel through AudioFeedbackRenderer, outside the player's counter — observe its
+        // SILENCE THROUGH THE FEEDBACK CHANNEL: the error earcon and local speech travel
+        // through AudioFeedbackRenderer, outside the player's counter. Observe the renderer's
         // ACTUAL outputs (a recording earcon player and TTS engine behind the injected
-        // renderer) and require none over the whole submission.
-        XCTAssertEqual(feedbackEarcons.played.withLock { $0 }, [], "no error earcon may sound for a silent stale drop")
-        XCTAssertEqual(feedbackTts.spoken.withLock { $0 }, [], "no local speech may sound for a silent stale drop")
+        // renderer). The earcon render path sleeps 0.2s internally, so give the renderer's
+        // task a bounded settle window — ending early if feedback DID appear — before
+        // requiring the records empty.
+        let settledQuiet = await waitUntil(timeout: 1) {
+            !feedbackEarcons.played.withLock { $0 }.isEmpty
+            || !feedbackTts.spoken.withLock { $0 }.isEmpty
+        }
+        XCTAssertFalse(
+            settledQuiet,
+            "no error earcon or local speech may sound for a silent stale drop; "
+            + "earcons=\(feedbackEarcons.played.withLock { $0 }) speech=\(feedbackTts.spoken.withLock { $0 })"
+        )
+    }
+
+    /// POSITIVE CONTROL for the feedback-channel observation: the recording renderer DOES see
+    /// an injected error earcon — the silence assertion above is live, not vacuously empty.
+    func testTheRecordingFeedbackRendererObservesAnInjectedErrorEarcon() async throws {
+        let earcons = RecordingEarconPlayer()
+        let renderer = AudioFeedbackRenderer(earconPlayer: earcons, ttsEngine: RecordingTtsEngine(), ducker: NoOpDucker())
+        await MainActor.run { renderer.render(.earcon(.error)) }
+        let seen = await waitUntil(timeout: 5) { !earcons.played.withLock { $0 }.isEmpty }
+        XCTAssertTrue(seen, "the recording must capture the injected earcon; played=\(earcons.played.withLock { $0 })")
     }
 
     /// ORDINARY EXPIRY ON THE REAL HELD BRIDGE PATH (reviewer round-12): the retained follow-up
