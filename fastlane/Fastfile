@@ -711,6 +711,12 @@ platform :ios do
   # used, and nothing here touches the enterprise/prototype configuration.
   # ------------------------------------------------------------------
 
+  # The app's own bundle identifier (config/PocketCasts.base.xcconfig). The
+  # TestFlight upload lane must look the app up by THIS id, not the inherited
+  # upstream constant: pilot resolves the app in App Store Connect from the
+  # app_identifier (the Appfile's or this lane's), and a stale upstream id
+  # fails every main-build upload with a wrong-app lookup.
+  AURIS_APP_BUNDLE_IDENTIFIER = 'fm.auris'
   AURIS_BUILD_OUTPUT_NAME = 'auris'
   AURIS_XCARCHIVE_PATH = File.join(ARTIFACTS_FOLDER, "#{AURIS_BUILD_OUTPUT_NAME}.xcarchive")
   AURIS_IPA_PATH = File.join(ARTIFACTS_FOLDER, "#{AURIS_BUILD_OUTPUT_NAME}.ipa")
@@ -847,6 +853,7 @@ platform :ios do
 
     upload_to_testflight(
       ipa: ipa_path,
+      app_identifier: AURIS_APP_BUNDLE_IDENTIFIER,
       distribute_external: false,
       skip_waiting_for_build_processing: skip_waiting,
       api_key: app_store_connect_api_key

@@ -562,6 +562,11 @@ final class VoiceSharingDeletionCallbackCompositionTests: XCTestCase {
         for key in keys {
             XCTAssertTrue(KeychainHelper.save(string: "deletion-control", key: key, accessibility: kSecAttrAccessibleAfterFirstUnlock))
         }
+        // The real signout path notifies the shared Auris token provider, which acquires for the
+        // current state by dialing the CONFIGURED origin. Pin that origin to loopback for the test
+        // body: the identity transition is what this test asserts, not origin reachability. The
+        // saved-domain restore in the defer reverts it.
+        UserDefaults.standard.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
         ServerSettings.userId = "account-a"
         XCTAssertTrue(SyncManager.isUserLoggedIn())
         let credentialsBefore = try keys.map { try KeychainHelper.string(for: $0) }

@@ -4,7 +4,16 @@ import PocketCastsServer
 @testable import podcasts
 
 final class PodcastManagerTests: DBTestCase {
+
+    override func tearDown() {
+        // Release any download the gate held so a later suite never waits on it.
+        LoopbackDownloadServer.shared.teardown()
+        super.tearDown()
+    }
     func testTaskCancellationForUnusednDeletion() async throws {
+        // The gate holds the response so the queued download stays IN FLIGHT — the
+        // deletion must be what CANCELS it, not a fast 200 completing underneath.
+        LoopbackDownloadServer.shared.armGate()
         let (podcastManager, task) = try await setUpQueuedDownload()
 
         // Create a predicate + expectation to check when task state is completed
@@ -32,7 +41,7 @@ final class PodcastManagerTests: DBTestCase {
         ServerSettings.setSyncingEmail(email: "test@example.com")
         defer { ServerSettings.setSyncingEmail(email: nil) }
 
-        let (_, episode) = makeDownloadedPodcastAndEpisode()
+        let (_, episode) = try makeDownloadedPodcastAndEpisode()
         let playlist = EpisodeFilter()
         playlist.uuid = UUID().uuidString
         playlist.playlistName = "Keep Downloads"
@@ -52,7 +61,7 @@ final class PodcastManagerTests: DBTestCase {
         ServerSettings.setSyncingEmail(email: "test@example.com")
         defer { ServerSettings.setSyncingEmail(email: nil) }
 
-        let (_, episode) = makeDownloadedPodcastAndEpisode()
+        let (_, episode) = try makeDownloadedPodcastAndEpisode()
 
         let podcastManager = PodcastManager(dataManager: dataManager, downloadManager: downloadManager)
         await podcastManager.checkForUnusedPodcasts()
@@ -67,7 +76,7 @@ final class PodcastManagerTests: DBTestCase {
         ServerSettings.setSyncingEmail(email: "test@example.com")
         defer { ServerSettings.setSyncingEmail(email: nil) }
 
-        let (podcast, episode) = makeDownloadedPodcastAndEpisode()
+        let (podcast, episode) = try makeDownloadedPodcastAndEpisode()
         let playlist = EpisodeFilter()
         playlist.uuid = UUID().uuidString
         playlist.playlistName = "Keep Downloads"
@@ -88,7 +97,7 @@ final class PodcastManagerTests: DBTestCase {
         ServerSettings.setSyncingEmail(email: "test@example.com")
         defer { ServerSettings.setSyncingEmail(email: nil) }
 
-        let (podcast, episode) = makeDownloadedPodcastAndEpisode()
+        let (podcast, episode) = try makeDownloadedPodcastAndEpisode()
         let podcastManager = PodcastManager(dataManager: dataManager, downloadManager: downloadManager)
 
         podcastManager.unsubscribe(podcast: podcast)
@@ -142,7 +151,7 @@ final class PodcastManagerTests: DBTestCase {
         XCTAssertNotNil(dataManager.findPodcast(uuid: podcast.uuid, includeUnsubscribed: true))
     }
 
-    private func makeDownloadedPodcastAndEpisode() -> (Podcast, Episode) {
+    private func makeDownloadedPodcastAndEpisode() throws -> (Podcast, Episode) {
         let podcast = Podcast()
         podcast.uuid = UUID().uuidString
         podcast.subscribed = 0
@@ -155,7 +164,7 @@ final class PodcastManagerTests: DBTestCase {
         episode.podcastUuid = podcast.uuid
         episode.podcast_id = podcast.id
         episode.addedDate = podcast.addedDate
-        episode.downloadUrl = "http://example.com/audio"
+        episode.downloadUrl = try LoopbackDownloadServer.shared.url(path: "audio.mp3").absoluteString
         episode.playingStatus = PlayingStatus.notPlayed.rawValue
         episode.episodeStatus = DownloadStatus.downloaded.rawValue
         dataManager.save(episode: episode)

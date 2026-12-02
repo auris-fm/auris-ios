@@ -18,7 +18,11 @@ final class EarlyConnectionWiringControl: XCTestCase {
         AudioPort(portType: type, uid: uid)
     }
 
+    /// Every case here asserts wiring, not a dial, so all of them get a loopback route client
+    /// through the assembly's factory seam; the injected cloud config keeps the sink's own
+    /// configured predicate true with a loopback origin.
     private func makeService() -> VoiceControlService? {
+        let loopbackClient: () -> CloudRouteClient = { CloudRouteClient(baseURL: "127.0.0.1:1") }
         let modelManager = ModelManager(
             storageDir: FileManager.default.temporaryDirectory
                 .appendingPathComponent("early_conn_\(UUID().uuidString)")
@@ -34,12 +38,18 @@ final class EarlyConnectionWiringControl: XCTestCase {
             batteryOk: .allowed,
             otherAppPlaying: .allowed
         )
+        let defaultsSuite = "early_conn_cloud_\(UUID().uuidString)"
+        let cloudDefaults = UserDefaults(suiteName: defaultsSuite)!
+        cloudDefaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
+        addTeardownBlock { cloudDefaults.removePersistentDomain(forName: defaultsSuite) }
         return VoiceControlAssembly().buildVoiceControlService(
             audioSession: session,
             conditionMonitor: monitor,
             capture: SucceedingCapture(),
             inference: FakeLfmInference(),
             modelManager: modelManager,
+            clientFactory: loopbackClient,
+            cloudConfig: CloudConfig(defaults: cloudDefaults),
             asrBackend: { SuspendedAsrBackend(text: "hello") }
         )
     }

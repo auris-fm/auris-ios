@@ -150,8 +150,17 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         return monitor
     }
 
+    /// The NEXT turn's transport payloads (nil = no audio), consumed by the client factory so
+    /// one service can play an audible turn and later silent turns.
+    private var nextTurnAudio: [Data]?
+    /// The inference the last build created, so a test can switch classification between turns.
+    private var bridgeInference: FakeLfmInference?
+    /// A player a build should inject (the LOCAL-COMMAND control passes one).
+    private var pendingAudioPlayer: CloudAudioPlayer?
+
     private func buildService(fixture: @escaping () -> String) -> VoiceControlService? {
         let inference = FakeLfmInference()
+        bridgeInference = inference
         inference.classifyLabel = "cloud_route:"
         inference.generateResult =
             "<|tool_call_start|>[cloud_route(request='play the next one')]<|tool_call_end|>"
@@ -171,6 +180,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
                 let built = CloudRouteClient.stubbed(
                     baseURL: "https://cloud.test",
                     fixture: fixture(),
+                    audioPayloads: self.nextTurnAudio ?? [],
                     prepareTask: { task in
                         let index = recorder.record(task)
                         // ONE-SHOT on the FIRST turn only: park its first receive so the turn is
@@ -190,7 +200,9 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
                 )
                 return built.client
             },
+            audioPlayer: self.pendingAudioPlayer,
             cloudConfig: CloudConfig(defaults: UserDefaults(suiteName: self.defaultsSuite)!),
+            asrBackend: { FakeAsrBackend() },
             onInputTerminal: { [terminals] input, outcome in
                 terminals.record(input.utteranceId, outcome)
             }
@@ -199,6 +211,13 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
             asr = built.asrEngineForTesting
         }
         return built
+    }
+
+    /// Build with an audible next turn and an injected player (LOCAL-COMMAND control).
+    private func buildService(fixture: @escaping () -> String, audio: [Data]?, player: CloudAudioPlayer?) -> VoiceControlService? {
+        nextTurnAudio = audio
+        pendingAudioPlayer = player
+        return buildService(fixture: fixture)
     }
 
     // MARK: - Observation
@@ -223,8 +242,8 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         await waitUntil(timeout: timeout) { self.terminals.contains(utteranceId) }
     }
 
-    private func readyService(fixture: @escaping () -> String) async throws -> VoiceControlService {
-        guard let service = buildService(fixture: fixture) else {
+    private func readyService(fixture: @escaping () -> String, audio: [Data]? = nil, player: CloudAudioPlayer? = nil) async throws -> VoiceControlService {
+        guard let service = buildService(fixture: fixture, audio: audio, player: player) else {
             XCTFail("the assembly built no service, so this case proves nothing")
             throw XCTSkip("unreachable")
         }
@@ -247,11 +266,17 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     /// callback is the same seam `ColdAsrEligibilityProductionTests` uses, and it is the seam the
     /// engine actually calls.
     @discardableResult
-    private func speak(_ service: VoiceControlService, _ transcript: String, _ utteranceId: String) -> Bool {
-        service.gracePeriodSignalForTesting.onWakeWordDetected()
+    private func speak(_ service: VoiceControlService, _ transcript: String, _ utteranceId: String, selection: CloudConversationSelection? = .wakeWord) -> Bool {
+        // A wake-word turn opens a NEW grace window (and with it a new conversation origin); a
+        // follow-up must stay INSIDE the live window or the manager correctly opens a new
+        // conversation for it, and the abandonment rule then discards any pending report as a
+        // conversation change.
+        if selection != .followUp {
+            service.gracePeriodSignalForTesting.onWakeWordDetected()
+        }
         let input = IntentRoutingInput.english(
             transcript: transcript,
-            selection: .wakeWord,
+            selection: selection,
             utteranceId: utteranceId
         )
         guard let routing = asr?.onRoutingInput else {
@@ -680,5 +705,108 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
             state.recordTerminalAcknowledgement(forRequestId: "u-prior"),
             "nothing may be released for submission after the interrupt never arrived"
         )
+    }
+
+    // MARK: - Onset report vs a locally handled utterance (SERVICE level)
+
+    private var probe: CloudAudioPlayerProbe!
+    private var playerControls: CloudAudioPlayerControls!
+
+    /// THE FULL LOCAL-COMMAND ARC, through the service's real entry points:
+    /// an audible cloud answer settles with buffered audio -> the ONSET hook fires (the engine's
+    /// real barge-in entry) and records the pending report -> a LOCAL pause command runs through
+    /// the REAL routing/executor chain (no cloud transport, no auth frame) -> the NEXT cloud
+    /// turn's authentication frame carries the report -> and a LATER audible turn can still be
+    /// interrupted. The report must survive the local gap and the claim slot must not lock out
+    /// later interruptions.
+    func testAnOnsetReportSurvivesALocalCommandRidesTheNextAuthAndLeavesLaterTurnsInterruptable() async throws {
+        probe = CloudAudioPlayerProbe()
+        playerControls = CloudAudioPlayerControls()
+        let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true }, observer: probe, controls: playerControls)
+        let audio = (0..<8).map { _ in Data(repeating: 0x10, count: 4_800) }
+        // Each turn's transport negotiates a codec BEFORE `done`, so the sink sees the real
+        // `connected` path and the conversation is acknowledged — otherwise every later
+        // follow-up correctly falls back to a fresh create and the report is discarded as a
+        // conversation change (contract behaviour, not the arc under test).
+        let service = try await readyService(
+            fixture: {
+                """
+                event: connected
+                data: {"codec":"pcm_s16le@24k"}
+
+                \(self.doneFixture)
+                """
+            }, audio: audio, player: hookedPlayer)
+        // The harness parks turn 1's FIRST receive one-shot; this turn must settle with `done`,
+        // so the park opens as soon as the transport is registered.
+        firstTurnLatch.release()
+        let sink = service.executorForTesting.cloudRouteSinkForTesting
+
+        // 1. An audible cloud turn settles (`done` while audio drains).
+        speak(service, "first question", "u-report")
+        let bound = await waitUntil(timeout: 15) {
+            await MainActor.run {
+                sink.interruptionStateForTesting.bufferedPlaybackOwnerRequestIdForTesting == "u-report"
+            }
+        }
+        XCTAssertTrue(bound, "premise: done with buffered audio binds the ownership; frames=\(self.allFrames())")
+
+        // 2. THE ONSET through the engine's real hook: output stops, report recorded.
+        await MainActor.run { self.asr?.onGenuineSpeechOnset?() }
+        let stopped = await waitUntil(timeout: 5) { await MainActor.run { self.probe.cancelCount >= 1 } }
+        XCTAssertTrue(stopped, "the onset stop must reach the player")
+        let owes = await MainActor.run { sink.interruptionStateForTesting.hasPendingReport }
+        XCTAssertTrue(owes, "path (b): the report is recorded at the onset")
+
+        // 3. A LOCAL command through the real routing chain: no auth frame, report untouched.
+        bridgeInference?.classifyLabel = "playback:pause"
+        speak(service, "pause", "u-local", selection: .followUp)
+        let localDone = await waitForTerminal("u-local")
+        XCTAssertTrue(localDone, "premise: the local command runs through the handler")
+        let localAuths = authFrames(for: "u-local")
+        XCTAssertTrue(localAuths.isEmpty, "a locally handled utterance authenticates nothing")
+        let stillOwes = await MainActor.run { sink.interruptionStateForTesting.hasPendingReport }
+        XCTAssertTrue(stillOwes, "the local command must not consume or displace the report")
+
+        // 4. The NEXT cloud turn carries the report on its auth frame.
+        bridgeInference?.classifyLabel = "cloud_route:"
+        // A FOLLOW-UP in the SAME conversation: a fresh wake-word turn opens a NEW conversation,
+        // and the contract's abandonment rule then discards the report as a conversation change
+        // — correct, but not the arc under test.
+        speak(service, "follow up", "u-next", selection: .followUp)
+        let nextAuth = await waitUntil(timeout: 15) { !self.authFrames(for: "u-next").isEmpty }
+        XCTAssertTrue(nextAuth, "premise: the next cloud turn reaches the wire")
+        let reportFrame = try XCTUnwrap(authFrames(for: "u-next").first)
+        XCTAssertTrue(reportFrame.contains("\"interrupts\""), "the report rides the next auth frame")
+        XCTAssertTrue(reportFrame.contains("\"request_id\":\"u-report\""), "naming the interrupted turn")
+
+        // 5. A LATER AUDIBLE turn is still interruptable: onset did not latch anything.
+        nextTurnAudio = audio
+        speak(service, "second question", "u-live", selection: .followUp)
+        let liveBound = await waitUntil(timeout: 15) {
+            await MainActor.run { self.probe.lastBuffered > 0 }
+        }
+        XCTAssertTrue(liveBound, "premise: a later audible turn plays; frames=\(self.allFrames())")
+        // The SECOND onset, through the same real hook: the claim slot must still admit it.
+        // Fired BEFORE the successor exists, and the stop plus the queued report are asserted
+        // first, so the final assertion cannot be satisfied by the ordinary successor path.
+        let cancelsBefore = probe.cancelCount
+        await MainActor.run { self.asr?.onGenuineSpeechOnset?() }
+        let liveStopped = await waitUntil(timeout: 5) {
+            await MainActor.run { self.probe.cancelCount > cancelsBefore }
+        }
+        XCTAssertTrue(liveStopped, "the second onset stops the later answer too")
+        let liveReport = await MainActor.run { sink.interruptionStateForTesting.hasPendingReport }
+        XCTAssertTrue(liveReport, "the second onset queues its report before any successor exists")
+        speak(service, "interrupt it", "u-after", selection: .followUp)
+        // The interrupt arrives on the NEXT auth frame's pending report (the socket was closed,
+        // so this is path (b), the same way the first report rode u-next).
+        let interruptSent = await waitUntil(timeout: 15) {
+            self.authFrames(for: "u-after").contains {
+                $0.contains("\"interrupts\"") && $0.contains("\"request_id\":\"u-live\"")
+            }
+        }
+        XCTAssertTrue(interruptSent, "a later audible turn can still be interrupted; frames=\(self.allFrames().filter { $0.contains("\"u-after\"") })")
     }
 }

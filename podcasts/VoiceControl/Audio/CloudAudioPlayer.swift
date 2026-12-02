@@ -1519,8 +1519,10 @@ final class CloudAudioPlayer: @unchecked Sendable {
     /// The boundary's single implementation: log once per turn and count it.
     private func noteSchedulingBoundary() {
         guard !cloudSchedulingLogged else { return }
-        cloudSchedulingLogged = true
+        // Increment BEFORE the flag: the flag's didSet publishes the boundary, and the count
+        // it reports must already include the event being fired.
         schedulingBoundaryCount += 1
+        cloudSchedulingLogged = true
         FileLog.shared.addMessage("[VoicePipeline] cloudAudioScheduled first buffer scheduled (audible latency not observed)")
     }
 
