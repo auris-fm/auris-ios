@@ -994,7 +994,7 @@ final class CloudRouteClient {
                     return // cancelled: a frame arrived, the main loop owns the stream
                 }
                 if !terminalFlag.isSet {
-                    FileLog.shared.addMessage("[CloudRoute] connection_lost: no first frame within \(Int(self.requestTimeoutSeconds))s — the turn never started")
+                    FileLog.shared.addMessage("[CloudRoute] connection_lost: no first frame within 5s — the turn never started")
                     continuation.yield(.error(source: .transport, code: "connection_lost", message: ""))
                     continuation.finish()
                 }

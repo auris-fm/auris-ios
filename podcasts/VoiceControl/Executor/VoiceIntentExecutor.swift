@@ -256,12 +256,6 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
         (cloudRouteSink as? CloudRouteSink)?.takeReleasedInterruptionFollowUp()
     }
 
-    /// The pending interruption report for the next turn's authentication frame. Taken once.
-    @MainActor
-    func takePendingInterruptionReport() -> CloudInterruptionState.PendingReport? {
-        (cloudRouteSink as? CloudRouteSink)?.takePendingInterruptionReport()
-    }
-
     @MainActor
     func retireRetainedDispatchesIfWindowChanged(to origin: Int?) {
         (cloudRouteSink as? CloudRouteSink)?.retireRetainedDispatchesIfWindowChanged(to: origin)
@@ -486,11 +480,6 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
             state: fact.state, reason: fact.reason,
             outcome: fact.state == "completed" ? "executed"
                 : fact.state == "failed" ? "failed" : "refused"))
-    }
-
-    private func executeWithVerdictViaBridge(_ intent: any VoiceIntent) async -> (response: VoiceResponse, verdict: ExecutionVerdict) {
-        let response = await execute(intent)
-        return (response, Self.presentationBridgeVerdict(response))
     }
 
     /// TEMPORARY bridge: the error earcon and

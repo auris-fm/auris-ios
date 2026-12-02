@@ -16,9 +16,9 @@ class EffectsPlayer: PlaybackProtocol, Hashable {
 
     /// Captures this renderer's output as an echo-reference source.
     ///
-    /// Installed on the output node once the engine starts, so it sees post-effects and
-    /// post-rate audio under both volume-boost configurations, and removed before the engine
-    /// stops so no callback arrives during teardown.
+    /// Installed on the output node when the graph is built (before `start()` is attempted),
+    /// so it sees post-effects and post-rate audio under both volume-boost configurations,
+    /// and removed before the engine stops so no callback arrives during teardown.
     ///
     /// **Inside `#if !APPCLIP` because this file compiles into two targets.** The App Clip
     /// builds `EffectsPlayer` and does **not** compile the voice layer — its file list has no

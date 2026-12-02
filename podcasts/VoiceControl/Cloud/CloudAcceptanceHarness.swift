@@ -40,12 +40,7 @@ enum CloudAcceptanceHarness {
     /// A BOUNDED serialization of a terminal: stage and code only, never a server message. The
     /// verdict line is built from the same parts, so raw server text cannot reach either.
     static func boundedTerminal(_ terminal: CloudAcceptanceRecord.Terminal?) -> String {
-        guard let terminal else { return "none" }
-        switch terminal {
-        case .done: return "done"
-        case .cancelled: return "cancelled"
-        case .transportFailure(let stage, let code, _): return "\(stage.rawValue):\(code)"
-        }
+        CloudAcceptanceConsumer.bounded(terminal)
     }
 
     /// Runs the protocol against the production client and returns the export.

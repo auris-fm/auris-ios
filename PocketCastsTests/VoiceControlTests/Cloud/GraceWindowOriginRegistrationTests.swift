@@ -3,10 +3,9 @@ import XCTest
 
 /// The production wiring links the grace window to the conversation manager's live origin:
 ///
-///     VoiceControlAssembly.swift:24
-///       gracePeriodSignal.$isActive.sink { active in
-///           if active { conversationManager.registerLiveOrigin(gracePeriodSignal.currentGeneration()) }
-///       }
+///     VoiceControlService.swift:81 (wireLiveOriginBinding)
+///       CloudConversationManager.bindLiveOrigin(to: gracePeriodSignal, on: liveOriginManager)
+///           .store(in: &cancellables)
 ///
 /// Every existing case calls `registerLiveOrigin` DIRECTLY, so the link itself — the thing that
 /// decides whether a turn's captured origin is still live in the real app — had no coverage.

@@ -656,7 +656,7 @@ def main() -> int:
     parser.add_argument("--log", default="artifacts/test.log")
     parser.add_argument(
         "--package-bundle",
-        help="result bundle of the host-runner package tests (swift test)",
+        help="result bundle of the host-runner package tests (xcodebuild test of ModulesMacros)",
     )
     args = parser.parse_args()
 

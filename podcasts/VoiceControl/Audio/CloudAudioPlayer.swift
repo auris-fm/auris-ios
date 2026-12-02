@@ -496,9 +496,6 @@ final class CloudAudioPlayer: @unchecked Sendable {
 
     // MARK: - Constants
 
-    /// Maximum buffered frames before backpressure kicks in.
-    private static let maxBufferCount = 300
-
     /// Minimum frames in buffer to resume playback after underrun.
     private static let resumeThreshold = 5
 

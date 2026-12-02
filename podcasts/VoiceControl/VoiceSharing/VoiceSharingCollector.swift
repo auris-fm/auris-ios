@@ -28,10 +28,6 @@ final class VoiceSharingCollector {
     /// This is a compiled ceiling, not an approved activation value — activation limits stay an owner decision.
     static let maxRetainedSamples = 16_000 * 60
 
-    /// In-memory cost per retained sample (mono Float = 4 bytes). Any int16 conversion at queue time is the
-    /// queue's concern and is not claimed here.
-    static let bytesPerInMemorySample = 4
-
     /// Events may queue before contribution work starts being dropped. FIFO, not fold-per-capture: folding
     /// silently discarded the START event, so a completed contribution could reach the uploader with no
     /// opening record and no frozen epoch.
@@ -198,11 +194,11 @@ final class VoiceSharingCollector {
     private var obsoleteCaptures = Set<UUID>()
     private(set) var overflowCount = 0
 
-    /// HIGH-WATER marks. Retiring the in-process FIFO and sample budget as DROPPING
+    /// HIGH-WATER mark. Retiring the in-process FIFO and sample budget as DROPPING
     /// gates removed the only bound on retained in-memory work, so the exposure has to be visible
-    /// on a device rather than inferred. These record the PEAK fifo depth and the PEAK retained
-    /// bytes and log ONE content-free line each time a new peak is reached — not per event, so the
-    /// signal stays cheap and a log reader can see exactly how high pressure actually got.
+    /// on a device rather than inferred. This records the PEAK fifo depth and logs ONE content-free
+    /// line each time a new peak is reached — not per event, so the signal stays cheap and a log
+    /// reader can see exactly how high pressure actually got.
     private(set) var peakPendingSignals = 0
     /// / incident: SEGMENTS seen vs CAPTURES emitted, counted from the
     /// collector's own decisions. The simulator stopped turning utterances into captures at
@@ -247,16 +243,15 @@ final class VoiceSharingCollector {
                 + "captures=\(capturesEmittedCount) overflow=\(overflowCount) "
                 + "ring_drops=\(ringDropCount)")
     }
-    /// Logs the peak FIFO depth and peak retained bytes when either sets a new high.
-    /// Called with `lock` HELD, at the two enqueue points, so the peaks are exact rather than
+    /// Logs the peak FIFO depth when it sets a new high.
+    /// Called with `lock` HELD, at the two enqueue points, so the peak is exact rather than
     /// sampled. Content-free: counts only, no audio and no capture identifiers beyond the count.
     private func recordHighWaterLocked(capture: UUID) {
         let depth = pending.count
         var advanced = false
         if depth > peakPendingSignals { peakPendingSignals = depth; advanced = true }
         guard advanced else { return }
-        // ONE line per NEW peak. `retained` is in samples so the floor on device memory is
-        // `samples * 2` bytes (pcm_s16le), which is what an operator compares against a budget.
+        // ONE line per NEW peak.
         FileLog.shared.addMessage(
             "[VoiceSharing] handoff high-water peak_fifo=\(peakPendingSignals) "
                 + "capture=\(capture.uuidString)")
@@ -364,7 +359,6 @@ final class VoiceSharingCollector {
             abandonForGateMove(context: currentCaptureContext())
             return nil
         }
-        let stamp = VoiceSharingCaptureStamp(session: session, epoch: epoch, policyGeneration: 0)
         // No capture allowance is requested before retaining audio ("Actual upload
         // usage"): daily quota is metered from ACTUAL accepted bytes at the server, so there is
         // nothing to acquire here and nothing that can refuse local retention. The clip and

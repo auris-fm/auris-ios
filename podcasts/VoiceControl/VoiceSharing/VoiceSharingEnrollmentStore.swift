@@ -133,12 +133,6 @@ final class VoiceSharingEnrollmentStore {
 
     private var scope: String { accountScopeProvider() }
 
-    /// The account scope the CURRENT snapshot belongs to, read under the same hold as the state.
-    var currentScopeForObservers: String {
-        lock.lock(); defer { lock.unlock() }
-        return accountScopeProvider()
-    }
-
     // MARK: - Reading
 
     ///: true when CONSENT is gone — the user opted out locally, the account

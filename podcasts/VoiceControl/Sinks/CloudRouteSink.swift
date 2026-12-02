@@ -3179,12 +3179,6 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         return released
     }
 
-    /// Take the pending interruption report for the next turn's authentication frame.
-    @MainActor
-    func takePendingInterruptionReport() -> CloudInterruptionState.PendingReport? {
-        interruptionState.takePendingReport()
-    }
-
     /// The consumer surface also fires (generic, transport-less contexts).
     private func reportResult(
         _ result: OperationResult,
@@ -3204,21 +3198,6 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             return
         }
         let report = await client.sendOperationResult(frame, via: socket)
-    }
-
-    /// Diagnostic: this turn's bound result socket handle.
-
-
-    /// Success carries the ACTUAL resulting state, typed per the owning family (wire contract §3):
-    /// playback seeks state position and playing; identity-less successes cannot occur (the gate).
-    private func reportSuccess(operationId: String, capabilityVersion: String?) async {
-        await reportFrame(
-            AppOperationResultFrame(
-                operationId: operationId, outcome: .succeeded,
-                state: currentPlaybackState()
-            ),
-            capabilityVersion: capabilityVersion
-        )
     }
 
     /// The live typed playback state, captured at settlement (fresh executions only — replay
