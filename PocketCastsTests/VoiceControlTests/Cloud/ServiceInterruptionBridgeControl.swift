@@ -224,12 +224,13 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         }
     }
 
-    /// A TTS engine that RECORDS local speech the feedback channel actually rendered.
+    /// No-op ducking so a recording renderer needs no audio session.
     private final class NoOpDucker: AudioSessionDucking {
         func duck() {}
         func unduck() {}
     }
 
+    /// A TTS engine that RECORDS local speech the feedback channel actually rendered.
     private final class RecordingTtsEngine: TtsEngineProtocol {
         let spoken: OSAllocatedUnfairLock<[String]> = .init(initialState: [])
         func warmUp(language: String) {}
