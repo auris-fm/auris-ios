@@ -1378,9 +1378,8 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                         // predecessor's output. The cleanup is HOLD-ONLY and identity-gated
                         // (reviewer cae7ce7a): releasing the hold CANNOT re-arm the current
                         // window (the hold's generation must be live to matter), and the
-                        // transient audio state is NOT restored — the release waits for the
-                        // CONFIRMED stop and never touches the podcast pause the PREDECESSOR's
-                        // window owns.
+                        // transient audio state is NOT restored — this turn never touches the
+                        // podcast pause the PREDECESSOR's window owns.
                         audioPlayer.cancel()
                         // IMMEDIATE identity-gated hold-only end (spec, reviewer round-12): the
                         // hold ends HERE, never deferred — and the transient audio state is NOT

@@ -157,6 +157,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     private var bridgeInference: FakeLfmInference?
     /// A player a build should inject (the LOCAL-COMMAND control passes one).
     private var pendingAudioPlayer: CloudAudioPlayer?
+    private var pendingFeedbackRenderer: AudioFeedbackRenderer?
 
     private func buildService(fixture: @escaping () -> String) -> VoiceControlService? {
         let inference = FakeLfmInference()
@@ -201,6 +202,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
                 return built.client
             },
             audioPlayer: self.pendingAudioPlayer,
+            audioFeedbackRenderer: self.pendingFeedbackRenderer,
             cloudConfig: CloudConfig(defaults: UserDefaults(suiteName: self.defaultsSuite)!),
             onInputTerminal: { [terminals] input, outcome in
                 terminals.record(input.utteranceId, outcome)
@@ -212,10 +214,37 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         return built
     }
 
+    /// An earcon player that RECORDS what the feedback channel actually played — the
+    /// disposition is observed where it is produced, not inferred from another counter.
+    private final class RecordingEarconPlayer: EarconPlayer {
+        let played: OSAllocatedUnfairLock<[String]> = .init(initialState: [])
+        override func play(_ id: EarconId) {
+            played.withLock { $0.append("\(id)") }
+            super.play(id)
+        }
+    }
+
+    /// A TTS engine that RECORDS local speech the feedback channel actually rendered.
+    private final class NoOpDucker: AudioSessionDucking {
+        func duck() {}
+        func unduck() {}
+    }
+
+    private final class RecordingTtsEngine: TtsEngineProtocol {
+        let spoken: OSAllocatedUnfairLock<[String]> = .init(initialState: [])
+        func warmUp(language: String) {}
+        func speak(text: String, language: String) async {
+            spoken.withLock { $0.append(text) }
+        }
+        func cancel() {}
+        func releaseEngine() {}
+    }
+
     /// Build with an audible next turn and an injected player (LOCAL-COMMAND control).
-    private func buildService(fixture: @escaping () -> String, audio: [Data]?, player: CloudAudioPlayer?) -> VoiceControlService? {
+    private func buildService(fixture: @escaping () -> String, audio: [Data]? = nil, player: CloudAudioPlayer? = nil, feedbackRenderer: AudioFeedbackRenderer? = nil) -> VoiceControlService? {
         nextTurnAudio = audio
         pendingAudioPlayer = player
+        pendingFeedbackRenderer = feedbackRenderer
         return buildService(fixture: fixture)
     }
 
@@ -241,8 +270,8 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         await waitUntil(timeout: timeout) { self.terminals.contains(utteranceId) }
     }
 
-    private func readyService(fixture: @escaping () -> String, audio: [Data]? = nil, player: CloudAudioPlayer? = nil) async throws -> VoiceControlService {
-        guard let service = buildService(fixture: fixture, audio: audio, player: player) else {
+    private func readyService(fixture: @escaping () -> String, audio: [Data]? = nil, player: CloudAudioPlayer? = nil, feedbackRenderer: AudioFeedbackRenderer? = nil) async throws -> VoiceControlService {
+        guard let service = buildService(fixture: fixture, audio: audio, player: player, feedbackRenderer: feedbackRenderer) else {
             XCTFail("the assembly built no service, so this case proves nothing")
             throw XCTSkip("unreachable")
         }
@@ -685,7 +714,14 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     /// SILENTLY: taken by the bridge, refused by the fence, zero authentication frames.
     func testAWakeFencingAHandedOffFollowUpDropsItSilently() async throws {
         let servicePlayer = CloudAudioPlayer()
-        let service = try await readyService(fixture: { self.doneFixture }, player: servicePlayer)
+        let feedbackEarcons = RecordingEarconPlayer(engine: nil)
+        let feedbackTts = RecordingTtsEngine()
+        let feedbackRenderer = AudioFeedbackRenderer(earconPlayer: feedbackEarcons, ttsEngine: feedbackTts, ducker: NoOpDucker())
+        let service = try await readyService(
+            fixture: { self.doneFixture },
+            player: servicePlayer,
+            feedbackRenderer: feedbackRenderer
+        )
         let sink = service.executorForTesting.cloudRouteSinkForTesting
         let state = sink.interruptionStateForTesting
         let signal = service.gracePeriodSignalForTesting
@@ -774,8 +810,14 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         XCTAssertTrue(submissionReturned, "the dropped submission's routing must return (terminal path)")
         XCTAssertEqual(
             servicePlayer.audioCountersSnapshot.framesEnqueued, 0,
-            "the dropped submission produced no audible output"
+            "the dropped submission produced no streamed answer"
         )
+        // SILENCE THROUGH THE FEEDBACK CHANNEL (round 14): the error earcon and local speech
+        // travel through AudioFeedbackRenderer, outside the player's counter — observe its
+        // ACTUAL outputs (a recording earcon player and TTS engine behind the injected
+        // renderer) and require none over the whole submission.
+        XCTAssertEqual(feedbackEarcons.played.withLock { $0 }, [], "no error earcon may sound for a silent stale drop")
+        XCTAssertEqual(feedbackTts.spoken.withLock { $0 }, [], "no local speech may sound for a silent stale drop")
     }
 
     /// ORDINARY EXPIRY ON THE REAL HELD BRIDGE PATH (reviewer round-12): the retained follow-up

@@ -51,6 +51,10 @@ class VoiceControlAssembly {
         modelManager injectedModelManager: ModelManager? = nil,
         clientFactory injectedClientFactory: (() -> CloudRouteClient)? = nil,
         audioPlayer injectedAudioPlayer: CloudAudioPlayer? = nil,
+        // Test-only injection: controls that must observe the FEEDBACK channel's outputs
+        // (error earcons, local speech) supply the renderer; nil in production — the real
+        // renderer is built unchanged.
+        audioFeedbackRenderer injectedAudioFeedbackRenderer: AudioFeedbackRenderer? = nil,
         playbackSink injectedPlaybackSink: VoicePlaybackSink? = nil,
         graceTimeout injectedGraceTimeout: TimeInterval? = nil,
         cloudConfig injectedCloudConfig: CloudConfig? = nil,
@@ -442,7 +446,8 @@ class VoiceControlAssembly {
         earconPlayer.emittedPCMReference = echoReference
         earconPlayer.handoff = echoHandoff
         let ttsEngine = AVSpeechTtsEngine()
-        let audioRenderer = AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: ttsEngine)
+        let audioRenderer = injectedAudioFeedbackRenderer
+            ?? AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: ttsEngine)
 
         // Pre-warm TTS engine so first speak has no init penalty.
         // Language matches the device locale (same as ASR pipeline).

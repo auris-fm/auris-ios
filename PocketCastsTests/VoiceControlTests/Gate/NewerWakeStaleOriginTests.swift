@@ -1048,12 +1048,10 @@ final class NewerWakeStaleOriginTests: XCTestCase {
     }
 
     /// EVENTLESS EXIT SETTLES THROUGH THE ONE SETTLER (reviewer round-11): the loop-end
-    /// uncommitted branch and the gate's boundary branch are SEPARATE dispositions now — the
+    /// uncommitted branch and the gate's boundary branch are SEPARATE dispositions — the
     /// eventless exit must go through the same ownership-gated settler, restoring only what the
-    /// stale turn still owns. (Reaching the eventless exit with the stale turn still owning the
-    /// pause is architecturally unreachable in a fixture: abandonment requires a successor whose
-    /// admission transfers ownership first. The settler's ownership-true restore is proven by
-    /// `testSupersededUnsentTurnIsDroppedSilently`, which drives the same settler body.)
+    /// stale turn still owns. The abandonment this exit depends on is OBSERVED here, on the
+    /// predecessor's own socket, so the case cannot pass with the eager step doing nothing.
     @MainActor
     func testEventlessExitSettlesThroughTheOneSettler() async throws {
         let fencedTokenHold = HoldLatch()
@@ -1173,10 +1171,16 @@ final class NewerWakeStaleOriginTests: XCTestCase {
             XCTFail("premise: the parked turn's socket is bound")
             return
         }
-        let productionHook = abandonedSocket.abandonBeforeAuthenticationHook
-        abandonedSocket.abandonBeforeAuthenticationHook = { [observation] in
+        // The production hook is REQUIRED (round 14): defaulting a missing hook to `true`
+        // would report success through the very fence the wrapper exists to observe.
+        guard let productionHook = abandonedSocket.abandonBeforeAuthenticationHook else {
+            XCTFail("premise: the production abandonment hook must be present to wrap")
+            fencedTokenHold.release()
+            return
+        }
+        abandonedSocket.abandonBeforeAuthenticationHook = { [observation, productionHook] in
             observation.lock.lock(); observation.fired = true; observation.lock.unlock()
-            let answer = productionHook?() ?? true
+            let answer = productionHook()
             observation.lock.lock(); observation.productionAnswer = answer; observation.lock.unlock()
             return answer
         }
