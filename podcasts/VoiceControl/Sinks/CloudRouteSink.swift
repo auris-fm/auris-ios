@@ -90,6 +90,12 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         return recordForTesting(utteranceId: utteranceId)?.instance
     }
     /// True when a live record exists for the utterance.
+    /// The terminal settlement stored on the utterance's record, if it settled.
+    @MainActor
+    func terminalResultForTesting(utteranceId: String) -> CloudRouteResult? {
+        recordForTesting(utteranceId: utteranceId)?.terminalResult
+    }
+
     func hasLiveRecordForTesting(utteranceId: String) -> Bool {
         ownershipLock.lock(); defer { ownershipLock.unlock() }
         return recordForTesting(utteranceId: utteranceId) != nil
@@ -527,11 +533,6 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// confirmation instead of firing at rollback time.
     private var pendingHoldRelease: (hold: GracePeriodSignal.PlaybackHoldToken, epoch: Int)?
     var pendingHoldReleaseEpochForTesting: Int? { pendingHoldRelease?.epoch }
-    /// HOLD-ONLY deferral (reviewer round-11): a release that must end the hold when the stop
-    /// confirms but must NEVER restore transient audio — the S1 delivered cleanup, where the
-    /// podcast pause belongs to the PREDECESSOR's window, not this turn's.
-    private var pendingHoldOnlyRelease: (hold: GracePeriodSignal.PlaybackHoldToken, epoch: Int)?
-    var pendingHoldOnlyReleaseEpochForTesting: Int? { pendingHoldOnlyRelease?.epoch }
     private let onGracePlaybackHoldBegin: ((Int?) -> GracePeriodSignal.PlaybackHoldToken?)?
     private let onGracePlaybackHoldEnd: ((GracePeriodSignal.PlaybackHoldToken?) -> Void)?
     /// The in-flight turn. A new turn supersedes it: the older turn stops
@@ -1385,13 +1386,14 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                         // transient audio state is NOT restored — the release waits for the
                         // CONFIRMED stop and never touches the podcast pause the PREDECESSOR's
                         // window owns.
-                        let stopEpoch = audioPlayer.cancel()
-                        if audioPlayer.confirmedStopEpoch() >= stopEpoch,
-                           let acquired = heldPlaybackToken, acquired === turnHold {
+                        audioPlayer.cancel()
+                        // IMMEDIATE identity-gated hold-only end (spec, reviewer round-12): the
+                        // hold ends HERE, never deferred — and the transient audio state is NOT
+                        // restored: the podcast pause belongs to the PREDECESSOR's window, and
+                        // this turn's cleanup must not reach across into it.
+                        if let acquired = heldPlaybackToken, acquired === turnHold {
                             heldPlaybackToken = nil
                             onGracePlaybackHoldEnd?(acquired)
-                        } else if let acquired = heldPlaybackToken, acquired === turnHold {
-                            pendingHoldOnlyRelease = (hold: acquired, epoch: stopEpoch)
                         }
                         return CloudRouteResult(response: .silent, outcome: .refused)
                     }
@@ -3670,17 +3672,7 @@ extension CloudRouteSink {
                 restoreTransientAudioState(owning: nil)
             }
         }
-        // The HOLD-ONLY deferral (S1 delivered): the stop confirmed, so the hold ends — but the
-        // transient audio state is deliberately NOT restored: the podcast pause this release
-        // could resume belongs to the PREDECESSOR's window, and this turn's cleanup must not
-        // reach across into it.
-        if let pending = pendingHoldOnlyRelease, drainEpoch >= pending.epoch {
-            pendingHoldOnlyRelease = nil
-            if heldPlaybackToken === pending.hold {
-                heldPlaybackToken = nil
-                onGracePlaybackHoldEnd?(pending.hold)
-            }
-        }
+
         // The player has drained its buffer and stopped output. This is when a
         // hold taken for the turn may be released, so the answer is not played
         // over the resumed episode, and the turn's held state stays consistent

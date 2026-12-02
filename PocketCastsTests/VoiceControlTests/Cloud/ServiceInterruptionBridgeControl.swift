@@ -75,6 +75,19 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     }
 
     private let terminals = TerminalRecorder()
+    /// The disposition each utterance's record settled with, recorded at the sink's settle.
+    private final class DispositionRecorder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var entries: [String: CloudRouteResult] = [:]
+        func record(_ id: String, _ result: CloudRouteResult) {
+            lock.lock(); entries[id] = result; lock.unlock()
+        }
+        func get(_ id: String) -> CloudRouteResult? {
+            lock.lock(); defer { lock.unlock() }
+            return entries[id]
+        }
+    }
+    private let dispositions = DispositionRecorder()
     /// Bridge takes, recorded by the service via `onFollowUpTakenForTesting`.
     private let bridgeTakes = TerminalRecorder()
     /// Dispatch ownership decisions, recorded by the executor: "utterance:owner|duplicate".
@@ -85,6 +98,9 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     override func setUp() {
         super.setUp()
         VoiceControlTestObservers.dispatchOwnership = { [dispatches] value in dispatches.record(value, .routed) }
+        VoiceControlTestObservers.routeResult = { [dispositions] id, result in
+            dispositions.record(id, result)
+        }
         VoiceControlTestObservers.followUpTaken = { [bridgeTakes] value in bridgeTakes.record(value, .routed) }
         firstTurnLatch = HoldLatch()
         defaultsSuite = "bridge_\(UUID().uuidString)"
@@ -531,6 +547,147 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         )
     }
 
+    // MARK: - S1 early-connection closure (the agreed wiring coverage)
+
+    /// The REAL capture path for a barge-in utterance: wake first, then the engine opens the
+    /// early connection at trailing silence and admits the turn with its tag, then the routing
+    /// input enters — no second wake (that would fence the utterance before its capture).
+    private func captureBargeWithEarlyConnection(
+        _ service: VoiceControlService,
+        utteranceId: String
+    ) async throws -> StubWebSocketTask {
+        let signal = service.gracePeriodSignalForTesting
+        signal.onWakeWordDetected()
+        let generation = signal.currentGeneration()
+        let engine = try XCTUnwrap(asr, "the service must install the ASR engine")
+        let open = try XCTUnwrap(engine.onAddressedTrailingSilenceBegan)
+        let admit = try XCTUnwrap(engine.onTurnAdmitted)
+        let tag = try XCTUnwrap(open(), "the barge-in must open an early connection")
+        // The admission (and the open) hop to the sink's main actor; let those hops land so the
+        // turn is admitted and pinned before the routing input enters.
+        admit(utteranceId, generation, tag, nil, nil)
+        await MainActor.run { }
+        // The open's client socket is recorded asynchronously; wait until it exists.
+        let socketAppeared = await waitUntil(timeout: 15) { self.recorder.all.count >= 2 }
+        XCTAssertTrue(socketAppeared, "the early connection's socket must be recorded; \(self.recorder.all.count)")
+        let earlySocket = recorder.all[1]
+        let input = IntentRoutingInput.english(
+            transcript: "play the next one",
+            selection: .wakeWord,
+            utteranceId: utteranceId
+        )
+        guard let routing = engine.onRoutingInput, routing(input) else {
+            XCTFail("the routing input must enter the serial chain")
+            throw XCTSkip("routing unavailable, so the case proves nothing")
+        }
+        return earlySocket
+    }
+
+    /// S1 DELIVERED, the real send: the interrupt send is parked in flight, the wake lands
+    /// while it is parked, and the send then completes delivered. The fence drops the follow-up
+    /// before the sink adopts its early connection — the held connection stays pinned, sends
+    /// nothing for the fenced utterance, and is REPLACED (old socket closed, one fresh socket)
+    /// by the next utterance rather than inherited or double-opened.
+    func test_s1DeliveredFenceLeavesTheEarlyConnectionToBeReplaced() async throws {
+        let service = try await readyService(fixture: { self.doneFixture })
+        let sink = service.executorForTesting.cloudRouteSinkForTesting
+        let state = sink.interruptionStateForTesting
+        let signal = service.gracePeriodSignalForTesting
+
+        speak(service, "first question", "u-prior")
+        let priorLive = await waitUntil(timeout: 15) {
+            await MainActor.run { sink.activeResultSocketForTesting?.requestId == "u-prior" }
+        }
+        XCTAssertTrue(priorLive, "premise: turn 1 must be in flight")
+        _ = await waitUntil(timeout: 15) { !self.authFrames(for: "u-prior").isEmpty }
+
+        // Park the interrupt send mid-flight BEFORE the barge utterance enters.
+        let interruptGate = Gate()
+        let interruptEntered = Promise<Void>()
+        recorder.all[0].holdInterruptSendUntilReleased(interruptGate, entered: interruptEntered)
+
+        let earlySocket = try await captureBargeWithEarlyConnection(service, utteranceId: "u-barge")
+        let retained = await waitUntil(timeout: 15) {
+            await MainActor.run { state.heldFollowUpForTesting?.utteranceId == "u-barge" }
+        }
+        XCTAssertTrue(retained, "premise: the follow-up must be retained")
+        _ = await waitUntil(timeout: 15) { !self.interruptFrames().isEmpty }
+        _ = await interruptEntered.value() // the send is parked in flight
+
+        // THE WAKE, while the send is in flight; then the send completes delivered, and the
+        // predecessor is allowed to reach its real terminal (the acknowledgement releases the
+        // retained follow-up for submission).
+        signal.onWakeWordDetected()
+        interruptGate.release()
+        firstTurnLatch.release()
+
+        let dropped = await waitUntil(timeout: 20) {
+            self.dispositions.get("u-barge") != nil
+        }
+        XCTAssertTrue(dropped, "the fenced turn must settle")
+        XCTAssertEqual(authFrames(for: "u-barge").count, 0, "the fenced turn sent nothing")
+
+        // The drop happened at the service's escalation fence, before the sink ever adopted
+        // the connection — the sink still HOLDS it, pinned to the fenced utterance. The next
+        // utterance must REPLACE it (a fresh connection on a fresh socket), never inherit the
+        // fenced pin, and the old socket must be closed by that replacement.
+        // The engine's trailing-silence callback is what opens for the successor — drive it
+        // explicitly, exactly as the real capture path does.
+        let successorRouted = (try? await captureBargeWithEarlyConnection(service, utteranceId: "u-next")) != nil
+        XCTAssertTrue(successorRouted)
+        let successorAuthed = await waitUntil(timeout: 20) { !self.authFrames(for: "u-next").isEmpty }
+        XCTAssertTrue(successorAuthed, "the successor must dispatch; frames=\(self.allFrames())")
+        XCTAssertEqual(authFrames(for: "u-barge").count, 0, "still nothing on the fenced turn")
+        let replaced = await waitUntil(timeout: 15) { earlySocket.cancelled != nil }
+        XCTAssertTrue(replaced, "the successor's open must REPLACE the fenced pin's connection")
+        XCTAssertEqual(recorder.all.count, 3, "exactly one fresh socket for the successor")
+        XCTAssertEqual(authFrames(for: "u-next").count, 1, "one submission on the wire")
+    }
+
+    /// A fenced turn that never adopted its early connection leaves it held: the fence's own
+    /// exit must not strand the pin, and the next utterance must REPLACE it — one fresh socket,
+    /// the fenced pin's socket closed — rather than inherit or double-open.
+    func test_aFencedUnadoptedEarlyConnectionIsReplacedByTheNextUtterance() async throws {
+        let service = try await readyService(fixture: { self.doneFixture })
+        let sink = service.executorForTesting.cloudRouteSinkForTesting
+        let signal = service.gracePeriodSignalForTesting
+
+        speak(service, "first question", "u-prior")
+        let priorLive = await waitUntil(timeout: 15) {
+            await MainActor.run { sink.activeResultSocketForTesting?.requestId == "u-prior" }
+        }
+        XCTAssertTrue(priorLive, "premise: turn 1 must be in flight")
+        _ = await waitUntil(timeout: 15) { !self.authFrames(for: "u-prior").isEmpty }
+
+        // Capture with the early connection; the turn queues behind the in-flight predecessor.
+        let earlySocket = try await captureBargeWithEarlyConnection(service, utteranceId: "u-barge")
+
+        // THE WAKE, before the queued turn can dispatch.
+        signal.onWakeWordDetected()
+        // Then the predecessor reaches its real terminal, unblocking the serial chain.
+        firstTurnLatch.release()
+
+        let dropped = await waitUntil(timeout: 20) {
+            self.dispositions.get("u-barge") != nil
+        }
+        XCTAssertTrue(dropped, "the fenced turn must settle")
+        XCTAssertEqual(authFrames(for: "u-barge").count, 0, "the fenced turn sent nothing")
+
+        // The fence refused the turn before the sink adopted the connection; the held
+        // connection stays pinned until the next utterance REPLACES it — a fresh socket, and
+        // the fenced pin's socket is closed by that replacement.
+        // The engine's trailing-silence callback is what opens for the successor — drive it
+        // explicitly, exactly as the real capture path does.
+        let successorRouted = (try? await captureBargeWithEarlyConnection(service, utteranceId: "u-next")) != nil
+        XCTAssertTrue(successorRouted)
+        let successorAuthed = await waitUntil(timeout: 20) { !self.authFrames(for: "u-next").isEmpty }
+        XCTAssertTrue(successorAuthed, "the successor must dispatch; frames=\(self.allFrames())")
+        XCTAssertEqual(authFrames(for: "u-barge").count, 0, "still nothing on the fenced turn")
+        let replaced = await waitUntil(timeout: 15) { earlySocket.cancelled != nil }
+        XCTAssertTrue(replaced, "the successor's open must REPLACE the fenced pin's connection")
+        XCTAssertEqual(recorder.all.count, 3, "exactly one fresh socket for the successor")
+    }
+
     // SinglePredecessorInterruptionControl covers final zero-auth disposal with one A/B pair.
 
     /// OWNERSHIP TRANSFER ORDERING (reviewer 58189bcd, spec directive): the queue link ends
@@ -612,27 +769,61 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
             authFrames(for: "u-barge").count, 0,
             "a wake-fenced follow-up must never dispatch; frames=\(self.allFrames()) dispatches=\(self.dispatches.all)"
         )
+        // THE SILENT DISPOSITION, OBSERVED (reviewer round-12): the bridge's dropped submission
+        // settled the utterance's record with a silent refusal — never user feedback, never an
+        // error earcon.
+        let dispositionSeen = await waitUntil(timeout: 20) { self.dispositions.get("u-barge") != nil }
+        XCTAssertTrue(dispositionSeen, "the dropped submission must settle the record")
+        let disposition = dispositions.get("u-barge")
+        XCTAssertEqual(disposition?.response, .silent, "the dropped follow-up ends silent")
+        XCTAssertEqual(disposition?.outcome, .refused)
     }
 
-    /// ORDINARY-EXPIRY CONTROL AT THE BRIDGE (reviewer round-10): the window's ordinary
-    /// inactivity expiry is NOT a retirement — the follow-up's reservation survives it, so the
-    /// bridge can still submit the retained utterance after the window closed.
-    @MainActor
-    func testOrdinaryExpiryDoesNotFenceAnInFlightTurn() {
-        let signal = GracePeriodSignal(timeout: 30)
-        signal.onWakeWordDetected()
-        let origin = signal.currentGeneration()
-        signal.admitInFlightTurn(utteranceId: "held", origin: origin)
+    /// ORDINARY EXPIRY ON THE REAL HELD BRIDGE PATH (reviewer round-12): the retained follow-up
+    /// survives the window's ordinary inactivity expiry — the expiry fences nothing — so when
+    /// the predecessor acknowledges, the bridge submits the follow-up and it authenticates and
+    /// answers EXACTLY ONCE.
+    func testOrdinaryExpiryDoesNotFenceTheHeldFollowUpSubmission() async throws {
+        let service = try await readyService(fixture: { self.doneFixture })
+        let sink = service.executorForTesting.cloudRouteSinkForTesting
+        let state = sink.interruptionStateForTesting
+        let signal = service.gracePeriodSignalForTesting
 
-        signal.deactivateForTesting(trigger: "timeout")
+        await MainActor.run { signal.admitInFlightTurnForTesting(utteranceId: "u-barge", origin: 2) }
+        speak(service, "first question", "u-prior")
+        let priorLive = await waitUntil(timeout: 15) {
+            await MainActor.run { sink.activeResultSocketForTesting?.requestId == "u-prior" }
+        }
+        XCTAssertTrue(priorLive, "premise: turn 1 must be in flight")
+        let priorAuthenticated = await waitUntil(timeout: 15) { !self.authFrames(for: "u-prior").isEmpty }
+        XCTAssertTrue(priorAuthenticated, "premise: turn 1 must be authenticated before the barge-in")
 
-        XCTAssertFalse(
-            signal.isTurnSuperseded(utteranceId: "held", origin: origin),
-            "ordinary expiry must not fence admitted work"
+        speak(service, "play the next one", "u-barge")
+        let held = await waitUntil(timeout: 15) {
+            await MainActor.run { state.heldFollowUpForTesting?.utteranceId == "u-barge" }
+        }
+        XCTAssertTrue(held, "premise: the follow-up must be retained")
+
+        // ORDINARY EXPIRY — not a wake, not a retirement: the window merely times out.
+        await MainActor.run { signal.deactivateForTesting(trigger: "timeout") }
+        let fenced = await MainActor.run {
+            signal.isTurnSuperseded(utteranceId: "u-barge", origin: 2)
+        }
+        XCTAssertFalse(fenced, "ordinary expiry must not fence the admitted follow-up")
+
+        // The predecessor acknowledges: the bridge submits the follow-up, which authenticates
+        // and answers exactly once.
+        firstTurnLatch.release()
+        let dispatched = await waitUntil(timeout: 20) { !self.authFrames(for: "u-barge").isEmpty }
+        XCTAssertTrue(dispatched, "the follow-up must dispatch after the ordinary expiry")
+        XCTAssertEqual(
+            authFrames(for: "u-barge").count, 1,
+            "exactly one authentication for one follow-up; frames=\(self.allFrames())"
         )
-        XCTAssertEqual(signal.inFlightCountForTesting, 1, "the reservation survives ordinary expiry")
-        signal.releaseInFlightTurn(utteranceId: "held")
-        XCTAssertEqual(signal.inFlightCountForTesting, 0)
+        let answered = await waitUntil(timeout: 20) { self.dispositions.get("u-barge") != nil }
+        XCTAssertTrue(answered, "the follow-up must settle through its own route result")
+        let disposition = dispositions.get("u-barge")
+        XCTAssertEqual(disposition?.outcome, .completed, "the follow-up answers as a normal turn")
     }
 
     /// SERVER REFUSAL AND FAILED SEND RELEASE THE RESERVATION EXACTLY ONCE (reviewer round-11):

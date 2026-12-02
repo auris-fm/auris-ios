@@ -835,12 +835,13 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         )
     }
 
-    /// S1 DELIVERED, DELAYED STOP CONFIRMATION (reviewer round-11): the delivered interrupt
-    /// stops the predecessor, and when the stop's confirmation is still pending at the turn's
-    /// return, the hold is DEFERRED — hold-only. When the stop confirms, the hold ends but the
-    /// podcast pause is NEVER restored: the pause belongs to the predecessor's window.
+    /// S1 DELIVERED, THE REAL SEND (reviewer round-12): the interrupt send is PARKED IN FLIGHT,
+    /// the wake lands while it is parked, and the send then completes delivered — so B's route
+    /// reaches the true S1 delivered-stale branch. The hold ends IMMEDIATELY (identity-gated,
+    /// hold-only), and the predecessor's podcast pause is NEVER restored, even after the stop
+    /// confirms later.
     @MainActor
-    func testDeliveredInterruptDefersAHoldOnlyReleaseThatNeverRestores() async throws {
+    func testDeliveredInterruptEndsTheHoldImmediatelyWithoutRestoring() async throws {
         let priorHold = HoldLatch()
         let fixture = Fixture(firstReceiveHolds: [priorHold])
         let signal = fixture.signal
@@ -864,38 +865,44 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         XCTAssertTrue(priorLive, "premise: the predecessor is live and owns the paused window")
         XCTAssertEqual(fixture.recordingSink.pausedCount, 1, "premise: the predecessor paused playback")
 
-        // The barge-in is admitted, its interrupt emitted and DELIVERED (the socket is live),
-        // and only then a WAKE fences it before the send's return.
+        // B is admitted and routes into the interrupt send, which PARKS mid-flight.
         let originB = signal.currentGeneration()
+        manager.registerLiveOrigin(originB)
         signal.admitInFlightTurn(utteranceId: "barge", origin: originB)
-        let emitted = await sink.emitBargeIn(
-            request: "play the next one",
-            utteranceId: "barge",
-            origin: originB,
-            selection: .wakeWord
-        )
-        XCTAssertNotNil(emitted, "premise: the interrupt was emitted on the live socket")
+        let interruptGate = Gate()
+        let interruptEntered = Promise<Void>()
+        fixture.tasks[0].holdInterruptSendUntilReleased(interruptGate, entered: interruptEntered)
+
+        let barge = Task { @MainActor in
+            await sink.routeToCloud(
+                request: "play the next one", tier: .free, context: fixture.context,
+                origin: originB, selection: .wakeWord, utteranceId: "barge"
+            )
+        }
+        _ = await interruptEntered.value() // premise: the interrupt send is parked in flight
+
+        // THE WAKE LANDS WHILE THE SEND IS IN FLIGHT, then the send completes delivered.
         signal.onWakeWordDetected()
         manager.registerLiveOrigin(signal.currentGeneration())
+        interruptGate.release()
 
-        let result = await sink.routeToCloud(
-            request: "play the next one", tier: .free, context: fixture.context,
-            origin: originB, selection: .wakeWord, utteranceId: "barge"
-        )
+        let result = await barge.value
         XCTAssertEqual(result.response, .silent, "the fenced delivered interrupt ends silently")
         XCTAssertEqual(result.outcome, .refused)
-        // Whichever timing the stop takes (confirmed before or after the turn's return), the
-        // restore-carrying slot must stay empty: this release NEVER carries a restore.
         XCTAssertNil(
             sink.pendingHoldReleaseEpochForTesting,
             "S1 delivered cleanup must never defer through the restore-carrying slot"
         )
-        // Give any deferred release its confirmation, then pin the invariant: the predecessor's
-        // podcast pause is never resumed by this turn's cleanup.
+        XCTAssertTrue(
+            fixture.tasks[0].sentTextFrames.contains { $0.contains("\"interrupt\"") },
+            "premise: the interrupt frame was recorded on the live socket"
+        )
+        // The stop confirms asynchronously; the hold ended immediately, and the podcast pause is
+        // never restored by this turn's cleanup.
         try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertEqual(
             fixture.recordingSink.resumeCount, 0,
-            "the hold-only release must never restore the podcast pause"
+            "the immediate hold-only end must never restore the podcast pause"
         )
 
         priorHold.release()
@@ -978,6 +985,63 @@ final class NewerWakeStaleOriginTests: XCTestCase {
         XCTAssertEqual(
             fixture.recordingSink.resumeCount, 1,
             "exactly one resume — the newer turn's own end-of-turn restore"
+        )
+    }
+
+    /// EVENTLESS ABANDONMENT, STALE TURN STILL OWNS THE PAUSE (reviewer round-12): the EAGER
+    /// barge-in path abandons A's PRE-AUTH socket — no ownership transfer has happened, so A
+    /// still owns the paused window when its bind guard exits eventlessly. The settler must
+    /// restore A's pause EXACTLY ONCE, and A must send nothing.
+    @MainActor
+    func testEventlessAbandonmentRestoresThePauseTheStaleTurnStillOwns() async throws {
+        let fencedTokenHold = HoldLatch()
+        let fencedTokenEntered = Promise<Void>()
+        let fixture = Fixture(tokenHold: fencedTokenHold, tokenEntered: fencedTokenEntered)
+        let signal = fixture.signal
+        let manager = fixture.manager
+        let sink = fixture.sink
+
+        signal.onWakeWordDetected()
+        let originA = signal.currentGeneration()
+        manager.registerLiveOrigin(originA)
+        signal.admitInFlightTurn(utteranceId: "fenced", origin: originA)
+
+        let fenced = Task { @MainActor in
+            await sink.routeToCloud(
+                request: "old question", tier: .free, context: fixture.context,
+                origin: originA, selection: .wakeWord, utteranceId: "fenced"
+            )
+        }
+        await fencedTokenEntered.value() // parked in the token lookup, owning the paused window
+
+        // A WAKE fences the older turn; B's EAGER barge-in then abandons A's pre-auth socket —
+        // no successor was ever admitted, so no ownership transfer happened.
+        signal.onWakeWordDetected()
+        let originB = signal.currentGeneration()
+        manager.registerLiveOrigin(originB)
+        signal.admitInFlightTurn(utteranceId: "barge", origin: originB)
+        let eager = await sink.emitBargeIn(
+            request: "play the next one",
+            utteranceId: "barge",
+            origin: originB,
+            selection: .wakeWord
+        )
+        XCTAssertNil(
+            eager,
+            "the abandoned predecessor hands B nothing to hold: it proceeds as a fresh turn"
+        )
+        XCTAssertEqual(fixture.recordingSink.pausedCount, 1, "B's eager step takes no pause of its own")
+
+        // The older credential resolves: the bind guard finds the lifetime abandoned — the gate
+        // never runs, and the settler restores the pause A still owned.
+        fencedTokenHold.release()
+        let fencedResult = await fenced.value
+        XCTAssertEqual(fencedResult.response, .silent, "the abandoned loser ends silently")
+        XCTAssertEqual(fencedResult.outcome, .earlyClose)
+        XCTAssertEqual(fixture.sentAuthenticateFrameCount(task: 0), 0, "A sent nothing")
+        XCTAssertEqual(
+            fixture.recordingSink.resumeCount, 1,
+            "the settler restores the pause the stale turn still owned — exactly once"
         )
     }
 
