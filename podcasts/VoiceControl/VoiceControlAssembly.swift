@@ -38,6 +38,26 @@ class VoiceControlAssembly {
         return factory
     }
 
+    // MARK: - Injection-pair checks
+
+    /// The one coherence pair: `inference` and `modelManager` must be injected both or neither.
+    /// `clientFactory`/`cloudConfig` are deliberately NOT a pair — `cloudConfig` feeds only the
+    /// sink's `isConfigured` probe while `clientFactory` replaces the transport, so each stands
+    /// alone. Returns a caller-facing message for a violation, nil when the shape is valid.
+    static func modelPairInjectionError(
+        inference: (any LfmInference)?,
+        modelManager: ModelManager?
+    ) -> String? {
+        switch (inference != nil, modelManager != nil) {
+        case (true, false):
+            return "partial injection: inference was injected without modelManager — the build would fill the pair with a real ModelManager that downloads on arm; inject both or neither"
+        case (false, true):
+            return "partial injection: modelManager was injected without inference — the build would fill the pair with the native inference default; inject both or neither"
+        default:
+            return nil
+        }
+    }
+
     /// Main-actor isolated because it constructs and warms the TTS engine and
     /// the renderer, which are main-actor types.
     @MainActor
@@ -76,6 +96,18 @@ class VoiceControlAssembly {
         // depend on an external recording that a clean checkout does not have.
         injectedSpeechClassifier: SpeechFrameClassifier? = nil
     ) -> VoiceControlService? {
+        // THE PAIR RULE first, before any wiring: `inference` and `modelManager` are one
+        // coherence pair. The mixed branch below used to fill a missing half with a production
+        // default — `ModelManager()` reaches the network on arm — so a partial injection
+        // silently bypassed an offline fixture and leaked real downloads into unrelated tests.
+        // A partial injection is a caller bug; refuse it at build time instead of quietly
+        // rebuilding the hazard.
+        if let pairError = VoiceControlAssembly.modelPairInjectionError(
+            inference: injectedInference,
+            modelManager: injectedModelManager
+        ) {
+            preconditionFailure(pairError)
+        }
         // Test-only injection: a controlled (short) clock lets a control hold actual playback
         // PAST the grace timeout without real sleeps of 30s.
         let gracePeriodSignal = GracePeriodSignal(timeout: injectedGraceTimeout ?? 30.0)
@@ -348,8 +380,8 @@ class VoiceControlAssembly {
 
         let intentRouter = injectedInference == nil && injectedModelManager == nil
             ? LfmIntentRouter()
-            : LfmIntentRouter(modelManager: injectedModelManager ?? ModelManager(),
-                              inference: injectedInference ?? LfmNativeInference())
+            : LfmIntentRouter(modelManager: injectedModelManager!,
+                              inference: injectedInference!)
 
         let analyticsService = DefaultAnalyticsService()
         let voiceAnalytics = VoiceAnalytics(analytics: analyticsService)
