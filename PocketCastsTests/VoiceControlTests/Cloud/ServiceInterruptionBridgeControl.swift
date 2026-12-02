@@ -735,7 +735,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
 
     // SinglePredecessorInterruptionControl covers final zero-auth disposal with one A/B pair.
 
-    /// OWNERSHIP TRANSFER ORDERING : the queue link ends
+    /// OWNERSHIP TRANSFER ORDERING: the queue link ends
     /// FIRST (the hand-off), a NEWER WAKE arrives SECOND, and the predecessor acknowledges
     /// THIRD. The hand-off is an ownership transfer — the queue link must NOT release the
     /// utterance's reservation, or releasing it would clear the wake fence before the

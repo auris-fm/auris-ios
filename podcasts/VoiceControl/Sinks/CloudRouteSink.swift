@@ -1357,7 +1357,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 forRequestId: priorRequestId
             )
         let interruptionResolution = await interruptPriorTurn(forRequestId: priorRequestId)
-            // FENCE AT THE SEND'S RETURN : the onset or interrupt send
+            // FENCE AT THE SEND'S RETURN: the onset or interrupt send
             // can span a wake. Before ANY branch below mutates shared state or returns user
             // feedback, the fence is rechecked — non-reverting, so a retired turn is refused
             // equally. The PREDECESSOR's interruption settles by its OWN identity, per the
@@ -1376,12 +1376,12 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                        playbackOwner === interruptedPriorToken {
                         // The DELIVERED interrupt told the server the user interrupted; stop the
                         // predecessor's output. The cleanup is HOLD-ONLY and identity-gated
-                        // : releasing the hold CANNOT re-arm the current
+                        // Releasing the hold CANNOT re-arm the current
                         // window (the hold's generation must be live to matter), and the
                         // transient audio state is NOT restored — this turn never touches the
                         // podcast pause the PREDECESSOR's window owns.
                         audioPlayer.cancel()
-                        // IMMEDIATE identity-gated hold-only end : the
+                        // IMMEDIATE identity-gated hold-only end: the
                         // hold ends HERE, never deferred — and the transient audio state is NOT
                         // restored: the podcast pause belongs to the PREDECESSOR's window, and
                         // this turn's cleanup must not reach across into it.
