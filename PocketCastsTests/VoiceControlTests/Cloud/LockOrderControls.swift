@@ -28,7 +28,7 @@ final class LockOrderControls: XCTestCase {
         let gracePeriodSignal = GracePeriodSignal()
         let conditionMonitor = LiveConditionMonitor(gracePeriodSignal: gracePeriodSignal)
         let service = VoiceControlAssembly()
-            .buildVoiceControlService(audioSession: session, conditionMonitor: conditionMonitor, capture: SucceedingCapture())!
+            .buildVoiceControlService(audioSession: session, conditionMonitor: conditionMonitor, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
         service.startIfAllowed()
         await waitUntilListening(timeout: 5) { service.isListening }
         XCTAssertTrue(service.isListening,
@@ -97,7 +97,7 @@ final class LockOrderControls: XCTestCase {
         let gracePeriodSignal = GracePeriodSignal()
         let conditionMonitor = LiveConditionMonitor(gracePeriodSignal: gracePeriodSignal)
         let service = VoiceControlAssembly()
-            .buildVoiceControlService(audioSession: session, conditionMonitor: conditionMonitor, capture: SucceedingCapture())!
+            .buildVoiceControlService(audioSession: session, conditionMonitor: conditionMonitor, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
         service.startIfAllowed()
         await waitUntilListening(timeout: 5) { service.isListening }
         XCTAssertTrue(service.isListening, "premise: the control needs a listening service")

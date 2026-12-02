@@ -5,25 +5,60 @@ import AVFoundation
 @MainActor
 final class InterruptionHandlingTests: XCTestCase {
 
+    /// Shared offline fixture: fake session with an isolated route, offline
+    /// ASR/router model doubles, loopback client, injected reactivation. No host
+    /// audio hardware, no live downloads, on any cache state.
+    private func makeOfflineGateService(
+        session: FakeAudioSessionControlling,
+        capture: SessionAwareCapture,
+        handler: AudioSessionInterruptionHandler,
+        prefix: String
+    ) -> VoiceControlService {
+        let modelManager = ModelManager(
+            storageDir: FileManager.default.temporaryDirectory
+                .appendingPathComponent("\(prefix)_\(UUID().uuidString)")
+        )
+        seedLfmAssetsForTestingForPositive(manager: modelManager)
+        let suiteName = "\(prefix)_\(UUID().uuidString)"
+        let cloudDefaults = UserDefaults(suiteName: suiteName)!
+        cloudDefaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
+        addTeardownBlock { cloudDefaults.removePersistentDomain(forName: suiteName) }
+        let assembly = VoiceControlAssembly(interruptionHandler: handler)
+        return assembly.buildVoiceControlService(
+            audioSession: session,
+            sessionReactivator: { [session] in try session.setSessionActive(true) },
+            conditionMonitor: eligibleConditionMonitor(),
+            capture: capture,
+            inference: FakeLfmInference(),
+            modelManager: modelManager,
+            clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
+            cloudConfig: CloudConfig(defaults: cloudDefaults),
+            asrBackend: { FakeAsrBackend() }
+        )!
+    }
+
     func test_beganInterruption_stopsService() async {
-        let assembly = VoiceControlAssembly()
-        let service = assembly.buildVoiceControlService()!
+        let session = FakeAudioSessionControlling()
+        session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
+        session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
+        let service = makeOfflineGateService(
+            session: session,
+            capture: SessionAwareCapture(monitorSession: session),
+            handler: AudioSessionInterruptionHandler(),
+            prefix: "interruption_began"
+        )
 
         // Start the service (this sets up the gate subscription)
         service.startIfAllowed()
 
-        // We can't fully start listening in a test environment (no audio hardware),
-        // but we can verify the interruption handler is wired by checking that
-        // isInterrupted is tracked.
-        // Post a began notification and verify the service's internal state.
-
         // The control needs the gate genuinely listening, or the assertion below is
-        // vacuous: a simulator without microphone permission stays at off(noMicrophone)
-        // and isListening is false before any interruption. Assert the precondition so
-        // that fails loudly instead of passing silently.
+        // vacuous: on the offline fixture the gate reaches listening through the fake
+        // route (fake session's isolated HFP route, fake gate inputs, fake session
+        // activation), so isListening must be true before any interruption. Assert
+        // the precondition so a fixture failure is loud instead of passing silently.
         await waitUntil(timeout: 5) { service.isListening }
         XCTAssertTrue(service.isListening,
-                      "precondition: the gate must be listening (grant microphone on this simulator)")
+                      "precondition: the gate must be listening on the offline fake route")
 
         // Post interruption began
         NotificationCenter.default.post(
@@ -43,56 +78,46 @@ final class InterruptionHandlingTests: XCTestCase {
                        "a began interruption must stop listening")
     }
 
+    /// Ended with shouldResume must reactivate the session BEFORE capture starts,
+    /// and listening must stay stopped until that ended notification arrives.
+    /// Fully offline: fake session with an isolated route, offline ASR/router
+    /// doubles, loopback client, injected reactivation - no host audio hardware,
+    /// no live downloads.
     func test_endedInterruptionWithShouldResume_reactivatesSession() async {
-        let assembly = VoiceControlAssembly()
-        let service = assembly.buildVoiceControlService()!
-
+        let session = FakeAudioSessionControlling()
+        session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
+        session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
+        let capture = SessionAwareCapture(monitorSession: session)
+        let service = makeOfflineGateService(
+            session: session,
+            capture: capture,
+            handler: AudioSessionInterruptionHandler(),
+            prefix: "interruption_resume"
+        )
         service.startIfAllowed()
 
-        // Same precondition as the began case: without microphone permission the gate
-        // never listens and this control would exercise nothing.
-        await waitUntil(timeout: 5) { service.isListening }
-        XCTAssertTrue(service.isListening,
-                      "precondition: the gate must be listening (grant microphone on this simulator)")
+        let listening = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(listening, "precondition: the gate must reach listening on the fake isolated route")
 
-        // Post interruption ended with shouldResume
-        NotificationCenter.default.post(
-            name: AVAudioSession.interruptionNotification,
-            object: nil,
-            userInfo: [
-                AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue,
-                AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue
-            ]
-        )
+        postInterruption(.began)
+        let stopped = await waitUntil(timeout: 5) { !service.isListening }
+        XCTAssertTrue(stopped, "the began interruption must stop listening")
 
-        // `service` is non-optional, so asserting it is non-nil could never fail and
-        // proved nothing. What this case can actually observe is that an ended
-        // interruption clears the stopped state a began interruption left behind:
-        // post began, wait for the stop to land, then end it and wait for the release.
-        NotificationCenter.default.post(
-            name: AVAudioSession.interruptionNotification,
-            object: nil,
-            userInfo: [
-                AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue
-            ]
-        )
-        await waitUntil(timeout: 5) { !service.isListening }
-        XCTAssertFalse(service.isListening, "the began interruption must stop listening first")
+        // The gate input must HOLD the closed state: no route settle or unrelated
+        // emission may re-arm listening while the interruption stands. An ordered
+        // main-queue drain lets every pending emission run before the assertion.
+        await drainMainQueue(times: 3)
+        XCTAssertFalse(service.isListening,
+                       "listening must stay stopped until the ended notification")
+        XCTAssertFalse(session.isActive,
+                       "nothing may reactivate the session while the interruption stands")
 
-        NotificationCenter.default.post(
-            name: AVAudioSession.interruptionNotification,
-            object: nil,
-            userInfo: [
-                AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue,
-                AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue
-            ]
-        )
-        // Whether listening resumes depends on the live route, which this test cannot
-        // fix, so resumption is not asserted. What is asserted is that the ended
-        // notification is delivered and handled without crashing the host: the began
-        // case above proves delivery works, and reaching here after the round trip is
-        // the observable outcome. A crash would abort the run rather than fail softly.
-        await waitUntil(timeout: 1) { service.isListening }
+        postEnded(shouldResume: true)
+        let resumed = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(resumed, "ended with shouldResume reopens the gate")
+        XCTAssertTrue(session.isActive, "the reactivation precedes capture start")
+        XCTAssertTrue(capture.activeAtLastStart == true,
+                      "capture must start on an already-ACTIVE session, proving the reactivation ran first")
     }
 
     /// Capture double that records whether the session was ACTIVE when capture

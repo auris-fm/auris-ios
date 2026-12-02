@@ -202,6 +202,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
             },
             audioPlayer: self.pendingAudioPlayer,
             cloudConfig: CloudConfig(defaults: UserDefaults(suiteName: self.defaultsSuite)!),
+            asrBackend: { FakeAsrBackend() },
             onInputTerminal: { [terminals] input, outcome in
                 terminals.record(input.utteranceId, outcome)
             }

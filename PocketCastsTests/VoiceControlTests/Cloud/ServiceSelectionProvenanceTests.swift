@@ -128,7 +128,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let modelManager = ModelManager(storageDir: FileManager.default.temporaryDirectory.appendingPathComponent("lfm_seed_\(UUID().uuidString)"))
         seedLfmAssetsForTestingForPositive(manager: modelManager)
         let capture = FakeAudioCapture()
-        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }) else {
+        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { FakeAsrBackend() }) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
@@ -276,7 +276,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let modelManager = ModelManager(storageDir: FileManager.default.temporaryDirectory.appendingPathComponent("lfm_seed_\(UUID().uuidString)"))
         seedLfmAssetsForTestingForPositive(manager: modelManager)
         let capture = FakeAudioCapture()
-        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }) else {
+        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { FakeAsrBackend() }) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
@@ -326,7 +326,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let modelManager = ModelManager(storageDir: FileManager.default.temporaryDirectory.appendingPathComponent("lfm_seed_\(UUID().uuidString)"))
         seedLfmAssetsForTestingForPositive(manager: modelManager)
         let capture = FakeAudioCapture()
-        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }) else {
+        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { FakeAsrBackend() }) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
@@ -381,7 +381,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let capture = FakeAudioCapture()
         let fakeBackend = FakeAsrBackend()
 
-        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { fakeBackend }) else {
+        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { fakeBackend }) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
@@ -408,7 +408,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let capture = FakeAudioCapture()
         let fakeBackend = FakeAsrBackend()
 
-        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { fakeBackend }) else {
+        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { fakeBackend }) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
@@ -2178,7 +2178,10 @@ extension ServiceSelectionProvenanceTests {
             audioSession: provenanceAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: capture,
-            clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }
+            inference: FakeLfmInference(),
+            modelManager: offlineModelManagerForTesting(),
+            clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
+            asrBackend: { FakeAsrBackend() }
         ) else {
             XCTFail("the assembly built no service — the manifest/assets are the blocker")
             return
