@@ -51,18 +51,14 @@ final class InterruptionHandlingTests: XCTestCase {
         // Start the service (this sets up the gate subscription)
         service.startIfAllowed()
 
-        // We can't fully start listening in a test environment (no audio hardware),
-        // but we can verify the interruption handler is wired by checking that
-        // isInterrupted is tracked.
-        // Post a began notification and verify the service's internal state.
-
         // The control needs the gate genuinely listening, or the assertion below is
-        // vacuous: a simulator without microphone permission stays at off(noMicrophone)
-        // and isListening is false before any interruption. Assert the precondition so
-        // that fails loudly instead of passing silently.
+        // vacuous: on the offline fixture the gate reaches listening through the fake
+        // route (fake session's isolated HFP route, fake gate inputs, fake session
+        // activation), so isListening must be true before any interruption. Assert
+        // the precondition so a fixture failure is loud instead of passing silently.
         await waitUntil(timeout: 5) { service.isListening }
         XCTAssertTrue(service.isListening,
-                      "precondition: the gate must be listening (grant microphone on this simulator)")
+                      "precondition: the gate must be listening on the offline fake route")
 
         // Post interruption began
         NotificationCenter.default.post(
