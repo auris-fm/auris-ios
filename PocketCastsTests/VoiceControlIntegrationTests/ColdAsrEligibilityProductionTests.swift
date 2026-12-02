@@ -149,6 +149,7 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
             capture: SucceedingCapture(),
             inference: inference,
             modelManager: modelManager,
+            clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
             asrBackend: { backend },
             onInputTerminal: { _, outcome in terminalOutcomes.append(String(describing: outcome)) },
             preparedObserverFactory: { input in
@@ -717,6 +718,7 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
             capture: SucceedingCapture(),
             inference: inference,
             modelManager: modelManager,
+            clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
             asrBackend: { FailingAsrBackend() }
         ) else {
             XCTFail("the assembly built no service, so the case proves nothing")
@@ -788,6 +790,7 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
             capture: SucceedingCapture(),
             inference: inference,
             modelManager: modelManager,
+            clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
             asrBackend: { FailingAsrBackend() }
         ) else {
             XCTFail("the assembly built no service, so the case proves nothing")
