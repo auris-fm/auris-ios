@@ -30,23 +30,46 @@ final class NowPlayingPlaceholderArtworkTests: XCTestCase {
     /// Runs first in this class on purpose: it must be the first touch of
     /// `PlaybackManager.shared` in the process for the init assertions to mean anything.
 
-    func test_aPlaybackManagerInitPublishesRestoredInfoWithOfflineArtworkAndFetchesNothing() {
-        let originalManager = DataManager.sharedManager
-        defer { DataManager.sharedManager = originalManager }
+    /// `PlaybackManager.shared` is a process-wide singleton the host may already have
+    /// initialized, so the restore contract is pinned on the helper directly: offline
+    /// artwork, never a fetch.
+    func test_aRestoredNowPlayingPublishesOfflineArtworkAndFetchesNothing() {
+        let episode = UserEpisode()
+        episode.uuid = "restored-top-episode"
+        episode.title = "Restored top episode"
+        episode.imageColor = 1
 
-        let mock = InitArtworkDataManager()
-        mock.topEpisode = seededUserEpisode()
-        DataManager.sharedManager = mock
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
 
-        _ = PlaybackManager.shared
-        settleInitWork()
+        NowPlayingHelper.publishRestoredNowPlayingInfo(for: episode)
 
         let info = MPNowPlayingInfoCenter.default().nowPlayingInfo
         XCTAssertEqual(info?[MPMediaItemPropertyTitle] as? String, "Restored top episode",
                        "the lock screen still shows the restored episode")
         XCTAssertNotNil(info?[MPMediaItemPropertyArtwork], "offline artwork is published (the colour default, rendered locally)")
         let lines = NetworkDependencyGuard.drainViolations().filter { $0.contains("reached the real network") }
-        XCTAssertTrue(lines.isEmpty, "init must not fetch artwork, got: \(lines)")
+        XCTAssertTrue(lines.isEmpty, "the restore publish must not fetch artwork, got: \(lines)")
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    }
+
+    func test_aRestoredNowPlayingForAPodcastEpisodePublishesTheBundledPlaceholderWithoutFetching() {
+        let originalManager = DataManager.sharedManager
+        defer { DataManager.sharedManager = originalManager }
+
+        let mock = InitArtworkDataManager()
+        let episode = seededPodcastEpisode(in: mock)
+        DataManager.sharedManager = mock
+
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+
+        NowPlayingHelper.publishRestoredNowPlayingInfo(for: episode)
+
+        let info = MPNowPlayingInfoCenter.default().nowPlayingInfo
+        XCTAssertEqual(info?[MPMediaItemPropertyTitle] as? String, "An episode")
+        XCTAssertNotNil(info?[MPMediaItemPropertyArtwork], "the placeholder is published offline")
+        let lines = NetworkDependencyGuard.drainViolations().filter { $0.contains("reached the real network") }
+        XCTAssertTrue(lines.isEmpty, "the restore publish must not fetch artwork, got: \(lines)")
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
     // MARK: - Playback-time publish still resolves real podcast artwork
