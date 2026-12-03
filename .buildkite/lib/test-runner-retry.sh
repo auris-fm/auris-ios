@@ -71,7 +71,9 @@ case "\$1" in
       echo "Testing started"
       echo "captured output: encountered an error (The test runner hung before establishing connection.)"
     else
-      echo "podcasts (12345) encountered an error (The test runner hung before establishing connection.)"
+      # Indented like the real capture: xcodebuild emits the diagnostic with
+      # a leading tab (verified against /tmp/hr8, hr12, hr13, hr15-1).
+      printf '\tpodcasts (12345) encountered an error (The test runner hung before establishing connection.)\n'
     fi
     echo "** TEST FAILED **"
     exit 1
@@ -111,7 +113,7 @@ PLIST
 }
 
 run_case() {
-  local name="$1" script="$2" want_status="$3" want_text="$4" want_attempts="$5" want_erases="$6" want_verdict="${7:-}"; shift 7
+  local name="$1" script="$2" want_status="$3" want_text="$4" want_attempts="$5" want_erases="$6" want_verdict="${7:-}"
   local dir; dir=$(mktemp -d)
   make_stubs "$dir" "$script"
   mkdir -p "$dir/artifacts"

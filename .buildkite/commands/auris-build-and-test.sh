@@ -773,7 +773,9 @@ set -e
 # The runner's own diagnostic is anchored: a process name followed by its pid,
 # then the exact message. A test's output never has that shape unless the test
 # deliberately prints it, which the prefix requirement alone rules out.
-HANG_DIAGNOSTIC='^[A-Za-z][A-Za-z0-9._-]* \([0-9]+\) encountered an error \(The test runner hung before establishing connection\.\)$'
+# xcodebuild indents the diagnostic line; every recorded capture
+# (hr8/hr12/hr13/hr15-1) has a leading tab before the process name.
+HANG_DIAGNOSTIC='^[[:space:]]*[A-Za-z][A-Za-z0-9._-]* \([0-9]+\) encountered an error \(The test runner hung before establishing connection\.\)$'
 NO_TEST_STARTED=0
 if ! grep -qE "Test Case '-\[|◇ Test " "$LOG_DIR/test.log" 2>/dev/null; then
   NO_TEST_STARTED=1
