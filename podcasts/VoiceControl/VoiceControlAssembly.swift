@@ -477,7 +477,30 @@ class VoiceControlAssembly {
         // the user had said it.
         earconPlayer.emittedPCMReference = echoReference
         earconPlayer.handoff = echoHandoff
-        let ttsEngine = AVSpeechTtsEngine()
+        let ttsModelManager = TtsModelManager()
+        let localVoiceEngine = LocalVoiceTtsEngine(model: .supertonic) { [weak ttsModelManager] in
+            ttsModelManager?.supertonicModelDirectory()
+        }
+        // Client-owned error lines (cloud_error_*), the spec's fixed prefill set:
+        // generated into the phrase cache in the background after a model load, so
+        // the common failure lines start at once.
+        let templateResolver = SpokenTemplateResolver()
+        let prefillLines: [String] = ["cloud_error_limit_exceeded", "cloud_error_conversation_expired",
+                                      "cloud_error_speech_unavailable", "cloud_error_internal_error",
+                                      "cloud_error_connection_lost", "cloud_error_no_answer",
+                                      "cloud_error_retrieval_unavailable", "cloud_error_queue_overflow",
+                                      "cloud_error_budget_exceeded", "cloud_error_turn_conflict",
+                                      "cloud_error_corrupt_record"]
+            .compactMap { key -> String? in
+                let line = templateResolver.resolve(key)
+                return line.isEmpty ? nil : line
+            }
+        let ttsEngine = RoutingTtsEngine(
+            system: AVSpeechTtsEngine(),
+            localEngines: [.supertonic: localVoiceEngine],
+            modelManager: ttsModelManager,
+            prefillLineProvider: { prefillLines }
+        )
         let audioRenderer = injectedAudioFeedbackRenderer
             ?? AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: ttsEngine)
 

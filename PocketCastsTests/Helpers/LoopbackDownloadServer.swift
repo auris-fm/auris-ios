@@ -138,7 +138,7 @@ final class LoopbackDownloadServer {
     private func receiveRequest(on connection: NWConnection, buffered: Data) {
         let terminator = Data("\r\n\r\n".data(using: .utf8)!)
         guard buffered.range(of: terminator) == nil else {
-            respond(on: connection)
+            respond(on: connection, path: Self.requestPath(buffered))
             return
         }
         connection.receive(minimumIncompleteLength: 1, maximumLength: 16 * 1024) { [weak self] data, _, isComplete, error in
@@ -149,14 +149,40 @@ final class LoopbackDownloadServer {
             var accumulated = buffered
             if let data { accumulated.append(data) }
             if accumulated.range(of: terminator) != nil {
-                self.respond(on: connection)
+                self.respond(on: connection, path: Self.requestPath(accumulated))
             } else {
                 self.receiveRequest(on: connection, buffered: accumulated)
             }
         }
     }
 
-    private func respond(on connection: NWConnection) {
+    /// The request target from the head's first line ("GET /x HTTP/1.1").
+    private static func requestPath(_ head: Data) -> String? {
+        guard let text = String(data: head.prefix(8 * 1024), encoding: .utf8),
+              let firstLine = text.split(separator: "\r\n").first
+        else { return nil }
+        let parts = firstLine.split(separator: " ")
+        return parts.count >= 2 ? String(parts[1]) : nil
+    }
+
+    /// Per-path response bytes. When a served request's path matches a key here
+    /// (leading "/" included), the answer carries those bytes instead of `body` —
+    /// fixtures that need distinct content per URL (e.g. TTS model manifests
+    /// whose SHA-256 pins are checked) set entries before downloading.
+    private static let pathLock = NSLock()
+    private static var pathBodies: [String: Data] = [:]
+    static func setPathBody(path: String, data: Data?) {
+        pathLock.lock()
+        pathBodies[path] = data
+        pathLock.unlock()
+    }
+    static func clearPathBodies() {
+        pathLock.lock()
+        pathBodies.removeAll()
+        pathLock.unlock()
+    }
+
+    private func respond(on connection: NWConnection, path: String?) {
         gateLock.lock()
         let gateArmed = gateIsArmed
         if gateArmed {
@@ -165,12 +191,15 @@ final class LoopbackDownloadServer {
             return
         }
         gateLock.unlock()
-        sendBody(on: connection)
+        sendBody(on: connection, path: path)
     }
 
-    private func sendBody(on connection: NWConnection) {
-        let head = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: \(Self.body.count)\r\nConnection: close\r\n\r\n"
-        let payload = head.data(using: .utf8)! + Self.body
+    private func sendBody(on connection: NWConnection, path: String? = nil) {
+        Self.pathLock.lock()
+        let payloadBody = (path.flatMap { Self.pathBodies[$0] }) ?? Self.body
+        Self.pathLock.unlock()
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: \(payloadBody.count)\r\nConnection: close\r\n\r\n"
+        let payload = head.data(using: .utf8)! + payloadBody
         connection.send(content: payload, completion: .contentProcessed { _ in connection.cancel() })
     }
 }

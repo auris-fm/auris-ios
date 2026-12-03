@@ -1001,6 +1001,9 @@ class VoiceControlService: ObservableObject {
             case .success:
                 FileLog.shared.addMessage("[VoicePipeline] Intent router ready")
                 self.conditionMonitor.updateModelsReady(.allowed)
+                // Recognition models are ready: the local voice model may now
+                // download (after, never delaying) and load once verified.
+                self.audioRenderer.localVoiceModelsReady()
             case .failure(let error):
                 FileLog.shared.addMessage("[VoicePipeline] Intent router FAILED: \(error)")
                 // A router that cannot engage must block capture rather than
