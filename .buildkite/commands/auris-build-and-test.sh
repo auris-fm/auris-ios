@@ -757,15 +757,26 @@ return $TEST_STATUS
 # strike fails the run, and any other failure is never retried. The first
 # attempt's log is kept beside the retried one so the retry is always visible
 # in the artifacts.
-grant_permissions
+BACKSTOP_FIRED=0
 # errexit off around the calls: a non-zero phase status is the retry gate's
 # input, not a reason to end the script before the gate runs.
 set +e
 run_test_phase
 TEST_STATUS=$?
 set -e
-HANG_SIGNATURE='The test runner hung before establishing connection'
-if [ "$TEST_STATUS" -ne 0 ] && grep -qF "$HANG_SIGNATURE" "$LOG_DIR/test.log"; then
+# The backstop fires only on the runner's own diagnostic, and only before any
+# test case has started: the diagnostic names the runner process
+# ("podcasts (pid) encountered an error (…)"). The bare phrase inside a
+# failing test's output, or the signature after real test progress, is a test
+# or product failure to report, not a reason to erase and rerun — that would
+# mask the first failure.
+HANG_SIGNATURE='encountered an error (The test runner hung before establishing connection.)'
+NO_TEST_STARTED=0
+if ! grep -qE "Test Case '-\[|◇ Test " "$LOG_DIR/test.log" 2>/dev/null; then
+  NO_TEST_STARTED=1
+fi
+if [ "$TEST_STATUS" -ne 0 ] && [ "$NO_TEST_STARTED" -eq 1 ] && grep -qF "$HANG_SIGNATURE" "$LOG_DIR/test.log"; then
+  BACKSTOP_FIRED=1
   echo "--- :warning: Test-runner startup race; resetting the simulator and retrying once"
   cp "$LOG_DIR/test.log" "$LOG_DIR/test-attempt1.log"
   xcrun simctl shutdown "$SIMULATOR_ID" 2>/dev/null || true
@@ -927,6 +938,16 @@ LEFTOVERS="$(ib_unrecorded "$IB_RECORD")"
 if [ -n "$LEFTOVERS" ]; then
   echo "Interface Builder processes not tied to this job, left running:"
   echo "$LEFTOVERS" | sed 's/^/  /'
+fi
+
+echo "--- :information: Startup-race backstop"
+# Spec asked the evidence to say whether the reset alone was enough, so the
+# summary states it either way rather than leaving a fired retry to be found
+# in the artifacts.
+if [ "$BACKSTOP_FIRED" -eq 1 ]; then
+  echo "The startup-race backstop FIRED: the suite ran twice; attempt 1's log is artifacts/test-attempt1.log."
+else
+  echo "The startup-race backstop did not fire: the pre-run reset alone was enough."
 fi
 
 echo "--- :result: Result"

@@ -58,6 +58,17 @@ case "\$1" in
     if [ "$script" = "testfail" ]; then
       echo "Test Case '-[X.Y testA]' failed (0.1 seconds)."
       echo "Testing failed:"
+    elif [ "$script" = "progress-then-signature" ]; then
+      # Real test progress, then the signature as a relaunch diagnostic: a
+      # failure the backstop must NOT react to.
+      echo "Test Case '-[X.Y testA]' passed (0.1 seconds)."
+      echo "Restarting after unexpected exit, crash, or test timeout"
+      echo "podcasts (12345) encountered an error (The test runner hung before establishing connection.)"
+    elif [ "$script" = "phrase-in-test-output" ]; then
+      # A test that prints the bare phrase itself: the runner's diagnostic
+      # names the process, so this must not read as the race.
+      echo "Test Case '-[X.Y testA]' failed (0.1 seconds)."
+      echo "assertion log said: The test runner hung before establishing connection"
     else
       echo "podcasts (12345) encountered an error (The test runner hung before establishing connection.)"
     fi
@@ -99,7 +110,7 @@ PLIST
 }
 
 run_case() {
-  local name="$1" script="$2" want_status="$3" want_text="$4"; shift 4
+  local name="$1" script="$2" want_status="$3" want_text="$4" want_attempts="$5" want_erases="$6"; shift 6
   local dir; dir=$(mktemp -d)
   make_stubs "$dir" "$script"
   mkdir -p "$dir/artifacts"
@@ -129,7 +140,15 @@ run_case() {
   local ok=0
   grep -q "STEP_STATUS=$want_status" "$dir/out.txt" || ok=1
   if [ -n "$want_text" ] && ! grep -q "$want_text" "$dir/out.txt"; then ok=1; fi
-  report "$ok" "$name"
+  # The gate's behaviour, not just its status: how many times xcodebuild ran
+  # and how many erases happened. A second-strike case that never retried
+  # would otherwise read as green.
+  local attempts erases
+  attempts=$(cat "$dir/attempts" 2>/dev/null || echo 0)
+  erases=$(grep -c "simctl erase" "$dir/xcrun-calls" 2>/dev/null || echo 0)
+  if [ "$attempts" -ne "$want_attempts" ]; then ok=1; fi
+  if [ "$erases" -ne "$want_erases" ]; then ok=1; fi
+  report "$ok" "$name (attempts=$attempts want=$want_attempts, erases=$erases want=$want_erases)"
   sed 's/^/        /' "$dir/out.txt" | tail -5
   if [ "${SHOW_CALLS:-}" = 1 ]; then
     echo "        xcodebuild attempts: $(cat "$dir/attempts" 2>/dev/null || echo 0), erases: $(grep -c "simctl erase" "$dir/xcrun-calls" 2>/dev/null || echo 0)"
@@ -137,9 +156,11 @@ run_case() {
   [ "${KEEP:-}" = 1 ] || rm -rf "$dir"
 }
 
-run_case "startup race on attempt 1 is retried once and recovers" race 0 "startup race"
-run_case "a real test failure is not retried" testfail 1 ""
-run_case "a race on attempt 2 gives up after one retry" race2 1 ""
+run_case "startup race before any test runs is retried once and recovers" race 0 "startup race" 2 1
+run_case "a real test failure is not retried" testfail 1 "" 1 0
+run_case "a race on attempt 2 gives up after one retry" race2 1 "" 2 1
+run_case "signature after real test progress is not retried" progress-then-signature 1 "" 1 0
+run_case "the bare phrase in a test's output is not retried" phrase-in-test-output 1 "" 1 0
 
 echo "----"
 echo "passed: $PASS, failed: $FAIL"
