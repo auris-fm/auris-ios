@@ -2775,7 +2775,7 @@ final class VoiceSharingModelProvenanceTests: XCTestCase {
     }
 
     func test_canaryTranslationClaimFollowsNativeDecoderLanguagePair() throws {
-        XCTAssertEqual(getSherpaOnnxVersion(), "1.13.6", "task trace is pinned to the linked native runtime")
+        XCTAssertEqual(getSherpaOnnxVersion(), "2.0.3", "task trace is pinned to the linked native runtime")
         for source in ["en", "de", "es", "fr"] {
             let config = sherpaOnnxOfflineCanaryModelConfig(srcLang: source, tgtLang: "en")
             XCTAssertEqual(String(cString: try XCTUnwrap(config.src_lang)), source)
