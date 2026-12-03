@@ -527,17 +527,21 @@ grant_test_permissions() {
 }
 
 echo "--- :lock: Granting the permissions the tests need"
+# The grants are a function so the startup-race retry below can re-run them: a
+# fresh erase wipes the device's TCC database with the permissions in it.
+grant_permissions() {
 TEST_HOST="$DERIVED/Build/Products/Debug-iphonesimulator/podcasts.app"
 HOST_BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$TEST_HOST/Info.plist")"
 echo "Test host: $HOST_BUNDLE_ID"
 if ! grant_test_permissions "$HOST_BUNDLE_ID" 12 10; then
   echo "the grants did not land — see the per-service reasons above"
-  exit 1
+  return 1
 fi
+return 0
+}
+grant_permissions || exit 1
 
 echo "--- :test_tube: Running the full test plan"
-RESULT_BUNDLE="$LOG_DIR/auris-${BUILDKITE_BUILD_NUMBER:-local}-${BUILDKITE_JOB_ID:-job}.xcresult"
-rm -rf "$RESULT_BUNDLE"
 
 # The host-only macro package's tests run outside the simulator plan: they
 # exercise a compiler plugin, which is host code. They run on this Mac as a
@@ -603,6 +607,17 @@ TEST_START_DEADLINE="${BUILDKITE_AURIS_TEST_START_DEADLINE:-900}"
 TEST_PROGRESS_DEADLINE="${BUILDKITE_AURIS_TEST_PROGRESS_DEADLINE:-300}"
 TEST_TOTAL_DEADLINE="${BUILDKITE_AURIS_TEST_TOTAL_DEADLINE:-3600}"
 
+# The whole test phase is a function so the startup-race retry below can run
+# it a second time against a freshly reset simulator: the function owns one
+# xcodebuild invocation, its watchdog, and the verdict reporting, and returns
+# xcodebuild's status. Bodies here stay unindented on purpose: the watchdog
+# self-tests extract the `( … ) &` subshells by lines that are exactly `(` and
+# `) &`, and indentation would break that extraction.
+run_test_phase() {
+# A per-attempt result bundle: xcodebuild refuses an existing bundle path, and
+# the retry below runs this function a second time.
+RESULT_BUNDLE="$LOG_DIR/auris-${BUILDKITE_BUILD_NUMBER:-local}-${BUILDKITE_JOB_ID:-job}.xcresult"
+rm -rf "$RESULT_BUNDLE"
 set +e
 xcodebuild test-without-building -scmProvider system \
   -project podcasts.xcodeproj \
@@ -701,7 +716,10 @@ kill "$TAIL_PID" 2>/dev/null
 # would report the kill as the watchdog's status and hide a real timeout.
 wait "$WATCHDOG_PID" 2>/dev/null
 WATCHDOG_STATUS=$?
-set -e
+# errexit stays OFF through the return: the caller captures this status as the
+# retry gate's input, and a set -e here would make the non-zero return end the
+# script before that gate runs (verified: set -e inside a function called with
+# errexit off re-enables it globally).
 
 case "$WATCHDOG_STATUS" in
   0) ;;
@@ -726,6 +744,60 @@ case "$WATCHDOG_STATUS" in
     echo "--- :warning: Watchdog ended with status $WATCHDOG_STATUS"
     ;;
 esac
+return $TEST_STATUS
+}
+
+# Backstop retry for the test-runner startup race
+# ("The test runner hung before establishing connection"). Root-caused as a
+# testmanagerd readiness-notification race: the app's XCTest bootstrap checks
+# daemon availability via a darwin notify and waits for a notify_post that
+# never arrives, so the session never pairs while the host app runs normally.
+# Shutting down, erasing and booting restarts testmanagerd, which is what
+# clears it. Fired only on exactly that signature, and only once: a second
+# strike fails the run, and any other failure is never retried. The first
+# attempt's log is kept beside the retried one so the retry is always visible
+# in the artifacts.
+BACKSTOP_FIRED=0
+# errexit off around the calls: a non-zero phase status is the retry gate's
+# input, not a reason to end the script before the gate runs.
+set +e
+run_test_phase
+TEST_STATUS=$?
+set -e
+# The backstop fires only on the runner's own diagnostic, and only before any
+# test case has started: the diagnostic names the runner process
+# ("podcasts (pid) encountered an error (…)"). The bare phrase inside a
+# failing test's output, or the signature after real test progress, is a test
+# or product failure to report, not a reason to erase and rerun — that would
+# mask the first failure.
+# The runner's own diagnostic is anchored: a process name followed by its pid,
+# then the exact message. A test's output never has that shape unless the test
+# deliberately prints it, which the prefix requirement alone rules out.
+# xcodebuild indents the diagnostic line; every recorded capture
+# (hr8/hr12/hr13/hr15-1) has a leading tab before the process name.
+HANG_DIAGNOSTIC='^[[:space:]]*[A-Za-z][A-Za-z0-9._-]* \([0-9]+\) encountered an error \(The test runner hung before establishing connection\.\)$'
+NO_TEST_STARTED=0
+if ! grep -qE "Test Case '-\[|◇ Test " "$LOG_DIR/test.log" 2>/dev/null; then
+  NO_TEST_STARTED=1
+fi
+if [ "$TEST_STATUS" -ne 0 ] && [ "$NO_TEST_STARTED" -eq 1 ] && grep -qE "$HANG_DIAGNOSTIC" "$LOG_DIR/test.log"; then
+  BACKSTOP_FIRED=1
+  echo "--- :warning: Test-runner startup race; resetting the simulator and retrying once"
+  cp "$LOG_DIR/test.log" "$LOG_DIR/test-attempt1.log"
+  xcrun simctl shutdown "$SIMULATOR_ID" 2>/dev/null || true
+  xcrun simctl erase "$SIMULATOR_ID"
+  if ! wait_simulator_ready 60 30; then
+    echo "simulator did not become bootable within 10 minutes of the race reset"
+    exit 1
+  fi
+  grant_permissions || exit 1
+  # errexit off around the retry run, same as the first.
+  set +e
+  run_test_phase
+  TEST_STATUS=$?
+  set -e
+fi
+# End of the startup-race backstop.
 
 echo "--- :mag: Checking the build step itself"
 # The whole build step — backgrounded xcodebuild, watchdog verdicts, the
@@ -809,6 +881,15 @@ run_bg bash .buildkite/lib/test-auris-beta-upload.sh
 BETA_UPLOAD_SELFTEST_STATUS=$?
 set -e
 
+echo "--- :mag: Checking the startup-race retry itself"
+# The backstop gate against a stub xcodebuild/xcrun: the race is retried once
+# on the runner's own indented diagnostic and never on a real failure, and
+# every reset re-grants permissions the erase wiped.
+set +e
+run_bg bash .buildkite/lib/test-runner-retry.sh
+RETRY_SELFTEST_STATUS=$?
+set -e
+
 echo "--- :mag: Checking the coverage guard itself"
 # The guard is only worth trusting if it can fail. These cases remove coverage
 # and assert it notices, against the result bundle this run just produced.
@@ -871,6 +952,16 @@ LEFTOVERS="$(ib_unrecorded "$IB_RECORD")"
 if [ -n "$LEFTOVERS" ]; then
   echo "Interface Builder processes not tied to this job, left running:"
   echo "$LEFTOVERS" | sed 's/^/  /'
+fi
+
+echo "--- :information: Startup-race backstop"
+# Spec asked the evidence to say whether the reset alone was enough, so the
+# summary states it either way rather than leaving a fired retry to be found
+# in the artifacts.
+if [ "$BACKSTOP_FIRED" -eq 1 ]; then
+  echo "The startup-race backstop FIRED: the suite ran twice; attempt 1's log is artifacts/test-attempt1.log."
+else
+  echo "The startup-race backstop did not fire."
 fi
 
 echo "--- :result: Result"
