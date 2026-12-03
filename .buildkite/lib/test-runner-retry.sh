@@ -209,7 +209,6 @@ run_case "signature after real test progress is not retried" progress-then-signa
 run_case "the bare phrase in a test's output is not retried" phrase-in-test-output 1 "" 1 0 "stays red."
 
 echo "----"
-echo "----"
 # The fixture must leave nothing under the real HOME: the stub device and its
 # TCC database belong to the case's sandbox only.
 if [ -e "${HOME_REAL:-$HOME}/Library/Developer/CoreSimulator/Devices/stub-sim" ]; then
