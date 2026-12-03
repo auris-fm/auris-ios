@@ -96,7 +96,7 @@ case "\$1 \$2" in
   "simctl erase")    echo "simctl erase" >> "$dir/xcrun-calls"; exit 0 ;;
   "simctl bootstatus") exit 0 ;;
   "simctl list")     echo "    stub-sim (Booted)"; exit 0 ;;
-  "simctl privacy")  echo "simctl privacy \$3 \$4" >> "$dir/xcrun-calls"; exit 0 ;;
+  "simctl privacy")  echo "simctl privacy \$5" >> "$dir/xcrun-calls"; exit 0 ;;
   *) exit 0 ;;
 esac
 STUB
@@ -153,7 +153,7 @@ run_case() {
     echo 'WATCHDOG_SELFTEST_STATUS=0; BUILD_WATCHDOG_SELFTEST_STATUS=0'
     echo 'CANCEL_SELFTEST_STATUS=0; IB_SELFTEST_STATUS=0; GRANTS_SELFTEST_STATUS=0'
     echo 'FILTER_SELFTEST_STATUS=0; VERDICT_SELFTEST_STATUS=0; BETA_UPLOAD_SELFTEST_STATUS=0'
-    echo 'IB_CLEANUP_STATUS=0'
+    echo 'RETRY_SELFTEST_STATUS=0; IB_CLEANUP_STATUS=0'
     echo 'step_result || true'
   } > "$dir/step.sh"
   PATH="$dir/bin:$PATH" timeout 240 bash "$dir/step.sh" > "$dir/out.txt" 2>&1
@@ -176,6 +176,18 @@ run_case() {
     [ "$privacy_after_reset" -ge 1 ] || ok=1
   fi
   if [ -n "$want_verdict" ] && ! grep -q "$want_verdict" "$dir/out.txt"; then ok=1; fi
+  # The verdict block must actually complete: a missing status variable aborts
+  # it midway, and an earlier assertion could then read as a green run.
+  if [ "$want_status" -eq 0 ] && ! grep -q "Build and full plan passed." "$dir/out.txt"; then ok=1; fi
+  # Both permissions the erase wiped must be re-granted: microphone through
+  # simctl (logged above) and speech recognition through the TCC database,
+  # which is how the real grants step grants it.
+  if [ "$erases" -gt 0 ]; then
+    local speech_row
+    speech_row=$(sqlite3 "$HOME/Library/Developer/CoreSimulator/Devices/stub-sim/data/Library/TCC/TCC.db" \
+      "SELECT auth_value FROM access WHERE service='kTCCServiceSpeechRecognition' AND client='fm.auris.stub';" 2>/dev/null)
+    [ "$speech_row" = "2" ] || ok=1
+  fi
   report "$ok" "$name (attempts=$attempts want=$want_attempts, erases=$erases want=$want_erases, privacy-after-reset=$privacy_after_reset)"
   sed 's/^/        /' "$dir/out.txt" | tail -5
   if [ "${SHOW_CALLS:-}" = 1 ]; then
