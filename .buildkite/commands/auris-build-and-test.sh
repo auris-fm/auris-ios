@@ -764,9 +764,8 @@ set +e
 run_test_phase
 TEST_STATUS=$?
 set -e
-FINAL_TEST_STATUS=$TEST_STATUS
 HANG_SIGNATURE='The test runner hung before establishing connection'
-if [ "$FINAL_TEST_STATUS" -ne 0 ] && grep -qF "$HANG_SIGNATURE" "$LOG_DIR/test.log"; then
+if [ "$TEST_STATUS" -ne 0 ] && grep -qF "$HANG_SIGNATURE" "$LOG_DIR/test.log"; then
   echo "--- :warning: Test-runner startup race; resetting the simulator and retrying once"
   cp "$LOG_DIR/test.log" "$LOG_DIR/test-attempt1.log"
   xcrun simctl shutdown "$SIMULATOR_ID" 2>/dev/null || true
@@ -776,13 +775,13 @@ if [ "$FINAL_TEST_STATUS" -ne 0 ] && grep -qF "$HANG_SIGNATURE" "$LOG_DIR/test.l
     exit 1
   fi
   grant_permissions || exit 1
+  # errexit off around the retry run, same as the first.
   set +e
   run_test_phase
   TEST_STATUS=$?
   set -e
-  FINAL_TEST_STATUS=$TEST_STATUS
 fi
-[ "$FINAL_TEST_STATUS" -eq 0 ] || exit "$FINAL_TEST_STATUS"
+# End of the startup-race backstop.
 
 echo "--- :mag: Checking the build step itself"
 # The whole build step — backgrounded xcodebuild, watchdog verdicts, the

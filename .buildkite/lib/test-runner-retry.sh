@@ -29,7 +29,7 @@ extract_fn() {
 extract_retry_site() {
   awk 'index($0, "# Backstop retry for the test-runner startup race") == 1 {f=1}
        f{print}
-       f && index($0, "FINAL_TEST_STATUS\" -eq 0 ] || exit") {exit}' "$SCRIPT"
+       f && index($0, "End of the startup-race backstop") > 0 {exit}' "$SCRIPT"
 }
 
 make_stubs() {
@@ -121,9 +121,9 @@ run_case() {
     # The trap is installed before the extracted call site too: the gate's
     # exit fires before a trap registered only below it would ever be
     # installed.
-    echo 'trap '"'"'echo "STEP_STATUS=$FINAL_TEST_STATUS"'"'"' EXIT'
+    echo 'trap '"'"'echo "STEP_STATUS=$TEST_STATUS"'"'"' EXIT'
     extract_retry_site
-    echo 'trap '"'"'echo "STEP_STATUS=$FINAL_TEST_STATUS"'"'"' EXIT'
+    echo 'trap '"'"'echo "STEP_STATUS=$TEST_STATUS"'"'"' EXIT'
   } > "$dir/step.sh"
   PATH="$dir/bin:$PATH" timeout 240 bash "$dir/step.sh" > "$dir/out.txt" 2>&1
   local ok=0
