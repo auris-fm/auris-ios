@@ -203,7 +203,7 @@ run_case() {
 }
 
 run_case "startup race before any test runs is retried once and recovers" race 0 "startup race" 2 1
-run_case "a real test failure is not retried and reaches the Result block" testfail 1 "" 1 0 "xcodebuild exit: 1"
+run_case "a real test failure is not retried and reaches the Result block" testfail 1 "" 1 0 "stays red."
 run_case "a race on attempt 2 gives up after one retry" race2 1 "" 2 1 "stays red."
 run_case "signature after real test progress is not retried" progress-then-signature 1 "" 1 0 "stays red."
 run_case "the bare phrase in a test's output is not retried" phrase-in-test-output 1 "" 1 0 "stays red."
