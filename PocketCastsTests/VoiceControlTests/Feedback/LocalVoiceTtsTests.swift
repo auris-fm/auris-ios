@@ -41,7 +41,7 @@ private final class LockedFulfiller: @unchecked Sendable {
     }
 }
 
-private final class FakeLocalEngine: LocalVoiceSpeaking, @unchecked Sendable {
+private class FakeLocalEngine: LocalVoiceSpeaking, @unchecked Sendable {
     private let lock = NSLock()
     private(set) var state: LocalVoiceEngineState = .unloaded
     let model: LocalVoiceModel?
@@ -53,6 +53,10 @@ private final class FakeLocalEngine: LocalVoiceSpeaking, @unchecked Sendable {
     private(set) var prefilled: [String] = []
     /// Captured supersede checkers from each generate call.
     private(set) var supersedeChecks: [() -> Bool] = []
+    /// When set, load blocks until `releaseLoadGate` fires, with a hook at the
+    /// gate — the queued-load release control.
+    var onLoadGateReached: (() -> Void)?
+    private var loadWaiters: [CheckedContinuation<Void, Never>] = []
     /// When set, generate blocks until `releaseGenerateGate` fires; the hook
     /// fires when the job reaches the gate, so tests can barrier without sleeps.
     var onGenerateGateReached: (() -> Void)?
@@ -66,11 +70,38 @@ private final class FakeLocalEngine: LocalVoiceSpeaking, @unchecked Sendable {
         lock.lock()
         guard state != .loaded else { lock.unlock(); return true }
         state = .loading
+        let myRevoked = revoked
         lock.unlock()
+        if onLoadGateReached != nil {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                lock.lock()
+                loadWaiters.append(continuation)
+                lock.unlock()
+                onLoadGateReached?()
+            }
+        }
         lock.lock()
+        // A release that ran while this load was queued revokes it — the
+        // release is the last word, mirroring the real engine's revocation.
+        if revoked != myRevoked {
+            state = .released
+            lock.unlock()
+            return false
+        }
         state = loadSucceeds ? .loaded : .unloaded // failures stay retryable
         lock.unlock()
         return loadSucceeds
+    }
+
+    private var revoked = false
+
+    /// Lets every gated load proceed.
+    func releaseLoadGate() {
+        lock.lock()
+        let waiters = loadWaiters
+        loadWaiters = []
+        lock.unlock()
+        for waiter in waiters { waiter.resume() }
     }
 
     func generate(text: String, language: String, isSuperseded: @escaping () -> Bool) async -> GeneratedSpeech? {
@@ -113,6 +144,7 @@ private final class FakeLocalEngine: LocalVoiceSpeaking, @unchecked Sendable {
 
     func releaseModel() {
         lock.lock()
+        revoked = true
         state = .released
         releasedCount += 1
         lock.unlock()
@@ -127,19 +159,22 @@ private final class FakeLocalEngine: LocalVoiceSpeaking, @unchecked Sendable {
 
 final class TtsManifestParsingTests: XCTestCase {
     private let hex = String(repeating: "ab", count: 32)
+    /// The configured release base for these fixtures.
+    private let base = URL(string: "https://releases.example/tts/supertonic-3-int8")!
 
     func testParseValidManifest() throws {
+        let version = "2026-05-11-093000"
         let json = """
-        {"version":"2026-05-11-093000","assets":{
-          "duration_predictor.int8.onnx":{"url":"https://x/1","bytes":10,"sha256":"\(hex)"},
-          "text_encoder.int8.onnx":{"url":"https://x/2","bytes":20,"sha256":"\(hex)"},
-          "vector_estimator.int8.onnx":{"url":"https://x/3","bytes":30,"sha256":"\(hex)"},
-          "vocoder.int8.onnx":{"url":"https://x/4","bytes":40,"sha256":"\(hex)"},
-          "tts.json":{"url":"https://x/5","bytes":50,"sha256":"\(hex)"},
-          "unicode_indexer.bin":{"url":"https://x/6","bytes":60,"sha256":"\(hex)"},
-          "voice.bin":{"url":"https://x/7","bytes":70,"sha256":"\(hex)"}}}
+        {"version":"\(version)","assets":{
+          "duration_predictor.int8.onnx":{"url":"\(base)/\(version)/duration_predictor.int8.onnx","bytes":10,"sha256":"\(hex)"},
+          "text_encoder.int8.onnx":{"url":"\(base)/\(version)/text_encoder.int8.onnx","bytes":20,"sha256":"\(hex)"},
+          "vector_estimator.int8.onnx":{"url":"\(base)/\(version)/vector_estimator.int8.onnx","bytes":30,"sha256":"\(hex)"},
+          "vocoder.int8.onnx":{"url":"\(base)/\(version)/vocoder.int8.onnx","bytes":40,"sha256":"\(hex)"},
+          "tts.json":{"url":"\(base)/\(version)/tts.json","bytes":50,"sha256":"\(hex)"},
+          "unicode_indexer.bin":{"url":"\(base)/\(version)/unicode_indexer.bin","bytes":60,"sha256":"\(hex)"},
+          "voice.bin":{"url":"\(base)/\(version)/voice.bin","bytes":70,"sha256":"\(hex)"}}}
         """
-        let release = try parseTtsManifest(json)
+        let release = try parseTtsManifest(json, releaseBase: base)
         XCTAssertEqual(release.version, "2026-05-11-093000")
         XCTAssertEqual(release.assets.count, 7)
         XCTAssertEqual(release.assets.first?.name, "duration_predictor.int8.onnx")
@@ -150,7 +185,7 @@ final class TtsManifestParsingTests: XCTestCase {
         let json = """
         {"version":"2026-05-11-093000","assets":{"tts.json":{"url":"https://x","bytes":1,"sha256":"\(hex)"}}}
         """
-        XCTAssertThrowsError(try parseTtsManifest(json)) { error in
+        XCTAssertThrowsError(try parseTtsManifest(json, releaseBase: base)) { error in
             guard case TtsManifestError.missingAsset(let name) = error else {
                 return XCTFail("wrong error \(error)")
             }
@@ -159,45 +194,58 @@ final class TtsManifestParsingTests: XCTestCase {
     }
 
     func testInvalidJSONThrows() {
-        XCTAssertThrowsError(try parseTtsManifest("not json"))
+        XCTAssertThrowsError(try parseTtsManifest("not json", releaseBase: base))
     }
 
     func testNonStampedVersionThrows() throws {
         let json = try manifestJSON(version: "latest", hex: hex)
-        XCTAssertThrowsError(try parseTtsManifest(json)) { error in
+        XCTAssertThrowsError(try parseTtsManifest(json, releaseBase: base)) { error in
             guard case TtsManifestError.invalidVersion = error else { return XCTFail("wrong error \(error)") }
         }
     }
 
-    func testInsecureURLThrows() throws {
-        let json = try manifestJSON(version: "2026-05-11-093000", hex: hex, urlScheme: "http")
-        XCTAssertThrowsError(try parseTtsManifest(json)) { error in
+    func testForeignURLThrows() throws {
+        // A manifest pointing anywhere but <releaseBase>/<version>/<name> —
+        // another host, another path, or a different scheme — is rejected.
+        let json = try manifestJSON(version: "2026-05-11-093000", hex: hex,
+                                    urlOverride: "https://elsewhere.example/payload.bin")
+        XCTAssertThrowsError(try parseTtsManifest(json, releaseBase: base)) { error in
+            guard case TtsManifestError.invalidURL = error else { return XCTFail("wrong error \(error)") }
+        }
+    }
+
+    func testPathOutsideBaseThrows() throws {
+        let json = try manifestJSON(version: "2026-05-11-093000", hex: hex,
+                                    urlPathPrefix: "other-version")
+        XCTAssertThrowsError(try parseTtsManifest(json, releaseBase: base)) { error in
             guard case TtsManifestError.invalidURL = error else { return XCTFail("wrong error \(error)") }
         }
     }
 
     func testShortDigestThrows() throws {
         let json = try manifestJSON(version: "2026-05-11-093000", hex: "abc")
-        XCTAssertThrowsError(try parseTtsManifest(json)) { error in
+        XCTAssertThrowsError(try parseTtsManifest(json, releaseBase: base)) { error in
             guard case TtsManifestError.invalidDigest = error else { return XCTFail("wrong error \(error)") }
         }
     }
 
     func testZeroSizeThrows() throws {
         let json = try manifestJSON(version: "2026-05-11-093000", hex: hex, overrideBytes: ["voice.bin": 0])
-        XCTAssertThrowsError(try parseTtsManifest(json)) { error in
+        XCTAssertThrowsError(try parseTtsManifest(json, releaseBase: base)) { error in
             guard case TtsManifestError.nonPositiveSize = error else { return XCTFail("wrong error \(error)") }
         }
     }
 
     /// Builds a structurally complete manifest; individual fields overridable
     /// to force each validation error.
-    private func manifestJSON(version: String, hex: String, urlScheme: String = "https",
+    private func manifestJSON(version: String, hex: String,
+                              urlOverride: String? = nil, urlPathPrefix: String? = nil,
                               overrideBytes: [String: Int] = [:]) throws -> String {
         var assets: [String: Any] = [:]
         for name in supertonicAssetNames {
+            let url = urlOverride ?? "\(base)/\(urlPathPrefix ?? version)/\(name)"
             assets[name] = [
-                "url": "\(urlScheme)://x/\(name)",
+                "url": url,
                 "bytes": overrideBytes[name] ?? 10,
                 "sha256": hex,
             ]
@@ -454,6 +502,161 @@ final class RoutingTtsEngineTests: XCTestCase {
         XCTAssertEqual(system.calls, [FakeSystemTtsEngine.Call(text: "ok", language: "en")])
     }
 
+    // MARK: Real playback (AVAudioPlayer on the simulator). The waits below
+    // are physical audio duration, not race masks.
+
+    private static func tone(seconds: Double, sampleRate: Int = 22_050) -> [Float] {
+        let count = Int(Double(sampleRate) * seconds)
+        var samples: [Float] = []
+        samples.reserveCapacity(count)
+        let twoPiF = 2 * Double.pi
+        for i in 0..<count {
+            let phase = twoPiF * 440 * Double(i) / Double(sampleRate)
+            samples.append(Float(sin(phase) * 0.3))
+        }
+        return samples
+    }
+
+    /// Real completion: the speak waiter returns through the player's finish
+    /// delegate after roughly the rendered duration.
+    func testRealPlaybackCompletesThroughFinishDelegate() async {
+        let system = FakeSystemTtsEngine()
+        let local = FakeLocalEngine(model: .supertonic)
+        local.generatedAudio = Self.tone(seconds: 0.5)
+        let engine = makeEngine(local: local, system: system)
+
+        let start = Date()
+        await engine.speak(text: "tone", language: "en")
+        let elapsed = Date().timeIntervalSince(start)
+        XCTAssertGreaterThan(elapsed, 0.3, "speak must wait for actual playback, not return early")
+    }
+
+    /// A newer speak stops the prior playback itself; both waiters settle,
+    /// the replacement is heard.
+    func testReplacementAcrossSpeaksStopsPriorPlayback() async {
+        let system = FakeSystemTtsEngine()
+        let local = FakeLocalEngine(model: .supertonic)
+        let engine = makeEngine(local: local, system: system)
+        await engine.speak(text: "warm", language: "en") // load
+
+        local.generatedAudio = Self.tone(seconds: 3.0)
+        let first = Task { await engine.speak(text: "long", language: "en") }
+        // Physical playback spin-up.
+        try? await Task.sleep(nanoseconds: 400_000_000)
+
+        local.generatedAudio = Self.tone(seconds: 0.4)
+        let replacementStart = Date()
+        await engine.speak(text: "short", language: "en")
+        let replacementElapsed = Date().timeIntervalSince(replacementStart)
+        XCTAssertLessThan(replacementElapsed, 2.0, "replacement must not wait out the 3 s prior playback")
+        // The first waiter settles when the replacement's entry stopped it.
+        let firstStart = Date()
+        await first.value
+        XCTAssertLessThan(Date().timeIntervalSince(firstStart), 1.0)
+    }
+
+    /// An audio-session interruption settles the waiter: the finish delegate
+    /// is NOT called on interruption, so only the handler can end the wait.
+    func testInterruptionSettlesPlaybackWaiter() async {
+        let system = FakeSystemTtsEngine()
+        let local = FakeLocalEngine(model: .supertonic)
+        local.generatedAudio = Self.tone(seconds: 3.0)
+        let engine = makeEngine(local: local, system: system)
+        await engine.speak(text: "warm", language: "en")
+
+        let speakTask = Task { await engine.speak(text: "long", language: "en") }
+        try? await Task.sleep(nanoseconds: 400_000_000)
+
+        NotificationCenter.default.post(
+            name: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue]
+        )
+        let start = Date()
+        await speakTask.value
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2.0, "interruption must settle the waiter")
+    }
+
+    /// The load control depends on the VERIFIED DIRECTORY: the load path is
+    /// driven by the ONE model owner's directory provider. Before install the
+    /// provider yields nil and load fails; after the verified download the
+    /// provider yields the versioned directory and the load proceeds. The
+    /// engine under test consumes the provider the way the real engine does,
+    /// and the load is awaited directly (no second observation of the ready
+    /// flag).
+    func testLoadWaitsOnTheVerifiedDirectory() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let version = "2026-05-11-093004"
+        let (manifestJSON, _, base) = try ttsFixtureManifest(version: version)
+        defer { LoopbackDownloadServer.clearPathBodies() }
+        LoopbackDownloadServer.setPathBody(path: "/latest.json", data: Data(manifestJSON.utf8))
+        let manager = TtsModelManager(storageDir: dir, latestURL: base.appendingPathComponent("latest.json"), releaseBase: base)
+
+        var provided: [URL?] = []
+        let engine = ProviderLoadEngine {
+            let url = manager.supertonicModelDirectory()
+            provided.append(url)
+            return url
+        }
+
+        // Absent: provider yields nil, load fails.
+        let before = await engine.load()
+        XCTAssertFalse(before)
+        XCTAssertNil(provided.last ?? nil)
+
+        // Verified install, then load proceeds against the versioned dir.
+        let result = await manager.ensureSupertonicModel()
+        guard case .success = result else { return XCTFail("install failed: \(result)") }
+        let after = await engine.load()
+        XCTAssertTrue(after)
+        XCTAssertEqual(provided.compactMap { $0 }.last?.lastPathComponent, version)
+    }
+
+    /// A load engine whose success is exactly "the provider yielded a
+    /// directory" — the verified-directory dependency without native init.
+    private final class ProviderLoadEngine: LocalVoiceSpeaking {
+        private let provider: () -> URL?
+        private(set) var lastProvided: URL?
+        init(_ provider: @escaping () -> URL?) { self.provider = provider }
+        var model: LocalVoiceModel? { .supertonic }
+        var state: LocalVoiceEngineState { lastProvided == nil ? .unloaded : .loaded }
+        func load() async -> Bool {
+            lastProvided = provider()
+            return lastProvided != nil
+        }
+        func generate(text: String, language: String, isSuperseded: @escaping () -> Bool) async -> GeneratedSpeech? { nil }
+        func releaseModel() {}
+        func prefill(lines: [String], language: String) {}
+    }
+
+    /// Release fences a QUEUED load: the load has been admitted (in flight)
+    /// when releaseModel runs, and the engine still reads `loading`, not
+    /// loaded. The release must land anyway.
+    func testReleaseDuringQueuedLoadRevokesIt() async {
+        let system = FakeSystemTtsEngine()
+        let local = FakeLocalEngine(model: .supertonic)
+        let engine = makeEngine(local: local, system: system)
+
+        let loadReached = expectation(description: "load in flight")
+        let loadFulfilled = LockedFulfiller(expectation: loadReached)
+        local.onLoadGateReached = { loadFulfilled.fulfill() }
+        let speakTask = Task { await engine.speak(text: "ok", language: "en") }
+        await fulfillment(of: [loadReached], timeout: 5)
+
+        engine.releaseLocalModel()
+        local.releaseLoadGate()
+        await speakTask.value
+
+        XCTAssertEqual(local.releasedCount, 1)
+        // The release task and the finishing load write state concurrently in
+        // the fake; the released write must be the last word. Poll for it.
+        let deadline = Date().addingTimeInterval(5)
+        while local.state != .released && Date() < deadline {
+            await Task.yield()
+        }
+        XCTAssertEqual(local.state, .released)
+    }
+
     func testReleaseEngineReleasesLocalAndSystem() async {
         let system = FakeSystemTtsEngine()
         let local = FakeLocalEngine(model: .supertonic)
@@ -493,7 +696,7 @@ final class RoutingTtsEngineTests: XCTestCase {
         let (manifestJSON, _, base) = try ttsFixtureManifest(version: version)
         defer { LoopbackDownloadServer.clearPathBodies() }
         LoopbackDownloadServer.setPathBody(path: "/latest.json", data: Data(manifestJSON.utf8))
-        let manager = TtsModelManager(storageDir: dir, latestURL: base.appendingPathComponent("latest.json"))
+        let manager = TtsModelManager(storageDir: dir, latestURL: base.appendingPathComponent("latest.json"), releaseBase: base)
         let engine = makeEngine(local: local, system: system, modelManager: manager)
 
         // 1) Recognition ready while the model is absent: no local load.
@@ -579,10 +782,12 @@ private func ttsFixtureManifest(version: String) throws -> (String, [String: Str
         let digest = SHA256.hash(data: data)
         let hex = digest.compactMap { String(format: "%02x", $0) }.joined()
         contents[name] = content
-        let path = "/tts-fixture/\(version)/\(name)"
+        // Exactly <releaseBase>/<version>/<name> — the format the manager's
+        // exact-base validation requires.
+        let path = "/\(version)/\(name)"
         LoopbackDownloadServer.setPathBody(path: path, data: data)
         assets[name] = [
-            "url": base.appendingPathComponent("tts-fixture/\(version)/\(name)").absoluteString,
+            "url": base.appendingPathComponent("\(version)/\(name)").absoluteString,
             "bytes": data.count,
             "sha256": hex,
         ]
@@ -597,6 +802,9 @@ private func ttsFixtureManifest(version: String) throws -> (String, [String: Str
 
 
 final class TtsModelManagerTests: XCTestCase {
+    /// Shape-compatible stand-in for the downloader's private marker JSON.
+    struct FakeMarker: Codable { let sha256: String; let size: Int; let mtime: TimeInterval }
+
     func testCachedReleaseNilWhenAbsent() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let manager = TtsModelManager(storageDir: dir)
@@ -615,7 +823,7 @@ final class TtsModelManagerTests: XCTestCase {
         LoopbackDownloadServer.setPathBody(path: "/latest.json", data: manifestData)
         let latestURL = base.appendingPathComponent("latest.json")
 
-        let manager = TtsModelManager(storageDir: dir, latestURL: latestURL)
+        let manager = TtsModelManager(storageDir: dir, latestURL: latestURL, releaseBase: base)
         let result = await manager.ensureSupertonicModel()
         guard case .success = result else { return XCTFail("download failed: \(result)") }
         XCTAssertEqual(manager.state, .ready)
@@ -637,16 +845,32 @@ final class TtsModelManagerTests: XCTestCase {
         XCTAssertFalse(manager.isSupertonicModelReady())
     }
 
-    /// Delete supersedes an in-flight download: the download's completion
-    /// writes nothing, the row ends idle, and nothing is installed.
-    func testDeleteSupersedesInFlightDownload() async throws {
+    /// Delete fences a download held mid-assets: the FIRST asset's response
+    /// is delayed, delete lands while it is in flight, and neither the asset,
+    /// the VERSION file nor the manifest is ever installed. Staging is
+    /// discarded.
+    func testDeleteFencesDownloadHeldAtFirstAsset() async throws {
+        try await deleteFencesHeldDownload(version: "2026-05-11-093001", holdLastAsset: false)
+    }
+
+    /// Same fence with the LAST asset held: earlier assets and the manifest
+    /// admission have completed, so the OWNER-QUEUE COMMIT itself is what the
+    /// delete must supersede.
+    func testDeleteFencesCommitAfterManifestAdmission() async throws {
+        try await deleteFencesHeldDownload(version: "2026-05-11-093003", holdLastAsset: true)
+    }
+
+    private func deleteFencesHeldDownload(version: String, holdLastAsset: Bool) async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let version = "2026-05-11-093001"
         let (manifestJSON, _, base) = try ttsFixtureManifest(version: version)
         defer { LoopbackDownloadServer.clearPathBodies() }
         LoopbackDownloadServer.setPathBody(path: "/latest.json", data: Data(manifestJSON.utf8))
+        // Hold one asset's response for 3 physical seconds — enough window to
+        // land the delete deterministically.
+        let held = holdLastAsset ? "voice.bin" : supertonicAssetNames.first!
+        LoopbackDownloadServer.setPathDelay(path: "/\(version)/\(held)", seconds: 3.0)
         let latestURL = base.appendingPathComponent("latest.json")
-        let manager = TtsModelManager(storageDir: dir, latestURL: latestURL)
+        let manager = TtsModelManager(storageDir: dir, latestURL: latestURL, releaseBase: base)
 
         let downloadTask = Task { await manager.ensureSupertonicModel() }
         // Barrier on the owner queue reaching the download start, then delete.
@@ -655,52 +879,51 @@ final class TtsModelManagerTests: XCTestCase {
 
         let result = await downloadTask.value
         guard case .success = result else { return XCTFail("superseded download must report success: \(result)") }
-        try await Self.waitUntil(timeout: 5) { manager.currentState == .idle }
+        try await Self.waitUntil(timeout: 10) { manager.currentState == .idle }
         XCTAssertNil(manager.cachedRelease())
-        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("tts").appendingPathComponent("supertonic-3-int8").appendingPathComponent(version).path))
+        let liveDir = dir.appendingPathComponent("tts").appendingPathComponent("supertonic-3-int8").appendingPathComponent(version)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: liveDir.appendingPathComponent(held).path),
+                       "held asset must never be installed")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: liveDir.appendingPathComponent("VERSION").path),
+                       "VERSION must never be written after delete")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("tts").appendingPathComponent("supertonic-3-int8").appendingPathComponent("manifest-\(version).json").path),
+                       "manifest copy must never be written after delete")
+        // No staging leftovers.
+        let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("tts").appendingPathComponent("supertonic-3-int8").path)) ?? []
+        XCTAssertFalse(leftovers.contains { $0.hasPrefix("staging-") }, "staging must be discarded: \(leftovers)")
     }
 
-    /// Reopen decides on the downloader's verified-file markers, not sizes:
-    /// files present but unverified → absent; markers added → ready.
-    func testReopenUsesVerifiedMarkers() throws {
+    /// Reopen uses the downloader's verified-file markers — pin, size AND
+    /// mtime — plus VERSION/manifest agreement. A real verified install
+    /// reopens ready; a tampered marker (wrong pin) reads as absent.
+    func testReopenVerifiesRealMarkersAndRefusesStaleMarker() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let version = "2026-05-11-093002"
-        var assets: [String: Any] = [:]
-        var contents: [String: String] = [:]
-        for name in supertonicAssetNames {
-            let content = "bytes-\(name)-\(version)"
-            let data = Data(content.utf8)
-            let hex = SHA256.hash(data: data).compactMap { String(format: "%02x", $0) }.joined()
-            contents[name] = content
-            assets[name] = ["url": "https://example.invalid/\(name)", "bytes": content.utf8.count, "sha256": hex]
-        }
-        let root: [String: Any] = ["version": version, "assets": assets]
-        let json = String(data: try JSONSerialization.data(withJSONObject: root), encoding: .utf8)!
-        let parsed = try parseTtsManifest(json)
-        let storageRoot = dir.appendingPathComponent("tts").appendingPathComponent("supertonic-3-int8")
-        let versionDir = storageRoot.appendingPathComponent(version)
-        try FileManager.default.createDirectory(at: versionDir, withIntermediateDirectories: true)
-        try version.appending("\n").write(to: storageRoot.appendingPathComponent("VERSION"), atomically: true, encoding: .utf8)
-        try json.write(to: storageRoot.appendingPathComponent("manifest-\(version).json"), atomically: true, encoding: .utf8)
-        for asset in parsed.assets {
-            try contents[asset.name]!.write(to: versionDir.appendingPathComponent(asset.name), atomically: true, encoding: .utf8)
-        }
-        // All files present but unverified: absent.
-        let unverified = TtsModelManager(storageDir: dir)
-        XCTAssertNil(unverified.cachedRelease())
-        XCTAssertFalse(unverified.isSupertonicModelReady())
+        let (manifestJSON, _, base) = try ttsFixtureManifest(version: version)
+        defer { LoopbackDownloadServer.clearPathBodies() }
+        LoopbackDownloadServer.setPathBody(path: "/latest.json", data: Data(manifestJSON.utf8))
+        let latestURL = base.appendingPathComponent("latest.json")
 
-        // Markers added (what the verified downloader leaves behind): ready.
-        for asset in parsed.assets {
-            try Data().write(to: versionDir.appendingPathComponent(asset.name).appendingPathExtension("verified"), options: .atomic)
-        }
-        let verified = TtsModelManager(storageDir: dir)
-        XCTAssertNotNil(verified.cachedRelease())
-        XCTAssertTrue(verified.isSupertonicModelReady())
+        // Real verified install through the downloader (markers carry pin,
+        // size and mtime written at hash-check time).
+        let manager = TtsModelManager(storageDir: dir, latestURL: latestURL, releaseBase: base)
+        let result = await manager.ensureSupertonicModel()
+        guard case .success = result else { return XCTFail("install failed: \(result)") }
+
+        let reopen = TtsModelManager(storageDir: dir, latestURL: latestURL, releaseBase: base)
+        XCTAssertNotNil(reopen.cachedRelease())
+        XCTAssertTrue(reopen.isSupertonicModelReady())
+
+        // Tamper one marker (wrong pin): the release reads as absent.
+        let versionDir = dir.appendingPathComponent("tts").appendingPathComponent("supertonic-3-int8").appendingPathComponent(version)
+        let marker = versionDir.appendingPathComponent("voice.bin").appendingPathExtension("verified")
+        let tampered = try JSONEncoder().encode(FakeMarker(sha256: String(repeating: "0", count: 64), size: 1, mtime: 0))
+        try tampered.write(to: marker, options: .atomic)
+        let stale = TtsModelManager(storageDir: dir, latestURL: latestURL, releaseBase: base)
+        XCTAssertNil(stale.cachedRelease())
+        XCTAssertFalse(stale.isSupertonicModelReady())
     }
-
-    /// Polls a condition on the manager's own state, using the async test
-    /// runloop instead of fixed sleeps.
+    /// Polls a condition, using the async test runloop instead of fixed sleeps.
     fileprivate static func waitUntil(timeout: TimeInterval, _ condition: @escaping () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() {
@@ -711,5 +934,4 @@ final class TtsModelManagerTests: XCTestCase {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
     }
-
 }

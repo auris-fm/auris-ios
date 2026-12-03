@@ -114,6 +114,13 @@ final class ModelDownloader {
         finalURL.appendingPathExtension("verified")
     }
 
+    /// True when the file still matches its verified-file marker (pin, size
+    /// and mtime). Used by the TTS model owner to decide reopen readiness;
+    /// production-only, exercised through the owner's cache path.
+    func verifiedMarkerMatches(_ finalURL: URL, sha256: String) -> Bool {
+        markerMatches(finalURL, sha256: sha256)
+    }
+
     private func markerMatches(_ finalURL: URL, sha256: String) -> Bool {
         guard let data = try? Data(contentsOf: markerURL(for: finalURL)),
               let marker = try? JSONDecoder().decode(VerifiedMarker.self, from: data),

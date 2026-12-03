@@ -199,10 +199,6 @@ final class LocalVoiceTtsEngine: LocalVoiceSpeaking {
     private let stateLock = NSLock()
     private var stateValue: LocalVoiceEngineState = .unloaded
     private let cache = PhraseCache()
-    /// The number of the speech slot when the CURRENT prefill phrase was
-    /// queued; if the slot has moved past it, the phrase is superseded.
-    private var prefillBaselineSlot: UInt64 = 0
-    private var prefillActive = false
 
     init(model: LocalVoiceModel,
          modelDirectoryProvider: @escaping () -> URL?,
@@ -296,26 +292,28 @@ final class LocalVoiceTtsEngine: LocalVoiceSpeaking {
         return await withCheckedContinuation { continuation in
             nativeQueue.async { [weak self] in
                 guard let self else { continuation.resume(returning: nil); return }
-                continuation.resume(returning: self.generateOnQueue(text: text, language: language, ticket: ticket, isSpeech: true, isSuperseded: isSuperseded))
+                continuation.resume(returning: self.generateOnQueue(text: text, language: language, ticket: ticket, baseline: nil, isSuperseded: isSuperseded))
             }
         }
     }
 
-    /// Runs on nativeQueue only.
-    private func generateOnQueue(text: String, language: String, ticket: UInt64, isSpeech: Bool, isSuperseded: @escaping () -> Bool) -> GeneratedSpeech? {
+    /// Runs on nativeQueue only. `baseline` is a prefill phrase's speech-slot
+    /// snapshot taken at ENQUEUE time on the caller's thread: a speak admitted
+    /// after the phrase queued has moved the slot past it, and the phrase
+    /// yields before any native work. Speech jobs pass nil.
+    private func generateOnQueue(text: String, language: String, ticket: UInt64, baseline: UInt64?, isSuperseded: @escaping () -> Bool) -> GeneratedSpeech? {
         guard state == .loaded, wrapper != nil else { return nil }
         let modelKey = model?.rawValue ?? "unknown"
         let speaker = Self.speakerID
         if let cached = cache.get(model: modelKey, speaker: speaker, language: language, text: text) {
             return GeneratedSpeech(samples: cached.samples, sampleRate: cached.sampleRate, fromCache: true)
         }
-        // Supersession at admission: a newer speech ticket exists (a real
-        // speak was admitted after this job queued), or the caller's own
-        // cancel path superseded it.
-        guard speechSlot.value == ticket || isSpeech, !isSuperseded() else { return nil }
-        if !isSpeech, speechSlot.value != prefillBaselineSlot {
-            // A speak was admitted after this prefill phrase queued: yield.
-            return nil
+        // Admission, BEFORE native work: speech yields to its caller's
+        // supersede check; prefill yields when the slot moved after enqueue.
+        if let baseline {
+            guard speechSlot.value == baseline else { return nil }
+        } else {
+            guard !isSuperseded() else { return nil }
         }
 
         // The progress callback fires per generated chunk; returning 0 stops
@@ -337,9 +335,14 @@ final class LocalVoiceTtsEngine: LocalVoiceSpeaking {
         guard audio.n > 0, audio.sampleRate > 0 else { return nil }
         let samples = audio.samples
         let sampleRate = Int(audio.sampleRate)
-        // Supersession BEFORE caching: a job superseded while generating
-        // discards its audio entirely — never cached, never played.
-        guard !isSuperseded(), isSpeech || speechSlot.value == prefillBaselineSlot else { return nil }
+        // Publication, AGAIN: a job superseded while generating (speech: the
+        // caller's check; prefill: a speak admitted after enqueue) discards
+        // its audio entirely — never cached, never played.
+        if let baseline {
+            guard speechSlot.value == baseline else { return nil }
+        } else {
+            guard !isSuperseded() else { return nil }
+        }
         cache.put(model: modelKey, speaker: speaker, language: language, text: text,
                   value: CachedPhrase(samples: samples, sampleRate: sampleRate))
         return GeneratedSpeech(samples: samples, sampleRate: sampleRate, fromCache: false)
@@ -347,16 +350,16 @@ final class LocalVoiceTtsEngine: LocalVoiceSpeaking {
 
     func prefill(lines: [String], language: String) {
         // Each phrase runs as its own job on nativeQueue, one at a time behind
-        // speech. Before each phrase the job records the current speech slot;
-        // a speak admitted after that yields the phrase (checked at admission
-        // and again before caching). No prefill path ever bumps the slot.
+        // speech. The baseline is the speech slot AT ENQUEUE, captured on the
+        // caller's thread — a queued phrase never adopts a slot a later speak
+        // opened. The job re-checks the baseline before native work and again
+        // before publication, so any speak admitted meanwhile stops it. No
+        // prefill path ever bumps the slot.
         for line in lines {
+            let baseline = speechSlot.value
             nativeQueue.async { [weak self] in
                 guard let self else { return }
-                self.prefillBaselineSlot = self.speechSlot.value
-                self.prefillActive = true
-                _ = self.generateOnQueue(text: line, language: language, ticket: self.speechSlot.value, isSpeech: false, isSuperseded: { false })
-                self.prefillActive = false
+                _ = self.generateOnQueue(text: line, language: language, ticket: baseline, baseline: baseline, isSuperseded: { false })
             }
         }
     }
@@ -369,7 +372,6 @@ final class LocalVoiceTtsEngine: LocalVoiceSpeaking {
             guard let self else { return }
             self.wrapper = nil
             self.cache.removeAll()
-            self.prefillActive = false
             self.setState(.released)
             FileLog.shared.addMessage("[VoicePipeline] Local voice model released")
         }

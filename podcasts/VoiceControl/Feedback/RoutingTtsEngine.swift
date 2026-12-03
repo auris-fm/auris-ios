@@ -22,11 +22,14 @@ final class RoutingTtsEngine: TtsEngineProtocol {
     private var completion: PlaybackCompletion?
     /// The resident AVAudioPlayer, if one is playing.
     private var currentPlayer: AVAudioPlayer?
+    /// Strong ref keeping the player's (weak) delegate alive through the wait.
+    private var currentDelegate: PlaybackFinishDelegate?
     private var memoryWarningObserver: NSObjectProtocol?
     /// True once the recognition pipeline reached ModelsReady.
     private var recognitionReady = false
     /// Subscription to the model manager's verified-ready flag.
     private var readyCancellable: AnyCancellable?
+    private var interruptionObserver: NSObjectProtocol?
 
     init(
         system: TtsEngineProtocol,
@@ -49,6 +52,19 @@ final class RoutingTtsEngine: TtsEngineProtocol {
         }
         if let modelManager {
             observeVerifiedReady(modelManager)
+        }
+        // Audio-session interruption: AVAudioPlayer does NOT call its finish
+        // delegate on interruption, so the gate is settled here instead.
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: nil
+        ) { [weak self] note in
+            let began = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
+            guard began else { return }
+            Task { @MainActor [weak self] in
+                self?.stopPlayback(reason: "interruption")
+            }
         }
     }
 
@@ -100,6 +116,9 @@ final class RoutingTtsEngine: TtsEngineProtocol {
         if let memoryWarningObserver {
             NotificationCenter.default.removeObserver(memoryWarningObserver)
         }
+        if let interruptionObserver {
+            NotificationCenter.default.removeObserver(interruptionObserver)
+        }
     }
 
     /// The recognition pipeline reached `ModelsReady`: start the local voice
@@ -131,6 +150,9 @@ final class RoutingTtsEngine: TtsEngineProtocol {
 
     func speak(text: String, language: String) async {
         let jobGeneration = generation.bump()
+        // A newer speak retires any resident playback itself — no separate
+        // cancel is needed, and the old waiter settles before we generate.
+        stopPlayback(reason: "superseded-by-new-speak")
         guard let engine = engine(for: language) else {
             await system.speak(text: text, language: language)
             return
@@ -166,28 +188,33 @@ final class RoutingTtsEngine: TtsEngineProtocol {
 
     func cancel() {
         generation.bump()
-        // Settle local playback exactly once: stop the player; the gate's
-        // stop path resumes the waiter so the replacement render starts
-        // immediately, with no ducking left behind.
-        currentPlayer?.stop()
-        currentPlayer = nil
-        completion?.settle(reason: "cancel")
+        stopPlayback(reason: "cancel")
         system.cancel()
     }
 
     func releaseEngine() {
         releaseLocalModel()
+        stopPlayback(reason: "release")
+        system.releaseEngine()
+    }
+
+    /// Stops resident playback and settles its gate exactly once. Idempotent:
+    /// clears state only while it is still THIS gate's turn.
+    private func stopPlayback(reason: String) {
         currentPlayer?.stop()
         currentPlayer = nil
-        completion?.settle(reason: "release")
-        system.releaseEngine()
+        currentDelegate = nil
+        completion?.settle(reason: reason)
+        completion = nil
     }
 
     /// Voice-control stop, Settings delete, or a memory warning: the resident
     /// model leaves memory; the system voice speaks until the next load (next
     /// verified-ready, or the next `speak()` in its languages).
     func releaseLocalModel() {
-        for (_, engine) in localEngines where engine.state != .unloaded {
+        // Unconditional: a load may be queued behind this call even when the
+        // engine still reads unloaded; releaseModel revokes it by epoch.
+        for (_, engine) in localEngines {
             engine.releaseModel()
         }
     }
@@ -212,7 +239,10 @@ final class RoutingTtsEngine: TtsEngineProtocol {
         let gate = PlaybackCompletion()
         completion = gate
         currentPlayer = player
-        let delegate = PlaybackFinishDelegate { gate.settle(reason: "finish-or-error") }
+        // AVAudioPlayer's delegate is weak: THIS strong reference must live
+        // through the whole wait or the finish callback never fires.
+        let delegate = PlaybackFinishDelegate { [gate] in gate.settle(reason: "finish-or-error") }
+        currentDelegate = delegate
         player.delegate = delegate
         // play() can fail synchronously (route lost, format error): no delegate
         // callback would ever arrive, so a false return settles the gate here.
@@ -222,7 +252,11 @@ final class RoutingTtsEngine: TtsEngineProtocol {
             gate.settle(reason: "play-false")
         }
         await gate.wait()
+        // Only the gate that is still current clears shared state; an older
+        // waiter resumed by a replacement must not clobber the new one.
+        guard completion === gate else { return }
         currentPlayer = nil
+        currentDelegate = nil
         completion = nil
     }
 

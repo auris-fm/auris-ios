@@ -55,7 +55,11 @@ let supertonicAssetNames = [
 /// that download by the pipeline downloader; the mirror publishes each file's
 /// SHA-256 alongside its URL. Validation here therefore checks structure and
 /// internal consistency, not specific values.
-func parseTtsManifest(_ json: String) throws -> TtsRelease {
+/// `releaseBase` is the configured release root (production:
+/// https://download.auris.fm/tts/supertonic-3-int8; the test mirror in
+/// tests). Every asset URL must be exactly `<releaseBase>/<version>/<name>`:
+/// a manifest pointing anywhere else is rejected outright.
+func parseTtsManifest(_ json: String, releaseBase: URL) throws -> TtsRelease {
     guard let data = json.data(using: .utf8),
           let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
           let version = root["version"] as? String,
@@ -91,12 +95,16 @@ func parseTtsManifest(_ json: String) throws -> TtsRelease {
         guard seen.insert(name).inserted else {
             throw TtsManifestError.duplicateAsset(name)
         }
-        // https is required. Loopback hosts (the unit-test download server and
-        // a local dev mirror) are the only http exception — they never leave
-        // the machine.
-        let loopback = ["127.0.0.1", "localhost", "::1"]
-        guard let parsedURL = URL(string: url), parsedURL.host != nil,
-              parsedURL.scheme == "https" || loopback.contains(parsedURL.host!)
+        guard let parsedURL = URL(string: url) else {
+            throw TtsManifestError.invalidURL(url)
+        }
+        let expected = releaseBase
+            .appendingPathComponent(version)
+            .appendingPathComponent(name)
+        guard parsedURL.scheme == expected.scheme,
+              parsedURL.host == expected.host,
+              parsedURL.port == expected.port,
+              parsedURL.path == expected.path
         else {
             throw TtsManifestError.invalidURL(url)
         }
@@ -132,11 +140,13 @@ enum TtsModelState: Equatable {
 final class TtsModelManager: ObservableObject {
     static let supertonicDirName = "supertonic-3-int8"
     private static let defaultLatestURL = URL(string: "https://download.auris.fm/tts/supertonic-3-int8/latest.json")!
+    private static let defaultReleaseBase = URL(string: "https://download.auris.fm/tts/supertonic-3-int8")!
 
     private let downloader: ModelDownloader
     private let storageDir: URL
     private let session: URLSession
     private let latestURL: URL
+    private let releaseBase: URL
     /// The serial queue that owns disk operations and state transitions.
     private let queue = DispatchQueue(label: "auris.voice.tts.model", qos: .utility)
     /// Bumped on delete and on every download start; completions of superseded
@@ -155,10 +165,11 @@ final class TtsModelManager: ObservableObject {
     private var releaseRoot: URL { storageDir.appendingPathComponent("tts").appendingPathComponent(Self.supertonicDirName) }
     private var versionFile: URL { releaseRoot.appendingPathComponent("VERSION") }
 
-    init(storageDir: URL? = nil, downloader: ModelDownloader = ModelDownloader(), session: URLSession = .shared, latestURL: URL? = nil) {
+    init(storageDir: URL? = nil, downloader: ModelDownloader = ModelDownloader(), session: URLSession = .shared, latestURL: URL? = nil, releaseBase: URL? = nil) {
         self.downloader = downloader
         self.session = session
         self.latestURL = latestURL ?? Self.defaultLatestURL
+        self.releaseBase = releaseBase ?? Self.defaultReleaseBase
         if let storageDir {
             self.storageDir = storageDir
         } else {
@@ -198,13 +209,6 @@ final class TtsModelManager: ObservableObject {
         }
     }
 
-    private func publishProgress(_ fraction: Double, epoch myEpoch: UInt64) {
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.epoch == myEpoch else { return }
-            self.downloadProgress = fraction
-        }
-    }
-
     // MARK: - Discovery
 
     /// The parsed on-disk release, or nil when absent/incomplete. A release is
@@ -217,17 +221,21 @@ final class TtsModelManager: ObservableObject {
         }
     }
 
-    /// Runs on `queue` (or before the instance is shared).
+    /// Runs on `queue` (or before the instance is shared). Reopen trusts only
+    /// the downloader's verified-file markers — pin, size AND mtime — never a
+    /// bare file or an empty marker, and VERSION must match the manifest.
     private func cachedReleaseOnQueue() -> TtsRelease? {
         guard let version = recordedVersion(),
               let json = try? String(contentsOf: releaseRoot.appendingPathComponent("manifest-\(version).json"), encoding: .utf8),
-              let release = try? parseTtsManifest(json)
+              let release = try? parseTtsManifest(json, releaseBase: releaseBase)
         else { return nil }
+        guard version == release.version else { return nil }
         let dir = versionedDir(version)
         for asset in release.assets {
             let file = dir.appendingPathComponent(asset.name)
-            guard FileManager.default.fileExists(atPath: file.path),
-                  FileManager.default.fileExists(atPath: file.appendingPathExtension("verified").path)
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: file.path),
+                  (attrs[.size] as? Int) == Int(asset.bytes),
+                  downloader.verifiedMarkerMatches(file, sha256: asset.sha256)
             else { return nil }
         }
         return release
@@ -292,16 +300,16 @@ final class TtsModelManager: ObservableObject {
     }
 
     private func downloadRelease(epoch myEpoch: UInt64) async -> Result<Void, Error> {
+        // Per-epoch staging: every byte lands here, never in the live path.
+        let staging = releaseRoot.appendingPathComponent("staging-\(myEpoch)")
         do {
+            try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
             let (data, _) = try await session.data(from: latestURL)
             guard let json = String(data: data, encoding: .utf8) else {
                 throw TtsManifestError.invalidJSON
             }
             // Full validation before any byte is installed.
-            let release = try parseTtsManifest(json)
-            guard await self.currentEpoch() == myEpoch else { return .success(()) }
-            let dir = versionedDir(release.version)
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let release = try parseTtsManifest(json, releaseBase: releaseBase)
 
             let total = release.assets.reduce(Int64(0)) { $0 + $1.bytes }
             var done: Int64 = 0
@@ -309,27 +317,103 @@ final class TtsModelManager: ObservableObject {
                 guard let url = URL(string: asset.url) else {
                     throw ModelError.downloadFailed
                 }
+                // Asset lengths must match the manifest at install time.
                 let bytesBefore = done
                 let result = await downloader.download(
                     url: url,
                     sha256: asset.sha256,
-                    to: dir,
+                    to: staging,
                     progress: { [weak self] fraction in
+                        // Progress is published through the owner queue: the
+                        // epoch check happens there, never on the caller.
                         guard total > 0, let self else { return }
                         let overall = (Double(bytesBefore) + fraction * Double(asset.bytes)) / Double(total)
-                        self.publishProgress(min(max(overall, 0), 1), epoch: myEpoch)
+                        self.publishProgressIfCurrent(min(max(overall, 0), 1), epoch: myEpoch)
                     }
                 )
                 if case .failure(let error) = result {
+                    self.discardStaging(staging)
                     return await self.finishEpoch(myEpoch, .failed, error: error)
+                }
+                // Verified install requires the byte count the manifest pins.
+                let file = staging.appendingPathComponent(asset.name)
+                let attrs = (try? FileManager.default.attributesOfItem(atPath: file.path)) ?? [:]
+                let actual = (attrs[.size] as? Int) ?? 0
+                guard actual == Int(asset.bytes) else {
+                    self.discardStaging(staging)
+                    return await self.finishEpoch(myEpoch, .failed, error: TtsManifestError.nonPositiveSize(asset.name))
                 }
                 done += asset.bytes
             }
-            try release.version.write(to: versionFile, atomically: true, encoding: .utf8)
-            try json.write(to: releaseRoot.appendingPathComponent("manifest-\(release.version).json"), atomically: true, encoding: .utf8)
-            return await self.finishEpoch(myEpoch, .ready, error: nil)
+            // THE COMMIT: on the owner queue, only while this epoch is still
+            // current. A delete (or a newer download) that ran meanwhile
+            // discards the staging directory instead.
+            let committed: Result<Void, Error> = await withCheckedContinuation { continuation in
+                queue.async { [weak self] in
+                    guard let self else { continuation.resume(returning: .failure(ModelError.downloadFailed)); return }
+                    guard self.epoch == myEpoch else {
+                        self.discardStaging(staging)
+                        FileLog.shared.addMessage("[VoicePipeline] TTS commit superseded (epoch \(myEpoch)); staging discarded")
+                        continuation.resume(returning: .success(()))
+                        return
+                    }
+                    do {
+                        try self.commitStaging(staging, release: release, manifestJSON: json)
+                        continuation.resume(returning: .success(()))
+                    } catch {
+                        self.discardStaging(staging)
+                        continuation.resume(returning: .failure(error))
+                    }
+                }
+            }
+            if case .failure(let error) = committed {
+                return await finishEpoch(myEpoch, .failed, error: error)
+            }
+            return await finishEpoch(myEpoch, .ready, error: nil)
         } catch {
+            discardStaging(staging)
             return await finishEpoch(myEpoch, .failed, error: error)
+        }
+    }
+
+    /// Owner queue only. Moves the staged release into place atomically per
+    /// file, then writes VERSION and the manifest copy.
+    private func commitStaging(_ staging: URL, release: TtsRelease, manifestJSON: String) throws {
+        let dir = versionedDir(release.version)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for asset in release.assets {
+            let from = staging.appendingPathComponent(asset.name)
+            let to = dir.appendingPathComponent(asset.name)
+            if FileManager.default.fileExists(atPath: to.path) {
+                try FileManager.default.removeItem(at: to)
+            }
+            try FileManager.default.moveItem(at: from, to: to)
+            // Move the verified marker with the file.
+            let markerFrom = from.appendingPathExtension("verified")
+            if FileManager.default.fileExists(atPath: markerFrom.path) {
+                let markerTo = to.appendingPathExtension("verified")
+                if FileManager.default.fileExists(atPath: markerTo.path) {
+                    try FileManager.default.removeItem(at: markerTo)
+                }
+                try FileManager.default.moveItem(at: markerFrom, to: markerTo)
+            }
+        }
+        try release.version.write(to: versionFile, atomically: true, encoding: .utf8)
+        try manifestJSON.write(to: releaseRoot.appendingPathComponent("manifest-\(release.version).json"), atomically: true, encoding: .utf8)
+        discardStaging(staging)
+    }
+
+    private func discardStaging(_ staging: URL) {
+        try? FileManager.default.removeItem(at: staging)
+    }
+
+    /// Runs the epoch check on the owner queue, then publishes on main.
+    private func publishProgressIfCurrent(_ fraction: Double, epoch myEpoch: UInt64) {
+        queue.async { [weak self] in
+            guard let self, self.epoch == myEpoch else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.downloadProgress = fraction
+            }
         }
     }
 

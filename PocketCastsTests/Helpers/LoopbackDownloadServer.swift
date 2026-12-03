@@ -179,7 +179,20 @@ final class LoopbackDownloadServer {
     static func clearPathBodies() {
         pathLock.lock()
         pathBodies.removeAll()
+        delayLock.lock()
+        pathDelays.removeAll()
+        delayLock.unlock()
         pathLock.unlock()
+    }
+
+    /// Per-path response delay in seconds. Used to hold an in-flight download
+    /// deterministically while another operation (delete) runs.
+    private static let delayLock = NSLock()
+    private static var pathDelays: [String: Double] = [:]
+    static func setPathDelay(path: String, seconds: Double) {
+        delayLock.lock()
+        pathDelays[path] = seconds
+        delayLock.unlock()
     }
 
     private func respond(on connection: NWConnection, path: String?) {
@@ -197,9 +210,19 @@ final class LoopbackDownloadServer {
     private func sendBody(on connection: NWConnection, path: String? = nil) {
         Self.pathLock.lock()
         let payloadBody = (path.flatMap { Self.pathBodies[$0] }) ?? Self.body
+        Self.delayLock.lock()
+        let delay = path.flatMap { Self.pathDelays[$0] } ?? 0
+        Self.delayLock.unlock()
         Self.pathLock.unlock()
         let head = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: \(payloadBody.count)\r\nConnection: close\r\n\r\n"
         let payload = head.data(using: .utf8)! + payloadBody
-        connection.send(content: payload, completion: .contentProcessed { _ in connection.cancel() })
+        let send = {
+            connection.send(content: payload, completion: .contentProcessed { _ in connection.cancel() })
+        }
+        if delay > 0 {
+            DispatchQueue.global().asyncAfter(deadline: .now() + delay, execute: send)
+        } else {
+            send()
+        }
     }
 }
