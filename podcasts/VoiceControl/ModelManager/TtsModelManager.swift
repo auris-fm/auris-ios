@@ -20,12 +20,20 @@ enum TtsManifestError: Error, LocalizedError, Equatable {
     case invalidJSON
     case missingAsset(String)
     case duplicateAsset(String)
+    case invalidVersion(String)
+    case invalidURL(String)
+    case invalidDigest(String)
+    case nonPositiveSize(String)
 
     var errorDescription: String? {
         switch self {
         case .invalidJSON: return "TTS manifest JSON is invalid"
         case .missingAsset(let name): return "TTS manifest must contain \(name)"
         case .duplicateAsset(let name): return "TTS manifest lists \(name) twice"
+        case .invalidVersion(let v): return "TTS manifest version \(v) is not UTC YYYY-MM-DD-HHMMSS"
+        case .invalidURL(let u): return "TTS manifest asset URL is not an absolute https URL: \(u)"
+        case .invalidDigest(let d): return "TTS manifest digest is not 64 hex chars: \(d)"
+        case .nonPositiveSize(let name): return "TTS manifest asset \(name) has no positive size"
         }
     }
 }
@@ -42,6 +50,11 @@ let supertonicAssetNames = [
     "voice.bin",
 ]
 
+/// The app pins NO hashes. Every digest is read from the served manifest
+/// (latest.json is the manifest, per Core PR 287's format) and enforced for
+/// that download by the pipeline downloader; the mirror publishes each file's
+/// SHA-256 alongside its URL. Validation here therefore checks structure and
+/// internal consistency, not specific values.
 func parseTtsManifest(_ json: String) throws -> TtsRelease {
     guard let data = json.data(using: .utf8),
           let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -49,6 +62,10 @@ func parseTtsManifest(_ json: String) throws -> TtsRelease {
           let assets = root["assets"] as? [String: Any]
     else {
         throw TtsManifestError.invalidJSON
+    }
+    // The mirror only publishes immutable UTC-stamped versions.
+    guard version.range(of: #"^\d{4}-\d{2}-\d{2}-\d{6}$"#, options: .regularExpression) != nil else {
+        throw TtsManifestError.invalidVersion(version)
     }
 
     var parsed: [TtsAsset] = []
@@ -74,6 +91,21 @@ func parseTtsManifest(_ json: String) throws -> TtsRelease {
         guard seen.insert(name).inserted else {
             throw TtsManifestError.duplicateAsset(name)
         }
+        // https is required. Loopback hosts (the unit-test download server and
+        // a local dev mirror) are the only http exception — they never leave
+        // the machine.
+        let loopback = ["127.0.0.1", "localhost", "::1"]
+        guard let parsedURL = URL(string: url), parsedURL.host != nil,
+              parsedURL.scheme == "https" || loopback.contains(parsedURL.host!)
+        else {
+            throw TtsManifestError.invalidURL(url)
+        }
+        guard sha256.range(of: #"^[0-9a-f]{64}$"#, options: .regularExpression) != nil else {
+            throw TtsManifestError.invalidDigest(sha256)
+        }
+        guard bytes > 0 else {
+            throw TtsManifestError.nonPositiveSize(name)
+        }
         parsed.append(TtsAsset(name: name, url: url, bytes: bytes, sha256: sha256))
     }
     return TtsRelease(version: version, assets: parsed)
@@ -87,36 +119,46 @@ enum TtsModelState: Equatable {
     case failed
 }
 
-/// Owns the on-disk local voice model: discovery against `latest.json`,
-/// download through the recognition pipeline's downloader (resumable,
-/// SHA-256-pinned, atomic), verification, deletion, and its published state
-/// for the Settings row. Storage layout mirrors the release hosting:
-/// `<storage>/tts/supertonic-3-int8/<version>/<files>`.
+/// THE owner of the on-disk local voice model: discovery against the served
+/// manifest, download through the recognition pipeline's downloader
+/// (resumable, per-file SHA-256 verified against the manifest, atomic),
+/// deletion, and published state for the Settings row.
+///
+/// ONE instance is created by the voice-control assembly and injected into
+/// both the routing engine and the Settings row; every operation — download,
+/// delete, and the state writes of either — runs on one serial queue, and
+/// every operation carries an epoch so a later delete or download start
+/// supersedes an earlier task's deferred state writes and progress.
 final class TtsModelManager: ObservableObject {
     static let supertonicDirName = "supertonic-3-int8"
-    private static let latestURL = URL(string: "https://download.auris.fm/tts/supertonic-3-int8/latest.json")!
+    private static let defaultLatestURL = URL(string: "https://download.auris.fm/tts/supertonic-3-int8/latest.json")!
 
     private let downloader: ModelDownloader
     private let storageDir: URL
     private let session: URLSession
-
-    /// Serialized downloads: one ensure-model chain at a time, so a Settings
-    /// re-tap and the post-`ModelsReady` kick can never interleave writers.
-    private var ensureTask: Task<Result<Void, Error>, Never>?
+    private let latestURL: URL
+    /// The serial queue that owns disk operations and state transitions.
+    private let queue = DispatchQueue(label: "auris.voice.tts.model", qos: .utility)
+    /// Bumped on delete and on every download start; completions of superseded
+    /// epochs write nothing.
+    private var epoch: UInt64 = 0
+    /// Mirrors `state` for off-main reads; authoritative value is `stateState`.
+    private let stateLock = NSLock()
 
     @Published var state: TtsModelState = .idle
     /// 0...1 download progress when `state == .downloading`.
     @Published var downloadProgress: Double = 0
+    /// Set on the verified-ready transition; the routing engine observes it to
+    /// load the model without blocking recognition. Cleared on delete.
+    @Published var verifiedReady: Bool = false
 
     private var releaseRoot: URL { storageDir.appendingPathComponent("tts").appendingPathComponent(Self.supertonicDirName) }
     private var versionFile: URL { releaseRoot.appendingPathComponent("VERSION") }
 
-    private let latestURL: URL
-
     init(storageDir: URL? = nil, downloader: ModelDownloader = ModelDownloader(), session: URLSession = .shared, latestURL: URL? = nil) {
         self.downloader = downloader
         self.session = session
-        self.latestURL = latestURL ?? Self.latestURL
+        self.latestURL = latestURL ?? Self.defaultLatestURL
         if let storageDir {
             self.storageDir = storageDir
         } else {
@@ -124,17 +166,59 @@ final class TtsModelManager: ObservableObject {
                 .first!.appendingPathComponent("Auris/Models")
         }
         try? FileManager.default.createDirectory(at: releaseRoot, withIntermediateDirectories: true)
-        // Reflect what survived the last run: a complete release dir shows ready.
+        // Reflect what survived the last run. Reopen trusts the downloader's
+        // verified-file markers, not byte sizes: a marker exists only where
+        // the full streamed hash passed.
         if cachedRelease() != nil {
             state = .ready
+            verifiedReady = true
         }
     }
 
+    // MARK: - State (thread-safe mirror for non-main readers)
+
+    var currentState: TtsModelState {
+        stateLock.lock(); defer { stateLock.unlock() }
+        return state
+    }
+
+    func setState(_ new: TtsModelState, epoch myEpoch: UInt64) {
+        queue.async { [weak self] in
+            guard let self, self.epoch == myEpoch else { return }
+            self.publishState(new)
+        }
+    }
+
+    private func publishState(_ new: TtsModelState) {
+        stateLock.lock()
+        state = new
+        stateLock.unlock()
+        DispatchQueue.main.async { [weak self] in
+            self?.state = new
+        }
+    }
+
+    private func publishProgress(_ fraction: Double, epoch myEpoch: UInt64) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.epoch == myEpoch else { return }
+            self.downloadProgress = fraction
+        }
+    }
+
+    // MARK: - Discovery
+
     /// The parsed on-disk release, or nil when absent/incomplete. A release is
-    /// complete when a VERSION file names a version and every Supertonic asset
-    /// of the recorded manifest sits in that version's directory with the
-    /// manifest's byte size.
+    /// complete when a VERSION file names a version, the recorded manifest is
+    /// valid, and every asset carries the downloader's verified-file marker —
+    /// proof its full streamed hash once matched the manifest pin.
     func cachedRelease() -> TtsRelease? {
+        queue.sync {
+            cachedReleaseOnQueue()
+        }
+    }
+
+    /// Runs on `queue` (or before the instance is shared).
+    private func cachedReleaseOnQueue() -> TtsRelease? {
         guard let version = recordedVersion(),
               let json = try? String(contentsOf: releaseRoot.appendingPathComponent("manifest-\(version).json"), encoding: .utf8),
               let release = try? parseTtsManifest(json)
@@ -142,9 +226,8 @@ final class TtsModelManager: ObservableObject {
         let dir = versionedDir(version)
         for asset in release.assets {
             let file = dir.appendingPathComponent(asset.name)
-            guard let attrs = try? FileManager.default.attributesOfItem(atPath: file.path),
-                  let size = attrs[.size] as? NSNumber,
-                  size.int64Value == asset.bytes
+            guard FileManager.default.fileExists(atPath: file.path),
+                  FileManager.default.fileExists(atPath: file.appendingPathExtension("verified").path)
             else { return nil }
         }
         return release
@@ -165,48 +248,58 @@ final class TtsModelManager: ObservableObject {
         return release.assets.reduce(0) { $0 + $1.bytes }
     }
 
-    /// Deletes the model. `LocalVoiceTtsEngine` releases the resident model
-    /// through the routing engine; here we drop the bytes and the state.
+    // MARK: - Delete
+
+    /// Deletes the model. Ordered on the owner queue: any download or state
+    /// write from an earlier epoch is superseded by the bump below. The
+    /// routing engine releases the resident model through its own
+    /// `verifiedReady` observation; here we drop the bytes and the state.
     func deleteSupertonicModel() {
-        ensureTask?.cancel()
-        ensureTask = nil
-        try? FileManager.default.removeItem(at: releaseRoot)
-        try? FileManager.default.createDirectory(at: releaseRoot, withIntermediateDirectories: true)
-        state = .idle
-        downloadProgress = 0
-        FileLog.shared.addMessage("[VoicePipeline] TTS model deleted")
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.epoch &+= 1
+            try? FileManager.default.removeItem(at: self.releaseRoot)
+            try? FileManager.default.createDirectory(at: self.releaseRoot, withIntermediateDirectories: true)
+            self.publishState(.idle)
+            DispatchQueue.main.async { [weak self] in
+                self?.downloadProgress = 0
+                self?.verifiedReady = false
+            }
+            FileLog.shared.addMessage("[VoicePipeline] TTS model deleted")
+        }
     }
 
-    /// Downloads the Supertonic release unless already on disk. Single-flight;
-    /// resumable, SHA-256-verified, atomic per file via `ModelDownloader`.
-    /// The recognition pipeline's downloader does the network policy; this
-    /// starts only when its caller decides it may (after recognition models).
+    // MARK: - Download
+
+    /// Downloads the Supertonic release unless already on disk. Single-flight
+    /// per epoch; resumable, SHA-256-verified against the SERVED manifest, and
+    /// atomic per file via `ModelDownloader`. Starts only when its caller
+    /// decides it may (after the recognition models). Never delays anything:
+    /// the whole body runs off the caller's path.
     @discardableResult
     func ensureSupertonicModel() async -> Result<Void, Error> {
         if isSupertonicModelReady() { return .success(()) }
-        if let running = ensureTask {
-            return await running.value
+        let myEpoch: UInt64 = await withCheckedContinuation { continuation in
+            queue.async { [weak self] in
+                guard let self else { continuation.resume(returning: 0); return }
+                // A download start supersedes everything earlier.
+                self.epoch &+= 1
+                self.publishState(.downloading)
+                continuation.resume(returning: self.epoch)
+            }
         }
-        let task = Task<Result<Void, Error>, Never> { [weak self] in
-            guard let self else { return .success(()) }
-            defer { self.ensureTask = nil }
-            return await self.downloadRelease()
-        }
-        ensureTask = task
-        return await task.value
+        return await downloadRelease(epoch: myEpoch)
     }
 
-    private func downloadRelease() async -> Result<Void, Error> {
-        await MainActor.run {
-            state = .downloading
-            downloadProgress = 0
-        }
+    private func downloadRelease(epoch myEpoch: UInt64) async -> Result<Void, Error> {
         do {
             let (data, _) = try await session.data(from: latestURL)
             guard let json = String(data: data, encoding: .utf8) else {
                 throw TtsManifestError.invalidJSON
             }
+            // Full validation before any byte is installed.
             let release = try parseTtsManifest(json)
+            guard await self.currentEpoch() == myEpoch else { return .success(()) }
             let dir = versionedDir(release.version)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
@@ -222,32 +315,58 @@ final class TtsModelManager: ObservableObject {
                     sha256: asset.sha256,
                     to: dir,
                     progress: { [weak self] fraction in
-                        guard total > 0 else { return }
+                        guard total > 0, let self else { return }
                         let overall = (Double(bytesBefore) + fraction * Double(asset.bytes)) / Double(total)
-                        Task { @MainActor in
-                            self?.downloadProgress = min(max(overall, 0), 1)
-                        }
+                        self.publishProgress(min(max(overall, 0), 1), epoch: myEpoch)
                     }
                 )
                 if case .failure(let error) = result {
-                    await MainActor.run { state = .failed }
-                    FileLog.shared.addMessage("[VoicePipeline] TTS download failed: \(error)")
-                    return .failure(error)
+                    return await self.finishEpoch(myEpoch, .failed, error: error)
                 }
                 done += asset.bytes
             }
             try release.version.write(to: versionFile, atomically: true, encoding: .utf8)
             try json.write(to: releaseRoot.appendingPathComponent("manifest-\(release.version).json"), atomically: true, encoding: .utf8)
-            await MainActor.run {
-                state = .ready
-                downloadProgress = 1
-            }
-            FileLog.shared.addMessage("[VoicePipeline] TTS release \(release.version) ready")
-            return .success(())
+            return await self.finishEpoch(myEpoch, .ready, error: nil)
         } catch {
-            await MainActor.run { state = .failed }
-            FileLog.shared.addMessage("[VoicePipeline] TTS download failed: \(error)")
-            return .failure(error)
+            return await finishEpoch(myEpoch, .failed, error: error)
+        }
+    }
+
+    /// Settles an epoch's terminal state unless a newer epoch superseded it.
+    private func finishEpoch(_ myEpoch: UInt64, _ newState: TtsModelState, error: Error?) async -> Result<Void, Error> {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Result<Void, Error>, Never>) in
+            queue.async { [weak self] in
+                guard let self else { continuation.resume(returning: .failure(ModelError.downloadFailed)); return }
+                guard self.epoch == myEpoch else {
+                    FileLog.shared.addMessage("[VoicePipeline] TTS operation superseded (epoch \(myEpoch))")
+                    continuation.resume(returning: .success(()))
+                    return
+                }
+                self.publishState(newState)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    if newState == .ready {
+                        self.downloadProgress = 1
+                        self.verifiedReady = true
+                    }
+                }
+                if let error {
+                    FileLog.shared.addMessage("[VoicePipeline] TTS download failed: \(error)")
+                    continuation.resume(returning: .failure(error))
+                } else {
+                    FileLog.shared.addMessage("[VoicePipeline] TTS release verified and ready")
+                    continuation.resume(returning: .success(()))
+                }
+            }
+        }
+    }
+
+    private func currentEpoch() async -> UInt64 {
+        await withCheckedContinuation { continuation in
+            queue.async { [weak self] in
+                continuation.resume(returning: self?.epoch ?? 0)
+            }
         }
     }
 

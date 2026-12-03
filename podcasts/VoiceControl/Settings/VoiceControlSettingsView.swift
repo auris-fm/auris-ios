@@ -28,7 +28,9 @@ struct VoiceControlSettingsView: View {
                 statusRow(label: "Speech Recognition Model", value: readinessText(service.gatePosture.setup.modelsReady))
             }
 
-            VoiceModelSection()
+            if let modelManager = service.ttsModelManager {
+                VoiceModelSection(modelManager: modelManager)
+            }
 
             // A plain status line, not a diagnostics block. iOS-specific wording: there is no
             // microphone-isolation requirement on this platform, so Android's "a headset or earbud
@@ -169,7 +171,7 @@ struct VoiceControlSettingsView: View {
 /// when ready, and a delete action that returns every locally voiced language
 /// to the system voice until the model is downloaded again from this row.
 struct VoiceModelSection: View {
-    @StateObject private var modelManager = TtsModelManager()
+    @ObservedObject var modelManager: TtsModelManager
 
     var body: some View {
         Section {

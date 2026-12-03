@@ -48,6 +48,11 @@ class VoiceControlService: ObservableObject {
     var contributionCollectorForTesting: VoiceSharingCollector? { contributionCollector }
 
     private let liveOriginManager: CloudConversationManager
+    /// THE local-voice model owner, shared with the Settings row. One instance
+    /// for the whole app: install, delete, load and state all go through it.
+    /// Nil in services built without the local voice stack (tests); the
+    /// Settings row hides in that case.
+    let ttsModelManager: TtsModelManager?
 
     /// The grace signal this service drives, so a test can observe a route change's effect
     /// through the service rather than through the assembly that built it.
@@ -366,8 +371,10 @@ class VoiceControlService: ObservableObject {
         /// on the call, like `parsedIntentObserverFactory`: a sink-wide slot would let an
         /// overlapping dispatch overwrite another's observation, so the assertion could be made
         /// against the wrong turn.
-        preparedObserverFactory: (@Sendable (IntentRoutingInput) -> CloudRouteSink.PreparedObserver?)? = nil
+        preparedObserverFactory: (@Sendable (IntentRoutingInput) -> CloudRouteSink.PreparedObserver?)? = nil,
+        ttsModelManager: TtsModelManager? = nil
     ) {
+        self.ttsModelManager = ttsModelManager
         self.conditionMonitor = conditionMonitor
         self.routeMonitor = routeMonitor
         self.interruptionHandler = interruptionHandler

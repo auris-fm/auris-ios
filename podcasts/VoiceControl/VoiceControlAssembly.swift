@@ -533,7 +533,8 @@ class VoiceControlAssembly {
             onInputBarrierSettled: onInputBarrierSettled,
             onInputTerminal: onInputTerminal,
             parsedIntentObserverFactory: parsedIntentObserverFactory,
-            preparedObserverFactory: preparedObserverFactory
+            preparedObserverFactory: preparedObserverFactory,
+            ttsModelManager: ttsModelManager
         )
         // An absent sharing origin disables SHARING only. Returning nil here took out the whole Voice
         // Control service — a working feature broken because an unrelated one is unconfigured, which is

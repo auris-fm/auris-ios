@@ -1,11 +1,12 @@
 import AVFoundation
+import Combine
 import Foundation
 import PocketCastsUtils
 
 /// Holds the system and local TTS engines and picks one per call. Callers
 /// never choose: a `speak()` in a locally voiced language with the model
 /// loaded goes to the local engine; everything else — other languages, model
-/// not downloaded, not loaded, released, failed, or a local failure for that
+/// not downloaded, not loaded, released, or a local failure for that
 /// utterance — goes to the system engine. A local failure never blocks the
 /// response: the same utterance is spoken by the system voice.
 @MainActor
@@ -15,14 +16,17 @@ final class RoutingTtsEngine: TtsEngineProtocol {
     private let modelManager: TtsModelManager?
     /// Client-owned error lines, prefilled into the phrase cache after a load.
     private let prefillLineProvider: () -> [String]
-    /// Shared generation counter, touched from main and from the generation
-    /// worker's supersede check, so a plain lock beats actor hops.
+    /// Shared generation counter for the supersede contract.
     private let generation = GenerationCounter()
-    /// Playback delegates kept alive until their player finishes.
-    private var playbackDelegates: [PlaybackFinishDelegate] = []
-    /// The utterance currently playing; cancel() stops it.
+    /// Playback completion gate: the exactly-once owner of the speak waiter.
+    private var completion: PlaybackCompletion?
+    /// The resident AVAudioPlayer, if one is playing.
     private var currentPlayer: AVAudioPlayer?
     private var memoryWarningObserver: NSObjectProtocol?
+    /// True once the recognition pipeline reached ModelsReady.
+    private var recognitionReady = false
+    /// Subscription to the model manager's verified-ready flag.
+    private var readyCancellable: AnyCancellable?
 
     init(
         system: TtsEngineProtocol,
@@ -43,6 +47,53 @@ final class RoutingTtsEngine: TtsEngineProtocol {
                 self?.releaseLocalModel()
             }
         }
+        if let modelManager {
+            observeVerifiedReady(modelManager)
+        }
+    }
+
+    /// Combines the two readiness inputs and loads the local model when both
+    /// hold — the production-wired absent → verified → local speech path.
+    private func observeVerifiedReady(_ manager: TtsModelManager) {
+        readyCancellable = manager.$verifiedReady
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] ready in
+                guard let self else { return }
+                if ready {
+                    self.loadIfReady(verified: true)
+                } else {
+                    // Delete: drop the resident model so no local voice speaks
+                    // from files the owner just removed.
+                    self.releaseLocalModel()
+                }
+            }
+    }
+
+    private func loadIfReady(verified: Bool) {
+        guard recognitionReady, verified else { return }
+        for (_, engine) in localEngines where engine.state == .unloaded || engine.state == .released {
+            Task { [weak self] in
+                guard let loaded = await self?.loadEngineIfNeeded(engine) else { return }
+                if loaded { self?.prefillAfterLoad(engine: engine) }
+            }
+        }
+    }
+
+    func loadEngineIfNeeded(_ engine: LocalVoiceSpeaking) async -> Bool {
+        guard engine.state == .unloaded || engine.state == .released || engine.state == .loading else {
+            return engine.state == .loaded
+        }
+        return await engine.load()
+    }
+
+    private func prefillAfterLoad(engine: LocalVoiceSpeaking) {
+        let lines = prefillLineProvider()
+        guard !lines.isEmpty else { return }
+        engine.prefill(lines: lines, language: currentTemplateLanguage())
+    }
+
+    private func currentTemplateLanguage() -> String {
+        Locale.current.language.languageCode?.identifier ?? "en"
     }
 
     deinit {
@@ -52,9 +103,13 @@ final class RoutingTtsEngine: TtsEngineProtocol {
     }
 
     /// The recognition pipeline reached `ModelsReady`: start the local voice
-    /// model download when missing (never delaying ModelsReady). Voice control
-    /// works on the system voice throughout the download.
+    /// model download when missing (never delaying ModelsReady) and, if the
+    /// model is already verified on disk, load it. Voice control works on the
+    /// system voice throughout the download; the verified-ready transition
+    /// loads it without touching the recognition path.
     func recognitionModelsReady() {
+        recognitionReady = true
+        loadIfReady(verified: modelManager?.verifiedReady ?? false)
         guard modelManager != nil else { return }
         Task.detached(priority: .utility) { [weak self] in
             _ = await self?.modelManager?.ensureSupertonicModel()
@@ -63,10 +118,15 @@ final class RoutingTtsEngine: TtsEngineProtocol {
 
     func warmUp(language: String) async {
         await system.warmUp(language: language)
-        // Load the local model before the first spoken line when its files are
-        // on disk. The load itself runs off the main thread inside the engine.
-        guard let engine = engine(for: language), engine.state == .unloaded else { return }
-        await loadAndPrefill(engine: engine, language: language)
+        // The local model loads ONLY from the ready transition (recognition
+        // ready + verified on disk) — never before, so a first install can
+        // never strand the engine in a sticky state.
+        guard recognitionReady,
+              let engine = engine(for: language),
+              engine.state == .unloaded,
+              modelManager?.verifiedReady == true else { return }
+        let loaded = await loadEngineIfNeeded(engine)
+        if loaded { prefillAfterLoad(engine: engine) }
     }
 
     func speak(text: String, language: String) async {
@@ -76,22 +136,17 @@ final class RoutingTtsEngine: TtsEngineProtocol {
             return
         }
 
-        // First use of an unloaded model: load before speaking (transparent to
-        // the caller — the system-voice contract covers a failed load only).
-        if engine.state == .unloaded || engine.state == .loading || engine.state == .released {
-            let loaded = await engine.load()
+        // First use (or reload after a release): load before speaking. A load
+        // failure — missing assets or native error — hands THIS utterance to
+        // the system voice and stays retryable.
+        if engine.state != .loaded {
+            let loaded = await loadEngineIfNeeded(engine)
             guard generation.value == jobGeneration else { return }
             if !loaded {
                 await system.speak(text: text, language: language)
                 return
             }
-            // First load through this path: warm the fixed lines too.
-            let lines = prefillLineProvider()
-            if !lines.isEmpty { engine.prefill(lines: lines, language: language) }
-        }
-        guard engine.state == .loaded else {
-            await system.speak(text: text, language: language)
-            return
+            prefillAfterLoad(engine: engine)
         }
 
         guard let speech = await engine.generate(text: text, language: language, isSuperseded: { [generation] in
@@ -111,24 +166,28 @@ final class RoutingTtsEngine: TtsEngineProtocol {
 
     func cancel() {
         generation.bump()
-        // Stop local playback now: stop() triggers the player delegate with
-        // success=false, which resumes the speak() waiter, so the superseded
-        // utterance ends immediately and the replacement render can start.
+        // Settle local playback exactly once: stop the player; the gate's
+        // stop path resumes the waiter so the replacement render starts
+        // immediately, with no ducking left behind.
         currentPlayer?.stop()
         currentPlayer = nil
+        completion?.settle(reason: "cancel")
         system.cancel()
     }
 
     func releaseEngine() {
         releaseLocalModel()
+        currentPlayer?.stop()
+        currentPlayer = nil
+        completion?.settle(reason: "release")
         system.releaseEngine()
     }
 
     /// Voice-control stop, Settings delete, or a memory warning: the resident
     /// model leaves memory; the system voice speaks until the next load (next
-    /// `ModelsReady`, or the next `speak()` in its languages).
+    /// verified-ready, or the next `speak()` in its languages).
     func releaseLocalModel() {
-        for (_, engine) in localEngines where engine.state == .loaded || engine.state == .loading {
+        for (_, engine) in localEngines where engine.state != .unloaded {
             engine.releaseModel()
         }
     }
@@ -138,48 +197,74 @@ final class RoutingTtsEngine: TtsEngineProtocol {
         return localEngines[model]
     }
 
-    private func loadAndPrefill(engine: LocalVoiceSpeaking, language: String) async {
-        let loaded = await engine.load()
-        guard loaded, engine.state == .loaded else { return }
-        let lines = prefillLineProvider()
-        guard !lines.isEmpty else { return }
-        engine.prefill(lines: lines, language: language)
-    }
-
     // MARK: - Playback
 
     /// Plays generated samples on the shared audio session. The renderer has
-    /// already ducked playback; this await returns when playback completes.
+    /// already ducked playback; this await returns exactly once — on finish,
+    /// on cancel/stop, or on a start failure (`play()` returning false) — and
+    /// never leaves a waiter or ducking behind.
     private func play(_ speech: GeneratedSpeech) async {
         let data = Self.wavData(samples: speech.samples, sampleRate: speech.sampleRate)
         guard let player = try? AVAudioPlayer(data: data) else {
             FileLog.shared.addMessage("[VoicePipeline] Local voice playback failed to start")
             return
         }
+        let gate = PlaybackCompletion()
+        completion = gate
         currentPlayer = player
-        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            var registered: PlaybackFinishDelegate?
-            let delegate = PlaybackFinishDelegate { [weak self] in
-                Task { @MainActor [weak self] in
-                    guard let self, let registered else { return }
-                    self.playbackDelegates.removeAll { $0 === registered }
-                    if self.currentPlayer === registered.player { self.currentPlayer = nil }
+        let delegate = PlaybackFinishDelegate { gate.settle(reason: "finish-or-error") }
+        player.delegate = delegate
+        // play() can fail synchronously (route lost, format error): no delegate
+        // callback would ever arrive, so a false return settles the gate here.
+        let started = player.play()
+        if !started {
+            FileLog.shared.addMessage("[VoicePipeline] Local voice playback failed to start (play returned false)")
+            gate.settle(reason: "play-false")
+        }
+        await gate.wait()
+        currentPlayer = nil
+        completion = nil
+    }
+
+    /// Exactly-once completion for finish, stop, interruption and failure.
+    private final class PlaybackCompletion {
+        private let lock = NSLock()
+        private var continuations: [CheckedContinuation<Void, Never>] = []
+        private var settled = false
+
+        func wait() async {
+            await withCheckedContinuation { continuation in
+                lock.lock()
+                if settled {
+                    lock.unlock()
+                    continuation.resume()
+                } else {
+                    continuations.append(continuation)
+                    lock.unlock()
                 }
-                cont.resume()
             }
-            registered = delegate
-            delegate.player = player
-            playbackDelegates.append(delegate)
-            player.delegate = delegate
-            player.play()
+        }
+
+        func settle(reason: String) {
+            lock.lock()
+            guard !settled else {
+                lock.unlock()
+                return
+            }
+            settled = true
+            let pending = continuations
+            continuations = []
+            lock.unlock()
+            FileLog.shared.addMessage("[VoicePipeline] Local voice playback ended (\(reason))")
+            for continuation in pending {
+                continuation.resume()
+            }
         }
     }
 
-    /// AVAudioPlayerDelegate wrapper resuming the speak() waiter.
+    /// AVAudioPlayerDelegate wrapper feeding the completion gate.
     final class PlaybackFinishDelegate: NSObject, AVAudioPlayerDelegate {
         private let onFinish: () -> Void
-        /// The player this delegate serves, so cancel() can clear the current one.
-        weak var player: AVAudioPlayer?
         init(onFinish: @escaping () -> Void) { self.onFinish = onFinish }
 
         func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { onFinish() }

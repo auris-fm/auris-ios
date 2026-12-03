@@ -115,11 +115,9 @@ final class PhraseCache {
 
     private func moveToHead(_ id: Int) {
         guard head != id, let node = nodes[id] else { return }
-        let detached = Node(key: node.key, value: node.value, prev: -1, next: node.next)
-        // Unlink first, then relink at the head.
         if node.prev != -1 { nodes[node.prev]?.next = node.next } else { head = node.next }
         if node.next != -1 { nodes[node.next]?.prev = node.prev } else { tail = node.prev }
-        nodes[id] = Node(key: detached.key, value: detached.value, prev: -1, next: head)
+        nodes[id] = Node(key: node.key, value: node.value, prev: -1, next: head)
         if head != -1 { nodes[head]?.prev = id }
         head = id
         if tail == -1 { tail = id }
@@ -142,25 +140,29 @@ struct GeneratedSpeech {
 /// Protocol for testability: everything the routing engine needs from the
 /// local engine, with model identity so a swap on language change is visible.
 protocol LocalVoiceSpeaking: AnyObject {
-    /// Current model state.
+    /// Current model state. Safe from any thread.
     var state: LocalVoiceEngineState { get }
     /// The model this engine would load, used to detect a language-driven swap.
     var model: LocalVoiceModel? { get }
 
-    /// Loads the model off the calling thread. Returns false on failure
-    /// (missing files, native init error) — the caller falls back to the
-    /// system voice for the utterance that hit it.
+    /// Loads the model off the calling thread. Returns false on failure —
+    /// the caller falls back to the system voice for the utterance that hit
+    /// it. Missing assets and native-init failures are both retryable: the
+    /// next load attempt runs again.
     func load() async -> Bool
     /// Generates or cache-fetches audio. `isSuperseded` is checked at job
-    /// admission (before the worker picks the job up) and through the
-    /// generation progress callback; a superseded job returns nil and its
-    /// audio never plays.
+    /// admission, through the generation progress callback, and AGAIN before
+    /// the result is cached; a superseded job returns nil, caches nothing,
+    /// and never plays.
     func generate(text: String, language: String, isSuperseded: @escaping () -> Bool) async -> GeneratedSpeech?
-    /// Releases the resident model and evicts its cache entries. Revokes any
-    /// load in flight on the same serial queue that owns the native handle.
+    /// Releases the resident model and evicts its cache entries. Ordered on
+    /// the same serial queue that owns the native handle; a load in flight is
+    /// revoked at its post-init install check.
     func releaseModel()
-    /// Warms the fixed confirmation lines into the cache in the background,
-    /// one phrase per task so a real speak() overtakes them.
+    /// Warms the fixed confirmation lines into the cache. One phrase runs at
+    /// a time BEHIND speech: each phrase checks for pending speech before it
+    /// starts, and a speak() admitted while a prefill phrase generates stops
+    /// it through the same supersession path.
     func prefill(lines: [String], language: String)
 }
 
@@ -168,16 +170,14 @@ enum LocalVoiceEngineState: Equatable {
     case unloaded
     case loading
     case loaded
-    case failed
     case released
 }
 
 /// The Supertonic 3 engine: sherpa-onnx `OfflineTts` behind a load/generate/
 /// release lifecycle. ONE serial queue owns every native interaction — load,
-/// install, generate, release — so the native handle is created, used and
-/// destroyed on that queue alone, never during a competing operation, and a
-/// release or delete revokes any load in flight. One phrase per job; the
-/// newest speak() supersedes older queued work at admission.
+/// install, generate, release — so the handle is created, used and destroyed
+/// on that queue alone. Speech takes the slot; prefill runs one phrase at a
+/// time behind it and checks for pending speech before starting each phrase.
 final class LocalVoiceTtsEngine: LocalVoiceSpeaking {
     /// Fixed speaker — a constant in each app, same ID on every platform.
     static let speakerID = 0
@@ -189,14 +189,20 @@ final class LocalVoiceTtsEngine: LocalVoiceSpeaking {
     /// The one queue that touches native TTS state, in order.
     private let nativeQueue: DispatchQueue
     private var wrapper: SherpaOnnxOfflineTtsWrapper?
-    /// Monotonic handle generation: bumped by releaseModel so a load finishing
-    /// after a release can tell it was revoked.
-    private var handleGeneration: UInt64 = 0
-    private(set) var state: LocalVoiceEngineState = .unloaded
+    /// Revocation counter: bumped by releaseModel BEFORE it enqueues its own
+    /// cleanup, so a load finishing after the release call observes the bump.
+    private let revocation = GenerationCounter()
+    /// The speech slot. Only speech generation bumps this; a prefill phrase
+    /// started while a speech ticket is newer than its own start yields.
+    private let speechSlot = GenerationCounter()
+    /// Lock-protected state mirror, readable from any thread.
+    private let stateLock = NSLock()
+    private var stateValue: LocalVoiceEngineState = .unloaded
     private let cache = PhraseCache()
-    /// Job admission: the newest speak() bumps this; older queued jobs check
-    /// their ticket before starting and during generation.
-    private let admission = GenerationCounter()
+    /// The number of the speech slot when the CURRENT prefill phrase was
+    /// queued; if the slot has moved past it, the phrase is superseded.
+    private var prefillBaselineSlot: UInt64 = 0
+    private var prefillActive = false
 
     init(model: LocalVoiceModel,
          modelDirectoryProvider: @escaping () -> URL?,
@@ -206,48 +212,60 @@ final class LocalVoiceTtsEngine: LocalVoiceSpeaking {
         self.nativeQueue = nativeQueue
     }
 
+    var state: LocalVoiceEngineState {
+        stateLock.lock(); defer { stateLock.unlock() }
+        return stateValue
+    }
+
+    private func setState(_ new: LocalVoiceEngineState) {
+        stateLock.lock()
+        stateValue = new
+        stateLock.unlock()
+    }
+
     func load() async -> Bool {
-        let ticket = admission.bump()
-        return await withCheckedContinuation { continuation in
+        await withCheckedContinuation { continuation in
             nativeQueue.async { [weak self] in
                 guard let self else { continuation.resume(returning: false); return }
-                continuation.resume(returning: self.loadOnQueue(ticket: ticket))
+                continuation.resume(returning: self.loadOnQueue())
             }
         }
     }
 
     /// Runs on nativeQueue only.
-    private func loadOnQueue(ticket: UInt64) -> Bool {
+    private func loadOnQueue() -> Bool {
         if state == .loaded { return true }
-        // `.released` reloads here: the next speak() after a release re-loads.
-        // A queued load while another is mid-init waits on this serial queue
-        // and then sees the settled state.
-        if state == .loading { return false }
-        if state == .failed { return false }
+        if state == .loading { return false } // unreachable off this queue, kept as a guard
+        // `.unloaded` and `.released` load here; native-init failure is
+        // retryable — the next attempt runs again from scratch.
         guard let dir = modelDirectoryProvider() else {
-            state = .failed
+            // Missing assets are NOT a failed state: stay unloaded so a later
+            // verified-ready transition or speak() retries.
+            setState(.unloaded)
             return false
         }
-        state = .loading
-        let myHandle = handleGeneration
+        setState(.loading)
+        let myRevocation = revocation.value
         // The native init is synchronous and seconds-scale; it blocks this
-        // queue, which is exactly the serialization the lifetime contract
-        // wants: no generate, release or second load can interleave.
+        // queue, which is the lifetime contract: no generate, release or
+        // second load can interleave. A release called while this runs
+        // bumps `revocation` and enqueues behind us — the check below
+        // revokes the install once the init returns.
         let created = Self.createWrapper(directory: dir)
-        guard admission.value == ticket, handleGeneration == myHandle else {
-            // A release (or a superseding load) revoked this load while the
-            // native init ran: the handle is destroyed by deinit as it leaves scope.
-            state = .released
+        guard revocation.value == myRevocation else {
+            // Released during init: the handle is destroyed by deinit as this
+            // frame leaves scope; it never installs.
+            setState(.released)
             FileLog.shared.addMessage("[VoicePipeline] Local voice load revoked (release won)")
             return false
         }
         guard created.tts != nil else {
-            state = .failed
+            setState(.unloaded)
             FileLog.shared.addMessage("[VoicePipeline] Local voice model FAILED to load")
             return false
         }
         wrapper = created
-        state = .loaded
+        setState(.loaded)
         FileLog.shared.addMessage("[VoicePipeline] Local voice model loaded")
         return true
     }
@@ -271,69 +289,88 @@ final class LocalVoiceTtsEngine: LocalVoiceSpeaking {
     }
 
     func generate(text: String, language: String, isSuperseded: @escaping () -> Bool) async -> GeneratedSpeech? {
-        let ticket = admission.bump()
+        // SPEECH takes the slot: only this entry point moves the speech slot
+        // forward, so prefill phrases queued behind it observe a moved slot
+        // and yield instead of running ahead of speech.
+        let ticket = speechSlot.bump()
         return await withCheckedContinuation { continuation in
             nativeQueue.async { [weak self] in
                 guard let self else { continuation.resume(returning: nil); return }
-                continuation.resume(returning: self.generateOnQueue(text: text, language: language, ticket: ticket, isSuperseded: isSuperseded))
+                continuation.resume(returning: self.generateOnQueue(text: text, language: language, ticket: ticket, isSpeech: true, isSuperseded: isSuperseded))
             }
         }
     }
 
     /// Runs on nativeQueue only.
-    private func generateOnQueue(text: String, language: String, ticket: UInt64, isSuperseded: @escaping () -> Bool) -> GeneratedSpeech? {
-        guard state == .loaded, let wrapper else { return nil }
+    private func generateOnQueue(text: String, language: String, ticket: UInt64, isSpeech: Bool, isSuperseded: @escaping () -> Bool) -> GeneratedSpeech? {
+        guard state == .loaded, wrapper != nil else { return nil }
         let modelKey = model?.rawValue ?? "unknown"
         let speaker = Self.speakerID
         if let cached = cache.get(model: modelKey, speaker: speaker, language: language, text: text) {
             return GeneratedSpeech(samples: cached.samples, sampleRate: cached.sampleRate, fromCache: true)
         }
-        // Supersession at admission: a newer job (or a cancel) already bumped
-        // the counter past this ticket, so this job starts nothing.
-        guard admission.value == ticket, !isSuperseded() else { return nil }
+        // Supersession at admission: a newer speech ticket exists (a real
+        // speak was admitted after this job queued), or the caller's own
+        // cancel path superseded it.
+        guard speechSlot.value == ticket || isSpeech, !isSuperseded() else { return nil }
+        if !isSpeech, speechSlot.value != prefillBaselineSlot {
+            // A speak was admitted after this prefill phrase queued: yield.
+            return nil
+        }
 
         // The progress callback fires per generated chunk; returning 0 stops
-        // generation. Otherwise the job runs to completion.
-        let audio = wrapper.generateWithCallbackWithArg(
+        // generation. Otherwise the job runs to completion. The context box is
+        // retained for the whole call and released after it returns.
+        let box = SupersededBox(check: isSuperseded)
+        let resident = wrapper!
+        let audio = resident.generateWithCallbackWithArg(
             text: text,
             callback: { _, _, rawArg in
-                let box = Unmanaged<SupersededBox>.fromOpaque(rawArg!).takeUnretainedValue()
-                return box.isSuperseded() ? 0 : 1
+                let context = Unmanaged<SupersededBox>.fromOpaque(rawArg!).takeUnretainedValue()
+                return context.isSuperseded() ? 0 : 1
             },
-            arg: Unmanaged.passUnretained(SupersededBox(check: isSuperseded)).toOpaque(),
+            arg: Unmanaged.passRetained(box).toOpaque(),
             sid: speaker
         )
+        Unmanaged.passUnretained(box).release()
+
         guard audio.n > 0, audio.sampleRate > 0 else { return nil }
         let samples = audio.samples
         let sampleRate = Int(audio.sampleRate)
+        // Supersession BEFORE caching: a job superseded while generating
+        // discards its audio entirely — never cached, never played.
+        guard !isSuperseded(), isSpeech || speechSlot.value == prefillBaselineSlot else { return nil }
         cache.put(model: modelKey, speaker: speaker, language: language, text: text,
                   value: CachedPhrase(samples: samples, sampleRate: sampleRate))
         return GeneratedSpeech(samples: samples, sampleRate: sampleRate, fromCache: false)
     }
 
-    /// The job currently holding nativeQueue is THIS generate; a prefill only
-    /// queues when nothing is loaded-and-idle, and each prefill phrase is one
-    /// admitted job, so a speak() admitted later supersedes every not-yet-
-    /// started prefill phrase and stops the running one through its callback.
     func prefill(lines: [String], language: String) {
-        // One phrase per task: each prefill phrase is its own admitted job, so
-        // a real speak() admitted later either supersedes the still-queued
-        // prefills instantly (they return nil at admission) or at worst waits
-        // behind the single prefill phrase already running on nativeQueue.
+        // Each phrase runs as its own job on nativeQueue, one at a time behind
+        // speech. Before each phrase the job records the current speech slot;
+        // a speak admitted after that yields the phrase (checked at admission
+        // and again before caching). No prefill path ever bumps the slot.
         for line in lines {
-            Task.detached(priority: .utility) { [weak self] in
-                _ = await self?.generate(text: line, language: language) { false }
+            nativeQueue.async { [weak self] in
+                guard let self else { return }
+                self.prefillBaselineSlot = self.speechSlot.value
+                self.prefillActive = true
+                _ = self.generateOnQueue(text: line, language: language, ticket: self.speechSlot.value, isSpeech: false, isSuperseded: { false })
+                self.prefillActive = false
             }
         }
     }
 
     func releaseModel() {
+        // Bump BEFORE enqueueing so any load whose native init is still
+        // running observes the revocation at its post-init install check.
+        revocation.bump()
         nativeQueue.async { [weak self] in
             guard let self else { return }
-            self.handleGeneration &+= 1
             self.wrapper = nil
             self.cache.removeAll()
-            self.state = .released
+            self.prefillActive = false
+            self.setState(.released)
             FileLog.shared.addMessage("[VoicePipeline] Local voice model released")
         }
     }
