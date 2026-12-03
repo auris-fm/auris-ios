@@ -154,10 +154,16 @@ run_case() {
     echo 'CANCEL_SELFTEST_STATUS=0; IB_SELFTEST_STATUS=0; GRANTS_SELFTEST_STATUS=0'
     echo 'FILTER_SELFTEST_STATUS=0; VERDICT_SELFTEST_STATUS=0; BETA_UPLOAD_SELFTEST_STATUS=0'
     echo 'RETRY_SELFTEST_STATUS=0; IB_CLEANUP_STATUS=0'
-    echo 'step_result || true'
+    # step_result exits the child with the step's verdict; the EXIT trap has
+    # already been registered, so the status line prints either way.
+    echo 'step_result'
   } > "$dir/step.sh"
-  PATH="$dir/bin:$PATH" timeout 240 bash "$dir/step.sh" > "$dir/out.txt" 2>&1
+  local rc=0
+  PATH="$dir/bin:$PATH" timeout 240 bash "$dir/step.sh" > "$dir/out.txt" 2>&1 || rc=$?
   local ok=0
+  [ "$rc" -eq "$want_status" ] || ok=1
+  # A red case must reach the verdict's final rejection, not merely print an
+  # early status line: a bypassed verdict would exit 0 and fail this check.
   grep -q "STEP_STATUS=$want_status" "$dir/out.txt" || ok=1
   if [ -n "$want_text" ] && ! grep -q "$want_text" "$dir/out.txt"; then ok=1; fi
   # The gate's behaviour, not just its status: how many times xcodebuild ran
@@ -188,7 +194,7 @@ run_case() {
       "SELECT auth_value FROM access WHERE service='kTCCServiceSpeechRecognition' AND client='fm.auris.stub';" 2>/dev/null)
     [ "$speech_row" = "2" ] || ok=1
   fi
-  report "$ok" "$name (attempts=$attempts want=$want_attempts, erases=$erases want=$want_erases, privacy-after-reset=$privacy_after_reset)"
+  report "$ok" "$name (rc=$rc want=$want_status, attempts=$attempts want=$want_attempts, erases=$erases want=$want_erases, privacy-after-reset=$privacy_after_reset)"
   sed 's/^/        /' "$dir/out.txt" | tail -5
   if [ "${SHOW_CALLS:-}" = 1 ]; then
     echo "        xcodebuild attempts: $(cat "$dir/attempts" 2>/dev/null || echo 0), erases: $(grep -c "simctl erase" "$dir/xcrun-calls" 2>/dev/null || echo 0)"
@@ -198,9 +204,9 @@ run_case() {
 
 run_case "startup race before any test runs is retried once and recovers" race 0 "startup race" 2 1
 run_case "a real test failure is not retried and reaches the Result block" testfail 1 "" 1 0 "xcodebuild exit: 1"
-run_case "a race on attempt 2 gives up after one retry" race2 1 "" 2 1
-run_case "signature after real test progress is not retried" progress-then-signature 1 "" 1 0
-run_case "the bare phrase in a test's output is not retried" phrase-in-test-output 1 "" 1 0
+run_case "a race on attempt 2 gives up after one retry" race2 1 "" 2 1 "stays red."
+run_case "signature after real test progress is not retried" progress-then-signature 1 "" 1 0 "stays red."
+run_case "the bare phrase in a test's output is not retried" phrase-in-test-output 1 "" 1 0 "stays red."
 
 echo "----"
 echo "----"
