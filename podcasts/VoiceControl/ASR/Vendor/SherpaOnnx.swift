@@ -1480,7 +1480,7 @@ final class SherpaOnnxGenerationConfigC {
               silence_scale: swiftConfig.silenceScale,
               speed: swiftConfig.speed,
               sid: Int32(swiftConfig.sid),
-              reference_audio: buffer.count > 0 ? buffer.baseAddress : nil,
+              reference_audio: buffer.isEmpty ? nil : buffer.baseAddress,
               reference_audio_len: Int32(buffer.count),
               reference_sample_rate: Int32(swiftConfig.referenceSampleRate),
               reference_text: toCPointer(swiftConfig.referenceText),
