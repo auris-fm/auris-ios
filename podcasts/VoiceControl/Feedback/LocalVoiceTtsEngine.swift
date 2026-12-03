@@ -191,22 +191,31 @@ final class LocalVoiceTtsEngine: LocalVoiceSpeaking {
     private var wrapper: SherpaOnnxOfflineTtsWrapper?
     /// Revocation counter: bumped by releaseModel BEFORE it enqueues its own
     /// cleanup, so a load finishing after the release call observes the bump.
-    private let revocation = GenerationCounter()
+    let revocation = GenerationCounter()
     /// The speech slot. Only speech generation bumps this; a prefill phrase
     /// started while a speech ticket is newer than its own start yields.
-    private let speechSlot = GenerationCounter()
+    let speechSlot = GenerationCounter()
     /// Lock-protected state mirror, readable from any thread.
     private let stateLock = NSLock()
     private var stateValue: LocalVoiceEngineState = .unloaded
     private let cache = PhraseCache()
 
+    /// The native init function. Injectable so tests can hold the queue and
+    /// observe (or block) actual native inits; production default is the real
+    /// sherpa wrapper constructor.
+    typealias NativeFactory = @Sendable (URL) -> SherpaOnnxOfflineTtsWrapper?
+
     init(model: LocalVoiceModel,
          modelDirectoryProvider: @escaping () -> URL?,
-         nativeQueue: DispatchQueue = DispatchQueue(label: "auris.voice.tts.native", qos: .userInitiated)) {
+         nativeQueue: DispatchQueue = DispatchQueue(label: "auris.voice.tts.native", qos: .userInitiated),
+         nativeFactory: NativeFactory? = nil) {
         self.model = model
         self.modelDirectoryProvider = modelDirectoryProvider
         self.nativeQueue = nativeQueue
+        self.nativeFactory = nativeFactory ?? { Self.createWrapper(directory: $0) }
     }
+
+    private let nativeFactory: NativeFactory
 
     var state: LocalVoiceEngineState {
         stateLock.lock(); defer { stateLock.unlock() }
@@ -220,18 +229,32 @@ final class LocalVoiceTtsEngine: LocalVoiceSpeaking {
     }
 
     func load() async -> Bool {
+        // The admission ticket is captured BEFORE enqueue, on the caller's
+        // thread: a load already queued when release lands sees the moved
+        // ticket and never reaches native work.
+        await loadWithTicket(revocation.value)
+    }
+
+    /// Internal seam for tests: run a load with an EXPLICIT ticket, so the
+    /// capture-before-enqueue semantics can be pinned deterministically.
+    func loadWithTicket(_ ticket: UInt64) async -> Bool {
         await withCheckedContinuation { continuation in
             nativeQueue.async { [weak self] in
                 guard let self else { continuation.resume(returning: false); return }
-                continuation.resume(returning: self.loadOnQueue())
+                continuation.resume(returning: self.loadOnQueue(ticket: ticket))
             }
         }
     }
 
     /// Runs on nativeQueue only.
-    private func loadOnQueue() -> Bool {
+    private func loadOnQueue(ticket: UInt64) -> Bool {
+        // Admission, before anything else.
+        guard revocation.value == ticket else {
+            setState(.released)
+            FileLog.shared.addMessage("[VoicePipeline] Local voice load revoked before start")
+            return false
+        }
         if state == .loaded { return true }
-        if state == .loading { return false } // unreachable off this queue, kept as a guard
         // `.unloaded` and `.released` load here; native-init failure is
         // retryable — the next attempt runs again from scratch.
         guard let dir = modelDirectoryProvider() else {
@@ -241,23 +264,27 @@ final class LocalVoiceTtsEngine: LocalVoiceSpeaking {
             return false
         }
         setState(.loading)
-        let myRevocation = revocation.value
         // The native init is synchronous and seconds-scale; it blocks this
         // queue, which is the lifetime contract: no generate, release or
-        // second load can interleave. A release called while this runs
-        // bumps `revocation` and enqueues behind us — the check below
-        // revokes the install once the init returns.
-        let created = Self.createWrapper(directory: dir)
-        guard revocation.value == myRevocation else {
-            // Released during init: the handle is destroyed by deinit as this
-            // frame leaves scope; it never installs.
+        // second load can interleave. A release called while this runs bumps
+        // `revocation` and enqueues behind us — the recheck below revokes the
+        // install once the init returns, before publication.
+        let created = nativeFactory(dir)
+        guard revocation.value == ticket else {
+            // Released during init: this handle is discarded here — it never
+            // installs (its deinit destroys the native side with this frame).
             setState(.released)
-            FileLog.shared.addMessage("[VoicePipeline] Local voice load revoked (release won)")
+            FileLog.shared.addMessage("[VoicePipeline] Local voice load revoked at publication")
             return false
         }
-        guard created.tts != nil else {
+        guard let created, created.tts != nil else {
             setState(.unloaded)
             FileLog.shared.addMessage("[VoicePipeline] Local voice model FAILED to load")
+            return false
+        }
+        // Publication: still current, still before install.
+        guard revocation.value == ticket else {
+            setState(.released)
             return false
         }
         wrapper = created
@@ -308,18 +335,23 @@ final class LocalVoiceTtsEngine: LocalVoiceSpeaking {
         if let cached = cache.get(model: modelKey, speaker: speaker, language: language, text: text) {
             return GeneratedSpeech(samples: cached.samples, sampleRate: cached.sampleRate, fromCache: true)
         }
+        let revocationAtStart = revocation.value
         // Admission, BEFORE native work: speech yields to its caller's
         // supersede check; prefill yields when the slot moved after enqueue.
         if let baseline {
-            guard speechSlot.value == baseline else { return nil }
+            guard speechSlot.value == baseline, revocation.value == revocationAtStart else { return nil }
         } else {
             guard !isSuperseded() else { return nil }
         }
 
-        // The progress callback fires per generated chunk; returning 0 stops
-        // generation. Otherwise the job runs to completion. The context box is
-        // retained for the whole call and released after it returns.
-        let box = SupersededBox(check: isSuperseded)
+        // The admission gate covers the WHOLE job, inside the native
+        // generation too: speech yields to its caller's supersede check and
+        // to a release that lands mid-synthesis; prefill yields when the
+        // speech slot moved past its enqueue baseline, or a release landed.
+        // The C callback polls the same gate, so a superseded or released job
+        // stops generating instead of finishing into the void.
+        let gate = SlotGate(engine: self, baseline: baseline, revocationAtStart: revocationAtStart, callerSuperseded: isSuperseded)
+        let box = SupersededBox(check: { gate.isSuperseded() })
         let resident = wrapper!
         let audio = resident.generateWithCallbackWithArg(
             text: text,
@@ -335,14 +367,10 @@ final class LocalVoiceTtsEngine: LocalVoiceSpeaking {
         guard audio.n > 0, audio.sampleRate > 0 else { return nil }
         let samples = audio.samples
         let sampleRate = Int(audio.sampleRate)
-        // Publication, AGAIN: a job superseded while generating (speech: the
-        // caller's check; prefill: a speak admitted after enqueue) discards
-        // its audio entirely — never cached, never played.
-        if let baseline {
-            guard speechSlot.value == baseline else { return nil }
-        } else {
-            guard !isSuperseded() else { return nil }
-        }
+        // Publication: the same gate again — a job superseded or released
+        // while generating discards its audio entirely — never cached,
+        // never played.
+        guard !gate.isSuperseded() else { return nil }
         cache.put(model: modelKey, speaker: speaker, language: language, text: text,
                   value: CachedPhrase(samples: samples, sampleRate: sampleRate))
         return GeneratedSpeech(samples: samples, sampleRate: sampleRate, fromCache: false)
@@ -375,6 +403,32 @@ final class LocalVoiceTtsEngine: LocalVoiceSpeaking {
             self.setState(.released)
             FileLog.shared.addMessage("[VoicePipeline] Local voice model released")
         }
+    }
+}
+
+/// The admission gate for one generation job, live across the whole native
+/// call: speech yields to its caller's supersede check or a release that
+/// lands mid-synthesis; prefill yields when a speak moved the slot past the
+/// enqueue baseline, or a release landed. Pure over the lock-protected
+/// counters, so it is directly testable.
+final class SlotGate: @unchecked Sendable {
+    private let engine: LocalVoiceTtsEngine
+    private let baseline: UInt64?
+    private let revocationAtStart: UInt64
+    private let callerSuperseded: () -> Bool
+
+    init(engine: LocalVoiceTtsEngine, baseline: UInt64?, revocationAtStart: UInt64, callerSuperseded: @escaping () -> Bool) {
+        self.engine = engine
+        self.baseline = baseline
+        self.revocationAtStart = revocationAtStart
+        self.callerSuperseded = callerSuperseded
+    }
+
+    func isSuperseded() -> Bool {
+        if let baseline {
+            return engine.speechSlot.value != baseline || engine.revocation.value != revocationAtStart
+        }
+        return callerSuperseded() || engine.revocation.value != revocationAtStart
     }
 }
 

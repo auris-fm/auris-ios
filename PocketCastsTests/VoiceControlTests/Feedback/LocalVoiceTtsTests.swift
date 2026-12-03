@@ -353,17 +353,33 @@ final class PhraseCacheTests: XCTestCase {
 // MARK: - Routing engine
 
 @MainActor
+extension XCTestCase {
+    fileprivate static func waitFor(timeout: TimeInterval, _ condition: @escaping () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            if Date() > deadline {
+                XCTFail("condition not met within \(timeout)s")
+                return
+            }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+    }
+}
+
+@MainActor
 final class RoutingTtsEngineTests: XCTestCase {
     private func makeEngine(
         local: FakeLocalEngine,
         system: FakeSystemTtsEngine,
-        modelManager: TtsModelManager? = nil
+        modelManager: TtsModelManager? = nil,
+        playerFactory: LocalPlayerFactory = AVAudioPlayerFactory()
     ) -> RoutingTtsEngine {
         RoutingTtsEngine(
             system: system,
             localEngines: [.supertonic: local],
             modelManager: modelManager,
-            prefillLineProvider: { ["error line"] }
+            prefillLineProvider: { ["error line"] },
+            playerFactory: playerFactory
         )
     }
 
@@ -502,6 +518,117 @@ final class RoutingTtsEngineTests: XCTestCase {
         XCTAssertEqual(system.calls, [FakeSystemTtsEngine.Call(text: "ok", language: "en")])
     }
 
+    // MARK: Playback boundary (injected player factory) — replacement across
+    // engines and the start boundary, without physical-audio timing.
+
+    private final class FakeHandle: LocalPlayingHandle, @unchecked Sendable {
+        private let lock = NSLock()
+        private(set) var started = false
+        private(set) var stopped = false
+        var delegate: (any AVAudioPlayerDelegate)?
+        var isPlaying: Bool { lock.lock(); defer { lock.unlock() }; return started && !stopped }
+
+        @discardableResult func play() -> Bool {
+            lock.lock(); started = true; lock.unlock()
+            return true
+        }
+        func stop() {
+            lock.lock(); stopped = true; lock.unlock()
+        }
+        /// Simulates the player's terminal callback (finish or decode error).
+        func finish(successfully: Bool) {
+            (delegate as? RoutingTtsEngine.PlaybackFinishDelegate)?.onFinish(successfully)
+        }
+    }
+
+    private final class FakePlayerFactory: LocalPlayerFactory, @unchecked Sendable {
+        private let lock = NSLock()
+        private(set) var handles: [FakeHandle] = []
+        var makeSucceeds = true
+        func make(data: Data) -> LocalPlayingHandle? {
+            lock.lock(); defer { lock.unlock() }
+            guard makeSucceeds else { return nil }
+            let handle = FakeHandle()
+            handles.append(handle)
+            return handle
+        }
+    }
+
+    /// Replacement local → system: the new speak (local generation fails →
+    /// system) retires the resident LOCAL playback on entry: old handle
+    /// stopped, old waiter settled.
+    func testReplacementLocalToSystemStopsPriorLocalPlayback() async throws {
+        let system = FakeSystemTtsEngine()
+        let local = FakeLocalEngine(model: .supertonic)
+        let factory = FakePlayerFactory()
+        let engine = makeEngine(local: local, system: system, playerFactory: factory)
+        // The first speak stays resident: playback runs until stopped.
+        let firstSpeak = Task { await engine.speak(text: "warm", language: "en") }
+        try await Self.waitFor(timeout: 5) { !factory.handles.isEmpty }
+        let first = factory.handles.first!
+
+        local.generateSucceeds = false
+        // The newer speak retires the resident local playback (settling its
+        // gate), then falls back to the system voice.
+        await engine.speak(text: "next", language: "en")
+        await firstSpeak.value
+
+        XCTAssertTrue(first.stopped, "prior local playback must be stopped by the newer speak")
+        XCTAssertEqual(system.calls.last?.text, "next")
+    }
+
+    /// Replacement system → local: the new LOCAL speak retires the resident
+    /// SYSTEM playback (system.cancel() on entry).
+    func testReplacementSystemToLocalRetiresSystemPlayback() async throws {
+        let system = FakeSystemTtsEngine()
+        let local = FakeLocalEngine(model: .supertonic)
+        let factory = FakePlayerFactory()
+        let engine = makeEngine(local: local, system: system, playerFactory: factory)
+
+        // Resident system playback (unmapped language).
+        await engine.speak(text: "sys", language: "pt")
+        XCTAssertEqual(system.calls.count, 1)
+
+        // New speak goes local; the system engine must be retired on entry.
+        let localSpeak = Task { await engine.speak(text: "loc", language: "en") }
+        try await Self.waitFor(timeout: 5) { !factory.handles.isEmpty }
+        factory.handles.first!.finish(successfully: true)
+        await localSpeak.value
+        XCTAssertGreaterThanOrEqual(system.cancelled, 1)
+        XCTAssertEqual(local.generateCalls.last, "loc")
+        XCTAssertEqual(factory.handles.count, 1)
+    }
+
+    /// The start boundary: when a player cannot even be created, the
+    /// utterance is failed and handed to the system voice.
+    func testPlaybackStartFailureFallsBackToSystem() async {
+        let system = FakeSystemTtsEngine()
+        let local = FakeLocalEngine(model: .supertonic)
+        let factory = FakePlayerFactory()
+        factory.makeSucceeds = false
+        let engine = makeEngine(local: local, system: system, playerFactory: factory)
+
+        await engine.speak(text: "ok", language: "en")
+        XCTAssertEqual(local.generateCalls, ["ok"], "local generation ran")
+        XCTAssertEqual(system.calls.last?.text, "ok", "the failed utterance goes to the system voice")
+    }
+
+    /// Decode failure reported by the finish delegate is a failed utterance.
+    func testPlaybackDecodeFailureFallsBackToSystem() async {
+        let system = FakeSystemTtsEngine()
+        let local = FakeLocalEngine(model: .supertonic)
+        let factory = FakePlayerFactory()
+        let engine = makeEngine(local: local, system: system, playerFactory: factory)
+
+        let speakTask = Task { await engine.speak(text: "bad", language: "en") }
+        let deadline = Date().addingTimeInterval(5)
+        while factory.handles.isEmpty && Date() < deadline { await Task.yield() }
+        factory.handles.first!.finish(successfully: false)
+        await speakTask.value
+
+        XCTAssertEqual(system.calls.last?.text, "bad")
+    }
+
     // MARK: Real playback (AVAudioPlayer on the simulator). The waits below
     // are physical audio duration, not race masks.
 
@@ -575,6 +702,64 @@ final class RoutingTtsEngineTests: XCTestCase {
         let start = Date()
         await speakTask.value
         XCTAssertLessThan(Date().timeIntervalSince(start), 2.0, "interruption must settle the waiter")
+    }
+
+    // MARK: Native admission on the REAL engine (injected native factory).
+
+    /// Ordering proof on the real engine's own queue, with a gated native
+    /// factory: (1) a load queued BEHIND a blocked init never inits after a
+    /// release moves its ticket; (2) the blocked init itself is revoked at
+    /// publication and never installs; (3) a fresh ticket after release
+    /// reaches native work again.
+    func testNativeLoadAdmissionAndRevocation() async {
+        let lock = NSLock()
+        var initCalls = 0
+        var firstEntry = true
+        let gate = DispatchSemaphore(value: 0)
+        let engine = LocalVoiceTtsEngine(
+            model: .supertonic,
+            modelDirectoryProvider: { URL(fileURLWithPath: "/tmp/native-factory-fixture") },
+            nativeFactory: { _ in
+                lock.lock()
+                initCalls += 1
+                let isFirst = firstEntry
+                firstEntry = false
+                lock.unlock()
+                if isFirst { gate.wait() }
+                return nil // fixture path is not a real model: init "fails"
+            }
+        )
+
+        // 1) Load A enters the factory and blocks the engine's queue.
+        let blocked = Task { await engine.load() }
+        let deadline = Date().addingTimeInterval(5)
+        while true {
+            lock.lock(); let c = initCalls; lock.unlock()
+            if c == 1 { break }
+            if Date() > deadline { XCTFail("init never started"); return }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+
+        // 2) Load B queued behind A with a ticket captured BEFORE the release:
+        // the release moves revocation, and B's job (which can only run after
+        // A's init returns) is admitted-rejected without native work.
+        let staleTicket = engine.revocation.value
+        let queued = Task { await engine.loadWithTicket(staleTicket) }
+        engine.releaseModel()
+        gate.signal() // A's init returns; publication check revokes it
+        let blockedResult = await blocked.value
+        let queuedResult = await queued.value
+        XCTAssertFalse(blockedResult)
+        XCTAssertFalse(queuedResult, "stale-ticket load must be admitted-rejected, not init")
+        lock.lock(); let calls = initCalls; lock.unlock()
+        XCTAssertEqual(calls, 1, "the stale-ticket load must never reach native work")
+        XCTAssertEqual(engine.state, .released, "the blocked init is revoked at publication, never installed")
+
+        // 3) A fresh ticket after the release reaches native work again.
+        let fresh = await engine.loadWithTicket(engine.revocation.value)
+        XCTAssertFalse(fresh, "fixture is not a real model; the load must still have run")
+        lock.lock(); let callsAfterFresh = initCalls; lock.unlock()
+        XCTAssertEqual(callsAfterFresh, 2)
     }
 
     /// The load control depends on the VERIFIED DIRECTORY: the load path is
@@ -923,6 +1108,93 @@ final class TtsModelManagerTests: XCTestCase {
         XCTAssertNil(stale.cachedRelease())
         XCTAssertFalse(stale.isSupertonicModelReady())
     }
+    /// The admission gate lives across the whole native call: prefill yields
+    /// when a speak moved the slot past the enqueue baseline or a release
+    /// landed; speech yields to its caller's check or a release.
+    func testSlotGateYieldsToSpeechAndRelease() {
+        let engine = LocalVoiceTtsEngine(model: .supertonic, modelDirectoryProvider: { nil })
+        let rev0 = engine.revocation.value
+
+        let prefill = SlotGate(engine: engine, baseline: engine.speechSlot.value,
+                               revocationAtStart: rev0, callerSuperseded: { false })
+        XCTAssertFalse(prefill.isSuperseded())
+        engine.speechSlot.bump() // a speak admitted after the prefill queued
+        XCTAssertTrue(prefill.isSuperseded())
+
+        // A release invalidates in-flight synthesis (speech or prefill).
+        let speech = SlotGate(engine: engine, baseline: nil,
+                              revocationAtStart: engine.revocation.value, callerSuperseded: { false })
+        XCTAssertFalse(speech.isSuperseded())
+        engine.revocation.bump() // releaseModel
+        XCTAssertTrue(speech.isSuperseded())
+
+        // Speech yields to its caller's supersede check.
+        let speech2 = SlotGate(engine: engine, baseline: nil,
+                               revocationAtStart: engine.revocation.value, callerSuperseded: { true })
+        XCTAssertTrue(speech2.isSuperseded())
+
+        // A prefill queued AFTER the latest speak has a fresh baseline.
+        let prefill2 = SlotGate(engine: engine, baseline: engine.speechSlot.value,
+                                revocationAtStart: engine.revocation.value, callerSuperseded: { false })
+        XCTAssertFalse(prefill2.isSuperseded())
+    }
+
+    /// Overlapping recognition and Settings requests share ONE in-flight
+    /// install: each asset is fetched exactly once.
+    func testConcurrentEnsureDownloadsOnce() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let version = "2026-05-11-093005"
+        let (manifestJSON, _, base) = try ttsFixtureManifest(version: version)
+        defer { LoopbackDownloadServer.clearPathBodies() }
+        LoopbackDownloadServer.resetRequestCounts()
+        LoopbackDownloadServer.setPathBody(path: "/latest.json", data: Data(manifestJSON.utf8))
+        LoopbackDownloadServer.setPathDelay(path: "/\(version)/\(supertonicAssetNames.first!)", seconds: 1.0)
+        let manager = TtsModelManager(storageDir: dir, latestURL: base.appendingPathComponent("latest.json"), releaseBase: base)
+
+        async let a: Result<Void, Error> = manager.ensureSupertonicModel()
+        async let b: Result<Void, Error> = manager.ensureSupertonicModel()
+        let results = await [a, b]
+        for result in results {
+            guard case .success = result else { return XCTFail("install failed: \(result)") }
+        }
+        XCTAssertEqual(LoopbackDownloadServer.requestCount(path: "/\(version)/\(supertonicAssetNames.first!)"), 1,
+                       "single flight: the first asset must be fetched once for both callers")
+        XCTAssertTrue(manager.isSupertonicModelReady())
+    }
+
+    /// A failed attempt keeps its verified staged siblings; the retry
+    /// resumes (no re-download of verified files) and completes.
+    func testRetryResumesFromStaging() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let version = "2026-05-11-093006"
+        let (manifestJSON, contents, base) = try ttsFixtureManifest(version: version)
+        defer { LoopbackDownloadServer.clearPathBodies() }
+        LoopbackDownloadServer.resetRequestCounts()
+        LoopbackDownloadServer.setPathBody(path: "/latest.json", data: Data(manifestJSON.utf8))
+        // Serve the WRONG bytes for voice.bin first: hash check fails.
+        LoopbackDownloadServer.setPathBody(path: "/\(version)/voice.bin", data: Data("corrupt".utf8))
+        let manager = TtsModelManager(storageDir: dir, latestURL: base.appendingPathComponent("latest.json"), releaseBase: base)
+
+        let first = await manager.ensureSupertonicModel()
+        guard case .failure = first else { return XCTFail("corrupt install must fail") }
+        XCTAssertEqual(manager.currentState, .failed)
+
+        // Staging retains the verified siblings (resumable), not the bad file.
+        let staging = dir.appendingPathComponent("tts").appendingPathComponent("supertonic-3-int8").appendingPathComponent("staging-\(version)")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: staging.appendingPathComponent("duration_predictor.int8.onnx").appendingPathExtension("verified").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staging.appendingPathComponent("voice.bin").path))
+
+        // Fix the served bytes; the retry resumes over the staged files.
+        LoopbackDownloadServer.setPathBody(path: "/\(version)/voice.bin", data: Data(contents["voice.bin"]!.utf8))
+        let second = await manager.ensureSupertonicModel()
+        guard case .success = second else { return XCTFail("retry failed: \(second)") }
+        XCTAssertTrue(manager.isSupertonicModelReady())
+        XCTAssertEqual(LoopbackDownloadServer.requestCount(path: "/\(version)/duration_predictor.int8.onnx"), 1,
+                       "verified staged files must not be re-downloaded")
+        XCTAssertEqual(LoopbackDownloadServer.requestCount(path: "/\(version)/voice.bin"), 2,
+                       "only the failed file is fetched again")
+    }
+
     /// Polls a condition, using the async test runloop instead of fixed sleeps.
     fileprivate static func waitUntil(timeout: TimeInterval, _ condition: @escaping () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)

@@ -152,6 +152,15 @@ final class TtsModelManager: ObservableObject {
     /// Bumped on delete and on every download start; completions of superseded
     /// epochs write nothing.
     private var epoch: UInt64 = 0
+    /// The in-flight install, shared by every caller (recognition kick and
+    /// the Settings row download the assets ONCE, together). Class wrapper so
+    /// identity comparison works on the owner queue.
+    private final class InFlightBox {
+        let task: Task<Result<Void, Error>, Never>
+        init(task: Task<Result<Void, Error>, Never>) { self.task = task }
+    }
+
+    private var inFlight: InFlightBox?
     /// Mirrors `state` for off-main reads; authoritative value is `stateState`.
     private let stateLock = NSLock()
 
@@ -287,29 +296,54 @@ final class TtsModelManager: ObservableObject {
     @discardableResult
     func ensureSupertonicModel() async -> Result<Void, Error> {
         if isSupertonicModelReady() { return .success(()) }
-        let myEpoch: UInt64 = await withCheckedContinuation { continuation in
+        return await withCheckedContinuation { (continuation: CheckedContinuation<Result<Void, Error>, Never>) in
             queue.async { [weak self] in
-                guard let self else { continuation.resume(returning: 0); return }
+                guard let self else { continuation.resume(returning: .failure(ModelError.downloadFailed)); return }
+                if let box = self.inFlight {
+                    // Single flight: every overlapping caller awaits the ONE
+                    // running install.
+                    Task {
+                        let result = await box.task.value
+                        continuation.resume(returning: result)
+                    }
+                    return
+                }
                 // A download start supersedes everything earlier.
                 self.epoch &+= 1
                 self.publishState(.downloading)
-                continuation.resume(returning: self.epoch)
+                let myEpoch = self.epoch
+                let box = InFlightBox(task: Task { await self.downloadRelease(epoch: myEpoch) })
+                self.inFlight = box
+                Task {
+                    let result = await box.task.value
+                    self.clearInFlight(box: box)
+                    continuation.resume(returning: result)
+                }
             }
         }
-        return await downloadRelease(epoch: myEpoch)
+    }
+
+    private func clearInFlight(box: InFlightBox) {
+        queue.async { [weak self] in
+            if self?.inFlight === box { self?.inFlight = nil }
+        }
     }
 
     private func downloadRelease(epoch myEpoch: UInt64) async -> Result<Void, Error> {
-        // Per-epoch staging: every byte lands here, never in the live path.
-        let staging = releaseRoot.appendingPathComponent("staging-\(myEpoch)")
+        // Staging tied to the VERIFIED manifest identity (the version): every
+        // byte lands here, never in the live path, and a retry of the same
+        // version resumes over the verified partial files the downloader left.
+        var stagingURL: URL?
         do {
-            try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
             let (data, _) = try await session.data(from: latestURL)
             guard let json = String(data: data, encoding: .utf8) else {
                 throw TtsManifestError.invalidJSON
             }
             // Full validation before any byte is installed.
             let release = try parseTtsManifest(json, releaseBase: releaseBase)
+            let staging = releaseRoot.appendingPathComponent("staging-\(release.version)")
+            stagingURL = staging
+            try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
 
             let total = release.assets.reduce(Int64(0)) { $0 + $1.bytes }
             var done: Int64 = 0
@@ -332,7 +366,11 @@ final class TtsModelManager: ObservableObject {
                     }
                 )
                 if case .failure(let error) = result {
-                    self.discardStaging(staging)
+                    // A failed asset keeps its verified siblings: the retry
+                    // resumes. Only the failed file itself is dropped. A
+                    // superseded attempt (delete won) leaves nothing behind.
+                    self.dropUnverifiedFile(staging: staging, name: asset.name)
+                    await self.discardStagingIfSuperseded(staging, epoch: myEpoch)
                     return await self.finishEpoch(myEpoch, .failed, error: error)
                 }
                 // Verified install requires the byte count the manifest pins.
@@ -340,7 +378,8 @@ final class TtsModelManager: ObservableObject {
                 let attrs = (try? FileManager.default.attributesOfItem(atPath: file.path)) ?? [:]
                 let actual = (attrs[.size] as? Int) ?? 0
                 guard actual == Int(asset.bytes) else {
-                    self.discardStaging(staging)
+                    self.dropUnverifiedFile(staging: staging, name: asset.name)
+                    await self.discardStagingIfSuperseded(staging, epoch: myEpoch)
                     return await self.finishEpoch(myEpoch, .failed, error: TtsManifestError.nonPositiveSize(asset.name))
                 }
                 done += asset.bytes
@@ -371,9 +410,19 @@ final class TtsModelManager: ObservableObject {
             }
             return await finishEpoch(myEpoch, .ready, error: nil)
         } catch {
-            discardStaging(staging)
+            // Before the manifest: nothing staged worth keeping, discard.
+            if let stagingURL {
+                discardStaging(stagingURL)
+            }
             return await finishEpoch(myEpoch, .failed, error: error)
         }
+    }
+
+    /// Drops only the file that failed (and its marker) so the next attempt
+    /// re-downloads it; verified siblings stay for the resume.
+    private func dropUnverifiedFile(staging: URL, name: String) {
+        try? FileManager.default.removeItem(at: staging.appendingPathComponent(name))
+        try? FileManager.default.removeItem(at: staging.appendingPathComponent(name).appendingPathExtension("verified"))
     }
 
     /// Owner queue only. Moves the staged release into place atomically per
@@ -405,6 +454,20 @@ final class TtsModelManager: ObservableObject {
 
     private func discardStaging(_ staging: URL) {
         try? FileManager.default.removeItem(at: staging)
+    }
+
+    /// Owner queue only: a superseded attempt (delete won mid-download)
+    /// discards what the old writer staged, so no staging survives delete.
+    private func discardStagingIfSuperseded(_ staging: URL, epoch myEpoch: UInt64) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            queue.async { [weak self] in
+                guard let self else { continuation.resume(); return }
+                if self.epoch != myEpoch {
+                    self.discardStaging(staging)
+                }
+                continuation.resume()
+            }
+        }
     }
 
     /// Runs the epoch check on the owner queue, then publishes on main.

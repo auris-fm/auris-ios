@@ -195,6 +195,18 @@ final class LoopbackDownloadServer {
         delayLock.unlock()
     }
 
+    /// Request counter per path, for asserting how many times a URL was
+    /// actually fetched (single-flight and resume evidence).
+    private static let countLock = NSLock()
+    private static var pathCounts: [String: Int] = [:]
+    static func requestCount(path: String) -> Int {
+        countLock.lock(); defer { countLock.unlock() }
+        return pathCounts[path] ?? 0
+    }
+    static func resetRequestCounts() {
+        countLock.lock(); pathCounts.removeAll(); countLock.unlock()
+    }
+
     private func respond(on connection: NWConnection, path: String?) {
         gateLock.lock()
         let gateArmed = gateIsArmed
@@ -208,6 +220,11 @@ final class LoopbackDownloadServer {
     }
 
     private func sendBody(on connection: NWConnection, path: String? = nil) {
+        if let path {
+            Self.countLock.lock()
+            Self.pathCounts[path, default: 0] += 1
+            Self.countLock.unlock()
+        }
         Self.pathLock.lock()
         let payloadBody = (path.flatMap { Self.pathBodies[$0] }) ?? Self.body
         Self.delayLock.lock()

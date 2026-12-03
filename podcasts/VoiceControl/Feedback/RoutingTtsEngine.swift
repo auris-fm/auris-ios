@@ -9,6 +9,41 @@ import PocketCastsUtils
 /// not downloaded, not loaded, released, or a local failure for that
 /// utterance — goes to the system engine. A local failure never blocks the
 /// response: the same utterance is spoken by the system voice.
+/// One started playback. Abstraction over AVAudioPlayer so tests can observe
+/// admission, stops and completion; the default implementation wraps a real
+/// player.
+protocol LocalPlayingHandle: AnyObject {
+    @discardableResult func play() -> Bool
+    func stop()
+    var isPlaying: Bool { get }
+    var delegate: (any AVAudioPlayerDelegate)? { get set }
+}
+
+protocol LocalPlayerFactory: AnyObject {
+    /// Returns nil when the audio cannot even be created (decode/format).
+    func make(data: Data) -> LocalPlayingHandle?
+}
+
+final class AVAudioPlayerFactory: LocalPlayerFactory {
+    init() {}
+    func make(data: Data) -> LocalPlayingHandle? {
+        guard let player = try? AVAudioPlayer(data: data) else { return nil }
+        return AVAudioPlayingHandle(player: player)
+    }
+}
+
+final class AVAudioPlayingHandle: LocalPlayingHandle {
+    private let player: AVAudioPlayer
+    init(player: AVAudioPlayer) { self.player = player }
+    @discardableResult func play() -> Bool { player.play() }
+    func stop() { player.stop() }
+    var isPlaying: Bool { player.isPlaying }
+    var delegate: (any AVAudioPlayerDelegate)? {
+        get { player.delegate }
+        set { player.delegate = newValue }
+    }
+}
+
 @MainActor
 final class RoutingTtsEngine: TtsEngineProtocol {
     private let system: TtsEngineProtocol
@@ -20,10 +55,11 @@ final class RoutingTtsEngine: TtsEngineProtocol {
     private let generation = GenerationCounter()
     /// Playback completion gate: the exactly-once owner of the speak waiter.
     private var completion: PlaybackCompletion?
-    /// The resident AVAudioPlayer, if one is playing.
-    private var currentPlayer: AVAudioPlayer?
+    /// The resident playback handle, if one is playing.
+    private var currentPlayer: LocalPlayingHandle?
     /// Strong ref keeping the player's (weak) delegate alive through the wait.
     private var currentDelegate: PlaybackFinishDelegate?
+    private let playerFactory: LocalPlayerFactory
     private var memoryWarningObserver: NSObjectProtocol?
     /// True once the recognition pipeline reached ModelsReady.
     private var recognitionReady = false
@@ -35,12 +71,14 @@ final class RoutingTtsEngine: TtsEngineProtocol {
         system: TtsEngineProtocol,
         localEngines: [LocalVoiceModel: LocalVoiceSpeaking],
         modelManager: TtsModelManager? = nil,
-        prefillLineProvider: @escaping () -> [String] = { [] }
+        prefillLineProvider: @escaping () -> [String] = { [] },
+        playerFactory: LocalPlayerFactory = AVAudioPlayerFactory()
     ) {
         self.system = system
         self.localEngines = localEngines
         self.modelManager = modelManager
         self.prefillLineProvider = prefillLineProvider
+        self.playerFactory = playerFactory
         memoryWarningObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification,
             object: nil,
@@ -150,9 +188,11 @@ final class RoutingTtsEngine: TtsEngineProtocol {
 
     func speak(text: String, language: String) async {
         let jobGeneration = generation.bump()
-        // A newer speak retires any resident playback itself — no separate
-        // cancel is needed, and the old waiter settles before we generate.
+        // A newer speak retires ANY resident playback itself — local and
+        // system — no separate cancel is needed, and the old waiter settles
+        // before we generate.
         stopPlayback(reason: "superseded-by-new-speak")
+        system.cancel()
         guard let engine = engine(for: language) else {
             await system.speak(text: text, language: language)
             return
@@ -183,7 +223,12 @@ final class RoutingTtsEngine: TtsEngineProtocol {
         }
         guard generation.value == jobGeneration else { return }
 
-        await play(speech)
+        // Real playback failure is a failed utterance, not a silent success:
+        // hand it to the system voice while this generation is still current.
+        let played = await play(speech)
+        if !played, generation.value == jobGeneration {
+            await system.speak(text: text, language: language)
+        }
     }
 
     func cancel() {
@@ -230,34 +275,44 @@ final class RoutingTtsEngine: TtsEngineProtocol {
     /// already ducked playback; this await returns exactly once — on finish,
     /// on cancel/stop, or on a start failure (`play()` returning false) — and
     /// never leaves a waiter or ducking behind.
-    private func play(_ speech: GeneratedSpeech) async {
+    /// Plays generated samples; returns true when playback ran through its
+    /// terminal path successfully, false on any start/decode failure. A false
+    /// return makes the utterance failed and the caller falls back.
+    private func play(_ speech: GeneratedSpeech) async -> Bool {
         let data = Self.wavData(samples: speech.samples, sampleRate: speech.sampleRate)
-        guard let player = try? AVAudioPlayer(data: data) else {
+        guard let handle = playerFactory.make(data: data) else {
             FileLog.shared.addMessage("[VoicePipeline] Local voice playback failed to start")
-            return
+            return false
         }
         let gate = PlaybackCompletion()
+        var succeeded = true
         completion = gate
-        currentPlayer = player
-        // AVAudioPlayer's delegate is weak: THIS strong reference must live
+        currentPlayer = handle
+        // The delegate is weak on the player: THIS strong reference must live
         // through the whole wait or the finish callback never fires.
-        let delegate = PlaybackFinishDelegate { [gate] in gate.settle(reason: "finish-or-error") }
+        let delegate = PlaybackFinishDelegate { [gate] flag in
+            // A finish that reports failure is a failed utterance.
+            if !flag { succeeded = false }
+            gate.settle(reason: flag ? "finish" : "finish-failed")
+        }
         currentDelegate = delegate
-        player.delegate = delegate
+        handle.delegate = delegate
         // play() can fail synchronously (route lost, format error): no delegate
         // callback would ever arrive, so a false return settles the gate here.
-        let started = player.play()
+        let started = handle.play()
         if !started {
             FileLog.shared.addMessage("[VoicePipeline] Local voice playback failed to start (play returned false)")
+            succeeded = false
             gate.settle(reason: "play-false")
         }
         await gate.wait()
         // Only the gate that is still current clears shared state; an older
         // waiter resumed by a replacement must not clobber the new one.
-        guard completion === gate else { return }
+        guard completion === gate else { return succeeded }
         currentPlayer = nil
         currentDelegate = nil
         completion = nil
+        return succeeded
     }
 
     /// Exactly-once completion for finish, stop, interruption and failure.
@@ -298,11 +353,11 @@ final class RoutingTtsEngine: TtsEngineProtocol {
 
     /// AVAudioPlayerDelegate wrapper feeding the completion gate.
     final class PlaybackFinishDelegate: NSObject, AVAudioPlayerDelegate {
-        private let onFinish: () -> Void
-        init(onFinish: @escaping () -> Void) { self.onFinish = onFinish }
+        let onFinish: (Bool) -> Void
+        init(onFinish: @escaping (Bool) -> Void) { self.onFinish = onFinish }
 
-        func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { onFinish() }
-        func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) { onFinish() }
+        func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { onFinish(flag) }
+        func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) { onFinish(false) }
     }
 
     /// Little-endian mono PCM16 WAV around the generated samples.
