@@ -881,6 +881,15 @@ run_bg bash .buildkite/lib/test-auris-beta-upload.sh
 BETA_UPLOAD_SELFTEST_STATUS=$?
 set -e
 
+echo "--- :mag: Checking the startup-race retry itself"
+# The backstop gate against a stub xcodebuild/xcrun: the race is retried once
+# on the runner's own indented diagnostic and never on a real failure, and
+# every reset re-grants permissions the erase wiped.
+set +e
+run_bg bash .buildkite/lib/test-runner-retry.sh
+RETRY_SELFTEST_STATUS=$?
+set -e
+
 echo "--- :mag: Checking the coverage guard itself"
 # The guard is only worth trusting if it can fail. These cases remove coverage
 # and assert it notices, against the result bundle this run just produced.

@@ -9,6 +9,11 @@
 # pairs. The retry must fire on exactly that signature — and never on a real
 # test failure — and give up after one attempt.
 set -u
+# The fixture creates a stub device and a TCC database; keep both out of the
+# real HOME, like the grants self-test does.
+HOME_REAL="$HOME"
+HOME="$(mktemp -d)"; export HOME
+trap 'rm -rf "$HOME"' EXIT
 SCRIPT="$(cd "$(dirname "$0")/../commands" && pwd)/auris-build-and-test.sh"
 LIBDIR="$(cd "$(dirname "$0")" && pwd)"
 PASS=0; FAIL=0
@@ -91,7 +96,7 @@ case "\$1 \$2" in
   "simctl erase")    echo "simctl erase" >> "$dir/xcrun-calls"; exit 0 ;;
   "simctl bootstatus") exit 0 ;;
   "simctl list")     echo "    stub-sim (Booted)"; exit 0 ;;
-  "simctl privacy")  exit 0 ;;
+  "simctl privacy")  echo "simctl privacy \$3 \$4" >> "$dir/xcrun-calls"; exit 0 ;;
   *) exit 0 ;;
 esac
 STUB
@@ -163,8 +168,15 @@ run_case() {
   erases=$(grep -c "simctl erase" "$dir/xcrun-calls" 2>/dev/null || echo 0)
   if [ "$attempts" -ne "$want_attempts" ]; then ok=1; fi
   if [ "$erases" -ne "$want_erases" ]; then ok=1; fi
+  # Erase wipes TCC permissions, so every reset must be followed by a privacy
+  # re-grant before the retry runs; without the reset, none is expected.
+  local privacy_after_reset=0
+  if [ "$erases" -gt 0 ]; then
+    privacy_after_reset=$(awk '/simctl erase/{seen=1} seen && /simctl privacy/{c++} END{print c+0}' "$dir/xcrun-calls" 2>/dev/null)
+    [ "$privacy_after_reset" -ge 1 ] || ok=1
+  fi
   if [ -n "$want_verdict" ] && ! grep -q "$want_verdict" "$dir/out.txt"; then ok=1; fi
-  report "$ok" "$name (attempts=$attempts want=$want_attempts, erases=$erases want=$want_erases)"
+  report "$ok" "$name (attempts=$attempts want=$want_attempts, erases=$erases want=$want_erases, privacy-after-reset=$privacy_after_reset)"
   sed 's/^/        /' "$dir/out.txt" | tail -5
   if [ "${SHOW_CALLS:-}" = 1 ]; then
     echo "        xcodebuild attempts: $(cat "$dir/attempts" 2>/dev/null || echo 0), erases: $(grep -c "simctl erase" "$dir/xcrun-calls" 2>/dev/null || echo 0)"
@@ -179,5 +191,15 @@ run_case "signature after real test progress is not retried" progress-then-signa
 run_case "the bare phrase in a test's output is not retried" phrase-in-test-output 1 "" 1 0
 
 echo "----"
+echo "----"
+# The fixture must leave nothing under the real HOME: the stub device and its
+# TCC database belong to the case's sandbox only.
+if [ -e "${HOME_REAL:-$HOME}/Library/Developer/CoreSimulator/Devices/stub-sim" ]; then
+  echo "FAIL  the fixture left stub-sim under the real HOME"
+  FAIL=$((FAIL+1))
+else
+  echo "PASS  no stub-sim under the real HOME"
+fi
+
 echo "passed: $PASS, failed: $FAIL"
 [ "$FAIL" -eq 0 ]
