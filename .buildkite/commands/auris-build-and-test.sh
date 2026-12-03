@@ -770,12 +770,15 @@ set -e
 # failing test's output, or the signature after real test progress, is a test
 # or product failure to report, not a reason to erase and rerun — that would
 # mask the first failure.
-HANG_SIGNATURE='encountered an error (The test runner hung before establishing connection.)'
+# The runner's own diagnostic is anchored: a process name followed by its pid,
+# then the exact message. A test's output never has that shape unless the test
+# deliberately prints it, which the prefix requirement alone rules out.
+HANG_DIAGNOSTIC='^[A-Za-z][A-Za-z0-9._-]* \([0-9]+\) encountered an error \(The test runner hung before establishing connection\.\)$'
 NO_TEST_STARTED=0
 if ! grep -qE "Test Case '-\[|◇ Test " "$LOG_DIR/test.log" 2>/dev/null; then
   NO_TEST_STARTED=1
 fi
-if [ "$TEST_STATUS" -ne 0 ] && [ "$NO_TEST_STARTED" -eq 1 ] && grep -qF "$HANG_SIGNATURE" "$LOG_DIR/test.log"; then
+if [ "$TEST_STATUS" -ne 0 ] && [ "$NO_TEST_STARTED" -eq 1 ] && grep -qE "$HANG_DIAGNOSTIC" "$LOG_DIR/test.log"; then
   BACKSTOP_FIRED=1
   echo "--- :warning: Test-runner startup race; resetting the simulator and retrying once"
   cp "$LOG_DIR/test.log" "$LOG_DIR/test-attempt1.log"
@@ -947,7 +950,7 @@ echo "--- :information: Startup-race backstop"
 if [ "$BACKSTOP_FIRED" -eq 1 ]; then
   echo "The startup-race backstop FIRED: the suite ran twice; attempt 1's log is artifacts/test-attempt1.log."
 else
-  echo "The startup-race backstop did not fire: the pre-run reset alone was enough."
+  echo "The startup-race backstop did not fire."
 fi
 
 echo "--- :result: Result"

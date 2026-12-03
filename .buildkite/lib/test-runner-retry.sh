@@ -65,10 +65,11 @@ case "\$1" in
       echo "Restarting after unexpected exit, crash, or test timeout"
       echo "podcasts (12345) encountered an error (The test runner hung before establishing connection.)"
     elif [ "$script" = "phrase-in-test-output" ]; then
-      # A test that prints the bare phrase itself: the runner's diagnostic
-      # names the process, so this must not read as the race.
-      echo "Test Case '-[X.Y testA]' failed (0.1 seconds)."
-      echo "assertion log said: The test runner hung before establishing connection"
+      # The full suffix, with no runner process prefix and no test case
+      # marker: only the anchored diagnostic may read as the race, not the
+      # words appearing in output.
+      echo "Testing started"
+      echo "captured output: encountered an error (The test runner hung before establishing connection.)"
     else
       echo "podcasts (12345) encountered an error (The test runner hung before establishing connection.)"
     fi
@@ -110,7 +111,7 @@ PLIST
 }
 
 run_case() {
-  local name="$1" script="$2" want_status="$3" want_text="$4" want_attempts="$5" want_erases="$6"; shift 6
+  local name="$1" script="$2" want_status="$3" want_text="$4" want_attempts="$5" want_erases="$6" want_verdict="${7:-}"; shift 7
   local dir; dir=$(mktemp -d)
   make_stubs "$dir" "$script"
   mkdir -p "$dir/artifacts"
@@ -132,9 +133,21 @@ run_case() {
     # The trap is installed before the extracted call site too: the gate's
     # exit fires before a trap registered only below it would ever be
     # installed.
+    # One EXIT trap, registered before the gate code so the gate's own exit
+    # paths (reset or grant failure) still report. A second registration would
+    # replace this one, not add to it.
     echo 'trap '"'"'echo "STEP_STATUS=$TEST_STATUS"'"'"' EXIT'
     extract_retry_site
-    echo 'trap '"'"'echo "STEP_STATUS=$TEST_STATUS"'"'"' EXIT'
+    # The run's real ending: after the gate, the step evaluates coverage and
+    # prints the Result block. Running it proves a plain test failure still
+    # reaches that path instead of being lost at the gate.
+    echo "source \"$LIBDIR/step-verdict.sh\""
+    echo 'COVERAGE_STATUS=0; SELFTEST_STATUS=0; BUILD_STEP_SELFTEST_STATUS=0'
+    echo 'WATCHDOG_SELFTEST_STATUS=0; BUILD_WATCHDOG_SELFTEST_STATUS=0'
+    echo 'CANCEL_SELFTEST_STATUS=0; IB_SELFTEST_STATUS=0; GRANTS_SELFTEST_STATUS=0'
+    echo 'FILTER_SELFTEST_STATUS=0; VERDICT_SELFTEST_STATUS=0; BETA_UPLOAD_SELFTEST_STATUS=0'
+    echo 'IB_CLEANUP_STATUS=0'
+    echo 'step_result || true'
   } > "$dir/step.sh"
   PATH="$dir/bin:$PATH" timeout 240 bash "$dir/step.sh" > "$dir/out.txt" 2>&1
   local ok=0
@@ -148,6 +161,7 @@ run_case() {
   erases=$(grep -c "simctl erase" "$dir/xcrun-calls" 2>/dev/null || echo 0)
   if [ "$attempts" -ne "$want_attempts" ]; then ok=1; fi
   if [ "$erases" -ne "$want_erases" ]; then ok=1; fi
+  if [ -n "$want_verdict" ] && ! grep -q "$want_verdict" "$dir/out.txt"; then ok=1; fi
   report "$ok" "$name (attempts=$attempts want=$want_attempts, erases=$erases want=$want_erases)"
   sed 's/^/        /' "$dir/out.txt" | tail -5
   if [ "${SHOW_CALLS:-}" = 1 ]; then
@@ -157,7 +171,7 @@ run_case() {
 }
 
 run_case "startup race before any test runs is retried once and recovers" race 0 "startup race" 2 1
-run_case "a real test failure is not retried" testfail 1 "" 1 0
+run_case "a real test failure is not retried and reaches the Result block" testfail 1 "" 1 0 "xcodebuild exit: 1"
 run_case "a race on attempt 2 gives up after one retry" race2 1 "" 2 1
 run_case "signature after real test progress is not retried" progress-then-signature 1 "" 1 0
 run_case "the bare phrase in a test's output is not retried" phrase-in-test-output 1 "" 1 0
