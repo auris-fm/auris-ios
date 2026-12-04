@@ -569,12 +569,15 @@ final class RoutingTtsEngineTests: XCTestCase {
         var isPlaying: Bool { lock.lock(); defer { lock.unlock() }; return started && !stopped }
 
         private(set) var playInvoked = false
+        /// Test hook: invoked exactly when stop() retires this handle.
+        var onStop: (() -> Void)?
         @discardableResult func play() -> Bool {
             lock.lock(); started = true; playInvoked = true; lock.unlock()
             return true
         }
         func stop() {
             lock.lock(); stopped = true; lock.unlock()
+            onStop?()
         }
         /// Simulates the player's terminal callback (finish or decode error).
         func finish(successfully: Bool) {
@@ -586,10 +589,13 @@ final class RoutingTtsEngineTests: XCTestCase {
         private let lock = NSLock()
         private(set) var handles: [FakeHandle] = []
         var makeSucceeds = true
+        /// Test hook: installed into every handle this factory creates.
+        var onStop: (() -> Void)?
         func make(data: Data) -> LocalPlayingHandle? {
             lock.lock(); defer { lock.unlock() }
             guard makeSucceeds else { return nil }
             let handle = FakeHandle()
+            handle.onStop = onStop
             handles.append(handle)
             return handle
         }
@@ -1381,6 +1387,55 @@ final class RoutingTtsEngineTests: XCTestCase {
         XCTAssertEqual(system.warmed, ["ru"])
         XCTAssertEqual(local.state, .unloaded)
     }
+    /// Delete retires ACTIVE playback before the bytes go: the resident
+    /// player is stopped (and its waiter settled) before removeSupertonicRelease
+    /// runs — pinned from inside stop(), where the installed version bytes
+    /// must still exist.
+    func testDeleteStopsActivePlaybackBeforeRemovingBytes() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let version = "2026-05-11-093008"
+        let (manifestJSON, _, base) = try ttsFixtureManifest(version: version)
+        defer { LoopbackDownloadServer.clearPathBodies() }
+        LoopbackDownloadServer.resetRequestCounts()
+        LoopbackDownloadServer.setPathBody(path: "/latest.json", data: Data(manifestJSON.utf8))
+        let manager = TtsModelManager(storageDir: dir, latestURL: base.appendingPathComponent("latest.json"), releaseBase: base)
+        let ownerEngine = LocalVoiceTtsEngine(model: .supertonic, modelDirectoryProvider: { [weak manager] in manager?.supertonicModelDirectory() }, modelManager: manager, nativeFactory: { _ in FakeNativeSession() })
+        manager.setEngineOwner(ownerEngine)
+        let firstInstall = await manager.ensureSupertonicModel()
+        XCTAssertEqual(firstInstall, .installed)
+
+        let system = FakeSystemTtsEngine()
+        let factory = FakePlayerFactory()
+        // supertonicModelDirectory() IS the versioned directory.
+        let versionDir = manager.supertonicModelDirectory()
+        XCTAssertNotNil(versionDir)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: versionDir!.path))
+        factory.onStop = {
+            // Runs INSIDE the delete's playback retirement: bytes intact.
+            XCTAssertTrue(FileManager.default.fileExists(atPath: versionDir!.path),
+                          "the player must be stopped BEFORE the release bytes are removed")
+        }
+        let router = makeEngine(engine: ownerEngine, system: system, playerFactory: factory)
+        ownerEngine.setReleaseRouter { [weak router] in
+            await router?.releaseLocalModel()
+        }
+
+        let speakTask = Task { await router.speak(text: "resident", language: "en") }
+        let playingDeadline = Date().addingTimeInterval(5)
+        while Date() < playingDeadline, !(factory.handles.last?.isPlaying ?? false) {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let resident = factory.handles.last
+        XCTAssertNotNil(resident)
+        XCTAssertTrue(resident?.isPlaying ?? false, "resident playback is up before the delete")
+
+        await manager.deleteSupertonicModel()
+        XCTAssertFalse(resident?.isPlaying ?? true, "delete stopped the active player")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: versionDir!.path), "bytes are gone after delete")
+        XCTAssertEqual(system.calls.count, 0, "the stopped utterance does not fall back to the system voice")
+        _ = speakTask
+    }
+
 }
 
 // MARK: - WAV packaging
@@ -1628,6 +1683,34 @@ final class TtsModelManagerTests: XCTestCase {
         }
         XCTAssertEqual(LoopbackDownloadServer.requestCount(path: "/\(version)/\(supertonicAssetNames.first!)"), 1,
                        "single flight: the first asset must be fetched once for both callers")
+        XCTAssertTrue(manager.isSupertonicModelReady())
+    }
+
+    /// Delete revokes only the flights that existed when it started: after a
+    /// delete, a NEW install gets a fresh token and downloads again —
+    /// deleting the voice never permanently disables installing it.
+    func testDeleteThenInstallInstallsAgain() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let version = "2026-05-11-093007"
+        let (manifestJSON, _, base) = try ttsFixtureManifest(version: version)
+        defer { LoopbackDownloadServer.clearPathBodies() }
+        LoopbackDownloadServer.resetRequestCounts()
+        LoopbackDownloadServer.setPathBody(path: "/latest.json", data: Data(manifestJSON.utf8))
+        let manager = TtsModelManager(storageDir: dir, latestURL: base.appendingPathComponent("latest.json"), releaseBase: base)
+        let ownerEngine = LocalVoiceTtsEngine(model: .supertonic, modelDirectoryProvider: { [weak manager] in manager?.supertonicModelDirectory() }, modelManager: manager, nativeFactory: { _ in FakeNativeSession() })
+        manager.setEngineOwner(ownerEngine)
+
+        let first = await manager.ensureSupertonicModel()
+        XCTAssertEqual(first, .installed)
+        XCTAssertTrue(manager.isSupertonicModelReady())
+
+        await manager.deleteSupertonicModel()
+        XCTAssertFalse(manager.isSupertonicModelReady())
+
+        // THE PIN: a post-delete install is NOT revoked — it downloads and
+        // commits, because its token is above the delete's revocation line.
+        let second = await manager.ensureSupertonicModel()
+        XCTAssertEqual(second, .installed, "install after delete must succeed, not report revoked")
         XCTAssertTrue(manager.isSupertonicModelReady())
     }
 

@@ -513,9 +513,11 @@ class VoiceControlAssembly {
         )
         // Delete retires active playback and releases the session THROUGH the
         // router, awaited inside the engine actor before any bytes move.
-        Task { await localVoiceEngine.setReleaseRouter { [weak ttsEngine] in
+        // Synchronous wiring: a delete may run any time after assembly, so
+        // the router hook must exist before this function returns.
+        localVoiceEngine.setReleaseRouter { [weak ttsEngine] in
             await ttsEngine?.releaseLocalModel()
-        } }
+        }
         let audioRenderer = injectedAudioFeedbackRenderer
             ?? AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: ttsEngine)
 

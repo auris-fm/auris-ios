@@ -383,6 +383,7 @@ actor LocalVoiceTtsEngine: LocalVoiceSpeaking {
     /// actor suspends.
     struct InstallFlight {
         let id: UUID
+        let token: UInt64
         let task: Task<TtsInstallOutcome, Never>
     }
     /// Lock-backed mirrors: read from the worker queue (install loop) and
@@ -390,7 +391,12 @@ actor LocalVoiceTtsEngine: LocalVoiceSpeaking {
     nonisolated(unsafe) private let admissionLock = NSLock()
     nonisolated(unsafe) private var admissionOpenValue = true
     nonisolated(unsafe) private let revokedLock = NSLock()
-    nonisolated(unsafe) private var installRevokedValue = false
+    /// Install tokens: each install flight gets a fresh monotonically
+    /// increasing token; delete records "revoked through the current token".
+    /// A POST-delete install gets a NEW token above that line, so deleting
+    /// the voice never disables downloading it again.
+    nonisolated(unsafe) private var installTokenValue: UInt64 = 0
+    nonisolated(unsafe) private var revokedThroughInstallToken: UInt64 = 0
 
     /// Closed while a delete runs: no load or install may be admitted.
     nonisolated var loadAdmissionOpen: Bool {
@@ -398,11 +404,22 @@ actor LocalVoiceTtsEngine: LocalVoiceSpeaking {
         return admissionOpenValue
     }
 
-    /// Set when a delete starts; the install loop observes it on every asset
-    /// and before the commit.
-    nonisolated var installRevoked: Bool {
+    /// True when this install token is above the revocation line: a delete
+    /// revokes only the flights that existed when it started. The install
+    /// loop observes this on every asset and before the commit.
+    nonisolated func isInstallCurrent(_ token: UInt64) -> Bool {
         revokedLock.lock(); defer { revokedLock.unlock() }
-        return installRevokedValue
+        return token > revokedThroughInstallToken
+    }
+
+    /// The next install token. Called inside the actor before the flight is
+    /// recorded, so the token is unique per flight.
+    private func nextInstallToken() -> UInt64 {
+        revokedLock.lock()
+        installTokenValue &+= 1
+        let token = installTokenValue
+        revokedLock.unlock()
+        return token
     }
 
     /// True when the model bytes are present and no delete is running — the
@@ -437,7 +454,7 @@ actor LocalVoiceTtsEngine: LocalVoiceSpeaking {
 
     /// Wires the router release path once the router exists. Delete awaits it
     /// so active playback is retired before the session goes away.
-    func setReleaseRouter(_ hook: @escaping @Sendable () async -> Void) {
+    nonisolated func setReleaseRouter(_ hook: @escaping @Sendable () async -> Void) {
         releaseRouterHook = hook
     }
 
@@ -591,8 +608,10 @@ extension LocalVoiceTtsEngine {
         if let existing = installFlight { return await existing.task.value }
         guard let modelManager else { return .failed }
         if modelManager.isSupertonicModelReady() { return .installed }
+        let token = nextInstallToken()
         let flight = InstallFlight(id: UUID(),
-                                   task: Task { await modelManager.downloadSupertonicRelease() })
+                                   token: token,
+                                   task: Task { await modelManager.downloadSupertonicRelease(token: token) })
         installFlight = flight
         let outcome = await flight.task.value
         if installFlight?.id == flight.id { installFlight = nil }
@@ -617,10 +636,12 @@ extension LocalVoiceTtsEngine {
     }
 
     private func performDelete() async {
-        // Revoke and JOIN the stored writer: its loop observes the flag and
-        // installs nothing more, and its settle is awaited here.
-        setInstallRevoked()
+        // Revoke and JOIN the stored writer: revoke first (the loop observes
+        // it on every asset and before the commit), cancel the task (a large
+        // asset download stops instead of finishing), then await the settle.
+        setInstallRevokedThroughCurrentToken()
         if let flight = installFlight {
+            flight.task.cancel()
             _ = await flight.task.value
         }
         installFlight = nil
@@ -653,9 +674,9 @@ extension LocalVoiceTtsEngine {
         admissionLock.unlock()
     }
 
-    private func setInstallRevoked() {
+    private func setInstallRevokedThroughCurrentToken() {
         revokedLock.lock()
-        installRevokedValue = true
+        revokedThroughInstallToken = installTokenValue
         revokedLock.unlock()
     }
 }

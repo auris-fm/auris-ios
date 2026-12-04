@@ -283,6 +283,10 @@ final class RoutingTtsEngine: TtsEngineProtocol {
     /// model leaves memory; the system voice speaks until the next load (next
     /// verified-ready, or the next `speak()` in its languages).
     func releaseLocalModel() async {
+        // Delete must retire ACTIVE playback before the bytes go: stop the
+        // resident player and settle its waiter (an admitted utterance ends
+        // successfully at stop), then release the model.
+        stopPlayback(reason: "release")
         // Unconditional: a load may be queued behind this call even when the
         // engine still reads unloaded; releaseModel revokes it by epoch.
         for (_, engine) in localEngines {

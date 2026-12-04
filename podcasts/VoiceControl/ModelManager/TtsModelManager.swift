@@ -314,10 +314,12 @@ final class TtsModelManager: ObservableObject {
     // MARK: Lifecycle-actor helpers (the actor owns every decision)
 
     /// The single install body, run INSIDE the engine actor's install flight.
-    /// Single-flight per epoch on the owner queue; the engine's revocation
-    /// flag stops the loop between assets and before the commit.
+    /// Single-flight per epoch on the owner queue; the flight's install token
+    /// (compared against the engine's revocation line) stops the loop between
+    /// assets and before the commit. A post-delete install gets a fresh
+    /// token, so it installs normally.
     @discardableResult
-    func downloadSupertonicRelease() async -> TtsInstallOutcome {
+    func downloadSupertonicRelease(token: UInt64) async -> TtsInstallOutcome {
         await withCheckedContinuation { (continuation: CheckedContinuation<TtsInstallOutcome, Never>) in
             queue.async { [weak self] in
                 guard let self else { continuation.resume(returning: .failed); return }
@@ -325,7 +327,7 @@ final class TtsModelManager: ObservableObject {
                 self.publishState(.downloading)
                 let myEpoch = self.epoch
                 Task {
-                    let outcome = await self.downloadRelease(epoch: myEpoch)
+                    let outcome = await self.downloadRelease(epoch: myEpoch, token: token)
                     continuation.resume(returning: outcome)
                 }
             }
@@ -351,7 +353,7 @@ final class TtsModelManager: ObservableObject {
         }
     }
 
-    private func downloadRelease(epoch myEpoch: UInt64) async -> TtsInstallOutcome {
+    private func downloadRelease(epoch myEpoch: UInt64, token: UInt64) async -> TtsInstallOutcome {
         // Staging tied to the VERIFIED manifest identity (the version): every
         // byte lands here, never in the live path, and a retry of the same
         // version resumes over the verified partial files the downloader left.
@@ -376,9 +378,10 @@ final class TtsModelManager: ObservableObject {
             let total = release.assets.reduce(Int64(0)) { $0 + $1.bytes }
             var done: Int64 = 0
             for asset in release.assets {
-                // A delete that started revoked this attempt: stop before
-                // installing another asset.
-                if engineOwner?.installRevoked != false {
+                // A delete that started after this flight revokes it: stop
+                // before installing another asset. A token issued after the
+                // delete stays current and installs.
+                if !(engineOwner?.isInstallCurrent(token) ?? false) {
                     await self.discardStagingIfSuperseded(staging, epoch: myEpoch)
                     return .revoked
                 }
@@ -424,7 +427,7 @@ final class TtsModelManager: ObservableObject {
             let committed: Result<Void, Error> = await withCheckedContinuation { continuation in
                 queue.async { [weak self] in
                     guard let self else { continuation.resume(returning: .failure(ModelError.downloadFailed)); return }
-                    guard self.engineOwner?.installRevoked != true else {
+                    guard self.engineOwner?.isInstallCurrent(token) ?? false else {
                         self.discardStaging(staging)
                         FileLog.shared.addMessage("[VoicePipeline] TTS commit revoked; staging discarded")
                         continuation.resume(returning: .failure(TtsInstallError(message: "commit superseded")))

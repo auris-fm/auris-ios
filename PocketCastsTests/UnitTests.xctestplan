@@ -25,7 +25,7 @@
       "skippedTests" : [
         "SupertonicDeviceGateTests"
       ],
-      
+
         "containerPath" : "container:podcasts.xcodeproj",
         "identifier" : "45ECEF7A27E910E300C65030",
         "name" : "PocketCastsTests"
