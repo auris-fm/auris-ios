@@ -61,6 +61,13 @@ class AudioFeedbackRenderer {
         render(.earcon(id))
     }
 
+    /// The recognition pipeline reached `ModelsReady`; forwarded to a routing
+    /// TTS engine so the local voice model download/load can start without
+    /// delaying the ready signal itself. No-op for a plain system engine.
+    func localVoiceModelsReady() {
+        (ttsEngine as? RoutingTtsEngine)?.recognitionModelsReady()
+    }
+
     func release() {
         renderTask?.cancel()
         ttsEngine.cancel()

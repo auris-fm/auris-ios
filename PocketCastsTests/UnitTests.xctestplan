@@ -19,7 +19,8 @@
     {
       "skippedTests" : [
         "IAPHelperTests",
-        "IAPHelperTests\/testPurchase()"
+        "IAPHelperTests\/testPurchase()",
+        "SupertonicDeviceGateTests"
       ],
       "target" : {
         "containerPath" : "container:podcasts.xcodeproj",

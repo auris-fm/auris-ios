@@ -477,7 +477,47 @@ class VoiceControlAssembly {
         // the user had said it.
         earconPlayer.emittedPCMReference = echoReference
         earconPlayer.handoff = echoHandoff
-        let ttsEngine = AVSpeechTtsEngine()
+        let ttsModelManager = TtsModelManager()
+        // ONE owner for the whole lifecycle: the engine ACTOR owns load,
+        // release, install and delete; the manager is only its file/network
+        // helper. The engine holds the manager strongly and the manager's
+        // back-reference is weak, so the pair lives as long as the routing
+        // engine and there is no hook registration window.
+        let localVoiceEngine = LocalVoiceTtsEngine(
+            model: .supertonic,
+            modelDirectoryProvider: { [weak ttsModelManager] in
+                ttsModelManager?.supertonicModelDirectory()
+            },
+            modelManager: ttsModelManager
+        )
+        ttsModelManager.setEngineOwner(localVoiceEngine)
+        // Client-owned error lines (cloud_error_*), the spec's fixed prefill set:
+        // generated into the phrase cache in the background after a model load, so
+        // the common failure lines start at once.
+        let templateResolver = SpokenTemplateResolver()
+        let prefillLines: [String] = ["cloud_error_limit_exceeded", "cloud_error_conversation_expired",
+                                      "cloud_error_speech_unavailable", "cloud_error_internal_error",
+                                      "cloud_error_connection_lost", "cloud_error_no_answer",
+                                      "cloud_error_retrieval_unavailable", "cloud_error_queue_overflow",
+                                      "cloud_error_budget_exceeded", "cloud_error_turn_conflict",
+                                      "cloud_error_corrupt_record"]
+            .compactMap { key -> String? in
+                let line = templateResolver.resolve(key)
+                return line.isEmpty ? nil : line
+            }
+        let ttsEngine = RoutingTtsEngine(
+            system: AVSpeechTtsEngine(),
+            localEngines: [.supertonic: localVoiceEngine],
+            modelManager: ttsModelManager,
+            prefillLineProvider: { prefillLines }
+        )
+        // Delete retires active playback and releases the session THROUGH the
+        // router, awaited inside the engine actor before any bytes move.
+        // Synchronous wiring: a delete may run any time after assembly, so
+        // the router hook must exist before this function returns.
+        localVoiceEngine.setReleaseRouter { [weak ttsEngine] in
+            await ttsEngine?.releaseLocalModel()
+        }
         let audioRenderer = injectedAudioFeedbackRenderer
             ?? AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: ttsEngine)
 
@@ -510,7 +550,8 @@ class VoiceControlAssembly {
             onInputBarrierSettled: onInputBarrierSettled,
             onInputTerminal: onInputTerminal,
             parsedIntentObserverFactory: parsedIntentObserverFactory,
-            preparedObserverFactory: preparedObserverFactory
+            preparedObserverFactory: preparedObserverFactory,
+            ttsModelManager: ttsModelManager
         )
         // An absent sharing origin disables SHARING only. Returning nil here took out the whole Voice
         // Control service — a working feature broken because an unrelated one is unconfigured, which is

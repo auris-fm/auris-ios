@@ -28,6 +28,10 @@ struct VoiceControlSettingsView: View {
                 statusRow(label: "Speech Recognition Model", value: readinessText(service.gatePosture.setup.modelsReady))
             }
 
+            if let modelManager = service.ttsModelManager {
+                VoiceModelSection(modelManager: modelManager)
+            }
+
             // A plain status line, not a diagnostics block. iOS-specific wording: there is no
             // microphone-isolation requirement on this platform, so Android's "a headset or earbud
             // microphone is required" is deliberately not reproduced here — it would state
@@ -158,6 +162,78 @@ struct VoiceControlSettingsView: View {
         switch mode {
         case .continuous: return "continuous"
         case .wakeWord: return "wakeWord"
+        }
+    }
+}
+
+
+/// The local voice model's Settings row: state with download progress, size
+/// when ready, and a delete action that returns every locally voiced language
+/// to the system voice until the model is downloaded again from this row.
+struct VoiceModelSection: View {
+    @ObservedObject var modelManager: TtsModelManager
+
+    var body: some View {
+        Section {
+            statusRow(label: "Voice Model", value: stateText)
+            if modelManager.state == .ready {
+                Button(role: .destructive) {
+                    Task { await modelManager.deleteSupertonicModel() }
+                } label: {
+                    Text("Delete Voice Model")
+                }
+            } else if modelManager.state != .downloading {
+                Button {
+                    Task { await modelManager.ensureSupertonicModel() }
+                } label: {
+                    Text("Download Voice Model")
+                }
+            }
+        } footer: {
+            Text(footerText)
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+    }
+
+    private var stateText: String {
+        switch modelManager.state {
+        case .downloading:
+            "Downloading \(Int(modelManager.downloadProgress * 100))%"
+        case .ready:
+            if let bytes = modelManager.supertonicModelSizeBytes() {
+                "Ready \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))"
+            } else {
+                "Ready"
+            }
+        case .failed:
+            "Download failed"
+        case .idle:
+            "Not downloaded"
+        }
+    }
+
+    private var footerText: String {
+        switch modelManager.state {
+        case .downloading:
+            "Voice control keeps working with the system voice while the model downloads."
+        case .ready:
+            "Spoken responses use the app's own voice for English, German, Spanish, French, Japanese and Korean. Deleting it returns those languages to the system voice."
+        case .failed:
+            "The download will resume the next time voice control starts."
+        case .idle:
+            "Download the app's own voice for spoken responses in English, German, Spanish, French, Japanese and Korean."
+        }
+    }
+
+    private func statusRow(label: String, value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.caption)
+                .foregroundColor(.secondary)
+            Spacer()
+            Text(value)
+                .font(.caption)
         }
     }
 }
