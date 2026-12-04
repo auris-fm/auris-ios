@@ -306,6 +306,10 @@ protocol LocalVoiceSpeaking: AnyObject {
     /// it. Missing assets and native-init failures are both retryable: the
     /// next load attempt runs again.
     func load() async -> Bool
+    /// Load with the flight recorded in the actor BEFORE it suspends: a
+    /// delete that starts while the load runs joins it, so native init never
+    /// outlives a delete.
+    func loadJoining() async -> Bool
     /// Generates or cache-fetches audio. `isSuperseded` is checked at job
     /// admission, through the generation progress callback, and AGAIN before
     /// the result is cached; a superseded job returns nil, caches nothing,
@@ -353,6 +357,60 @@ actor LocalVoiceTtsEngine: LocalVoiceSpeaking {
     private var session: NativeTtsSession?
     private let cache = PhraseCache()
     private let worker = NativeWorker()
+    /// The file/network helper the lifecycle operations use. Strong: install
+    /// and delete run inside THIS actor.
+    final let modelManager: TtsModelManager?
+    /// Retires active playback, then the session (the router path). Wired
+    /// once at assembly time; delete AWAITS it.
+    nonisolated(unsafe) private(set) var releaseRouterHook: (@Sendable () async -> Void)?
+
+    // MARK: Lifecycle state (install writer, load flight, shared delete)
+
+    /// THE single install writer. Recorded in the actor before it suspends.
+    private var installFlight: InstallFlight?
+    /// THE stored load flight: delete joins it, so no native init outlives a
+    /// delete.
+    private var loadFlight: LoadFlight?
+    /// THE shared delete; concurrent callers join it.
+    private var deleteFlight: Task<Void, Never>?
+    /// Class box so identity (`===`) works for load-flight clearing.
+    final class LoadFlight {
+        let task: Task<Bool, Never>
+        init(task: Task<Bool, Never>) { self.task = task }
+    }
+
+    /// One install flight: recorded in the actor as THE writer before the
+    /// actor suspends.
+    struct InstallFlight {
+        let id: UUID
+        let task: Task<TtsInstallOutcome, Never>
+    }
+    /// Lock-backed mirrors: read from the worker queue (install loop) and
+    /// from nonisolated callers (the router's entry checks).
+    nonisolated(unsafe) private let admissionLock = NSLock()
+    nonisolated(unsafe) private var admissionOpenValue = true
+    nonisolated(unsafe) private let revokedLock = NSLock()
+    nonisolated(unsafe) private var installRevokedValue = false
+
+    /// Closed while a delete runs: no load or install may be admitted.
+    nonisolated var loadAdmissionOpen: Bool {
+        admissionLock.lock(); defer { admissionLock.unlock() }
+        return admissionOpenValue
+    }
+
+    /// Set when a delete starts; the install loop observes it on every asset
+    /// and before the commit.
+    nonisolated var installRevoked: Bool {
+        revokedLock.lock(); defer { revokedLock.unlock() }
+        return installRevokedValue
+    }
+
+    /// True when the model bytes are present and no delete is running — the
+    /// single directory gate for loads.
+    nonisolated func resolvedModelDirectory() -> URL? {
+        guard loadAdmissionOpen else { return nil }
+        return modelDirectoryProvider()
+    }
 
     /// The native session factory. Injectable so tests can hold the native
     /// boundary and observe actual inits; production default builds the real
@@ -367,12 +425,20 @@ actor LocalVoiceTtsEngine: LocalVoiceSpeaking {
 
     init(model: LocalVoiceModel,
          modelDirectoryProvider: @escaping @Sendable () -> URL?,
+         modelManager: TtsModelManager? = nil,
          nativeFactory: NativeFactory? = nil) {
         self.model = model
         self.modelDirectoryProvider = modelDirectoryProvider
+        self.modelManager = modelManager
         self.nativeFactory = nativeFactory ?? { directory in
             SherpaTtsSession(directory: directory, numThreads: Self.numThreads)
         }
+    }
+
+    /// Wires the router release path once the router exists. Delete awaits it
+    /// so active playback is retired before the session goes away.
+    func setReleaseRouter(_ hook: @escaping @Sendable () async -> Void) {
+        releaseRouterHook = hook
     }
 
     nonisolated var state: LocalVoiceEngineState {
@@ -405,7 +471,9 @@ actor LocalVoiceTtsEngine: LocalVoiceSpeaking {
     func load() async -> Bool {
         let ticket = slots.releaseValue
         if session != nil { return true }
-        guard let dir = modelDirectoryProvider() else {
+        // Admission: a delete owns the bytes while it runs.
+        guard loadAdmissionOpen else { return false }
+        guard let dir = resolvedModelDirectory() else {
             // Missing assets are NOT a failed state: stay unloaded so a later
             // verified-ready transition or speak() retries.
             setState(.unloaded)
@@ -432,6 +500,19 @@ actor LocalVoiceTtsEngine: LocalVoiceSpeaking {
         setState(.loaded)
         FileLog.shared.addMessage("[VoicePipeline] Local voice model loaded")
         return true
+    }
+
+    /// Joinable load: the flight is stored BEFORE the actor suspends, so a
+    /// delete that starts afterwards joins it and no native init outlives
+    /// the delete.
+    func loadJoining() async -> Bool {
+        if let existing = loadFlight { return await existing.task.value }
+        if session != nil, loadAdmissionOpen { return true }
+        let flight = LoadFlight(task: Task { await self.load() })
+        loadFlight = flight
+        let loaded = await flight.task.value
+        if loadFlight === flight { loadFlight = nil }
+        return loaded
     }
 
     func generate(text: String, language: String, isSuperseded: @escaping () -> Bool) async -> GeneratedSpeech? {
@@ -495,10 +576,86 @@ actor LocalVoiceTtsEngine: LocalVoiceSpeaking {
     /// Confined to the actor: teardown serializes with load publication, so a
     /// released engine can never publish a handle afterwards.
     func releaseModel() {
+        releaseResident()
+    }
+}
+
+// MARK: - Lifecycle: install and delete (ONE actor)
+
+extension LocalVoiceTtsEngine {
+    /// Install through the single writer. The flight is recorded as THE
+    /// writer in the same actor step that starts it — before any suspension —
+    /// so a concurrent delete cannot miss it.
+    func lifecycleInstall() async -> TtsInstallOutcome {
+        if deleteFlight != nil || !loadAdmissionOpen { return .revoked }
+        if let existing = installFlight { return await existing.task.value }
+        guard let modelManager else { return .failed }
+        if modelManager.isSupertonicModelReady() { return .installed }
+        let flight = InstallFlight(id: UUID(),
+                                   task: Task { await modelManager.downloadSupertonicRelease() })
+        installFlight = flight
+        let outcome = await flight.task.value
+        if installFlight?.id == flight.id { installFlight = nil }
+        return outcome
+    }
+
+    /// ONE shared delete: concurrent callers join the running one. Closes load
+    /// admission, joins the stored writer and load, releases through the
+    /// router (retiring active playback) and tears the session down, removes
+    /// the bytes, then reopens admission.
+    func lifecycleDelete() async {
+        if let running = deleteFlight {
+            await running.value
+            return
+        }
+        setAdmission(open: false)
+        let task = Task { await self.performDelete() }
+        deleteFlight = task
+        await task.value
+        deleteFlight = nil
+        setAdmission(open: true)
+    }
+
+    private func performDelete() async {
+        // Revoke and JOIN the stored writer: its loop observes the flag and
+        // installs nothing more, and its settle is awaited here.
+        setInstallRevoked()
+        if let flight = installFlight {
+            _ = await flight.task.value
+        }
+        installFlight = nil
+        // JOIN the stored load: a native init already running finishes, and
+        // its handle is torn down below, inside the actor.
+        if let load = loadFlight {
+            _ = await load.task.value
+        }
+        loadFlight = nil
+        // Release: the router retires active playback, then the session.
+        await releaseRouterHook?()
+        releaseResident()
+        // Bytes move only after every join above completed.
+        await modelManager?.removeSupertonicRelease()
+    }
+
+    /// Releases the resident session and its cache. Confined to the actor, so
+    /// a load cannot publish a handle afterwards.
+    private func releaseResident() {
         slots.bumpRelease()
         session = nil
         cache.removeAll()
         setState(.released)
         FileLog.shared.addMessage("[VoicePipeline] Local voice model released")
+    }
+
+    private func setAdmission(open: Bool) {
+        admissionLock.lock()
+        admissionOpenValue = open
+        admissionLock.unlock()
+    }
+
+    private func setInstallRevoked() {
+        revokedLock.lock()
+        installRevokedValue = true
+        revokedLock.unlock()
     }
 }

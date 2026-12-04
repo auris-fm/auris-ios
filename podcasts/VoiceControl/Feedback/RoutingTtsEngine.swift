@@ -127,7 +127,7 @@ final class RoutingTtsEngine: TtsEngineProtocol {
         guard recognitionReady, verified else { return }
         for (_, engine) in localEngines where engine.state == .unloaded || engine.state == .released {
             Task { [weak self] in
-                guard let loaded = await self?.loadEngineIfNeeded(engine) else { return }
+                let loaded = await engine.loadJoining()
                 if loaded { self?.prefillAfterLoad(engine: engine) }
             }
         }
@@ -137,7 +137,7 @@ final class RoutingTtsEngine: TtsEngineProtocol {
         guard engine.state == .unloaded || engine.state == .released || engine.state == .loading else {
             return engine.state == .loaded
         }
-        return await engine.load()
+        return await engine.loadJoining()
     }
 
     private func prefillAfterLoad(engine: LocalVoiceSpeaking) {
@@ -182,11 +182,14 @@ final class RoutingTtsEngine: TtsEngineProtocol {
               let engine = engine(for: language),
               engine.state == .unloaded,
               modelManager?.verifiedReady == true else { return }
-        let loaded = await loadEngineIfNeeded(engine)
+        let loaded = await engine.loadJoining()
         if loaded { prefillAfterLoad(engine: engine) }
     }
 
     func speak(text: String, language: String) async {
+        // CANCELLATION FIRST, before every branch: a cancelled caller gets
+        // neither engine — including the unsupported-language system path.
+        if Task.isCancelled { return }
         let jobGeneration = generation.bump()
         // A newer speak retires ANY resident playback itself — local and
         // system — no separate cancel is needed, and the old waiter settles
@@ -211,7 +214,10 @@ final class RoutingTtsEngine: TtsEngineProtocol {
         // failure — missing assets or native error — hands THIS utterance to
         // the system voice and stays retryable.
         if engine.state != .loaded {
-            let loaded = await loadEngineIfNeeded(engine)
+            // Load admission lives INSIDE the engine actor: while a delete
+            // runs the load is refused, and a load already running is joined
+            // by the delete, so native init never outlives it.
+            let loaded = await engine.loadJoining()
             guard generation.value == jobGeneration, !cancelled() else { return }
             if !loaded {
                 await system.speak(text: text, language: language)

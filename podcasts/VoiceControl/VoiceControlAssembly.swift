@@ -478,13 +478,19 @@ class VoiceControlAssembly {
         earconPlayer.emittedPCMReference = echoReference
         earconPlayer.handoff = echoHandoff
         let ttsModelManager = TtsModelManager()
-        // THE lifecycle owner: load admission, install, delete and the
-        // join/settle ordering. The manager stays its file/network helper.
-        let ttsLifecycle = TtsModelLifecycle(manager: ttsModelManager)
-        ttsModelManager.lifecycle = ttsLifecycle
-        let localVoiceEngine = LocalVoiceTtsEngine(model: .supertonic) { [weak ttsModelManager] in
-            ttsModelManager?.supertonicModelDirectory()
-        }
+        // ONE owner for the whole lifecycle: the engine ACTOR owns load,
+        // release, install and delete; the manager is only its file/network
+        // helper. The engine holds the manager strongly and the manager's
+        // back-reference is weak, so the pair lives as long as the routing
+        // engine and there is no hook registration window.
+        let localVoiceEngine = LocalVoiceTtsEngine(
+            model: .supertonic,
+            modelDirectoryProvider: { [weak ttsModelManager] in
+                ttsModelManager?.supertonicModelDirectory()
+            },
+            modelManager: ttsModelManager
+        )
+        ttsModelManager.setEngineOwner(localVoiceEngine)
         // Client-owned error lines (cloud_error_*), the spec's fixed prefill set:
         // generated into the phrase cache in the background after a model load, so
         // the common failure lines start at once.
@@ -505,9 +511,9 @@ class VoiceControlAssembly {
             modelManager: ttsModelManager,
             prefillLineProvider: { prefillLines }
         )
-        // Delete releases the resident model THROUGH the engine actor and
-        // settles before the manager removes any bytes.
-        Task { await ttsLifecycle.setReleaseEngine { [weak ttsEngine] in
+        // Delete retires active playback and releases the session THROUGH the
+        // router, awaited inside the engine actor before any bytes move.
+        Task { await localVoiceEngine.setReleaseRouter { [weak ttsEngine] in
             await ttsEngine?.releaseLocalModel()
         } }
         let audioRenderer = injectedAudioFeedbackRenderer
