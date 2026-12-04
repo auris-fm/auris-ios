@@ -225,6 +225,12 @@ expect "a misspelt name inside an enforcement list is refused" 2 "" \
 # setting, and "true,code" would silently enforce only code.
 expect "true combined with a scanner name is refused" 2 "" \
   AUDIT_SCANNERS=workflows AUDIT_ENFORCE="true,code" bash "$audit" full
+# A setting that is nearly right must be refused as written, not read as the nearest valid
+# one: `true,` once passed the check as `true` and then enforced nothing.
+for malformed in "true," "workflows," ",workflows" "workflows,,deps" "workflows, deps" "workflows deps"; do
+  expect "the malformed enforcement setting '$malformed' is refused" 2 "" \
+    AUDIT_SCANNERS=workflows AUDIT_ENFORCE="$malformed" bash "$audit" full
+done
 expect "an unknown history bound is refused" 2 "" \
   AUDIT_SCANNERS=secrets AUDIT_HISTORY_SINCE=no-such-tag bash "$audit" full
 expect "an unknown base commit is refused" 2 "" \

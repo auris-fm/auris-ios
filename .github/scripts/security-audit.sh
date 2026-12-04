@@ -86,21 +86,14 @@ for name in $scanners; do
 done
 
 # A misspelt scanner name here would silently enforce nothing, and a gate that enforces nothing
-# looks exactly like a gate that passes. Split on commas -- deleting them would join the names
-# into one word -- and accept the two values `enforces()` reads as "nothing": false and empty.
+# looks exactly like a gate that passes. The setting is matched whole, as `enforces()` reads it,
+# not name by name after a split: a split drops a trailing empty field, so `true,` passed as
+# `true` and then enforced nothing. `true` and `false` mean every scanner and none, so they are
+# whole settings and not members of a list. `false` and the empty string enforce nothing.
 if [ -n "${AUDIT_ENFORCE:-}" ]; then
-  IFS=',' read -r -a enforced_names <<< "$AUDIT_ENFORCE"
-  for name in "${enforced_names[@]}"; do
-    case "$name" in
-      secrets | deps | code | workflows) ;;
-      # `true` and `false` mean every scanner and none, so they are whole settings, not members
-      # of a list: `true,code` would otherwise pass here and then enforce only `code`.
-      true | false)
-        [ "${#enforced_names[@]}" -eq 1 ] ||
-          die "AUDIT_ENFORCE: '$name' cannot be combined with other scanners" ;;
-      *) die "AUDIT_ENFORCE: unknown scanner '$name' (use true, false, or a comma-separated scanner list)" ;;
-    esac
-  done
+  scanner_name='(secrets|deps|code|workflows)'
+  [[ "$AUDIT_ENFORCE" =~ ^(true|false|$scanner_name(,$scanner_name)*)$ ]] ||
+    die "AUDIT_ENFORCE: '$AUDIT_ENFORCE' is not true, false, or a comma-separated list of secrets, deps, code, workflows"
 fi
 
 # Read by earlier versions of this script, as a list of the findings that were open. A caller
