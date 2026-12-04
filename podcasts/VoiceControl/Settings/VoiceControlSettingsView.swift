@@ -178,7 +178,7 @@ struct VoiceModelSection: View {
             statusRow(label: "Voice Model", value: stateText)
             if modelManager.state == .ready {
                 Button(role: .destructive) {
-                    modelManager.deleteSupertonicModel()
+                    Task { await modelManager.deleteSupertonicModel() }
                 } label: {
                     Text("Delete Voice Model")
                 }

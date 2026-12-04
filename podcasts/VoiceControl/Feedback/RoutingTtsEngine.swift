@@ -85,7 +85,7 @@ final class RoutingTtsEngine: TtsEngineProtocol {
             queue: nil
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.releaseLocalModel()
+                await self?.releaseLocalModel()
             }
         }
         if let modelManager {
@@ -118,7 +118,7 @@ final class RoutingTtsEngine: TtsEngineProtocol {
                 } else {
                     // Delete: drop the resident model so no local voice speaks
                     // from files the owner just removed.
-                    self.releaseLocalModel()
+                    Task { @MainActor [weak self] in await self?.releaseLocalModel() }
                 }
             }
     }
@@ -198,6 +198,12 @@ final class RoutingTtsEngine: TtsEngineProtocol {
             return
         }
 
+        // The utterance's release baseline, taken at admission: a release
+        // landing after this point makes the utterance released, and released
+        // audio never plays — the verdict is re-checked at playback admission.
+        let releaseBaseline = engine.currentReleaseEpoch
+        let released = { [weak engine] in engine?.isReleased(since: releaseBaseline) ?? true }
+
         // First use (or reload after a release): load before speaking. A load
         // failure — missing assets or native error — hands THIS utterance to
         // the system voice and stays retryable.
@@ -211,17 +217,27 @@ final class RoutingTtsEngine: TtsEngineProtocol {
             prefillAfterLoad(engine: engine)
         }
 
-        guard let speech = await engine.generate(text: text, language: language, isSuperseded: { [generation] in
-            generation.value != jobGeneration
+        // The C generation callback polls this verdict too, so a released or
+        // superseded job stops synthesizing and caches nothing.
+        guard let speech = await engine.generate(text: text, language: language, isSuperseded: { [generation, released] in
+            generation.value != jobGeneration || released()
         }) else {
-            // A superseded job produces no audio and never falls back; a failed
-            // non-superseded generation hands this utterance to the system voice.
+            // Verdict for a nil result: superseded or caller-cancelled does
+            // nothing; released-and-current falls back; a genuine failure
+            // hands the utterance to the system voice.
             if generation.value == jobGeneration {
                 await system.speak(text: text, language: language)
             }
             return
         }
+        // PLAYBACK ADMISSION, same verdict: superseded or caller-cancelled
+        // suppresses; a release after generation but before admission means
+        // released audio must not play — released-and-current falls back.
         guard generation.value == jobGeneration else { return }
+        if released() {
+            await system.speak(text: text, language: language)
+            return
+        }
 
         // Real playback failure is a failed utterance, not a silent success:
         // hand it to the system voice while this generation is still current.
@@ -238,7 +254,7 @@ final class RoutingTtsEngine: TtsEngineProtocol {
     }
 
     func releaseEngine() {
-        releaseLocalModel()
+        Task { @MainActor [weak self] in await self?.releaseLocalModel() }
         stopPlayback(reason: "release")
         system.releaseEngine()
     }
@@ -249,18 +265,19 @@ final class RoutingTtsEngine: TtsEngineProtocol {
         currentPlayer?.stop()
         currentPlayer = nil
         currentDelegate = nil
-        completion?.settle(reason: reason)
+        // A stop/interruption is not an utterance failure: record success.
+        completion?.finish(successfully: true, reason: reason)
         completion = nil
     }
 
     /// Voice-control stop, Settings delete, or a memory warning: the resident
     /// model leaves memory; the system voice speaks until the next load (next
     /// verified-ready, or the next `speak()` in its languages).
-    func releaseLocalModel() {
+    func releaseLocalModel() async {
         // Unconditional: a load may be queued behind this call even when the
         // engine still reads unloaded; releaseModel revokes it by epoch.
         for (_, engine) in localEngines {
-            engine.releaseModel()
+            await engine.releaseModel()
         }
     }
 
@@ -285,15 +302,15 @@ final class RoutingTtsEngine: TtsEngineProtocol {
             return false
         }
         let gate = PlaybackCompletion()
-        var succeeded = true
         completion = gate
         currentPlayer = handle
         // The delegate is weak on the player: THIS strong reference must live
         // through the whole wait or the finish callback never fires.
         let delegate = PlaybackFinishDelegate { [gate] flag in
-            // A finish that reports failure is a failed utterance.
-            if !flag { succeeded = false }
-            gate.settle(reason: flag ? "finish" : "finish-failed")
+            // A finish that reports failure is a failed utterance. The gate
+            // records the terminal outcome exactly once; late or conflicting
+            // callbacks cannot change it.
+            gate.finish(successfully: flag, reason: flag ? "finish" : "finish-failed")
         }
         currentDelegate = delegate
         handle.delegate = delegate
@@ -302,24 +319,27 @@ final class RoutingTtsEngine: TtsEngineProtocol {
         let started = handle.play()
         if !started {
             FileLog.shared.addMessage("[VoicePipeline] Local voice playback failed to start (play returned false)")
-            succeeded = false
-            gate.settle(reason: "play-false")
+            gate.finish(successfully: false, reason: "play-false")
         }
         await gate.wait()
         // Only the gate that is still current clears shared state; an older
         // waiter resumed by a replacement must not clobber the new one.
-        guard completion === gate else { return succeeded }
+        guard completion === gate else { return gate.outcome ?? true }
         currentPlayer = nil
         currentDelegate = nil
         completion = nil
-        return succeeded
+        return gate.outcome ?? false
     }
 
     /// Exactly-once completion for finish, stop, interruption and failure.
+    /// The TERMINAL OUTCOME lives here: the first callback to finish() wins
+    /// and every later one is a no-op, so a late delegate callback can never
+    /// flip a settled result.
     private final class PlaybackCompletion {
         private let lock = NSLock()
         private var continuations: [CheckedContinuation<Void, Never>] = []
         private var settled = false
+        private var succeeded = false
 
         func wait() async {
             await withCheckedContinuation { continuation in
@@ -334,13 +354,17 @@ final class RoutingTtsEngine: TtsEngineProtocol {
             }
         }
 
-        func settle(reason: String) {
+        /// Records the terminal outcome exactly once. Returns false when the
+        /// gate was already settled (the caller lost the race).
+        @discardableResult
+        func finish(successfully: Bool, reason: String) -> Bool {
             lock.lock()
             guard !settled else {
                 lock.unlock()
-                return
+                return false
             }
             settled = true
+            succeeded = successfully
             let pending = continuations
             continuations = []
             lock.unlock()
@@ -348,6 +372,13 @@ final class RoutingTtsEngine: TtsEngineProtocol {
             for continuation in pending {
                 continuation.resume()
             }
+            return true
+        }
+
+        /// nil until settled.
+        var outcome: Bool? {
+            lock.lock(); defer { lock.unlock() }
+            return settled ? succeeded : nil
         }
     }
 

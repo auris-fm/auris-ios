@@ -127,6 +127,19 @@ enum TtsModelState: Equatable {
     case failed
 }
 
+/// Terminal result of an install attempt. Never a bare success without a
+/// model: `revoked` means a newer operation (delete or a different install)
+/// superseded this writer, and the caller gets NO model from it.
+enum TtsInstallOutcome: Equatable {
+    case installed
+    case revoked
+    case failed
+}
+
+struct TtsInstallError: Error, Equatable {
+    let message: String
+}
+
 /// THE owner of the on-disk local voice model: discovery against the served
 /// manifest, download through the recognition pipeline's downloader
 /// (resumable, per-file SHA-256 verified against the manifest, atomic),
@@ -156,8 +169,8 @@ final class TtsModelManager: ObservableObject {
     /// the Settings row download the assets ONCE, together). Class wrapper so
     /// identity comparison works on the owner queue.
     private final class InFlightBox {
-        let task: Task<Result<Void, Error>, Never>
-        init(task: Task<Result<Void, Error>, Never>) { self.task = task }
+        let task: Task<TtsInstallOutcome, Never>
+        init(task: Task<TtsInstallOutcome, Never>) { self.task = task }
     }
 
     private var inFlight: InFlightBox?
@@ -271,10 +284,35 @@ final class TtsModelManager: ObservableObject {
     /// write from an earlier epoch is superseded by the bump below. The
     /// routing engine releases the resident model through its own
     /// `verifiedReady` observation; here we drop the bytes and the state.
-    func deleteSupertonicModel() {
+    /// Deletes the model. The delete owns the whole lifecycle: it revokes
+    /// the writer (epoch bump) and JOINS it — awaiting the writer's terminal
+    /// settle — before it removes anything or settles state, so a held
+    /// download can never write after delete returns and an install
+    /// requested after delete never joins a revoked flight into success.
+    func deleteSupertonicModel() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            queue.async { [weak self] in
+                guard let self else { continuation.resume(); return }
+                self.epoch &+= 1
+                let writer = self.inFlight
+                self.inFlight = nil
+                Task { [weak self] in
+                    // JOIN: wait for the revoked writer to reach ITS terminal
+                    // settle before any bytes move.
+                    if let writer {
+                        _ = await writer.task.value
+                    }
+                    await self?.finishDelete()
+                    continuation.resume()
+                }
+            }
+        }
+    }
+
+    /// Owner-task only: runs after the writer has settled.
+    private func finishDelete() {
         queue.async { [weak self] in
             guard let self else { return }
-            self.epoch &+= 1
             try? FileManager.default.removeItem(at: self.releaseRoot)
             try? FileManager.default.createDirectory(at: self.releaseRoot, withIntermediateDirectories: true)
             self.publishState(.idle)
@@ -294,17 +332,19 @@ final class TtsModelManager: ObservableObject {
     /// decides it may (after the recognition models). Never delays anything:
     /// the whole body runs off the caller's path.
     @discardableResult
-    func ensureSupertonicModel() async -> Result<Void, Error> {
-        if isSupertonicModelReady() { return .success(()) }
-        return await withCheckedContinuation { (continuation: CheckedContinuation<Result<Void, Error>, Never>) in
+    func ensureSupertonicModel() async -> TtsInstallOutcome {
+        if isSupertonicModelReady() { return .installed }
+        return await withCheckedContinuation { (continuation: CheckedContinuation<TtsInstallOutcome, Never>) in
             queue.async { [weak self] in
-                guard let self else { continuation.resume(returning: .failure(ModelError.downloadFailed)); return }
+                guard let self else { continuation.resume(returning: .failed); return }
                 if let box = self.inFlight {
                     // Single flight: every overlapping caller awaits the ONE
-                    // running install.
+                    // running install — and inherits its outcome. A caller
+                    // that joined a flight the delete revoked gets `revoked`,
+                    // never success without a model.
                     Task {
-                        let result = await box.task.value
-                        continuation.resume(returning: result)
+                        let outcome = await box.task.value
+                        continuation.resume(returning: outcome)
                     }
                     return
                 }
@@ -315,9 +355,9 @@ final class TtsModelManager: ObservableObject {
                 let box = InFlightBox(task: Task { await self.downloadRelease(epoch: myEpoch) })
                 self.inFlight = box
                 Task {
-                    let result = await box.task.value
+                    let outcome = await box.task.value
                     self.clearInFlight(box: box)
-                    continuation.resume(returning: result)
+                    continuation.resume(returning: outcome)
                 }
             }
         }
@@ -329,7 +369,7 @@ final class TtsModelManager: ObservableObject {
         }
     }
 
-    private func downloadRelease(epoch myEpoch: UInt64) async -> Result<Void, Error> {
+    private func downloadRelease(epoch myEpoch: UInt64) async -> TtsInstallOutcome {
         // Staging tied to the VERIFIED manifest identity (the version): every
         // byte lands here, never in the live path, and a retry of the same
         // version resumes over the verified partial files the downloader left.
@@ -341,9 +381,15 @@ final class TtsModelManager: ObservableObject {
             }
             // Full validation before any byte is installed.
             let release = try parseTtsManifest(json, releaseBase: releaseBase)
-            let staging = releaseRoot.appendingPathComponent("staging-\(release.version)")
+            // Staging keyed to the VERIFIED manifest identity: version plus
+            // the manifest's own digest. A different release (or manifest)
+            // means a different directory — and the stale ones are swept.
+            let digest8 = String(SHA256.hash(data: Data(json.utf8)).map { String(format: "%02x", $0) }.joined().prefix(8))
+            let stagingKey = "staging-\(release.version)-\(digest8)"
+            let staging = releaseRoot.appendingPathComponent(stagingKey)
             stagingURL = staging
             try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+            self.sweepForeignStaging(keeping: stagingKey)
 
             let total = release.assets.reduce(Int64(0)) { $0 + $1.bytes }
             var done: Int64 = 0
@@ -393,7 +439,7 @@ final class TtsModelManager: ObservableObject {
                     guard self.epoch == myEpoch else {
                         self.discardStaging(staging)
                         FileLog.shared.addMessage("[VoicePipeline] TTS commit superseded (epoch \(myEpoch)); staging discarded")
-                        continuation.resume(returning: .success(()))
+                        continuation.resume(returning: .failure(TtsInstallError(message: "commit superseded")))
                         return
                     }
                     do {
@@ -406,6 +452,10 @@ final class TtsModelManager: ObservableObject {
                 }
             }
             if case .failure(let error) = committed {
+                if (error as? TtsInstallError) == TtsInstallError(message: "commit superseded") {
+                    // Revoked: the caller's outcome is `revoked`, never success.
+                    return .revoked
+                }
                 return await finishEpoch(myEpoch, .failed, error: error)
             }
             return await finishEpoch(myEpoch, .ready, error: nil)
@@ -456,6 +506,16 @@ final class TtsModelManager: ObservableObject {
         try? FileManager.default.removeItem(at: staging)
     }
 
+    /// Owner queue only. Removes every staging directory that does not match
+    /// the verified manifest identity just parsed: staging from other
+    /// manifests never survives a new install attempt.
+    private func sweepForeignStaging(keeping key: String) {
+        let contents = (try? FileManager.default.contentsOfDirectory(at: releaseRoot, includingPropertiesForKeys: nil)) ?? []
+        for item in contents where item.lastPathComponent.hasPrefix("staging-") && item.lastPathComponent != key {
+            try? FileManager.default.removeItem(at: item)
+        }
+    }
+
     /// Owner queue only: a superseded attempt (delete won mid-download)
     /// discards what the old writer staged, so no staging survives delete.
     private func discardStagingIfSuperseded(_ staging: URL, epoch myEpoch: UInt64) async {
@@ -481,13 +541,15 @@ final class TtsModelManager: ObservableObject {
     }
 
     /// Settles an epoch's terminal state unless a newer epoch superseded it.
-    private func finishEpoch(_ myEpoch: UInt64, _ newState: TtsModelState, error: Error?) async -> Result<Void, Error> {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Result<Void, Error>, Never>) in
+    private func finishEpoch(_ myEpoch: UInt64, _ newState: TtsModelState, error: Error?) async -> TtsInstallOutcome {
+        await withCheckedContinuation { (continuation: CheckedContinuation<TtsInstallOutcome, Never>) in
             queue.async { [weak self] in
-                guard let self else { continuation.resume(returning: .failure(ModelError.downloadFailed)); return }
+                guard let self else { continuation.resume(returning: .failed); return }
                 guard self.epoch == myEpoch else {
+                    // A newer delete or install superseded this writer: the
+                    // caller's outcome is `revoked`, never success.
                     FileLog.shared.addMessage("[VoicePipeline] TTS operation superseded (epoch \(myEpoch))")
-                    continuation.resume(returning: .success(()))
+                    continuation.resume(returning: .revoked)
                     return
                 }
                 self.publishState(newState)
@@ -500,10 +562,10 @@ final class TtsModelManager: ObservableObject {
                 }
                 if let error {
                     FileLog.shared.addMessage("[VoicePipeline] TTS download failed: \(error)")
-                    continuation.resume(returning: .failure(error))
+                    continuation.resume(returning: .failed)
                 } else {
                     FileLog.shared.addMessage("[VoicePipeline] TTS release verified and ready")
-                    continuation.resume(returning: .success(()))
+                    continuation.resume(returning: .installed)
                 }
             }
         }
