@@ -175,6 +175,16 @@ final class ModelDownloader {
         }
     }
 
+    /// Single-writer download that runs IN THE CALLER'S TASK: cancelling the
+    /// caller cancels the byte stream immediately. Used by the TTS install
+    /// loop, which is already single-flight through the engine actor, so the
+    /// delete's cancel reaches the in-flight asset instead of waiting it out.
+    func downloadExclusive(url: URL, sha256: String, to directory: URL, progress: ((Double) -> Void)? = nil) async -> Result<Void, Error> {
+        let tmpURL = directory.appendingPathComponent(url.lastPathComponent + ".tmp")
+        let finalURL = directory.appendingPathComponent(url.lastPathComponent)
+        return await downloadOne(url: url, sha256: sha256, tmpURL: tmpURL, finalURL: finalURL, directory: directory, progress: progress)
+    }
+
     private func downloadOne(url: URL, sha256: String, tmpURL: URL, finalURL: URL, directory: URL, progress: ((Double) -> Void)? = nil) async -> Result<Void, Error> {
         // Skip when the final file is already present AND good. A pinned asset is verified
         // against its hash; a corrupt or truncated file is deleted and re-downloaded instead

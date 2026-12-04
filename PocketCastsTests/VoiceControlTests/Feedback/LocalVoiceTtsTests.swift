@@ -103,6 +103,18 @@ private class FakeLocalEngine: LocalVoiceSpeaking, @unchecked Sendable {
     func loadJoining() async -> Bool {
         return await load()
     }
+    /// Mirrors the real engine: a release-in-progress bumps the epoch BEFORE
+    /// the teardown, so in-flight utterances are `released` at admission.
+    /// Test helper: start the fake fully loaded.
+    func markLoaded() {
+        lock.lock(); state = .loaded; lock.unlock()
+    }
+    func revokeForRelease() {
+        lock.lock()
+        revoked = true
+        releaseEpochValue &+= 1
+        lock.unlock()
+    }
 
     private var revoked = false
 
@@ -172,7 +184,41 @@ private class FakeLocalEngine: LocalVoiceSpeaking, @unchecked Sendable {
         return started
     }
 
-    func releaseModel() {
+    /// When set, releaseModel suspends until `releaseReleaseModelGate` fires,
+    /// with a hook at the gate: tests can assert ordering while
+    /// releaseLocalModel is suspended inside it.
+    var onReleaseModelGateReached: (() -> Void)?
+    private(set) var releaseModelEntered = false
+    /// Values captured at releaseModel entry, before it proceeds.
+    private(set) var epochAtReleaseModelEntry: UInt64?
+    private(set) var revokedAtReleaseModelEntry: Bool?
+
+    func releaseModel() async {
+        let firstEntry: Bool = {
+            lock.lock()
+            defer { lock.unlock() }
+            if releaseModelEntered { return false }
+            releaseModelEntered = true
+            epochAtReleaseModelEntry = releaseEpochValue
+            revokedAtReleaseModelEntry = revoked
+            return true
+        }()
+        guard firstEntry, onReleaseModelGateReached != nil else {
+            lock.lock()
+            revoked = true
+            releaseEpochValue &+= 1
+            state = .released
+            releasedCount += 1
+            lock.unlock()
+            return
+        }
+        onReleaseModelGateReached?()
+        // Suspend (never block the caller's thread) until the gate releases.
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            lock.lock()
+            releaseModelWaiters.append(continuation)
+            lock.unlock()
+        }
         lock.lock()
         revoked = true
         releaseEpochValue &+= 1
@@ -180,6 +226,16 @@ private class FakeLocalEngine: LocalVoiceSpeaking, @unchecked Sendable {
         releasedCount += 1
         lock.unlock()
     }
+
+    /// Lets a held releaseModel proceed.
+    func releaseReleaseModelGate() {
+        lock.lock()
+        let waiters = releaseModelWaiters
+        releaseModelWaiters = []
+        lock.unlock()
+        for waiter in waiters { waiter.resume() }
+    }
+    private var releaseModelWaiters: [CheckedContinuation<Void, Never>] = []
 
     func prefill(lines: [String], language: String) {
         lock.lock(); prefilled.append(contentsOf: lines); lock.unlock()
@@ -399,6 +455,11 @@ extension XCTestCase {
 
 @MainActor
 final class RoutingTtsEngineTests: XCTestCase {
+    /// Delete through the engine's single lifecycle operation.
+    private func engineDelete(_ engine: LocalVoiceTtsEngine) async {
+        await engine.lifecycleDelete()
+    }
+
     private func makeEngine(
         local: FakeLocalEngine,
         system: FakeSystemTtsEngine,
@@ -452,7 +513,7 @@ final class RoutingTtsEngineTests: XCTestCase {
         let system = FakeSystemTtsEngine()
         let local = FakeLocalEngine(model: .supertonic)
         let engine = makeEngine(local: local, system: system)
-        local.releaseModel()
+        await local.releaseModel()
         XCTAssertEqual(local.state, .released)
 
         await engine.speak(text: "ok", language: "de")
@@ -971,14 +1032,23 @@ final class RoutingTtsEngineTests: XCTestCase {
         let firstInstall = Task { await manager.ensureSupertonicModel() }
         try await Self.waitFor(timeout: 5) { manager.currentState == .downloading }
 
+        // The successor is issued while the writer is still mid-download:
+        // the actor either JOINS the running flight (one download) or is
+        // refused by a closed admission — it never starts a second writer.
+        let successorTask = Task { await manager.ensureSupertonicModel() }
+        // Give the successor its actor turn before delete lands; either way
+        // (joined or refused) it must never race the old writer.
+        try await Task.sleep(nanoseconds: 100_000_000)
         let deleteTask = Task { await manager.deleteSupertonicModel() }
-        // Barrier: delete has closed admission.
-        try await Self.waitFor(timeout: 5) { !engine.loadAdmissionOpen }
-
-        let successor = await manager.ensureSupertonicModel()
-        XCTAssertEqual(successor, .revoked, "a successor install during delete must be refused, never raced")
+        // No admission barrier here: delete now cancels the download and can
+        // finish before a poll observes the closed window. The successor was
+        // already issued ahead of delete, so it joined the flight (or was
+        // refused) — it never races the old writer.
 
         await deleteTask.value
+        let successor = await successorTask.value
+        XCTAssertEqual(successor, .revoked, "a successor install during delete must be refused, never raced")
+
         let firstOutcome = await firstInstall.value
         XCTAssertEqual(firstOutcome, .revoked, "the revoked writer reports revoked, never success")
         XCTAssertEqual(LoopbackDownloadServer.requestCount(path: "/\(version)/\(supertonicAssetNames.first!)"), 1,
@@ -1272,6 +1342,7 @@ final class RoutingTtsEngineTests: XCTestCase {
         func isReleased(since epoch: UInt64) -> Bool { false }
         func playAdmitting(releaseBaseline: UInt64, start: @escaping () -> Bool) -> Bool { start() }
         func loadJoining() async -> Bool { await load() }
+        func revokeForRelease() {}
     }
 
     /// Release fences a QUEUED load: the load has been admitted (in flight)
@@ -1387,6 +1458,52 @@ final class RoutingTtsEngineTests: XCTestCase {
         XCTAssertEqual(system.warmed, ["ru"])
         XCTAssertEqual(local.state, .unloaded)
     }
+    /// The release ordering pin: revokeForRelease must bump the release
+    /// epoch BEFORE releaseModel runs, so an utterance held in generation is
+    /// `released` at playback admission and never starts audio — even when
+    /// its generation resumes while the release is still in flight.
+    func testReleaseDuringHeldGenerationNeverPlays() async throws {
+        let system = FakeSystemTtsEngine()
+        let factory = FakePlayerFactory()
+        let fake = FakeLocalEngine(model: .supertonic)
+        fake.markLoaded()
+        let held = expectation(description: "generation held")
+        fake.onGenerateGateReached = { held.fulfill() }
+        let router = makeEngine(local: fake, system: system, playerFactory: factory)
+        let baseline = fake.currentReleaseEpoch
+
+        let speakTask = Task { await router.speak(text: "held", language: "en") }
+        await fulfillment(of: [held], timeout: 5)
+
+        // Release while the generation is held at the gate.
+        let releasedModel = expectation(description: "releaseModel entered")
+        fake.onReleaseModelGateReached = { releasedModel.fulfill() }
+        let releaseTask = Task { await router.releaseLocalModel() }
+        await fulfillment(of: [releasedModel], timeout: 5)
+
+        // THE PIN: the epoch was ALREADY bumped when releaseModel was entered
+        // — revokeForRelease runs before the teardown, not after it.
+        XCTAssertEqual(fake.epochAtReleaseModelEntry, baseline + 1,
+                       "the release must revoke (bump the epoch) BEFORE releaseModel runs")
+        XCTAssertEqual(fake.revokedAtReleaseModelEntry, true)
+
+        // The held generation resumes WHILE the release is in flight: it is
+        // `released` at admission and starts no audio.
+        fake.releaseGenerateGate()
+        let settleDeadline = Date().addingTimeInterval(2)
+        while Date() < settleDeadline, factory.handles.isEmpty, system.calls.isEmpty {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertTrue(factory.handles.allSatisfy { !$0.isPlaying },
+                      "a release during a held generation must never start audio")
+
+        fake.releaseReleaseModelGate()
+        await releaseTask.value
+        XCTAssertFalse(factory.handles.contains { $0.isPlaying },
+                       "no audio outlives the release either")
+        _ = speakTask
+    }
+
     /// Delete retires ACTIVE playback before the bytes go: the resident
     /// player is stopped (and its waiter settled) before removeSupertonicRelease
     /// runs — pinned from inside stop(), where the installed version bytes
@@ -1684,6 +1801,49 @@ final class TtsModelManagerTests: XCTestCase {
         XCTAssertEqual(LoopbackDownloadServer.requestCount(path: "/\(version)/\(supertonicAssetNames.first!)"), 1,
                        "single flight: the first asset must be fetched once for both callers")
         XCTAssertTrue(manager.isSupertonicModelReady())
+    }
+
+    /// A delete during a held multi-asset install STOPS the install: the
+    /// cancel reaches the asset loop, no further asset is fetched, no bytes
+    /// are left behind, and the install reports revoked.
+    func testDeleteCancelsHeldInstallBetweenAssets() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let version = "2026-05-11-093009"
+        let (manifestJSON, _, base) = try ttsFixtureManifest(version: version)
+        defer { LoopbackDownloadServer.clearPathBodies() }
+        LoopbackDownloadServer.resetRequestCounts()
+        LoopbackDownloadServer.setPathBody(path: "/latest.json", data: Data(manifestJSON.utf8))
+        // Hold the FIRST asset far longer than delete may take: with the
+        // cancel reaching the download, delete returns while the asset is
+        // still in flight; join-only would wait out the full delay.
+        LoopbackDownloadServer.setPathDelay(path: "/\(version)/\(supertonicAssetNames.first!)", seconds: 4.0)
+        let manager = TtsModelManager(storageDir: dir, latestURL: base.appendingPathComponent("latest.json"), releaseBase: base)
+        let ownerEngine = LocalVoiceTtsEngine(model: .supertonic, modelDirectoryProvider: { [weak manager] in manager?.supertonicModelDirectory() }, modelManager: manager, nativeFactory: { _ in FakeNativeSession() })
+        manager.setEngineOwner(ownerEngine)
+
+        let installTask = Task { await manager.ensureSupertonicModel() }
+        try await Task.sleep(nanoseconds: 400_000_000) // the first asset is in flight
+        let deleteStart = Date()
+        await manager.deleteSupertonicModel()
+        let deleteElapsed = Date().timeIntervalSince(deleteStart)
+        XCTAssertLessThan(deleteElapsed, 2.0,
+                          "delete must CANCEL the held install, not wait out the in-flight asset (took \(deleteElapsed)s)")
+        let outcome = await installTask.value
+        XCTAssertEqual(outcome, .revoked, "a cancelled install reports revoked, never installed")
+
+        let firstAsset = supertonicAssetNames.first!
+        XCTAssertEqual(LoopbackDownloadServer.requestCount(path: "/\(version)/\(firstAsset)"), 1,
+                       "no second attempt at the held asset")
+        let assetsAfterFirst = supertonicAssetNames.dropFirst()
+        for name in assetsAfterFirst {
+            XCTAssertEqual(LoopbackDownloadServer.requestCount(path: "/\(version)/\(name)"), 0,
+                           "a cancelled install fetches no further asset (\(name))")
+        }
+        let releaseRoot = dir.appendingPathComponent("tts").appendingPathComponent("supertonic-3-int8")
+        let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: releaseRoot.path)) ?? []
+        XCTAssertFalse(leftovers.contains(where: { $0.hasPrefix("staging-") }),
+                       "a cancelled install leaves no staging behind, found \(leftovers)")
+        XCTAssertFalse(leftovers.contains(version), "a cancelled install installs no version bytes")
     }
 
     /// Delete revokes only the flights that existed when it started: after a

@@ -310,6 +310,10 @@ protocol LocalVoiceSpeaking: AnyObject {
     /// delete that starts while the load runs joins it, so native init never
     /// outlives a delete.
     func loadJoining() async -> Bool
+    /// Bumps the release epoch WITHOUT tearing the session down: a release
+    /// in progress makes every in-flight utterance `released` at playback
+    /// admission, so none can start audio while the bytes go.
+    func revokeForRelease()
     /// Generates or cache-fetches audio. `isSuperseded` is checked at job
     /// admission, through the generation progress callback, and AGAIN before
     /// the result is cached; a superseded job returns nil, caches nothing,
@@ -595,6 +599,10 @@ actor LocalVoiceTtsEngine: LocalVoiceSpeaking {
     func releaseModel() {
         releaseResident()
     }
+
+    nonisolated func revokeForRelease() {
+        slots.bumpRelease()
+    }
 }
 
 // MARK: - Lifecycle: install and delete (ONE actor)
@@ -609,9 +617,12 @@ extension LocalVoiceTtsEngine {
         guard let modelManager else { return .failed }
         if modelManager.isSupertonicModelReady() { return .installed }
         let token = nextInstallToken()
-        let flight = InstallFlight(id: UUID(),
-                                   token: token,
-                                   task: Task { await modelManager.downloadSupertonicRelease(token: token) })
+        // @MainActor deliberately: the running model manager is MainActor-isolated,
+        // so the flight body runs on main and the cancellation reaches it.
+        let task = Task { @MainActor [modelManager] in
+            await modelManager.downloadSupertonicRelease(token: token)
+        }
+        let flight = InstallFlight(id: UUID(), token: token, task: task)
         installFlight = flight
         let outcome = await flight.task.value
         if installFlight?.id == flight.id { installFlight = nil }

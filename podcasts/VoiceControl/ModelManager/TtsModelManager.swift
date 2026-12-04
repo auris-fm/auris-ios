@@ -175,8 +175,10 @@ final class TtsModelManager: ObservableObject {
         guard engineOwner == nil || engineOwner === engine else { return }
         engineOwner = engine
     }
-    /// Mirrors `state` for off-main reads; authoritative value is `stateState`.
+    /// Mirrors `state` for off-main reads; the published property is only
+    /// assigned on main.
     private let stateLock = NSLock()
+    private var stateValue: TtsModelState = .idle
 
     @Published var state: TtsModelState = .idle
     /// 0...1 download progress when `state == .downloading`.
@@ -205,6 +207,7 @@ final class TtsModelManager: ObservableObject {
         // the full streamed hash passed.
         if cachedRelease() != nil {
             state = .ready
+            stateValue = .ready
             verifiedReady = true
         }
     }
@@ -213,7 +216,7 @@ final class TtsModelManager: ObservableObject {
 
     var currentState: TtsModelState {
         stateLock.lock(); defer { stateLock.unlock() }
-        return state
+        return stateValue
     }
 
     func setState(_ new: TtsModelState, epoch myEpoch: UInt64) {
@@ -223,9 +226,12 @@ final class TtsModelManager: ObservableObject {
         }
     }
 
+    /// The PUBLISHED property is written on main only; the lock-guarded
+    /// mirror is what off-main code reads, so SwiftUI never sees a background
+    /// publish.
     private func publishState(_ new: TtsModelState) {
         stateLock.lock()
-        state = new
+        stateValue = new
         stateLock.unlock()
         DispatchQueue.main.async { [weak self] in
             self?.state = new
@@ -320,18 +326,19 @@ final class TtsModelManager: ObservableObject {
     /// token, so it installs normally.
     @discardableResult
     func downloadSupertonicRelease(token: UInt64) async -> TtsInstallOutcome {
-        await withCheckedContinuation { (continuation: CheckedContinuation<TtsInstallOutcome, Never>) in
+        // Begin on the owner queue, then run the asset loop HERE — on the
+        // flight's own task — so a delete's cancellation reaches it and a
+        // large asset download stops instead of finishing.
+        let started: UInt64? = await withCheckedContinuation { (continuation: CheckedContinuation<UInt64?, Never>) in
             queue.async { [weak self] in
-                guard let self else { continuation.resume(returning: .failed); return }
+                guard let self else { continuation.resume(returning: nil); return }
                 self.epoch &+= 1
                 self.publishState(.downloading)
-                let myEpoch = self.epoch
-                Task {
-                    let outcome = await self.downloadRelease(epoch: myEpoch, token: token)
-                    continuation.resume(returning: outcome)
-                }
+                continuation.resume(returning: self.epoch)
             }
         }
+        guard let myEpoch = started else { return .failed }
+        return await downloadRelease(epoch: myEpoch, token: token)
     }
 
     /// Removes the release bytes and settles state; awaited by delete, so
@@ -378,6 +385,14 @@ final class TtsModelManager: ObservableObject {
             let total = release.assets.reduce(Int64(0)) { $0 + $1.bytes }
             var done: Int64 = 0
             for asset in release.assets {
+                // A cancelled flight (delete) stops HERE, between assets: no
+                // further byte is fetched or installed.
+                if Task.isCancelled {
+                    // Only a delete cancels an install flight: report the
+                    // same terminal outcome the revocation line produces.
+                    await self.discardStagingIfSuperseded(staging, epoch: myEpoch)
+                    return .revoked
+                }
                 // A delete that started after this flight revokes it: stop
                 // before installing another asset. A token issued after the
                 // delete stays current and installs.
@@ -390,7 +405,7 @@ final class TtsModelManager: ObservableObject {
                 }
                 // Asset lengths must match the manifest at install time.
                 let bytesBefore = done
-                let result = await downloader.download(
+                let result = await downloader.downloadExclusive(
                     url: url,
                     sha256: asset.sha256,
                     to: staging,
@@ -408,6 +423,11 @@ final class TtsModelManager: ObservableObject {
                     // superseded attempt (delete won) leaves nothing behind.
                     self.dropUnverifiedFile(staging: staging, name: asset.name)
                     await self.discardStagingIfSuperseded(staging, epoch: myEpoch)
+                    // A delete cancelling the download mid-asset (or having
+                    // revoked the token) is revoked, never failed.
+                    if Task.isCancelled || !(engineOwner?.isInstallCurrent(token) ?? false) {
+                        return .revoked
+                    }
                     return await self.finishEpoch(myEpoch, .failed, error: error)
                 }
                 // Verified install requires the byte count the manifest pins.
