@@ -227,6 +227,20 @@ final class SpeechSlots: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         return release
     }
+
+    /// THE final playback-start decision: the release check and `start()`
+    /// run under the SAME lock as `bumpRelease`, so a release cannot land
+    /// between the check and the audio starting. `start` must not block.
+    func playIfCurrent(releaseBaseline: UInt64, start: () -> Bool) -> Bool {
+        lock.lock()
+        guard release == releaseBaseline else {
+            lock.unlock()
+            return false
+        }
+        let started = start()
+        lock.unlock()
+        return started
+    }
 }
 
 /// The verdict gate for one generation job, live across the whole native
@@ -282,6 +296,10 @@ protocol LocalVoiceSpeaking: AnyObject {
     /// True when the model was released AFTER `epoch` was taken: utterances
     /// admitted before the release must not play released audio.
     func isReleased(since epoch: UInt64) -> Bool
+    /// THE playback-admission step: runs `start` only if the release
+    /// counter still equals `releaseBaseline`, atomically with respect to
+    /// release — the check and the audio start serialize with `releaseModel`.
+    func playAdmitting(releaseBaseline: UInt64, start: @escaping () -> Bool) -> Bool
 
     /// Loads the model off the calling thread. Returns false on failure —
     /// the caller falls back to the system voice for the utterance that hit
@@ -368,6 +386,10 @@ actor LocalVoiceTtsEngine: LocalVoiceSpeaking {
 
     nonisolated func isReleased(since epoch: UInt64) -> Bool {
         slots.releaseValue != epoch
+    }
+
+    nonisolated func playAdmitting(releaseBaseline: UInt64, start: @escaping () -> Bool) -> Bool {
+        slots.playIfCurrent(releaseBaseline: releaseBaseline, start: start)
     }
 
     private func setState(_ new: LocalVoiceEngineState) {

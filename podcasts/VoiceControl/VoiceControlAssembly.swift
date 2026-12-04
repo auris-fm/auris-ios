@@ -478,6 +478,10 @@ class VoiceControlAssembly {
         earconPlayer.emittedPCMReference = echoReference
         earconPlayer.handoff = echoHandoff
         let ttsModelManager = TtsModelManager()
+        // THE lifecycle owner: load admission, install, delete and the
+        // join/settle ordering. The manager stays its file/network helper.
+        let ttsLifecycle = TtsModelLifecycle(manager: ttsModelManager)
+        ttsModelManager.lifecycle = ttsLifecycle
         let localVoiceEngine = LocalVoiceTtsEngine(model: .supertonic) { [weak ttsModelManager] in
             ttsModelManager?.supertonicModelDirectory()
         }
@@ -501,6 +505,11 @@ class VoiceControlAssembly {
             modelManager: ttsModelManager,
             prefillLineProvider: { prefillLines }
         )
+        // Delete releases the resident model THROUGH the engine actor and
+        // settles before the manager removes any bytes.
+        Task { await ttsLifecycle.setReleaseEngine { [weak ttsEngine] in
+            await ttsEngine?.releaseLocalModel()
+        } }
         let audioRenderer = injectedAudioFeedbackRenderer
             ?? AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: ttsEngine)
 

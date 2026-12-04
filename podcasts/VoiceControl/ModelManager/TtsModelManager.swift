@@ -168,12 +168,16 @@ final class TtsModelManager: ObservableObject {
     /// The in-flight install, shared by every caller (recognition kick and
     /// the Settings row download the assets ONCE, together). Class wrapper so
     /// identity comparison works on the owner queue.
-    private final class InFlightBox {
+    final class InFlightBox {
         let task: Task<TtsInstallOutcome, Never>
         init(task: Task<TtsInstallOutcome, Never>) { self.task = task }
     }
 
     private var inFlight: InFlightBox?
+    /// The ONE lifecycle owner (set by the assembly). When present, install
+    /// and delete are delegated to it; this manager stays the file/network
+    /// helper.
+    weak var lifecycle: TtsModelLifecycle?
     /// Mirrors `state` for off-main reads; authoritative value is `stateState`.
     private let stateLock = NSLock()
 
@@ -268,6 +272,8 @@ final class TtsModelManager: ObservableObject {
     }
 
     func supertonicModelDirectory() -> URL? {
+        // A delete in flight owns the bytes: no load may resolve them.
+        guard lifecycle?.loadAdmissionOpen != false else { return nil }
         guard let release = cachedRelease() else { return nil }
         return versionedDir(release.version)
     }
@@ -284,24 +290,48 @@ final class TtsModelManager: ObservableObject {
     /// write from an earlier epoch is superseded by the bump below. The
     /// routing engine releases the resident model through its own
     /// `verifiedReady` observation; here we drop the bytes and the state.
+    /// Set by the assembly to the routing engine's release path: delete
+    /// calls it and AWAITS its settle, so the resident model is released
+    /// through the engine actor BEFORE any byte is removed — ordering delete
+    /// with the engine's own lifecycle owner, not racing it.
+    var deleteReleaseHook: (@Sendable () async -> Void)?
+
     /// Deletes the model. The delete owns the whole lifecycle: it revokes
     /// the writer (epoch bump) and JOINS it — awaiting the writer's terminal
-    /// settle — before it removes anything or settles state, so a held
-    /// download can never write after delete returns and an install
-    /// requested after delete never joins a revoked flight into success.
+    /// settle — releases the resident model through the engine actor (the
+    /// injected hook, awaited), and only then removes bytes and settles
+    /// state. A held download can never write after delete returns; an
+    /// install requested after delete never joins a revoked flight into
+    /// success; a load started against files being removed fails retryably
+    /// (missing assets are not a sticky state) because the engine was
+    /// released first.
     func deleteSupertonicModel() async {
+        // ONE lifecycle operation through the owner actor when wired.
+        if let lifecycle {
+            await lifecycle.delete()
+            return
+        }
+        await legacyDelete()
+    }
+
+    /// Delete path for direct (unwired) use, e.g. focused tests.
+    private func legacyDelete() async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             queue.async { [weak self] in
                 guard let self else { continuation.resume(); return }
                 self.epoch &+= 1
                 let writer = self.inFlight
                 self.inFlight = nil
+                let hook = self.deleteReleaseHook
                 Task { [weak self] in
                     // JOIN: wait for the revoked writer to reach ITS terminal
-                    // settle before any bytes move.
+                    // settle.
                     if let writer {
                         _ = await writer.task.value
                     }
+                    // RELEASE THROUGH THE ENGINE ACTOR, and settle: the hook
+                    // returns only when the resident model is released.
+                    await hook?()
                     await self?.finishDelete()
                     continuation.resume()
                 }
@@ -333,6 +363,85 @@ final class TtsModelManager: ObservableObject {
     /// the whole body runs off the caller's path.
     @discardableResult
     func ensureSupertonicModel() async -> TtsInstallOutcome {
+        if let lifecycle {
+            return await lifecycle.install()
+        }
+        return await legacyEnsure()
+    }
+
+    // MARK: Lifecycle-actor helpers (the actor owns every decision)
+
+    func isSupertonicModelReadyAsync() async -> Bool {
+        isSupertonicModelReady()
+    }
+
+    /// Owner queue: nil when the release is already verified on disk;
+    /// otherwise bumps the epoch, publishes `.downloading` and spawns THE
+    /// writer task. The caller (the lifecycle actor) holds the box until it
+    /// has joined the writer's terminal settle.
+    func startInstallWriter() async -> InFlightBox? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<InFlightBox?, Never>) in
+            queue.async { [weak self] in
+                guard let self else { continuation.resume(returning: nil); return }
+                // Already ON the owner queue: check readiness directly.
+                if cachedReleaseOnQueue() != nil || self.inFlight != nil {
+                    continuation.resume(returning: self.inFlight)
+                    return
+                }
+                self.epoch &+= 1
+                self.publishState(.downloading)
+                let myEpoch = self.epoch
+                let box = InFlightBox(task: Task { await self.downloadRelease(epoch: myEpoch) })
+                self.inFlight = box
+                continuation.resume(returning: box)
+            }
+        }
+    }
+
+    /// Owner queue: clears the writer box only if it is still the current
+    /// one — never before the caller has joined its settle.
+    func clearWriterIfCurrent(box: InFlightBox) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            queue.async { [weak self] in
+                if self?.inFlight === box { self?.inFlight = nil }
+                continuation.resume()
+            }
+        }
+    }
+
+    /// Owner queue: bumps the epoch so the running writer's asset loop and
+    /// commit are superseded. The box itself stays held by the lifecycle
+    /// actor until joined.
+    func revokeInstallWriter() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            queue.async { [weak self] in
+                self?.epoch &+= 1
+                continuation.resume()
+            }
+        }
+    }
+
+    /// Removes the release bytes and settles state; awaited by delete, so
+    /// deletion is COMPLETE when it returns.
+    func removeReleaseAndSettle() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            queue.async { [weak self] in
+                guard let self else { continuation.resume(); return }
+                try? FileManager.default.removeItem(at: self.releaseRoot)
+                try? FileManager.default.createDirectory(at: self.releaseRoot, withIntermediateDirectories: true)
+                self.publishState(.idle)
+                DispatchQueue.main.async { [weak self] in
+                    self?.downloadProgress = 0
+                    self?.verifiedReady = false
+                }
+                FileLog.shared.addMessage("[VoicePipeline] TTS model deleted")
+                continuation.resume()
+            }
+        }
+    }
+
+    /// Install path for direct (unwired) use, e.g. focused tests.
+    private func legacyEnsure() async -> TtsInstallOutcome {
         if isSupertonicModelReady() { return .installed }
         return await withCheckedContinuation { (continuation: CheckedContinuation<TtsInstallOutcome, Never>) in
             queue.async { [weak self] in

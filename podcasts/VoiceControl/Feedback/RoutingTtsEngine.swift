@@ -203,13 +203,16 @@ final class RoutingTtsEngine: TtsEngineProtocol {
         // audio never plays — the verdict is re-checked at playback admission.
         let releaseBaseline = engine.currentReleaseEpoch
         let released = { [weak engine] in engine?.isReleased(since: releaseBaseline) ?? true }
+        // Swift task cancellation: a cancelled caller gets neither engine
+        // and no fallback.
+        func cancelled() -> Bool { Task.isCancelled }
 
         // First use (or reload after a release): load before speaking. A load
         // failure — missing assets or native error — hands THIS utterance to
         // the system voice and stays retryable.
         if engine.state != .loaded {
             let loaded = await loadEngineIfNeeded(engine)
-            guard generation.value == jobGeneration else { return }
+            guard generation.value == jobGeneration, !cancelled() else { return }
             if !loaded {
                 await system.speak(text: text, language: language)
                 return
@@ -222,10 +225,10 @@ final class RoutingTtsEngine: TtsEngineProtocol {
         guard let speech = await engine.generate(text: text, language: language, isSuperseded: { [generation, released] in
             generation.value != jobGeneration || released()
         }) else {
-            // Verdict for a nil result: superseded or caller-cancelled does
-            // nothing; released-and-current falls back; a genuine failure
-            // hands the utterance to the system voice.
-            if generation.value == jobGeneration {
+            // Verdict for a nil result: superseded or caller-cancelled
+            // does nothing; released-and-current and a genuine failure hand
+            // the utterance to the system voice.
+            if generation.value == jobGeneration, !cancelled() {
                 await system.speak(text: text, language: language)
             }
             return
@@ -233,7 +236,7 @@ final class RoutingTtsEngine: TtsEngineProtocol {
         // PLAYBACK ADMISSION, same verdict: superseded or caller-cancelled
         // suppresses; a release after generation but before admission means
         // released audio must not play — released-and-current falls back.
-        guard generation.value == jobGeneration else { return }
+        guard generation.value == jobGeneration, !cancelled() else { return }
         if released() {
             await system.speak(text: text, language: language)
             return
@@ -241,8 +244,8 @@ final class RoutingTtsEngine: TtsEngineProtocol {
 
         // Real playback failure is a failed utterance, not a silent success:
         // hand it to the system voice while this generation is still current.
-        let played = await play(speech)
-        if !played, generation.value == jobGeneration {
+        let played = await play(speech, engine: engine, releaseBaseline: releaseBaseline)
+        if !played, generation.value == jobGeneration, !cancelled() {
             await system.speak(text: text, language: language)
         }
     }
@@ -295,7 +298,7 @@ final class RoutingTtsEngine: TtsEngineProtocol {
     /// Plays generated samples; returns true when playback ran through its
     /// terminal path successfully, false on any start/decode failure. A false
     /// return makes the utterance failed and the caller falls back.
-    private func play(_ speech: GeneratedSpeech) async -> Bool {
+    private func play(_ speech: GeneratedSpeech, engine: LocalVoiceSpeaking, releaseBaseline: UInt64) async -> Bool {
         let data = Self.wavData(samples: speech.samples, sampleRate: speech.sampleRate)
         guard let handle = playerFactory.make(data: data) else {
             FileLog.shared.addMessage("[VoicePipeline] Local voice playback failed to start")
@@ -314,12 +317,14 @@ final class RoutingTtsEngine: TtsEngineProtocol {
         }
         currentDelegate = delegate
         handle.delegate = delegate
-        // play() can fail synchronously (route lost, format error): no delegate
-        // callback would ever arrive, so a false return settles the gate here.
-        let started = handle.play()
+        // THE start decision: the release check and play() run under the
+        // engine's slot lock, so a release cannot land between the check and
+        // the audio starting. play() can still fail synchronously (route
+        // lost, format error): the failed outcome settles the gate here.
+        let started = engine.playAdmitting(releaseBaseline: releaseBaseline) { handle.play() }
         if !started {
-            FileLog.shared.addMessage("[VoicePipeline] Local voice playback failed to start (play returned false)")
-            gate.finish(successfully: false, reason: "play-false")
+            FileLog.shared.addMessage("[VoicePipeline] Local voice playback refused at admission or failed to start")
+            gate.finish(successfully: false, reason: "play-refused")
         }
         await gate.wait()
         // Only the gate that is still current clears shared state; an older
