@@ -4,8 +4,9 @@
 # modes:
 #
 #   - **On a pull request** it reports only what the pull request adds, so every finding is
-#     the author's to answer. A leaked secret fails the check. The other findings are listed
-#     in the job summary and do not fail it yet (see `AUDIT_ENFORCE` below).
+#     the author's to answer. A leaked secret fails the check, and so does a new unpinned
+#     action. Code findings are listed in the job summary and do not fail it (see
+#     `AUDIT_ENFORCE` below).
 #   - **Every Monday** it scans what Auris has added to the default branch and uploads the
 #     result to the Security tab.
 #
@@ -86,10 +87,13 @@ jobs:
             ${{ (github.event.pull_request.head.repo.full_name == github.repository &&
             startsWith(github.head_ref, 'upstream-sync/')) && 'workflows' ||
             'secrets code workflows' }}
-          # "true" makes a new high-severity code or workflow finding fail the check as a
-          # leaked secret already does. Off while the first weeks of results show which rules
-          # are noise here; review on 2026-12-04.
-          AUDIT_ENFORCE: "false"
+          # The scanners whose new high-severity findings fail the check, as a leaked secret
+          # always does: a comma-separated list, or "true" for all of them. An unpinned action
+          # fails it: an action referenced by a tag runs whatever that tag points at next,
+          # with this repository's secrets. That includes one an upstream release merge
+          # brings in. Code patterns (semgrep) are listed only: its high-severity rules mark
+          # any call that could be misused, and the ones raised so far were false alarms.
+          AUDIT_ENFORCE: "workflows"
         run: |
           # On any other commit `HEAD^1` is just the previous commit, and the audit would
           # cover the last commit of the pull request instead of all of it.
