@@ -90,9 +90,9 @@ final class EmptyCredentialsGuardTests: XCTestCase {
         FileLog.shared.addMessage("empty-credentials control: marker before upload attempt")
         FileLog.shared.forceFlush()
 
-        let result = await FileLog.shared.encryptedLogUUID()
+        let result = await FileLog.shared.uploadDebugLog(timeout: 5)
 
-        XCTAssertEqual(result, FileLog.genericErrorMessage, "an unusable key must report the generic error")
+        XCTAssertNil(result, "an unusable key must refuse the upload")
         XCTAssertFalse(FileManager.default.fileExists(atPath: merged.path),
                        "the log was generated even though the upload was refused")
     }
