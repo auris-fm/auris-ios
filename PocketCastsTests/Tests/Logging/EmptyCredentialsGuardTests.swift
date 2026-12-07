@@ -97,6 +97,37 @@ final class EmptyCredentialsGuardTests: XCTestCase {
                        "the log was generated even though the upload was refused")
     }
 
+    /// Same refusal, watch path: the watch must not even be asked for its log when the key can
+    /// never seal an upload — the request is the generation this build could never upload.
+    /// Red: without the refusal, `requestWatchLog` runs (the watch is asked) before any check.
+    func test_unusableKeyRefusesBeforeAskingTheWatchForItsLog() async throws {
+        let key = ApiCredentials.loggingEncryptionKey
+        try XCTSkipIf(LogUploadCredentials.isUsableEncryptionKey(key),
+                      "this build has a usable key, so there is nothing to refuse")
+
+        let originalRequest = FileLog.requestWatchLog
+        let watchAsked = LockedFlag()
+        FileLog.requestWatchLog = {
+            watchAsked.set()
+            return nil
+        }
+        defer { FileLog.requestWatchLog = originalRequest }
+
+        let outcome = await FileLog.shared.uploadWatchLog(timeout: 5)
+
+        guard case .refused = outcome else {
+            return XCTFail("an unusable key must refuse the watch upload, got: \(outcome)")
+        }
+        XCTAssertFalse(watchAsked.get(), "the watch was asked for its log even though the upload was refused")
+    }
+
+    private final class LockedFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        func set() { lock.lock(); value = true; lock.unlock() }
+        func get() -> Bool { lock.withLock { value } }
+    }
+
     // MARK: - Google sign-in availability
 
     /// `GIDSignIn` raises NSInvalidArgumentException when the configured client ID is empty, and an

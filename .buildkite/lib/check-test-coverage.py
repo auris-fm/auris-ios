@@ -44,16 +44,11 @@ REQUIRED_TARGETS = [
     "ModulesTests",
 ]
 
-# Host-only package tests run outside the simulator plan, one runner each, and
-# are guarded with the same floor discipline. GRDBMacrosTests exercise the
-# compiler plugin, so they run on macOS via xcodebuild against the package's
-# scheme, which produces a real result bundle this toolchain's `swift test`
-# cannot (it has no --xcresult-output).
-PACKAGE_REQUIRED_TARGETS = {
-    "GRDBMacrosTests": {
-        "minimum": 21,
-    },
-}
+# Host-only package tests ran outside the simulator plan, guarded with the same
+# floor discipline. The ModulesMacros package (GRDBMacrosTests) is removed with
+# the upstream 8.26 macro removal: nothing uses the compiler plugin any more, so
+# there is no package target left to require.
+PACKAGE_REQUIRED_TARGETS = {}
 
 # A floor per target, not just "more than zero". A test runner that dies after one
 # test still reports that test as passing; only a count near the target's real size
@@ -160,8 +155,8 @@ FLAKY_TESTS = {
 }
 
 # No target is blocked any more: the host-only macro plugin lives in the
-# ModulesMacros package now, so the DataModel and Server test bundles link for
-# the simulator and are required targets above. If a target stops linking
+# macros were removed upstream, so the DataModel and Server test bundles link
+# for the simulator and are required targets above. If a target stops linking
 # again, this list is where its absence is made visible rather than forgotten.
 BLOCKED_TARGETS = []
 

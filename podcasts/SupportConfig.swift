@@ -154,13 +154,16 @@ struct SupportConfig {
         case attempted(uuid: String?)
     }
 
-    /// Uploads the Apple Watch log, if the watch has one.
+    /// Uploads the Apple Watch log, if the watch has one. A refusal (an unusable encryption key)
+    /// reads as no logs: the watch is never asked, and nothing is reported as attempted.
     private static func uploadWatchLog() async -> WatchLogUpload {
-        guard let watchLogPath = try? await FileLog.shared.watchLogFileForUpload() else {
+        // A refusal reads as no logs: the watch is never asked, nothing attempted.
+        switch await FileLog.shared.uploadWatchLog(timeout: logUploadTimeout) {
+        case .noLogs, .refused:
             return .noLogs
+        case .attempted(let uuid):
+            return .attempted(uuid: uuid)
         }
-
-        return .attempted(uuid: await FileLog.shared.uploadLog(atPath: watchLogPath, timeout: logUploadTimeout))
     }
 
     static func logReference(_ name: String, uuid: String?) -> String {

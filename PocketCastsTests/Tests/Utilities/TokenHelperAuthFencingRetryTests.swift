@@ -30,11 +30,13 @@ final class TokenHelperAuthFencingRetryTests: XCTestCase {
 
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [FencedStubURLProtocol.self]
-        tokenHelper = TokenHelper(urlConnection: URLConnection(handler: URLSession(configuration: configuration)))
+        tokenHelper = TokenHelper(urlConnection: URLConnection(handler: URLSession(configuration: configuration)),
+                                  isLoggedIn: { true })
     }
 
     override func tearDown() {
         ServerSettings.setSyncingEmail(email: nil)
+        ServerSettings.saveSyncingPassword(nil)
         ServerSettings.syncingV2Token = nil
         ServerSettings.setRefreshToken(nil)
         FencedStubURLProtocol.requestHandler = nil
@@ -77,6 +79,52 @@ final class TokenHelperAuthFencingRetryTests: XCTestCase {
         wait(for: [completed], timeout: 10)
         XCTAssertEqual(authorizations.values, ["Bearer \(Self.expiredToken)", "Bearer \(Self.freshToken)"])
         XCTAssertEqual(ServerSettings.syncingV2Token, Self.freshToken)
+    }
+
+    /// The password route the skipped upstream tests are actually about: no stored refresh
+    /// token, a 401, password re-login through `user/login_pocket_casts` — whose JSON answer
+    /// carries the refresh token the fenced commit requires — and the retried request completing
+    /// with 200.
+    func testRetryAfter401ReauthenticatesWithThePasswordLoginAndCompletes() throws {
+        let tokenURL = ServerHelper.asUrl(ServerConstants.Urls.api() + "user/login_pocket_casts")
+        let readStateURL = readStateURL
+        let authorizations = LockedArray<String?>()
+
+        FencedStubURLProtocol.requestHandler = { request in
+            switch request.url {
+            case tokenURL:
+                let body: [String: Any] = [
+                    "email": Self.email,
+                    "uuid": "test-user-uuid",
+                    "isNew": false,
+                    "accessToken": Self.freshToken,
+                    "refreshToken": Self.refreshedRefresh,
+                ]
+                return (HTTPURLResponse(url: tokenURL, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!,
+                        try JSONSerialization.data(withJSONObject: body))
+            case readStateURL:
+                let authorization = request.value(forHTTPHeaderField: ServerConstants.HttpHeaders.authorization)
+                authorizations.append(authorization)
+                let statusCode = authorization == "Bearer \(Self.freshToken)" ? 200 : 401
+                return (HTTPURLResponse(url: readStateURL, statusCode: statusCode, httpVersion: nil, headerFields: nil)!, Data())
+            default:
+                throw URLError(.unsupportedURL)
+            }
+        }
+
+        ServerSettings.setRefreshToken(nil)
+        let completed = expectation(description: "The retried request completes")
+        tokenHelper.callSecureUrl(request: URLRequest(url: readStateURL)) { response, _, error in
+            XCTAssertNil(error)
+            XCTAssertEqual(response?.statusCode, 200, "the retry after password re-authentication must complete")
+            completed.fulfill()
+        }
+
+        wait(for: [completed], timeout: 10)
+        XCTAssertEqual(authorizations.values, ["Bearer \(Self.expiredToken)", "Bearer \(Self.freshToken)"])
+        XCTAssertEqual(ServerSettings.syncingV2Token, Self.freshToken)
+        XCTAssertEqual(try ServerSettings.refreshToken(), Self.refreshedRefresh,
+                       "the password login's refresh token must be committed with the token")
     }
 
     /// Same path through the async overload, which `WhatsNewReadStateTask` uses.

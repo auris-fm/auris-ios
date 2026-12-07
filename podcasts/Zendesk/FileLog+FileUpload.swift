@@ -138,10 +138,41 @@ extension FileLog: @retroactive EventLoggingDelegate {
         }
     }
 
+    /// The watch-log request, injectable so the refusal test can prove it never runs when the key
+    /// is unusable. Production asks the paired watch.
+    static var requestWatchLog: () async -> String? = { await WatchManager.shared.requestLogFile() }
+
+    /// What asking the watch for its log produced.
+    enum WatchLogUploadOutcome {
+        /// The watch has no log to give.
+        case noLogs
+        /// The encryption key cannot seal an upload; the watch was not asked.
+        case refused
+        /// The watch gave a log and it was queued; `uuid` is nil when the upload failed or timed out.
+        case attempted(uuid: String?)
+    }
+
+    /// Uploads the watchOS log and waits for it to finish, as `uploadDebugLog(timeout:)` does for
+    /// the app's log. The refusal precedes the watch request: asking the paired watch for its log
+    /// is the generation this build could never upload, and it spends a round-trip whose result
+    /// would be discarded.
+    func uploadWatchLog(timeout: TimeInterval) async -> WatchLogUploadOutcome {
+        do {
+            try Self.assertUsableEncryptionKey(ApiCredentials.loggingEncryptionKey)
+        } catch {
+            return .refused
+        }
+
+        guard let path = try? await watchLogFileForUpload(), let path else {
+            return .noLogs
+        }
+        return .attempted(uuid: await uploadLog(atPath: path, timeout: timeout))
+    }
+
     /// Writes the watchOS log to a file to be enqueued for upload, returning the path it was written
     /// to, or `nil` if the watch had no logs to give.
     func watchLogFileForUpload() async throws -> String? {
-        guard let wearableLog = await WatchManager.shared.requestLogFile() else {
+        guard let wearableLog = await Self.requestWatchLog() else {
             return nil
         }
 
