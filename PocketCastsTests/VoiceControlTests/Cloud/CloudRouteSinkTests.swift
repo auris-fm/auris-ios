@@ -6380,7 +6380,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         XCTAssertTrue(closed, "the superseded turn's socket is closed")
     }
 
-    func testSupersededTurnDoesNotExecuteLateActions() async {
+    func testSupersededTurnDoesNotExecuteLateActions() async throws {
         // Turn A: its action arrives only after it has already been superseded.
         self.nextTurnFixture =
             """
@@ -6399,15 +6399,24 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         // structure released BEFORE B started, so A's drain raced B's supersession admission:
         // usually B won and the late action was refused, occasionally A drained first and the
         // action ran — the intermittent red. Here supersession always precedes the drain.
-        guard let (slow, _) = await armHeldTurn(sink, request: "first", utteranceId: "u-74") else { return }
+        guard let (slow, parked) = await armHeldTurn(sink, request: "first", utteranceId: "u-74") else { return }
         self.nextTurnFixture =
             """
             event: done
             data: {"usage":{"input_tokens":1,"output_tokens":0}}
 
             """
-        _ = await sink.routeToCloud(request: "second", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-75")
+        // B supersedes A through the REAL barge-in path: A holds playback, so B's
+        // admission sends the interrupt on A's socket — which closes A's effects
+        // — and parks on A's terminal. Await the interrupt BEFORE releasing the
+        // hold, so A's buffered action+done drain with `effectsClosed` already set
+        // and hit the sink's refusal deterministically. (Cancelling A outright —
+        // the plain-supersession path — would throw out of A's parked wait and the
+        // action would never drain, proving nothing about the refusal.)
+        let winner = Task { await sink.routeToCloud(request: "second", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-75") }
+        try await waitUntil("B's interrupt closed A's effects", timeout: 5) { parked.sentInterrupt }
         gate.release()
+        _ = await winner.value
         _ = await slow.value
 
         let seeks = playback.calls.filter { if case .seekTo = $0 { return true }; return false }
