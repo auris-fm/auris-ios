@@ -1,3 +1,4 @@
+import QuartzCore
 import AVFoundation
 import Foundation
 import PocketCastsUtils

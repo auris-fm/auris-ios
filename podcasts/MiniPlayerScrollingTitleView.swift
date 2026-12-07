@@ -1,3 +1,4 @@
+import QuartzCore
 import UIKit
 
 /// A single-line title view that fades content past its leading and trailing

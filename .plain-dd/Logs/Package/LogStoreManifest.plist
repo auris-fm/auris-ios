@@ -3,10 +3,10 @@
 <plist version="1.0">
 <dict>
 	<key>logFormatVersion</key>
-	<integer>12</integer>
+	<integer>13</integer>
 	<key>logs</key>
 	<dict>
-		<key>7FBCC6E8-F491-4AAD-BC94-3D86A08A584A</key>
+		<key>935930D0-3346-4665-A0D0-261FEA8F9ADD</key>
 		<dict>
 			<key>className</key>
 			<string>IDECommandLineBuildLog</string>
@@ -15,7 +15,7 @@
 			<key>domainType</key>
 			<string>Xcode.IDEActivityLogDomainType.BuildLog</string>
 			<key>fileName</key>
-			<string>7FBCC6E8-F491-4AAD-BC94-3D86A08A584A.xcactivitylog</string>
+			<string>935930D0-3346-4665-A0D0-261FEA8F9ADD.xcactivitylog</string>
 			<key>hasPrimaryLog</key>
 			<true/>
 			<key>primaryObservable</key>
@@ -34,15 +34,15 @@
 			<key>signature</key>
 			<string>Resolve Packages</string>
 			<key>timeStartedRecording</key>
-			<real>818322296.98554301</real>
+			<real>818326168.23863804</real>
 			<key>timeStoppedRecording</key>
-			<real>818322301.31693006</real>
+			<real>818326196.38666296</real>
 			<key>title</key>
 			<string>Resolve Packages</string>
 			<key>uniqueIdentifier</key>
-			<string>7FBCC6E8-F491-4AAD-BC94-3D86A08A584A</string>
+			<string>935930D0-3346-4665-A0D0-261FEA8F9ADD</string>
 		</dict>
-		<key>EEC06071-F62F-46AF-8579-077EA2A4456F</key>
+		<key>C09BE70A-670C-497D-B96E-9BB4CB88DABE</key>
 		<dict>
 			<key>className</key>
 			<string>IDECommandLineBuildLog</string>
@@ -51,7 +51,7 @@
 			<key>domainType</key>
 			<string>Xcode.IDEActivityLogDomainType.BuildLog</string>
 			<key>fileName</key>
-			<string>EEC06071-F62F-46AF-8579-077EA2A4456F.xcactivitylog</string>
+			<string>C09BE70A-670C-497D-B96E-9BB4CB88DABE.xcactivitylog</string>
 			<key>hasPrimaryLog</key>
 			<true/>
 			<key>primaryObservable</key>
@@ -70,13 +70,13 @@
 			<key>signature</key>
 			<string>Resolve Packages</string>
 			<key>timeStartedRecording</key>
-			<real>818321714.32349706</real>
+			<real>818326763.66379404</real>
 			<key>timeStoppedRecording</key>
-			<real>818321718.68313205</real>
+			<real>818326767.67428505</real>
 			<key>title</key>
 			<string>Resolve Packages</string>
 			<key>uniqueIdentifier</key>
-			<string>EEC06071-F62F-46AF-8579-077EA2A4456F</string>
+			<string>C09BE70A-670C-497D-B96E-9BB4CB88DABE</string>
 		</dict>
 	</dict>
 </dict>
