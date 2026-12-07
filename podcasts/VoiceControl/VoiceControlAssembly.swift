@@ -368,7 +368,7 @@ class VoiceControlAssembly {
                 playbackSink: playbackSink,
                 fingerprintMapper: FingerprintTimingManager.shared,
                 playbackPositionMs: {
-                    Int64((playbackManager.currentTime() * 1000).rounded())
+                    Int64((playbackManager.currentTime * 1000).rounded())
                 },
                 cloudPlaybackContextState: cloudPlaybackContextState,
                 analytics: voiceAnalytics,

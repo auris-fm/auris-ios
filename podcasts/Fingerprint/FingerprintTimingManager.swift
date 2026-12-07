@@ -1034,7 +1034,7 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
                     self.isAwaitingAurisReferenceForStream = false
                     self.awaitingReferenceDeadlineTask?.cancel()
                     self.awaitingReferenceDeadlineTask = nil
-                    let position = PlaybackManager.shared.currentTime()
+                    let position = PlaybackManager.shared.currentTime
                     // The fetch is finished, so this is the last chance to decide. If it returned
                     // no reference the mapping can never be confirmed, and `.awaitingReference`
                     // must NOT be honoured again — waiting on a fetch that has already completed
@@ -1210,7 +1210,7 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
                     FileLog.shared.addMessage(
                         "FingerprintTimingManager: no Auris reference for \(ctx.episodeUuid) in time — starting the pass"
                     )
-                    self.startStream(context: ctx, fromPosition: PlaybackManager.shared.currentTime())
+                    self.startStream(context: ctx, fromPosition: PlaybackManager.shared.currentTime)
                 }
             }
             return

@@ -106,7 +106,7 @@ struct DefaultPlaybackContextProvider: PlaybackContextProvider {
 
 extension PlaybackManager: PlaybackStateProviding {
     func currentTimeSeconds() -> TimeInterval {
-        currentTime()
+        currentTime
     }
 }
 

@@ -2880,7 +2880,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// Signed values are allowed: the duration-aware sink overload resolves a negative
     /// position as an offset back from the episode end, matching how the local path behaves.
     private func seekToSinkSeconds(_ seconds: Int64) {
-        let durationSeconds = Int(playbackManager?.duration().rounded() ?? 0)
+        let durationSeconds = Int(playbackManager?.duration.rounded() ?? 0)
         _ = playbackSink.seekTo(positionSeconds: Int(seconds), episodeDurationSeconds: durationSeconds)
     }
 
@@ -2928,7 +2928,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         let seconds = Int(playbackSeconds.rounded())
         // Negative positionSeconds is an offset back from the episode end.
         // Use the duration-aware overload so the sink resolves and bounds it.
-        let durationSeconds = Int(playbackManager?.duration().rounded() ?? 0)
+        let durationSeconds = Int(playbackManager?.duration.rounded() ?? 0)
         _ = playbackSink.seekTo(positionSeconds: seconds, episodeDurationSeconds: durationSeconds)
         return nil
     }
