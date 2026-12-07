@@ -98,13 +98,16 @@ final class BoundedCaptureRestartTests: XCTestCase {
     }
 
     /// A trigger arriving on an emission that does NOT change the gate state
-    /// still re-arms a withheld policy. The device-change epoch advances while
-    /// the exposure (and therefore the emitted gate) stays exactly as it was:
-    /// capture cannot start on that emission — there is still no candidate —
-    /// but the re-arm must hold, so the NEXT emission (a plain exposure flip,
-    /// no further device change) restarts capture. This is the public-entry
-    /// pin for "the trigger acts on its own emission": if the re-arm needed a
-    /// second application of the same gate, this sequence would stay silent.
+    /// is not lost. The device-change epoch advances while the exposure (and
+    /// therefore the emitted gate) stays exactly as it was: capture cannot
+    /// start on that emission — there is still no candidate — but the policy
+    /// must end up re-armed, so when the candidate returns through a plain
+    /// exposure flip, capture restarts. ("Acts on its own emission" itself is
+    /// pinned by the final step of
+    /// `test_autonomousDeath_grantsOneRestart_thenSecondDeathIsWithheldUntilADeviceTrigger`,
+    /// where the unchanged `.newDeviceAvailable` emission restarts capture
+    /// directly; this case covers the variant where the unchanged emission
+    /// cannot start anything yet.)
     @MainActor
     func test_triggerOnUnchangedGateEmission_rearmsWithheldPolicy() async {
         let session = FakeAudioSessionControlling()
@@ -145,7 +148,7 @@ final class BoundedCaptureRestartTests: XCTestCase {
         postRouteChange(reason: .categoryChange)
         await waitUntil(timeout: 5) { service.isListening }
         XCTAssertTrue(service.isListening,
-                      "a trigger on an unchanged gate emission re-arms the withheld policy; the next emission restarts")
+                      "a trigger on an emission with no candidate is not lost — the withheld policy is re-armed, so the next emission restarts")
     }
 
     /// A stop caused by the user disabling voice control must never be
