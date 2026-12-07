@@ -6,7 +6,7 @@
 	<integer>13</integer>
 	<key>logs</key>
 	<dict>
-		<key>39FD7BCD-2D76-47A6-A9E8-B58EACE6AC2A</key>
+		<key>11842AB9-E0F5-48A2-AA49-4FDBE24E726D</key>
 		<dict>
 			<key>className</key>
 			<string>IDECommandLineBuildLog</string>
@@ -15,7 +15,7 @@
 			<key>domainType</key>
 			<string>Xcode.IDEActivityLogDomainType.BuildLog</string>
 			<key>fileName</key>
-			<string>39FD7BCD-2D76-47A6-A9E8-B58EACE6AC2A.xcactivitylog</string>
+			<string>11842AB9-E0F5-48A2-AA49-4FDBE24E726D.xcactivitylog</string>
 			<key>hasPrimaryLog</key>
 			<true/>
 			<key>primaryObservable</key>
@@ -34,15 +34,15 @@
 			<key>signature</key>
 			<string>Resolve Packages</string>
 			<key>timeStartedRecording</key>
-			<real>818329697.84452701</real>
+			<real>818334774.78183103</real>
 			<key>timeStoppedRecording</key>
-			<real>818329701.78417504</real>
+			<real>818334781.68270099</real>
 			<key>title</key>
 			<string>Resolve Packages</string>
 			<key>uniqueIdentifier</key>
-			<string>39FD7BCD-2D76-47A6-A9E8-B58EACE6AC2A</string>
+			<string>11842AB9-E0F5-48A2-AA49-4FDBE24E726D</string>
 		</dict>
-		<key>BFEF5E98-8E1A-4630-A920-5C00FD62A1AC</key>
+		<key>FCFAEF47-5C02-4D7A-BDA3-D35C0293C71D</key>
 		<dict>
 			<key>className</key>
 			<string>IDECommandLineBuildLog</string>
@@ -51,7 +51,7 @@
 			<key>domainType</key>
 			<string>Xcode.IDEActivityLogDomainType.BuildLog</string>
 			<key>fileName</key>
-			<string>BFEF5E98-8E1A-4630-A920-5C00FD62A1AC.xcactivitylog</string>
+			<string>FCFAEF47-5C02-4D7A-BDA3-D35C0293C71D.xcactivitylog</string>
 			<key>hasPrimaryLog</key>
 			<true/>
 			<key>primaryObservable</key>
@@ -70,13 +70,13 @@
 			<key>signature</key>
 			<string>Resolve Packages</string>
 			<key>timeStartedRecording</key>
-			<real>818329116.11852205</real>
+			<real>818335632.88673401</real>
 			<key>timeStoppedRecording</key>
-			<real>818329120.396137</real>
+			<real>818335637.40244198</real>
 			<key>title</key>
 			<string>Resolve Packages</string>
 			<key>uniqueIdentifier</key>
-			<string>BFEF5E98-8E1A-4630-A920-5C00FD62A1AC</string>
+			<string>FCFAEF47-5C02-4D7A-BDA3-D35C0293C71D</string>
 		</dict>
 	</dict>
 </dict>

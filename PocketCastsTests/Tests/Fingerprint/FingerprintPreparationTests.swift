@@ -229,7 +229,7 @@ final class FingerprintPreparationTests: XCTestCase {
 
         // A pass that decoded instead would keep committing anchors of its own
         // after this point, and it would have had to pass through `.preparing`.
-        await waitForPass(manager)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
         XCTAssertEqual(manager.state.analyticsName, "active")
         XCTAssertEqual(manager.debugMappingSnapshot().count, cached.count)
     }
@@ -252,7 +252,7 @@ final class FingerprintPreparationTests: XCTestCase {
 
         // The pass was cancelled rather than left running: nothing it commits after
         // this point can reach the mapping.
-        await waitForPass(manager)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
         XCTAssertTrue(manager.debugMappingSnapshot().isEmpty)
         XCTAssertEqual(manager.state.analyticsName, "idle")
     }

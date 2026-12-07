@@ -114,14 +114,6 @@ extension FileLog: @retroactive EventLoggingDelegate {
     }
 
     func uploadLog(atPath filePath: String, timeout: TimeInterval) async -> String? {
-        // Refuse before generating: merging the logs is work whose result would be discarded,
-        // and it leaves the merged file behind for a build that can never upload it.
-        do {
-            try Self.assertUsableEncryptionKey(ApiCredentials.loggingEncryptionKey)
-        } catch {
-            addMessage("FileLog: \(error.localizedDescription)")
-            return nil
-        }
         guard let uuid = try? queueFileUpload(filePath) else {
             return nil
         }
@@ -136,6 +128,9 @@ extension FileLog: @retroactive EventLoggingDelegate {
     /// Uploads the app's debug log and waits for it to finish, as `uploadLog(atPath:timeout:)`.
     func uploadDebugLog(timeout: TimeInterval) async -> String? {
         do {
+            // Refuse before generating: merging the logs is work whose result would be discarded,
+            // and it leaves the merged file behind for a build that can never upload it.
+            try Self.assertUsableEncryptionKey(ApiCredentials.loggingEncryptionKey)
             return await uploadLog(atPath: try await logFileForUpload(), timeout: timeout)
         } catch {
             addMessage("FileLog: failed to generate the log for upload: \(error)")
