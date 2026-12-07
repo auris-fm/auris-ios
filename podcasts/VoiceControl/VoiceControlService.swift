@@ -529,9 +529,9 @@ class VoiceControlService: ObservableObject {
             // The window is deliberately narrow — previous == new and the trigger
             // fired in it — so a trigger on any real transition is still acted on
             // exactly once, by that transition itself.
-            let previousDescription = self.gateDescription(self.gateState)
+            let previousDescription = gateDescription(self.gateState)
             self.applyGate(gate)
-            if self.gateDescription(self.gateState) == previousDescription, self.lastTriggerFired {
+            if gateDescription(self.gateState) == previousDescription, self.lastTriggerFired {
                 self.applyGate(gate)
             }
         }
