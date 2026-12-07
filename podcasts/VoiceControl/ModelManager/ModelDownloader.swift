@@ -283,10 +283,16 @@ final class ModelDownloader {
             } catch ModelError.rangeNotSatisfiable {
                 throw ModelError.rangeNotSatisfiable
             } catch {
+                // Cancellation ends the loop: a cancelled stream is never
+                // retried (each retry would be refused by the cancelled task
+                // anyway, but the loop must not spin through its attempts).
+                if Task.isCancelled {
+                    throw error
+                }
                 if attempts >= 5 {
                     throw error
                 }
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                try await Task.sleep(nanoseconds: 3_000_000_000)
                 offset = (try? tmpURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(UInt64.init) ?? offset
             }
         }
