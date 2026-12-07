@@ -178,8 +178,8 @@ make_upload_repo() {
   cp "$ROOT/fastlane/lib/helpers.rb" "$TMP/up/fastlane/lib/helpers.rb"
   cp "$ROOT/podcasts/Credentials/ApiCredentials.tpl" "$TMP/up/podcasts/Credentials/ApiCredentials.tpl"
   sed 's/%{[^}]*}/real-value/g' "$ROOT/podcasts/Credentials/ApiCredentials.tpl" > "$TMP/up/podcasts/Credentials/LocalApiCredentials.swift"
-  # The stub also records the secrets-dir env the lane saw, so a case can
-  # assert the archive was handed the same directory the preflight vetted.
+  # The stub also records the secrets-dir env the script derived, so a case can
+  # assert the run resolved the same directory the preflight vetted.
   printf '#!/bin/sh\necho "$@" >> "%s/lanes.txt"\necho "${BETA_SECRETS_DIR:-unset}" > "%s/secrets_dir.txt"\nexit 0\n' "$TMP/up" "$TMP/up" > "$TMP/up/bin/bundle"
   printf '#!/bin/sh\nif [ "$1" = "-version" ]; then echo "Xcode %s"; exit 0; fi\nexit 0\n' "$(sed -E 's/^~> ?//' "$ROOT/.xcode-version")" > "$TMP/up/bin/xcodebuild"
   printf '#!/bin/sh\necho "ruby %s"\n' "$(cat "$ROOT/.ruby-version")" > "$TMP/up/bin/ruby"
@@ -270,41 +270,62 @@ helper_verdict() { # $1 = lane name (may be empty)
 [[ "$(helper_verdict '')" == "false" ]] || fail "no lane name would skip the decryption"
 report "only auris_ lanes skip the decryption; every other lane still decrypts"
 
-# 9. One definition of the secrets directory. Upstream's 8.26 xcconfig points
-#    SECRETS_DIR at the a8c-secrets layout, which a beta agent does not have;
-#    the beta's JSON lives in the auris layout. The script must export
-#    BETA_SECRETS_DIR, shape-check the JSON at exactly that path (no local
-#    Swift credentials here, so the JSON route is the one exercised), and the
-#    archive must be handed the SAME directory. A custom value proves the
-#    chain is the variable, not a second hard-coded path.
+# 9. One definition of the secrets directory, resolved the way the build
+#    resolves it. The script derives the directory from the xcconfig's
+#    SECRETS_DIR line against THIS run's HOME — no override exists — and the
+#    preflight shape-checks the JSON at exactly that path (no local Swift
+#    credentials here, so the JSON route is the one exercised). A temporary
+#    HOME proves the chain follows $(HOME), not a hard-coded path.
 make_upload_repo
 rm "$TMP/up/podcasts/Credentials/LocalApiCredentials.swift"
-mkdir -p "$TMP/custom-secrets"
-python3 - "$TMP/custom-secrets/pocket_casts_credentials.json" "$ROOT/podcasts/Credentials/ApiCredentials.tpl" <<'PYJSON'
+mkdir -p "$TMP/auris-home/.configure/pocketcasts-ios/secrets"
+python3 - "$TMP/auris-home/.configure/pocketcasts-ios/secrets/pocket_casts_credentials.json" "$ROOT/podcasts/Credentials/ApiCredentials.tpl" <<'PYJSON'
 import json, re, sys
 keys = sorted(re.findall(r'%\{([A-Za-z0-9_]+)\}', open(sys.argv[2]).read()))
 json.dump({k: 'real-value' for k in keys}, open(sys.argv[1], 'w'))
 PYJSON
-echo '{"fake": "plist"}' > "$TMP/custom-secrets/GoogleService-Info.plist"
+echo '{"fake": "plist"}' > "$TMP/auris-home/.configure/pocketcasts-ios/secrets/GoogleService-Info.plist"
 rm -f "$TMP/up/lanes.txt"
-run_upload BETA_SECRETS_DIR="$TMP/custom-secrets"
-[[ "$status" == 0 ]] || fail "run with a custom secrets dir failed (got: $out)"
+out=$(env -i PATH="$TMP/up/bin:/usr/bin:/bin" HOME="$TMP/auris-home" \
+  BUILDKITE_BUILD_NUMBER=4242 \
+  APP_STORE_CONNECT_API_KEY_KEY_ID=k \
+  APP_STORE_CONNECT_API_KEY_ISSUER_ID=i \
+  APP_STORE_CONNECT_API_KEY_KEY=secret \
+  bash -c "cd '$TMP/up/.buildkite/commands' && ./auris-beta-upload.sh" 2>&1)
+status=$?
+[[ "$status" == 0 ]] || fail "run with a custom HOME failed (got: $out)"
 [[ "$(lanes_run)" == *"auris_beta_build"* ]] || fail "archive did not run (lanes: $(lanes_run))"
-[[ "$(cat "$TMP/up/secrets_dir.txt")" == "$TMP/custom-secrets" ]] || fail "the archive was not handed the custom secrets dir (got: $(cat "$TMP/up/secrets_dir.txt"))"
-report "the preflight and the archive read the same secrets dir, from one definition"
+[[ "$(cat "$TMP/up/secrets_dir.txt")" == "$TMP/auris-home/.configure/pocketcasts-ios/secrets" ]] || fail "the run did not resolve the secrets dir from the xcconfig against HOME (got: $(cat "$TMP/up/secrets_dir.txt"))"
+report "the preflight and the archive read the same secrets dir, resolved from the xcconfig against HOME"
 
-# 10. The same variable is what the preflight refuses on: with the custom dir
-#     EMPTY (no JSON, no local credentials) the refusal must name THAT path,
-#     not a hard-coded one — a preflight reading a different file than the
-#     build is how the beta would break at archive time instead.
+# 10. The same resolution is what the preflight refuses on: with the resolved
+#     directory EMPTY (no JSON, no local credentials) the refusal must name
+#     THAT path — a preflight reading a different file than the build is how
+#     the beta would break at archive time instead.
 make_upload_repo
 rm "$TMP/up/podcasts/Credentials/LocalApiCredentials.swift"
-mkdir -p "$TMP/empty-secrets"
-run_upload BETA_SECRETS_DIR="$TMP/empty-secrets"
+mkdir -p "$TMP/empty-home/.configure/pocketcasts-ios/secrets"
+out=$(env -i PATH="$TMP/up/bin:/usr/bin:/bin" HOME="$TMP/empty-home" \
+  BUILDKITE_BUILD_NUMBER=4242 \
+  APP_STORE_CONNECT_API_KEY_KEY_ID=k \
+  APP_STORE_CONNECT_API_KEY_ISSUER_ID=i \
+  APP_STORE_CONNECT_API_KEY_KEY=secret \
+  bash -c "cd '$TMP/up/.buildkite/commands' && ./auris-beta-upload.sh" 2>&1)
+status=$?
 [[ "$status" != 0 ]] || fail "a run with an empty secrets dir succeeded"
-[[ "$out" == *"$TMP/empty-secrets/pocket_casts_credentials.json"* ]] || fail "the refusal did not name the secrets dir the build reads (got: $out)"
+[[ "$out" == *"$TMP/empty-home/.configure/pocketcasts-ios/secrets/pocket_casts_credentials.json"* ]] || fail "the refusal did not name the secrets dir the build reads (got: $out)"
 [[ "$(lanes_run)" != *"auris_beta_build"* ]] || fail "archived despite unvettable credentials (lanes: $(lanes_run))"
 report "the preflight refuses at the same path the archive would read"
+
+# 10b. A SECRETS_DIR line the script cannot parse stops the run with a message
+#      naming the xcconfig, instead of quietly resolving against bare $HOME.
+make_upload_repo
+sed -i '' 's|^SECRETS_DIR = .*|SECRETS_DIR = something-else|' "$TMP/up/config/PocketCasts.base.xcconfig"
+run_upload
+[[ "$status" != 0 ]] || fail "an unparseable SECRETS_DIR line succeeded"
+[[ "$out" == *"SECRETS_DIR in config/PocketCasts.base.xcconfig"* ]] || fail "the unparseable-line refusal did not name the xcconfig (got: $out)"
+[[ "$(lanes_run)" != *"auris_beta_build"* ]] || fail "archived despite an unparseable secrets line (lanes: $(lanes_run))"
+report "an unparseable SECRETS_DIR line stops the run and names the xcconfig"
 
 # ---------------------------------------------------------------------------
 # Environment parity with the sibling build-and-test step. Each case removes
