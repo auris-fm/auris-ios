@@ -67,6 +67,67 @@
 			<key>uniqueIdentifier</key>
 			<string>1975E631-CD41-4A39-87BC-0A2C1C718458</string>
 		</dict>
+		<key>A0E073BE-544D-4309-B387-EA3E26C4CAFE</key>
+		<dict>
+			<key>auxiliaryLogUniqueIdentifier</key>
+			<string>BEF53E52-8294-4C7A-8E11-78EE2FC86313</string>
+			<key>auxiliaryObservable</key>
+			<dict>
+				<key>highLevelStatus</key>
+				<string>E</string>
+				<key>totalNumberOfAnalyzerIssues</key>
+				<integer>0</integer>
+				<key>totalNumberOfErrors</key>
+				<integer>2</integer>
+				<key>totalNumberOfTestFailures</key>
+				<integer>0</integer>
+				<key>totalNumberOfWarnings</key>
+				<integer>3</integer>
+			</dict>
+			<key>className</key>
+			<string>IDESchemeActionsInvocationRecord</string>
+			<key>documentTypeString</key>
+			<string>&lt;nil&gt;</string>
+			<key>domainType</key>
+			<string>com.apple.dt.unit.cocoaUnitTest</string>
+			<key>fileName</key>
+			<string>Test-pocketcasts-2026.12.07_17-38-40-+0800.xcresult</string>
+			<key>hasAuxiliaryLog</key>
+			<true/>
+			<key>hasCoverageData</key>
+			<true/>
+			<key>hasPrimaryLog</key>
+			<true/>
+			<key>primaryObservable</key>
+			<dict>
+				<key>highLevelStatus</key>
+				<string>E</string>
+				<key>totalNumberOfAnalyzerIssues</key>
+				<integer>0</integer>
+				<key>totalNumberOfErrors</key>
+				<integer>3</integer>
+				<key>totalNumberOfTestFailures</key>
+				<integer>0</integer>
+				<key>totalNumberOfWarnings</key>
+				<integer>3</integer>
+			</dict>
+			<key>schemeIdentifier-containerName</key>
+			<string>podcasts project</string>
+			<key>schemeIdentifier-schemeName</key>
+			<string>pocketcasts</string>
+			<key>schemeIdentifier-sharedScheme</key>
+			<integer>1</integer>
+			<key>signature</key>
+			<string>Test pocketcasts</string>
+			<key>timeStartedRecording</key>
+			<real>818329120.41491604</real>
+			<key>timeStoppedRecording</key>
+			<real>818329132.25437701</real>
+			<key>title</key>
+			<string>Test pocketcasts</string>
+			<key>uniqueIdentifier</key>
+			<string>A0E073BE-544D-4309-B387-EA3E26C4CAFE</string>
+		</dict>
 	</dict>
 </dict>
 </plist>
