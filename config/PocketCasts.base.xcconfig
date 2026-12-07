@@ -18,11 +18,13 @@ DEVELOPMENT_TEAM = 6LL2R2A55F
 
 // The llama/onnx link and header search paths are app-target only; see PocketCasts.app.xcconfig.
 
-// Notice that this assumes a default a8c-secrets setup:
-//
-// - $(HOME)/.a8c-secrets is the default tool workspace/
-// - the rest of the path should be in sync with .a8c-secrets/repo-id from the repo root
-SECRETS_DIR = $(HOME)/.a8c-secrets/pocket-casts-ios@github.com@automattic
+// The one Auris definition of where build secrets live. Upstream's default was the
+// a8c-secrets layout ($(HOME)/.a8c-secrets/pocket-casts-ios@github.com@automattic),
+// which exists only on Automattic machines; auris keeps its credentials in the
+// layout the beta step's preflight shape-checks. auris-beta-upload.sh reads THIS
+// line (it does not carry its own default), so the preflight and every build —
+// with or without a command-line override — read the same directory.
+SECRETS_DIR = $(HOME)/.configure/pocketcasts-ios/secrets
 FIREBASE_SECRETS_PATH = $(SECRETS_DIR)/GoogleService-Info.plist
 CREDENTIALS_JSON_PATH = $(SECRETS_DIR)/pocket_casts_credentials.json
 GOOGLE_SIGN_IN_SECRETS_PATH = $(SECRETS_DIR)/GoogleSignIn.txt

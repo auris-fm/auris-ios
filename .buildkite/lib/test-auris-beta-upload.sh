@@ -34,8 +34,9 @@ make_on_main_repo() { # $1 = repo dir
     cd "$d"
     git config user.email t@t; git config user.name t
     git config commit.gpgsign false
-    mkdir -p .buildkite/commands
+    mkdir -p .buildkite/commands config
     cp "$CMD" .buildkite/commands/
+    cp "$ROOT/config/PocketCasts.base.xcconfig" config/
     git add -A >/dev/null 2>&1
     git commit --quiet -m base
     git branch -M main
@@ -96,8 +97,9 @@ provenance_case() { # $1 = on-main|off-main ; $2 = expect-pass|expect-refuse
     cd "$TMP/prov"
     git config user.email t@t; git config user.name t
     git config commit.gpgsign false
-    mkdir -p .buildkite/commands ThirdParty/llama-cpp-build/ios-device/lfm
+    mkdir -p .buildkite/commands config ThirdParty/llama-cpp-build/ios-device/lfm
     cp "$CMD" .buildkite/commands/
+    cp "$ROOT/config/PocketCasts.base.xcconfig" config/
     git add -A >/dev/null 2>&1
     git commit --quiet -m base
     git branch -M main
@@ -168,8 +170,9 @@ make_upload_repo() {
   # ON MAIN, like a real upload job: otherwise the provenance refusal fires
   # first and every gate case below would pass for the wrong reason.
   make_on_main_repo "$TMP/up"
-  mkdir -p "$TMP/up/ThirdParty/llama-cpp-build/ios-device/lfm" "$TMP/up/bin" "$TMP/up/podcasts/Credentials"
+  mkdir -p "$TMP/up/ThirdParty/llama-cpp-build/ios-device/lfm" "$TMP/up/bin" "$TMP/up/podcasts/Credentials" "$TMP/up/config"
   cp "$ROOT/.ruby-version" "$ROOT/.xcode-version" "$TMP/up/"
+  cp "$ROOT/config/PocketCasts.base.xcconfig" "$TMP/up/config/"
   mkdir -p "$TMP/up/fastlane/lib"
   cp "$ROOT/fastlane/Fastfile" "$TMP/up/fastlane/Fastfile"
   cp "$ROOT/fastlane/lib/helpers.rb" "$TMP/up/fastlane/lib/helpers.rb"
@@ -314,8 +317,9 @@ report "the preflight refuses at the same path the archive would read"
 make_env_repo() {
   # ON MAIN, so these cases test the environment rather than provenance.
   make_on_main_repo "$TMP/env"
-  mkdir -p "$TMP/env/bin" "$TMP/env/podcasts/Credentials"
+  mkdir -p "$TMP/env/bin" "$TMP/env/podcasts/Credentials" "$TMP/env/config"
   cp "$ROOT/.ruby-version" "$ROOT/.xcode-version" "$TMP/env/"
+  cp "$ROOT/config/PocketCasts.base.xcconfig" "$TMP/env/config/"
   cp "$ROOT/podcasts/Credentials/ApiCredentials.tpl" "$TMP/env/podcasts/Credentials/"
   sed 's/%{[^}]*}/real-value/g' "$ROOT/podcasts/Credentials/ApiCredentials.tpl" > "$TMP/env/podcasts/Credentials/LocalApiCredentials.swift"
   # bundle: records the invocation, and `bundle check` reports missing gems.

@@ -133,14 +133,18 @@ assert_real_credentials() {
   return 1
 }
 
-# The one definition of where the beta's secrets live. The build phase reads
-# the same value: the script exports BETA_SECRETS_DIR and the beta lane passes
-# it to the archive as a SECRETS_DIR override, because upstream's 8.26 xcconfig
-# (ccfb8fdc9d) points SECRETS_DIR at the a8c-secrets layout, which a beta agent
-# does not have. The preflight below shape-checks the file at THIS path, so a
-# drift between what the preflight reads and what the archive reads cannot
-# reintroduce itself quietly.
-BETA_SECRETS_DIR="${BETA_SECRETS_DIR:-$HOME/.configure/pocketcasts-ios/secrets}"
+# Where the beta's secrets live: derived from the ONE definition the builds use,
+# the SECRETS_DIR line in PocketCasts.base.xcconfig — not a second hard-coded
+# default that could drift from it. The preflight below shape-checks the file at
+# this path, so a change to the xcconfig moves both the check and the build
+# together. An explicit BETA_SECRETS_DIR still wins, for a nonstandard layout.
+# An explicit BETA_SECRETS_DIR is used as-is; otherwise the xcconfig's remainder
+# after $(HOME) is resolved against this run's HOME, exactly as the build does.
+if [[ -n "${BETA_SECRETS_DIR:-}" ]]; then
+  :
+else
+  BETA_SECRETS_DIR="$HOME$(sed -nE 's/^SECRETS_DIR = \$\(HOME\)(.*)$/\1/p' config/PocketCasts.base.xcconfig)"
+fi
 export BETA_SECRETS_DIR
 
 prepare_inputs() {

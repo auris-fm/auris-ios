@@ -99,21 +99,21 @@ final class EmptyCredentialsGuardTests: XCTestCase {
 
     /// Same refusal, watch path: the watch must not even be asked for its log when the key can
     /// never seal an upload — the request is the generation this build could never upload.
-    /// Red: without the refusal, `requestWatchLog` runs (the watch is asked) before any check.
+    /// Red: without the refusal, the spy runs (the watch is asked) before any check.
     func test_unusableKeyRefusesBeforeAskingTheWatchForItsLog() async throws {
-        let key = ApiCredentials.loggingEncryptionKey
-        try XCTSkipIf(LogUploadCredentials.isUsableEncryptionKey(key),
+        try XCTSkipIf(LogUploadCredentials.isUsableEncryptionKey(ApiCredentials.loggingEncryptionKey),
                       "this build has a usable key, so there is nothing to refuse")
 
-        let originalRequest = FileLog.requestWatchLog
         let watchAsked = LockedFlag()
-        FileLog.requestWatchLog = {
-            watchAsked.set()
-            return nil
-        }
-        defer { FileLog.requestWatchLog = originalRequest }
+        let uploader = WatchLogUploader(
+            requestLog: {
+                watchAsked.set()
+                return nil
+            },
+            encryptionKey: { ApiCredentials.loggingEncryptionKey }
+        )
 
-        let outcome = await FileLog.shared.uploadWatchLog(timeout: 5)
+        let outcome = await uploader.upload(timeout: 5)
 
         guard case .refused = outcome else {
             return XCTFail("an unusable key must refuse the watch upload, got: \(outcome)")

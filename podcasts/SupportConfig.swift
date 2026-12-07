@@ -158,7 +158,7 @@ struct SupportConfig {
     /// reads as no logs: the watch is never asked, and nothing is reported as attempted.
     private static func uploadWatchLog() async -> WatchLogUpload {
         // A refusal reads as no logs: the watch is never asked, nothing attempted.
-        switch await FileLog.shared.uploadWatchLog(timeout: logUploadTimeout) {
+        switch await WatchLogUploader().upload(timeout: logUploadTimeout) {
         case .noLogs, .refused:
             return .noLogs
         case .attempted(let uuid):
