@@ -1,4 +1,5 @@
 import Foundation
+import QuartzCore
 
 /// One cloud request's latency, measured on the client's own clock.
 ///
