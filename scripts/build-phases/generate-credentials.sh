@@ -25,7 +25,7 @@ fi
 ## Validate Secrets!
 ##
 if [ ! -f "$CREDENTIALS_JSON_PATH" ]; then
-    echo "error: $CREDENTIALS_JSON_PATH not found! Install a8c-secrets from https://github.com/Automattic/a8c-secrets and follow the set up instructions. If already installed, try a8c-secrets decrypt."
+    echo "error: $CREDENTIALS_JSON_PATH not found! Auris reads its credentials from the SECRETS_DIR line in config/PocketCasts.base.xcconfig (resolving to $(dirname "$CREDENTIALS_JSON_PATH") for HOME=$HOME), which must contain a pocket_casts_credentials.json with every key the ApiCredentials template requires."
     exit 1
 else
     echo ">> Loading Secrets from ${CREDENTIALS_JSON_PATH}"

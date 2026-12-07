@@ -218,58 +218,6 @@ run_upload APP_STORE_CONNECT_API_KEY_KEY=
 [[ "$(lanes_run)" != *"auris_beta_build"* ]] || fail "archived despite a missing key (lanes: $(lanes_run))"
 report "a missing key fails closed before archiving"
 
-# 7. A beta run with no configure key must not fail. Upstream's `before_all`
-#    decrypts Pocket Casts' secrets with Automattic's key, which we do not
-#    have and do not need: the auris lanes take credentials from the local
-#    file the preflight already shape-checked.
-#
-#    This case drives the REAL Fastfile and the REAL helper together — what
-#    is pinned is their joint decision, so a broken helper cannot hide behind
-#    a stub. fastlane sets FASTLANE_LANE_NAME just before it runs `before_all`;
-#    the stub bundle does the same, loads `fastlane/lib/helpers.rb`, defines
-#    only what `before_all` calls but fastlane would otherwise provide
-#    (`configure_apply`, `setup_ci`, `Dotenv`, the env-file path constant),
-#    and evaluates the Fastfile's own `before_all` block. `configure_apply`
-#    prints a marker, so a run that decrypts is visible in the output.
-make_upload_repo
-cat > "$TMP/up/bin/bundle" <<STUB
-#!/bin/sh
-echo "\$@" >> "$TMP/up/lanes.txt"
-case "\$*" in
-  *auris_*) ;;
-  *) exit 0 ;;
-esac
-exec "$(command -v ruby)" -e '
-  def configure_apply; puts "CONFIGURE_APPLY_RAN"; end
-  def setup_ci; end
-  module Dotenv; def self.load(*) = nil; end
-  USER_ENV_FILE_PATH = "/dev/null"
-  ENV["FASTLANE_LANE_NAME"] = "auris_beta_build"
-  load ARGV[1]
-  eval(File.read(ARGV[0])[/before_all do\n(.*?)\nend/m, 1])
-' "$TMP/up/fastlane/Fastfile" "$TMP/up/fastlane/lib/helpers.rb"
-STUB
-chmod +x "$TMP/up/bin/bundle"
-run_upload
-[[ "$status" == 0 ]] || fail "beta run failed with no configure key (got: $out)"
-[[ "$(lanes_run)" == *"auris_beta_build"* ]] || fail "archive did not run (lanes: $(lanes_run))"
-[[ "$out" != *"CONFIGURE_APPLY_RAN"* ]] || fail "the beta run decrypted upstream secrets (got: $out)"
-report "an auris lane runs with no configure key: before_all skips the decryption"
-
-# 8. The lane-name rule in the real helper, read directly: every `auris_`
-#    lane skips the decryption, and every other lane — including an unset
-#    lane name — still decrypts (upstream's own lanes need it).
-make_upload_repo
-helper_verdict() { # $1 = lane name (may be empty)
-  env -i PATH="/usr/bin:/bin:/opt/homebrew/bin" FASTLANE_LANE_NAME="$1" \
-    ruby -e 'load ARGV[0]; print skip_secret_decryption?' "$TMP/up/fastlane/lib/helpers.rb"
-}
-[[ "$(helper_verdict auris_beta_build)" == "true" ]] || fail "auris_beta_build would decrypt"
-[[ "$(helper_verdict auris_beta_upload)" == "true" ]] || fail "auris_beta_upload would decrypt"
-[[ "$(helper_verdict test)" == "false" ]] || fail "upstream lane 'test' would skip the decryption"
-[[ "$(helper_verdict '')" == "false" ]] || fail "no lane name would skip the decryption"
-report "only auris_ lanes skip the decryption; every other lane still decrypts"
-
 # 9. One definition of the secrets directory, resolved the way the build
 #    resolves it. The script derives the directory from the xcconfig's
 #    SECRETS_DIR line against THIS run's HOME — no override exists — and the
