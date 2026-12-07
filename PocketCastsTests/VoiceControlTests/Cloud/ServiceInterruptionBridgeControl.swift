@@ -1,3 +1,4 @@
+import AVFoundation
 import os
 import XCTest
 import PocketCastsUtils
