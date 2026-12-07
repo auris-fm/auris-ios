@@ -142,8 +142,7 @@ final class BoundedCaptureRestartTests: XCTestCase {
 
         // The NEXT emission is a plain exposure flip (route back, same
         // non-device category change, no further device trigger): capture
-        // restarts, proving the re-arm landed on the earlier unchanged
-        // emission rather than waiting for a new trigger.
+        // restarts — the trigger from the earlier emission was not lost.
         session.inputs = [port(.bluetoothHFP, uid: "bt-mic")]
         postRouteChange(reason: .categoryChange)
         await waitUntil(timeout: 5) { service.isListening }
