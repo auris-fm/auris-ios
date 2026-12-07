@@ -15,6 +15,8 @@ import XCTest
 /// Runs in these tests are always far under 60 s, so the "dies within 60 s"
 /// half of the rule is exercised naturally; the 60 s-healthy boundary is
 /// pinned in `CaptureRestartPolicyTests`.
+/// Main-actor: `buildVoiceControlService` is main-actor-isolated on current main.
+@MainActor
 final class BoundedCaptureRestartTests: XCTestCase {
 
     private func port(_ type: AVAudioSession.Port, uid: String) -> AudioPort {
@@ -28,7 +30,10 @@ final class BoundedCaptureRestartTests: XCTestCase {
         VoiceControlAssembly().buildVoiceControlService(
             audioSession: session,
             conditionMonitor: conditionMonitor,
-            capture: SucceedingCapture()
+            capture: SucceedingCapture(),
+            inference: FakeLfmInference(),
+            modelManager: offlineModelManagerForTesting(),
+            asrBackend: { FakeAsrBackend() }
         )!
     }
 
@@ -185,7 +190,10 @@ extension BoundedCaptureRestartTests {
         let service = VoiceControlAssembly().buildVoiceControlService(
             audioSession: session,
             conditionMonitor: monitor,
-            capture: FailingCaptureWithPlaybackTeardown(monitorSession: session)
+            capture: FailingCaptureWithPlaybackTeardown(monitorSession: session),
+            inference: FakeLfmInference(),
+            modelManager: offlineModelManagerForTesting(),
+            asrBackend: { FakeAsrBackend() }
         )!
         service.startIfAllowed()
 
