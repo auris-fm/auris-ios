@@ -62,3 +62,6 @@ __pycache__/
 evidence/
 helper-evidence/
 fastlane/Preview.html
+
+# local build/test artifacts (per-worktree, never commit)
+.plain-dd/

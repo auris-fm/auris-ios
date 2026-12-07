@@ -178,6 +178,13 @@ EXPECTED_SKIPS = {
         # StoreKit purchase flow needs a signed build with a store configuration.
         "IAPHelperTests",
         "IAPHelperTests/testPurchase()",
+        # Upstream's retry-after-401 regression tests stub a login response with
+        # no refresh token; auris's fenced commitAuthentication refuses to commit
+        # a credential pair without one (crash-atomic token+refresh write), so
+        # re-authentication returns nil under that harness. Production logins
+        # always carry a refresh token; TokenHelperAuthFencingRetryTests covers
+        # the same flow against auris's seams.
+        "TokenHelperRetryTests",
     },
     "PocketCastsUtilsTests": set(),
     "PocketCastsDataModelTests": {
