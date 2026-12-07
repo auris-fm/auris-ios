@@ -43,12 +43,6 @@ REQUIRED_TARGETS = [
     "PocketCastsAnalyticsTests",
 ]
 
-# Host-only package tests ran outside the simulator plan, guarded with the same
-# floor discipline. The ModulesMacros package (GRDBMacrosTests) is removed with
-# the upstream 8.26 macro removal: nothing uses the compiler plugin any more, so
-# there is no package target left to require.
-PACKAGE_REQUIRED_TARGETS = {}
-
 # A floor per target, not just "more than zero". A test runner that dies after one
 # test still reports that test as passing; only a count near the target's real size
 # tells a complete run from a truncated one. Set below the observed counts so ordinary
@@ -579,83 +573,11 @@ def print_intermittent_outcomes(failed: set, executed: set) -> None:
         print(f"  {name}: {outcome} this run ({reason})")
 
 
-def check_package_coverage(report: dict, counts: dict) -> list:
-    """The host-only package tests, one runner each, same floor discipline.
-
-    The bundle identity is exact: the host run is produced by xcodebuild against
-    a macOS destination, and its unit-test bundle is named GRDBMacrosTests in
-    the report — the same key the floor looks up and the same key that is
-    printed, so a renamed bundle reads as missing rather than partially found.
-    """
-    failures = []
-    for target, spec in sorted(PACKAGE_REQUIRED_TARGETS.items()):
-        count = counts.get(target, 0)
-        if target not in counts:
-            failures.append(
-                f"{target} (host runner) produced no result bundle entries. A "
-                "host run that never got as far as its test bundle — a compile "
-                "failure in the package, a scheme that does not exist — leaves "
-                "nothing to count, so the missing identity itself is the failure."
-            )
-        elif count < spec["minimum"]:
-            failures.append(
-                f"{target} (host runner) executed {count} tests, expected at "
-                f"least {spec['minimum']}. A host runner that stops early — a "
-                "compile failure in the package, a crashed test process — leaves "
-                "the tests it did run passing, so a floor is what distinguishes "
-                "a complete run from a truncated one."
-            )
-    failed = bundle_failures(report)
-    if failed:
-        failures.append(
-            "host-runner package tests failed: "
-            + ", ".join(sorted(failed))
-            + ". A package test failure is a product change, not an "
-            "environment one; fix the macro or the test."
-        )
-    # The same reader the plan's skips go through, so a skip is caught however
-    # the report names it — identifier, or name alone when the record carries
-    # no identifier.
-    skipped = sorted(
-        test_id
-        for target in PACKAGE_REQUIRED_TARGETS
-        for test_id in runtime_skips(report).get(target, set())
-    )
-    if skipped:
-        failures.append(
-            "host-runner package tests skipped: "
-            + ", ".join(skipped)
-            + ". The macro tests have no environment to lack: every skip is a "
-            "test that stopped asserting. A deliberate skip is listed here, not "
-            "silent."
-        )
-    return failures
-
-
-def package_bundle_failures(package_bundle) -> list:
-    """The step must hand over a host bundle when host tests are required.
-
-    An absent bundle is not an empty run the floors happen to catch: it means
-    the host command never wrote one, which is its own failure to name.
-    """
-    if not PACKAGE_REQUIRED_TARGETS or package_bundle:
-        return []
-    return [
-        "package tests are required but no package result bundle was given; "
-        "the step must run xcodebuild test for the ModulesMacros package on "
-        "the macOS host and pass its -resultBundlePath here"
-    ]
-
-
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("bundle")
     parser.add_argument("--plan", default=DEFAULT_PLAN)
     parser.add_argument("--log", default="artifacts/test.log")
-    parser.add_argument(
-        "--package-bundle",
-        help="result bundle of the host-runner package tests (swift test)",
-    )
     args = parser.parse_args()
 
     try:
@@ -690,22 +612,6 @@ def main() -> int:
         counts, Path(args.plan), skips, reasons,
         signed=SIGNED_HOST,
     )
-    failures += package_bundle_failures(args.package_bundle)
-    if args.package_bundle:
-        try:
-                package_report = read_report(args.package_bundle)
-                package_counts = count_tests(package_report)
-        except subprocess.CalledProcessError as error:
-            print(f"cannot read the package result bundle: {error.stderr.strip()}", file=sys.stderr)
-            package_counts = {}
-            package_report = {}
-        except json.JSONDecodeError as error:
-            print(f"package result bundle report is not JSON: {error}", file=sys.stderr)
-            package_counts = {}
-            package_report = {}
-        for target in sorted(PACKAGE_REQUIRED_TARGETS):
-            print(f"{target} (host runner): {package_counts.get(target, 0)} tests executed")
-        failures += check_package_coverage(package_report, package_counts)
     # Failures come from both places. The log names the tests that reported a
     # failure; the bundle also marks the ones that were killed at their execution
     # time allowance, which print no result line and so appear in no log list.
@@ -733,8 +639,6 @@ def main() -> int:
     print("\nCoverage check passed: every buildable target ran, no unexpected skips.")
     if BLOCKED_TARGETS:
         print(f"Still blocked: {', '.join(BLOCKED_TARGETS)}")
-    if PACKAGE_REQUIRED_TARGETS:
-        print(f"Host-runner package targets: {', '.join(sorted(PACKAGE_REQUIRED_TARGETS))}")
     return exit_code(failures, failed)
 
 

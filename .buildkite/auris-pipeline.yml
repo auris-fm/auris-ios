@@ -13,11 +13,11 @@
 # from the result bundle rather than inferred from a green run.
 #
 # Coverage is the full simulator plan — PocketCastsTests, PocketCastsUtilsTests,
-# PocketCastsDataModelTests, PocketCastsServerTests, PocketCastsAnalyticsTests
-# and ModulesTests. The ModulesMacros package and its GRDBMacrosTests are gone:
-# upstream 8.26 removed the GRDB macros, so nothing uses the compiler plugin any
-# more. Each target has a floor, a zero-failure rule, and (simulator only) a
-# skip list: the guard fails when coverage goes missing.
+# PocketCastsDataModelTests, PocketCastsServerTests and PocketCastsAnalyticsTests.
+# The ModulesMacros package, its GRDBMacrosTests and the ModulesTests host bundle
+# are gone: upstream 8.26 removed the GRDB macros, so nothing uses the compiler
+# plugin any more. Each target has a floor, a zero-failure rule, and (simulator
+# only) a skip list: the guard fails when coverage goes missing.
 
 agents:
   queue: auris-ios
