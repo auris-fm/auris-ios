@@ -2219,7 +2219,6 @@
 			);
 			target = F5D5F7782CEBE769001F492D /* Pocket Casts App Clip */;
 		};
-		3F74794E2F555197004C7FF6 /* Exceptions for "ABTest" folder in "Pocket Casts App Clip" target */ = {
 		3F74794E2F555197004C7FF6 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -2404,7 +2403,6 @@
 			);
 			target = FF4B83AD2F981D8E001B8C56 /* Pocket Casts TV App */;
 		};
-		FF65059E2FAA9CB800C3662E /* Exceptions for "Unlockable" folder in "Pocket Casts TV App" target */ = {
 		FF65059E2FAA9CB800C3662E /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
