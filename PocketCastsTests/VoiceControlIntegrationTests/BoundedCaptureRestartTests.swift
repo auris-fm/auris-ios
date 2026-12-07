@@ -97,6 +97,57 @@ final class BoundedCaptureRestartTests: XCTestCase {
         XCTAssertTrue(service.isListening, "the device trigger re-armed automatic restarts")
     }
 
+    /// A trigger arriving on an emission that does NOT change the gate state
+    /// still re-arms a withheld policy. The device-change epoch advances while
+    /// the exposure (and therefore the emitted gate) stays exactly as it was:
+    /// capture cannot start on that emission — there is still no candidate —
+    /// but the re-arm must hold, so the NEXT emission (a plain exposure flip,
+    /// no further device change) restarts capture. This is the public-entry
+    /// pin for "the trigger acts on its own emission": if the re-arm needed a
+    /// second application of the same gate, this sequence would stay silent.
+    @MainActor
+    func test_triggerOnUnchangedGateEmission_rearmsWithheldPolicy() async {
+        let session = FakeAudioSessionControlling()
+        session.outputs = [port(.bluetoothA2DP, uid: "bt-out")]
+        session.inputs = [port(.bluetoothHFP, uid: "bt-mic")]
+        session.available = [port(.bluetoothHFP, uid: "bt-mic")]
+
+        let service = makeService(session)
+        service.startIfAllowed()
+        await waitUntil(timeout: 5) { service.isListening }
+
+        // Death 1 grants the restart; the route returns and the restart runs.
+        session.inputs = []
+        postRouteChange(reason: .categoryChange)
+        await waitUntil(timeout: 5) { !service.isListening }
+        session.inputs = [port(.bluetoothHFP, uid: "bt-mic")]
+        postRouteChange(reason: .categoryChange)
+        await waitUntil(timeout: 5) { service.isListening }
+
+        // Death 2 within budget: withheld.
+        session.inputs = []
+        postRouteChange(reason: .categoryChange)
+        await waitUntil(timeout: 5) { !service.isListening }
+
+        // The trigger fires on an UNCHANGED emission: a new physical device is
+        // reported while the candidate set is still empty, so the exposure and
+        // the emitted gate stay exactly as they were. Nothing can start here —
+        // the assertion is only that the policy re-armed.
+        postRouteChange(reason: .newDeviceAvailable)
+        await settle()
+        XCTAssertFalse(service.isListening, "no candidate yet — the unchanged emission itself cannot start capture")
+
+        // The NEXT emission is a plain exposure flip (route back, same
+        // non-device category change, no further device trigger): capture
+        // restarts, proving the re-arm landed on the earlier unchanged
+        // emission rather than waiting for a new trigger.
+        session.inputs = [port(.bluetoothHFP, uid: "bt-mic")]
+        postRouteChange(reason: .categoryChange)
+        await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(service.isListening,
+                      "a trigger on an unchanged gate emission re-arms the withheld policy; the next emission restarts")
+    }
+
     /// A stop caused by the user disabling voice control must never be
     /// mistaken for an autonomous death: re-enabling re-arms, and the next
     /// route-loss death is a fresh run whose death grants a restart, so

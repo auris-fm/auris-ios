@@ -339,10 +339,6 @@ class VoiceControlService: ObservableObject {
     /// The app's own acquire/release moves only `micExposure`, which is
     /// deliberately absent — own routing state is never a trigger.
     private var lastTriggerSignature: TriggerSignature?
-    /// Whether the most recent gate application consumed a restart trigger.
-    /// Read by the arm sink to force a second application when the trigger
-    /// arrived on an emission that changed nothing (see its comment).
-    private var lastTriggerFired = false
     /// The external-truth components of a gate evaluation. See
     /// [lastTriggerSignature].
     private struct TriggerSignature: Equatable {
@@ -521,19 +517,7 @@ class VoiceControlService: ObservableObject {
         // notification, so the inline handoff is untouched.
         .sink { @MainActor [weak self] gate in
             guard let self else { return }
-            // Trigger re-fires published while a restart is WITHHELD look like a
-            // no-op gate emission: the trigger re-arms the policy, but the state
-            // stays `.off`, so the transition writes nothing. Re-apply in that case
-            // so the re-armed policy re-enters the gate (the `off` branch then
-            // acquires) instead of waiting on the next unrelated input change.
-            // The window is deliberately narrow — previous == new and the trigger
-            // fired in it — so a trigger on any real transition is still acted on
-            // exactly once, by that transition itself.
-            let previousDescription = gateDescription(self.gateState)
             self.applyGate(gate)
-            if gateDescription(self.gateState) == previousDescription, self.lastTriggerFired {
-                self.applyGate(gate)
-            }
         }
         .store(in: &cancellables)
 
@@ -583,7 +567,6 @@ class VoiceControlService: ObservableObject {
         // here is what lets an `.off` transition caused by the user's own
         // device change proceed without spending the restart budget.
         let triggerFired = processRestartTriggers(posture: gate.posture)
-        lastTriggerFired = triggerFired
         let wasCapturing = isListening
         switch gate.state {
         case .off:
