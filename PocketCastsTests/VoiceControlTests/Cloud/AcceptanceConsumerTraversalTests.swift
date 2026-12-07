@@ -157,7 +157,10 @@ final class AcceptanceAssemblyWiringTests: XCTestCase {
         var built = 0
         func make() -> CloudRouteClient {
             built += 1
-            return CloudRouteClient(baseURL: "https://api-staging.auris.fm", tokenProvider: StaticToken())
+            // Loopback base: the assertion counts factory CALLS, not dials. A staging
+            // URL would dial the real host on every acceptance turn and the guard
+            // would refuse it — the wiring proof must stay offline.
+            return CloudRouteClient(baseURL: "127.0.0.1:1", tokenProvider: StaticToken())
         }
     }
 

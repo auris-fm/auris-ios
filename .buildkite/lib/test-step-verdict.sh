@@ -78,14 +78,15 @@ fi
 # be asserted. Arguments: name, want-exit, TEST_STATUS, COVERAGE_STATUS,
 # SELFTEST_STATUS, IB_CLEANUP_STATUS, words that must appear in the output.
 result_case() {
-  local name="$1" want="$2" test_status="$3" coverage_status="$4" selftest_status="$5" ib_status="$6" want_said="${7:-}"
+  local name="$1" want="$2" test_status="$3" coverage_status="$4" selftest_status="$5" ib_status="$6" want_said="${7:-}" retry_status="${8:-0}"
   local out rc
   out="$(bash -euo pipefail -c "
     source '$HERE/step-verdict.sh'
     TEST_STATUS=$test_status COVERAGE_STATUS=$coverage_status SELFTEST_STATUS=$selftest_status \
     BUILD_STEP_SELFTEST_STATUS=0 WATCHDOG_SELFTEST_STATUS=0 BUILD_WATCHDOG_SELFTEST_STATUS=0 \
     IB_SELFTEST_STATUS=0 CANCEL_SELFTEST_STATUS=0 GRANTS_SELFTEST_STATUS=0 \
-    FILTER_SELFTEST_STATUS=0 VERDICT_SELFTEST_STATUS=0 BETA_UPLOAD_SELFTEST_STATUS=0 IB_CLEANUP_STATUS=$ib_status \
+    FILTER_SELFTEST_STATUS=0 VERDICT_SELFTEST_STATUS=0 BETA_UPLOAD_SELFTEST_STATUS=0 \
+    RETRY_SELFTEST_STATUS=$retry_status IB_CLEANUP_STATUS=$ib_status \
     step_result
   " 2>&1)"
   rc=$?
@@ -107,7 +108,8 @@ echo "step_result, the block CI actually runs, under the pipeline's shell option
 result_case "a known-only run exits 0 from the real block" 0 65 10 0 0 "known-failures"
 result_case "a red xcodebuild with no failures stays red, with the reason said" 65 65 0 0 0 "infrastructure"
 result_case "an unexpected failure exits non-zero from the real block" 1 65 1 0 0 "rejected"
-result_case "a failed self-test exits non-zero, with its message" 1 0 0 1 0 "did not prove"
+result_case "a failed self-test exits non-zero, with its message" 1 0 0 1 0 "did not prove" 0
+result_case "a failed retry self-test exits non-zero, with its message" 1 0 0 0 0 "resets and retries once" 1
 result_case "Interface Builder survivors exit non-zero, with their message" 1 0 0 0 1 "could not all be stopped"
 result_case "a fully green run announces itself" 0 0 0 0 0 "Build and full plan passed"
 

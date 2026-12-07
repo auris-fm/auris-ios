@@ -63,5 +63,5 @@ evidence/
 helper-evidence/
 fastlane/Preview.html
 
-# local build/test artifacts (per-worktree, never commit)
+# Local per-lane derived data (xcodebuild -derivedDataPath .plain-dd)
 .plain-dd/

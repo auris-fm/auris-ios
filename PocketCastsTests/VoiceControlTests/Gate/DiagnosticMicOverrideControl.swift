@@ -24,6 +24,35 @@ import XCTest
 ///    `First buffer` line is emitted from the native capture callback on a real received buffer,
 ///    with non-zero amplitude, at the pipeline's 16 kHz rate. That is the actual-signal line.
 final class DiagnosticMicOverrideControl: XCTestCase {
+
+    /// Offline LFM model store: injecting ONLY the inference still makes the assembly
+    /// build the router with a REAL ModelManager (the mixed-injection branch), whose arm
+    /// preload downloads the real release over the network. A seeded throwaway store
+    /// keeps the arm path offline and ready.
+    /// Offline executor: the live arms transcribe "play the latest episode", which through the
+    /// real executor reaches `PlaybackManager.shared` and starts REAL playback — the Now Playing
+    /// update then fetches the episode's remote artwork over the network. The mic-override facts
+    /// under test never need playback, so the arm runs with an executor that records and answers
+    /// offline.
+    private final class OfflineExecutor: VoiceIntentExecuting {
+        private(set) var executed: [String] = []
+        func execute(_ intent: any VoiceIntent) async -> VoiceResponse {
+            executed.append(String(describing: type(of: intent)))
+            return .spoken("ok")
+        }
+    }
+
+    private static func offlineExecutor() -> OfflineExecutor { OfflineExecutor() }
+
+    private static func offlineModelManager() -> ModelManager {
+        let manager = ModelManager(
+            storageDir: FileManager.default.temporaryDirectory
+                .appendingPathComponent("diagnostic_mic_\(UUID().uuidString)")
+        )
+        seedLfmAssetsForTestingForPositive(manager: manager)
+        return manager
+    }
+
     /// Bounded poll, so a premise that never becomes true FAILS instead of hanging the suite.
     private func awaitTrue(timeout: TimeInterval = 5, _ condition: @escaping () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
@@ -142,7 +171,9 @@ final class DiagnosticMicOverrideControl: XCTestCase {
             conditionMonitor: monitor,
             capture: FakeAudioCapture(),
             inference: FakeLfmInference(),
-            asrBackend: { TranscribingAsrBackend(text: "play the latest episode") }
+            modelManager: Self.offlineModelManager(),
+            asrBackend: { TranscribingAsrBackend(text: "play the latest episode") },
+            injectedExecutor: Self.offlineExecutor()
         ) else {
             XCTFail("no service built, so this control proves nothing")
             return
@@ -201,7 +232,9 @@ final class DiagnosticMicOverrideControl: XCTestCase {
             conditionMonitor: monitor,
             capture: FakeAudioCapture(),
             inference: FakeLfmInference(),
-            asrBackend: { TranscribingAsrBackend(text: "play the latest episode") }
+            modelManager: Self.offlineModelManager(),
+            asrBackend: { TranscribingAsrBackend(text: "play the latest episode") },
+            injectedExecutor: Self.offlineExecutor()
         ) else {
             XCTFail("no service built, so this control proves nothing")
             return nil
@@ -509,7 +542,9 @@ final class DiagnosticMicOverrideControl: XCTestCase {
                 conditionMonitor: monitor,
                 capture: FakeAudioCapture(),
                 inference: FakeLfmInference(),
-                asrBackend: { TranscribingAsrBackend(text: "unused") }
+                modelManager: Self.offlineModelManager(),
+                asrBackend: { TranscribingAsrBackend(text: "unused") },
+                injectedExecutor: Self.offlineExecutor()
             ) else {
                 XCTFail("premise: the service must be built")
                 return

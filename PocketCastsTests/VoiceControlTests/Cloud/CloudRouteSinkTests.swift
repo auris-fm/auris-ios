@@ -38,7 +38,6 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
 
     override func tearDown() {
         CloudRouteTestURLProtocol.reset()
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil
         defaults.removePersistentDomain(forName: suiteName)
         super.tearDown()
     }
@@ -60,6 +59,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
 
             """
         mapper.playbackSecondsForReference = [1130.0: 1200.0]
+        mapper.referenceBracketed = true
         playback.setPositionMs(500_000)
 
         let response = await makeSink().routeToCloud(
@@ -149,8 +149,8 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     func testAnAudioFixtureTurnReportsItsOwnLineWithoutClaimingAudio() async throws {
         // Unique per RUN: the app log persists, so a fixed id would read the previous run's line.
         let utteranceId = "u-\(UUID().uuidString.prefix(12))-audible"
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
-        defer { CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil }
+        let controls = CloudAudioPlayerControls()
+        let hookedPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
         self.pendingFixture =
             """
             event: done
@@ -159,7 +159,8 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             """
         let sink = makeSinkWithConsumer(
             RecordingResultConsumer(),
-            audioPayloads: (0..<40).map { Data([UInt8($0)]) }
+            audioPayloads: (0..<40).map { Data([UInt8($0)]) },
+            audioPlayer: hookedPlayer
         )
         let context = TurnLatencyContext()
         context.endOfSpeech = 0
@@ -198,17 +199,17 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     @MainActor
     func testAShortReplyHoldsItsLatencyRecordUntilPlaybackSettles() async throws {
         let utteranceId = "u-\(UUID().uuidString.prefix(12))-short"
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
         let fmt = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1))
         let engineBox = OfflineEngineBox()
-        CloudAudioPlayer.configureEngineForTesting = { engine in
+                let controls = CloudAudioPlayerControls()
+                let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true },
+            configureEngine: { engine in
             try engine.enableManualRenderingMode(.offline, format: fmt, maximumFrameCount: 4_096)
             engineBox.engine = engine
-        }
-        defer {
-            CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil
-            CloudAudioPlayer.configureEngineForTesting = nil
-        }
+        },
+        controls: controls
+        )
         self.pendingFixture =
             """
             event: done
@@ -218,14 +219,15 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         let sink = makeSinkWithConsumer(
             RecordingResultConsumer(),
             // Whole 16-bit samples, enough frames to start the engine.
-            audioPayloads: (0..<8).map { _ in Data(repeating: 0x10, count: 4_800) }
+            audioPayloads: (0..<8).map { _ in Data(repeating: 0x10, count: 4_800) },
+            audioPlayer: hookedPlayer
         )
         // Production wires the echo reference and its handoff; the player counts the audio it
         // scheduled (what the drain waits on) only through them.
         let reference = PlaybackEchoReference()
         let handoff = EchoReferenceHandoff(reference: reference, capacity: 16)
         defer { withExtendedLifetime(handoff) {} }
-        let sinkPlayer = try XCTUnwrap(sink.audioPlayerForTesting)
+        let sinkPlayer = hookedPlayer
         sinkPlayer.emittedPCMReference = reference
         sinkPlayer.echoReferenceHandoff = handoff
         let context = TurnLatencyContext()
@@ -235,7 +237,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             origin: cloudTestOrigin, selection: nil, utteranceId: utteranceId,
             latency: LatencyHandle(context))
 
-        let player = try XCTUnwrap(sink.audioPlayerForTesting)
+        let player = hookedPlayer
         // The precondition the name claims: audio is still outstanding when the turn returns.
         // If it were not, "held" would be indistinguishable from "emitted at done". The offline
         // engine renders nothing until this test does, so a failure here is a broken premise.
@@ -285,17 +287,17 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     @MainActor
     func testAnErrorAfterAudibleAudioStillReportsWhenItWasHeard() async throws {
         let utteranceId = "u-\(UUID().uuidString.prefix(12))-errheard"
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
         let fmt = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1))
         let engineBox = OfflineEngineBox()
-        CloudAudioPlayer.configureEngineForTesting = { engine in
+                let controls = CloudAudioPlayerControls()
+                let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true },
+            configureEngine: { engine in
             try engine.enableManualRenderingMode(.offline, format: fmt, maximumFrameCount: 4_096)
             engineBox.engine = engine
-        }
-        defer {
-            CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil
-            CloudAudioPlayer.configureEngineForTesting = nil
-        }
+        },
+        controls: controls
+        )
         self.pendingFixture =
             """
             event: error
@@ -308,12 +310,13 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         pendingDeclaredParkAfterFrames = 8
         let sink = makeSinkWithConsumer(
             RecordingResultConsumer(),
-            audioPayloads: (0..<8).map { _ in Data(repeating: 0x10, count: 4_800) }
+            audioPayloads: (0..<8).map { _ in Data(repeating: 0x10, count: 4_800) },
+            audioPlayer: hookedPlayer
         )
         let reference = PlaybackEchoReference()
         let handoff = EchoReferenceHandoff(reference: reference, capacity: 16)
         defer { withExtendedLifetime(handoff) {} }
-        let player = try XCTUnwrap(sink.audioPlayerForTesting)
+        let player = hookedPlayer
         player.emittedPCMReference = reference
         player.echoReferenceHandoff = handoff
         let context = TurnLatencyContext()
@@ -372,8 +375,8 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     @MainActor
     func testAnEarlierDrainsStopDoesNotWriteAHeldLatencyRecord() async throws {
         let utteranceId = "u-\(UUID().uuidString.prefix(12))-stale"
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
-        defer { CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil }
+        let controls = CloudAudioPlayerControls()
+        let hookedPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
         self.pendingFixture =
             """
             event: done
@@ -382,7 +385,8 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             """
         let sink = makeSinkWithConsumer(
             RecordingResultConsumer(),
-            audioPayloads: (0..<40).map { Data([UInt8($0)]) }
+            audioPayloads: (0..<40).map { Data([UInt8($0)]) },
+            audioPlayer: hookedPlayer
         )
         let context = TurnLatencyContext()
         context.endOfSpeech = 0
@@ -391,7 +395,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             origin: cloudTestOrigin, selection: nil, utteranceId: utteranceId,
             latency: LatencyHandle(context))
 
-        let player = try XCTUnwrap(sink.audioPlayerForTesting)
+        let player = hookedPlayer
         try XCTSkipUnless(
             player.hasOutstandingOutput,
             "the stub drained before the turn returned, so no hold can be observed")
@@ -776,6 +780,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
 
             """
         mapper.playbackSecondsForReference = [500.0: 510.0]
+        mapper.referenceBracketed = true
         playback.setPositionMs(900_000)
 
         let response = await makeSink().routeToCloud(
@@ -890,6 +895,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
 
             """
         mapper.playbackSecondsForReference = [100.0: 110.0]
+        mapper.referenceBracketed = true
         playback.setPositionMs(50_000)
 
         let response = await makeSink().routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-10")
@@ -983,11 +989,12 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         XCTAssertEqual(rejection?.reason, OperationReason.malformedSeekTarget)
     }
 
-    /// An unmapped reference target is NOT converted by assumption. Reference time is not
-    /// playback time: falling back to the raw value seeks somewhere the server never asked for
-    /// on a mapped episode, and nothing downstream can tell that apart from a correct seek. The
-    /// operation is refused instead, and no position changes.
-    func testUnmappedReferenceSeekIsRefusedAndDoesNotMove() async {
+    /// An uncovered reference target is NOT converted by assumption, and NOT refused either:
+    /// the client cannot know the ads between here and an unmatched target, so a `seek_to`
+    /// seeks the ESTIMATE — the target plus the mapping's observed offset at the nearest
+    /// covered point before it — and corrects after matching converges (timeline-alignment.md
+    /// § Action position conversion).
+    func testUncoveredReferenceSeekSeeksTheEstimateCarryingTheObservedOffset() async {
         self.pendingFixture =
             """
             event: action
@@ -997,16 +1004,944 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             data: {"usage":{"input_tokens":1,"output_tokens":0}}
 
             """
+        // Ads already observed: at the last covered point (reference 100 s) playback sat 15 s
+        // ahead. The estimate carries that offset into the uncovered target.
+        mapper.observedOffsets = [100.0: 15.0]
         let sink = makeSink()
         _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-15")
 
-        XCTAssertFalse(
-            playback.calls.contains { if case .seekTo = $0 { return true }; return false },
-            "an unmapped reference time must not become a playback position"
-        )
+        XCTAssertTrue(playback.calls.contains(.seekTo(215)), "the estimate is target 200 s + observed 15 s")
+        XCTAssertFalse(playback.calls.contains(.seekTo(200)), "the raw reference value is not the target")
         let unavailable = await MainActor.run { sink.unavailableReferenceSeek }
-        XCTAssertEqual(unavailable?.outcome, .refused)
-        XCTAssertEqual(unavailable?.reason, OperationReason.referenceMappingUnavailable)
+        XCTAssertNil(unavailable, "an uncovered seek_to executes as an estimate; it is not a refusal")
+    }
+
+    /// Core PR 245 pin: with NO matched anchor before the target, the estimate is the
+    /// target as-is. The mapping's only anchor sits at 1200 s (its offset +30 s), and the
+    /// target is 120 s — before the first anchor — so the offset must not be used. Red
+    /// against a mutation that drops observedOffsetSeconds' "at or before the target" filter:
+    /// that reads the first anchor's offset and seeks 150.
+    func testATargetBeforeTheFirstAnchorSeeksTheTargetAsIs() async {
+        self.pendingFixture =
+            """
+            event: action
+            data: {"tool":"playback","action":"seek_to","params":{"reference_position_ms":120000}}
+
+            event: done
+            data: {"usage":{"input_tokens":1,"output_tokens":0}}
+
+            """
+        // The only anchor is at reference 1200 s, 30 s into playback — it does NOT precede
+        // the 120 s target, so it must not feed the estimate.
+        mapper.observedOffsets = [1200.0: 30.0]
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-245-pin")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(120)), "no anchor precedes the target: the seek is the target as-is (120 s)")
+        XCTAssertFalse(playback.calls.contains(.seekTo(150)), "the first anchor's offset must not ride the estimate (120 + 30)")
+    }
+
+    // MARK: Seek correction (timeline-alignment.md § Action position conversion)
+
+    private func uncoveredSeekFixture() {
+        self.pendingFixture =
+            """
+            event: action
+            data: {"tool":"playback","action":"seek_to","params":{"reference_position_ms":200000}}
+
+            event: done
+            data: {"usage":{"input_tokens":1,"output_tokens":0}}
+
+            """
+    }
+
+    /// An uncovered target is corrected once the mapping converges at the estimate: the
+    /// matched reference position differs from the target by more than 3 s, so the sink seeks
+    /// by the difference.
+    func testAnUncoveredTargetIsCorrectedOnceTheMappingConverges() async {
+        self.uncoveredSeekFixture()
+        mapper.observedOffsets = [100.0: 15.0]
+        mapper.matchedReferenceForPlayback = [215.0: 180.0]
+        let sink = makeSink()   // no scheduler: the test drives each tick
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-1")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(215)), "premise: the estimate seek ran (200 + 15 observed)")
+        // Matching converged at the estimate: the head sits at reference 180 s, the target is
+        // 200 s — a 20 s difference, over the 3 s bound. The match table is set BEFORE makeSink:
+        // the mapper is a struct and the sink holds its own copy.
+        playback.setPositionMs(215_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        // The head at 215 s matches reference 180 s; the target is reference 200 s, so the
+        // correction advances by the difference: 215 + 20 = 235.
+        XCTAssertTrue(playback.calls.contains(.seekTo(235)), "the correction seeks by the difference (200 − 180)")
+    }
+
+    /// A convergence that lands ON the target ends the session without seeking: the mapped
+    /// target sits within 3 s of the head from below and no more than 3 s ahead, so playback
+    /// reached the target on its own between the estimate seek and convergence. Red against a
+    /// mutation that seeks anyway (treats the in-band convergence as still-ahead).
+    func testAConvergenceOnTheTargetEndsTheSessionWithoutSeeking() async {
+        self.uncoveredSeekFixture()
+        mapper.observedOffsets = [100.0: 15.0]
+        // The estimate seeks 215 s; at convergence the head sits at reference 199.5 s with the
+        // target at 200 s — in band (not overshot, not still ahead by more than 3 s).
+        mapper.matchedReferenceForPlayback = [215.0: 199.5]
+        let sink = makeSink()   // no scheduler: the test drives each tick
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-reached")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(215)), "premise: the estimate seek ran (200 + 15 observed)")
+        let seeksBefore = playback.calls.filter { $0 == .seekTo(215) }.count
+        playback.setPositionMs(215_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertEqual(playback.calls.filter { $0 == .seekTo(215) }.count, seeksBefore,
+                       "the on-target convergence must not seek")
+        func straySeeks() -> [Int] {
+            playback.calls.compactMap { if case let .seekTo(position) = $0, position != 215 { return position }; return nil }
+        }
+        XCTAssertTrue(straySeeks().isEmpty, "no corrective seek: playback already reached the target (got \(straySeeks()))")
+        // And the session is over: a later poll seeks nothing either.
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertTrue(straySeeks().isEmpty, "the session ended: a later poll must not resurrect a correction")
+    }
+
+    /// Corrections are capped at two per action: a third convergence that still differs by
+    /// more than 3 s produces no further seek.
+    func testCorrectionsAreCappedAtTwo() async {
+        self.uncoveredSeekFixture()
+        // Every convergence still misses by 20 s. Set BEFORE makeSink — the mapper is a struct
+        // and the sink holds its own copy.
+        mapper.matchedReferenceForPlayback = [200.0: 180.0, 220.0: 160.0, 260.0: 140.0]
+        let sink = makeSink()   // no offset: estimate is the target as-is
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-2")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(200)), "premise: estimate ran with no mapping")
+        // The head is where the estimate seek put it.
+        playback.setPositionMs(200_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertTrue(playback.calls.contains(.seekTo(220)), "correction 1: 200 + (200 − 180)")
+        playback.setPositionMs(220_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertTrue(playback.calls.contains(.seekTo(260)), "correction 2: 220 + (200 − 160)")
+        playback.setPositionMs(260_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        let third = playback.calls.contains(.seekTo(320)) // a third correction would be 260 + (200 − 140)
+        XCTAssertFalse(third, "at most two corrections: the third over-bound convergence must not seek")
+    }
+
+    /// Normal playback between ticks must NOT cancel the correction: the tolerance measures
+    /// the jump since the PREVIOUS tick, not since the seek. The head advances 1 s per tick for
+    /// 11 ticks before matching converges, and the correction still fires.
+    func testOrdinaryPlaybackBetweenTicksDoesNotCancelTheCorrection() async {
+        self.uncoveredSeekFixture()
+        mapper.observedOffsets = [100.0: 0.0]
+        // After 11 ticks of 1 s the head sits at 211 s matching reference 191 s: a 9 s gap,
+        // so the correction advances to 220.
+        mapper.matchedReferenceForPlayback = [211.0: 191.0]
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-4")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(200)), "premise: the estimate seek ran (200 + 0 observed)")
+        for tick in 1...11 {
+            playback.setPositionMs(Int64(200 + tick) * 1000)
+            await MainActor.run { sink.pollSeekCorrection() }
+        }
+        XCTAssertTrue(playback.calls.contains(.seekTo(220)), "the correction still fires after 11 ticks of ordinary playback (211 + (200 − 191))")
+    }
+
+    /// A target PAST the last committed anchor is uncovered even though the reverse map happily
+    /// extrapolates a playback position for it: the estimate carries the observed offset and the
+    /// session corrects on convergence. Gating on the reverse map alone would have taken that
+    /// extrapolation as a match and seeked an assumed position with no correction at all.
+    func testATargetPastTheLastAnchorEstimatesAndCorrectsEvenThoughTheMapExtrapolates() async {
+        self.uncoveredSeekFixture()
+        // The map answers for the target anyway — that is what makes this case discriminating.
+        mapper.playbackSecondsForReference = [200.0: 215.0]
+        mapper.referenceBracketed = false
+        // Ads already observed: 15 s of load at the last covered point before the target.
+        mapper.observedOffsets = [100.0: 15.0]
+        // After the estimate the head matches reference 180 s: a 20 s gap, over the 3 s bound.
+        mapper.matchedReferenceForPlayback = [215.0: 180.0]
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-10")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(215)), "the estimate is target 200 s + observed 15 s — the same destination, reached as an estimate")
+        // The correction is what proves it was an ESTIMATE: if the map's answer counted as
+        // coverage, no session would have opened and this tick could seek nothing.
+        playback.setPositionMs(215_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertTrue(playback.calls.contains(.seekTo(235)), "the session opened and corrects on convergence (215 + (200 − 180))")
+    }
+
+    /// A correction that has not converged within 60 seconds of the action's seek gives up:
+    /// no correction seek, and the session's timer is stopped.
+    func testAnUnconvergedCorrectionGivesUpAfterSixtySeconds() async {
+        self.uncoveredSeekFixture()
+        var now: TimeInterval = 0
+        let clockLock = NSLock()
+        var liveTokens: [ObjectIdentifier] = []
+        var cancelledTokens: [ObjectIdentifier] = []
+        let lock = NSLock()
+        let scheduler: (TimeInterval, @escaping () -> Void) -> Any? = { _, _ in
+            let token = NSObject()
+            lock.lock(); liveTokens.append(ObjectIdentifier(token)); lock.unlock()
+            return token
+        }
+        let canceller: (Any?) -> Void = { token in
+            guard let token else { return }
+            lock.lock(); cancelledTokens.append(ObjectIdentifier(token as AnyObject)); lock.unlock()
+        }
+        // Converges only AFTER the window expires: reference 150 s sits 50 s off the target —
+        // well over the bound. Without the window check this poll would correct; with it, nothing.
+        mapper.matchedReferenceForPlayback = [260.0: 150.0]
+        let sink = makeSink(
+            seekCorrectionScheduler: scheduler,
+            seekCorrectionTickCanceller: canceller,
+            seekCorrectionNow: { clockLock.lock(); defer { clockLock.unlock() }; return now }
+        )
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-6")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(200)), "premise: the estimate seek ran")
+        // PLAYING through the window: one second of playback per one second of clock. At the
+        // 60th tick the accumulated playing time reaches the window and the session gives up.
+        // The head passes 260 s on the way, so a removed bound would correct — the no-seek
+        // assertion carries the mutant, and the timer-stop assertion pins the give-up path.
+        // Clear BEFORE the final poll and assert straight after it: the double's seekTo does
+        // not move positionMs, so a later poll would cancel on the jump and hide the seek.
+        for tick in 1...61 {
+            playback.setPositionMs(Int64(200 + tick) * 1000)
+            clockLock.lock(); now += 1; clockLock.unlock()
+            // Clear BEFORE the poll where the window fires (60), so a removed bound's seek at
+            // that very poll is still on record when the assertions run.
+            if tick == 60 { playback.clearCalls() }
+            await MainActor.run { sink.pollSeekCorrection() }
+        }
+        let anySeek = playback.calls.contains { if case .seekTo = $0 { return true }; return false }
+        XCTAssertFalse(anySeek, "no correction after the window expires")
+        lock.lock(); let cancelled = cancelledTokens.count; lock.unlock()
+        XCTAssertEqual(cancelled, 1, "the session's timer is stopped when the window expires")
+    }
+
+    /// Pin the window from BELOW: a convergence after 58 PLAYING seconds still corrects.
+    /// Shortening the window to 30 s must fail this test.
+    func testAConvergenceJustBeforeTheWindowStillCorrects() async {
+        self.uncoveredSeekFixture()
+        var now: TimeInterval = 0
+        let clockLock = NSLock()
+        mapper.matchedReferenceForPlayback = [258.0: 180.0]
+        let sink = makeSink(seekCorrectionNow: { clockLock.lock(); defer { clockLock.unlock() }; return now })
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-7")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(200)), "premise: the estimate seek ran")
+        // 58 seconds of PLAYING time (one second of head per one second of clock), then the
+        // mapping converges at the head: 258 s matches reference 180 s, a 20 s gap.
+        for tick in 1...58 {
+            playback.setPositionMs(Int64(200 + tick) * 1000)
+            clockLock.lock(); now += 1; clockLock.unlock()
+            if tick < 58 { await MainActor.run { sink.pollSeekCorrection() } }
+        }
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertTrue(playback.calls.contains(.seekTo(278)), "a convergence at 58 playing-seconds is inside the window and must correct (258 + (200 − 180))")
+    }
+
+    /// The window measures PLAYING time, not wall-clock time: the sink holds episode playback
+    /// paused for the rest of the turn's answer, and matching cannot converge while paused, so
+    /// a long pause must not spend the budget. Wall clock runs 65 s here, but only 58 of those
+    /// seconds have the head advancing — the convergence at 58 playing-seconds still corrects.
+    func testTheWindowDoesNotRunWhilePlaybackIsPaused() async {
+        self.uncoveredSeekFixture()
+        var now: TimeInterval = 0
+        let clockLock = NSLock()
+        mapper.matchedReferenceForPlayback = [258.0: 180.0]
+        let sink = makeSink(seekCorrectionNow: { clockLock.lock(); defer { clockLock.unlock() }; return now })
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-11")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(200)), "premise: the estimate seek ran")
+        // 10 seconds of playing time (head and clock together)...
+        for tick in 1...10 {
+            playback.setPositionMs(Int64(200 + tick) * 1000)
+            clockLock.lock(); now += 1; clockLock.unlock()
+            await MainActor.run { sink.pollSeekCorrection() }
+        }
+        // ...then 55 seconds of PAUSE: the clock runs, the head does not. A wall-clock window
+        // would expire here (65 s total before the last poll) and cancel the session.
+        for _ in 1...55 {
+            clockLock.lock(); now += 1; clockLock.unlock()
+            await MainActor.run { sink.pollSeekCorrection() }
+        }
+        // Resume: the head advances again and the mapping converges at 58 playing-seconds —
+        // inside the window, so the correction must fire (258 + (200 − 180)).
+        for tick in 11...58 {
+            playback.setPositionMs(Int64(200 + tick) * 1000)
+            clockLock.lock(); now += 1; clockLock.unlock()
+            if tick < 58 { await MainActor.run { sink.pollSeekCorrection() } }
+        }
+        playback.clearCalls()
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertTrue(playback.calls.contains(.seekTo(278)), "a convergence at 58 playing-seconds must correct even though the wall clock passed 60 (258 + (200 − 180))")
+    }
+
+    /// A correction session opened while the episode stays PAUSED never fills its playing-time
+    /// window — the wall-clock cap on the session's total age must still end it.
+    /// An answer hold still ACTIVE past 120 s must not expire the session: the cap counts
+    /// from the hold's release, so while the hold is held the anchor keeps moving. The
+    /// production timer polls during the hold; here the injected scheduler's tick is fired
+    /// from the episode-identity read (inside `startSeekCorrection`, just after the session
+    /// opens) with the clock advanced 130 s past the seek. On the pre-fix head the session
+    /// expires at that in-turn tick and the release re-anchor lands on nothing.
+    func testAHeldAnswerPastOneTwentyStillCorrects() async {
+        self.uncoveredSeekFixture()
+        mapper.observedOffsets = [100.0: 15.0]
+        mapper.matchedReferenceForPlayback = [216.0: 190.0]
+        let clockLock = NSLock()
+        var clockArmed = false
+        var clockBase: TimeInterval = 130
+        var tickFired = false
+        // The production scheduler ticks DURING the held answer. The session opens and the
+        // first tick is scheduled with the hold still active, so a scheduler that fires
+        // synchronously lands the in-turn poll exactly there: the clock reads 130 s past
+        // the seek, still held, cap otherwise already over.
+        let scheduler: (TimeInterval, @escaping () -> Void) -> Any? = { _, action in
+            clockLock.lock()
+            clockArmed = true
+            tickFired = true
+            clockLock.unlock()
+            action()
+            return NSObject()
+        }
+        let sink = makeSink(
+            seekCorrectionScheduler: scheduler,
+            seekCorrectionNow: { clockLock.lock(); defer { clockLock.unlock() }; return clockArmed ? clockBase : 0 }
+        )
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-16")
+
+        clockLock.lock()
+        let fired = tickFired
+        clockLock.unlock()
+        XCTAssertTrue(fired, "premise: the in-turn tick ran while the hold was active")
+        XCTAssertTrue(playback.calls.contains(.seekTo(215)), "premise: estimate seek ran")
+        clockLock.lock(); clockBase = 131; clockLock.unlock()
+        playback.setPositionMs(216_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertTrue(playback.calls.contains(.seekTo(226)), "the cap counts from the hold's release: the session survives a 130 s held answer and corrects (216 + (200 - 190))")
+    }
+
+    /// Ordinary playback between checks is not a playback change, at any speed and however
+    /// late the timer fires: a tick delayed 2 s at 3x playback moves the head 6 s - over
+    /// the old fixed 5 s budget - and must NOT cancel the correction.
+    func testALateTickAtThreeTimesDoesNotCancel() async {
+        self.uncoveredSeekFixture()
+        mapper.observedOffsets = [100.0: 15.0]
+        // Convergence 6 s of playback after the landing: playback 221 matches reference
+        // 190, so the target sits at 231 - more than 3 s ahead of the head.
+        mapper.matchedReferenceForPlayback = [221.0: 190.0]
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-17")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(215)), "premise: estimate seek ran")
+        // One tick, 2 s late, at 3x: the head moved 6 s past the landing. No seek event was
+        // posted, so nothing but ordinary playback happened.
+        playback.setPositionMs(221_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertTrue(playback.calls.contains(.seekTo(231)), "a 6 s advance from a 2 s-late tick at 3x is ordinary playback; the correction still lands (221 + (200 - 190))")
+    }
+
+    /// THE one user-seek surface: every position change funnels through
+    /// `PlaybackManager.seekTo`, which posts `playbackSeekPerformed`. The sink cancels a
+    /// pending correction on that event when it did not issue the seek itself.
+    func testAUserSeekEventCancelsTheCorrection() async {
+        self.uncoveredSeekFixture()
+        mapper.observedOffsets = [100.0: 15.0]
+        // At the post-seek head (300 matching 180) the mapped target is 320 - more than 3 s
+        // ahead - so WITHOUT the event-cancel the correction would seek 320. Only the
+        // cancellation makes this pass.
+        mapper.matchedReferenceForPlayback = [300.0: 180.0]
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-18")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(215)), "premise: estimate seek ran")
+        // The user seeks elsewhere through the manager; the event names the target.
+        NotificationCenter.default.post(
+            name: Constants.Notifications.playbackSeekPerformed,
+            object: nil,
+            userInfo: [Constants.Notifications.playbackSeekTargetSecondsKey: TimeInterval(300)]
+        )
+        playback.clearCalls()
+        playback.setPositionMs(300_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        let anySeek = playback.calls.contains { if case .seekTo = $0 { return true }; return false }
+        XCTAssertFalse(anySeek, "a user seek through the manager cancels the pending correction")
+    }
+
+    /// Delivery through the real observer is SYNCHRONOUS: an event posted inside the sink's
+    /// own seek is handled before the call returns. A foreign target posted there is still
+    /// ignored, which holds only while delivery stays inside the in-flight window — if the
+    /// observer ever queued it (delivering after the flag lifted), this fails. No time
+    /// involved.
+    func testAForeignEventInsideTheSinksOwnSeekIsIgnored() async {
+        self.uncoveredSeekFixture()
+        mapper.observedOffsets = [100.0: 15.0]
+        mapper.matchedReferenceForPlayback = [216.0: 190.0, 230.0: 180.0]
+        playback.postsSeekEventOnSeekTo = true
+        playback.seekEventOverrideTarget = 999
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-25")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(215)), "premise: the estimate seek ran")
+        playback.setPositionMs(216_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertTrue(playback.calls.contains(.seekTo(226)), "delivery is synchronous inside the in-flight window: the foreign event is ignored and the first correction lands (216 + (200 - 190))")
+        playback.setPositionMs(230_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertTrue(playback.calls.contains(.seekTo(250)), "and the second correction lands (230 + (200 - 180))")
+    }
+
+    /// The sink clamps destinations against the episode duration one layer down: a seek past
+    /// the end posts an event for the CLAMPED value, not the destination the sink commanded.
+    /// The own-seek mark is the in-flight call, not the value, so that event must not cancel.
+    func testAClampChangedOwnSeekEventDoesNotCancel() async {
+        self.uncoveredSeekFixture()
+        mapper.observedOffsets = [100.0: 15.0]
+        mapper.matchedReferenceForPlayback = [216.0: 190.0, 230.0: 180.0]
+        playback.postsSeekEventOnSeekTo = true
+        playback.postsSeekEventClampedToDuration = true
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-23")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(215)), "premise: estimate seek ran")
+        playback.setPositionMs(216_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertTrue(playback.calls.contains(.seekTo(226)), "the estimate seek's clamped event does not cancel the session; the first correction lands (216 + (200 - 190))")
+        playback.setPositionMs(230_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertTrue(playback.calls.contains(.seekTo(250)), "the corrective seek's clamped event does not cancel either; the second correction lands (230 + (200 - 180))")
+    }
+
+    /// A user seek right after the sink's own estimate seek - outside the in-flight window -
+    /// cancels the session, stops the only correction timer, and no later poll resurrects
+    /// either. (A seek in the SAME instant posts inside the in-flight window and merges with
+    /// the own seek - the design's documented cost, same as Android's ownSeekInFlight.)
+    func testAUserSeekRightAfterTheEstimateSeekCancelsAndLeavesNoTimer() async {
+        self.uncoveredSeekFixture()
+        mapper.observedOffsets = [100.0: 15.0]
+        mapper.matchedReferenceForPlayback = [216.0: 190.0]
+        var liveTokens: [ObjectIdentifier] = []
+        var cancelledTokens: [ObjectIdentifier] = []
+        let lock = NSLock()
+        let scheduler: (TimeInterval, @escaping () -> Void) -> Any? = { _, _ in
+            let token = NSObject()
+            lock.lock(); liveTokens.append(ObjectIdentifier(token)); lock.unlock()
+            return token
+        }
+        let canceller: (Any?) -> Void = { token in
+            guard let token else { return }
+            lock.lock(); cancelledTokens.append(ObjectIdentifier(token as AnyObject)); lock.unlock()
+        }
+        let sink = makeSink(seekCorrectionScheduler: scheduler, seekCorrectionTickCanceller: canceller)
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-24")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(215)), "premise: the estimate seek ran")
+        NotificationCenter.default.post(
+            name: Constants.Notifications.playbackSeekPerformed,
+            object: nil,
+            userInfo: [Constants.Notifications.playbackSeekTargetSecondsKey: TimeInterval(999)]
+        )
+        playback.setPositionMs(216_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        playback.clearCalls()
+        playback.setPositionMs(216_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        let anySeek = playback.calls.contains { if case .seekTo = $0 { return true }; return false }
+        XCTAssertFalse(anySeek, "the user seek cancels the session before any correction")
+        lock.lock()
+        let live = liveTokens.count
+        let cancelled = cancelledTokens
+        lock.unlock()
+        XCTAssertEqual(live, 1, "the session opened exactly one timer")
+        XCTAssertEqual(cancelled.count, 1, "the cancellation stopped that timer")
+        XCTAssertEqual(cancelled.first, liveTokens.first, "the stopped timer is the session's own")
+    }
+
+    func testAUserSeekTwoSecondsFromTheLandingCancels() async {
+        self.uncoveredSeekFixture()
+        mapper.observedOffsets = [100.0: 15.0]
+        // Convergence off the landing: playback 217 matches reference 190, so the target
+        // sits at 227 — more than 3 s ahead, a correction is owed.
+        mapper.matchedReferenceForPlayback = [217.0: 190.0]
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-20")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(215)), "premise: estimate seek ran")
+        // The user seeks to 217 - only 2 s off the estimate the sink commanded.
+        NotificationCenter.default.post(
+            name: Constants.Notifications.playbackSeekPerformed,
+            object: nil,
+            userInfo: [Constants.Notifications.playbackSeekTargetSecondsKey: TimeInterval(217)]
+        )
+        playback.clearCalls()
+        playback.setPositionMs(217_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        let anySeek = playback.calls.contains { if case .seekTo = $0 { return true }; return false }
+        XCTAssertFalse(anySeek, "a user seek 2 s from the landing is a real seek: the correction cancels")
+    }
+
+    /// The sink's own seek posts the event from INSIDE the seek call, like the real
+    /// PlaybackManager does; the session must recognise that event as its own and survive
+    /// to spend its second correction.
+    func testTheCorrectiveSeekEventPostedInsideTheSeekDoesNotCancel() async {
+        self.uncoveredSeekFixture()
+        mapper.observedOffsets = [100.0: 15.0]
+        // First convergence at 216 -> target 226; second at 230 -> target 250.
+        mapper.matchedReferenceForPlayback = [216.0: 190.0, 230.0: 180.0]
+        playback.postsSeekEventOnSeekTo = true
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-21")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(215)), "premise: estimate seek ran")
+        playback.setPositionMs(216_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertTrue(playback.calls.contains(.seekTo(226)), "premise: the first correction ran")
+        playback.setPositionMs(230_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertTrue(playback.calls.contains(.seekTo(250)), "the session survives its own inline-posted seek event and spends its second correction (230 + (200 - 180))")
+    }
+
+    /// A pause and resume IN PLACE moves no position and commands no new destination: it
+    /// must not cancel the correction. (A pause-and-resume from elsewhere manifests on iOS
+    /// as a sync seek - seekToFromSync - which cancels via the seek event.)
+    func testAPauseAndResumeInPlaceDoesNotCancel() async {
+        self.uncoveredSeekFixture()
+        mapper.observedOffsets = [100.0: 15.0]
+        mapper.matchedReferenceForPlayback = [216.0: 190.0]
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-22")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(215)), "premise: estimate seek ran")
+        NotificationCenter.default.post(name: Constants.Notifications.playbackPaused, object: nil)
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        playback.setPositionMs(216_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertTrue(playback.calls.contains(.seekTo(226)), "pause and resume in place leave the correction pending (216 + (200 - 190))")
+    }
+
+    func testAPausedCorrectionSessionStillEndsOnItsWallClockCap() async {
+        self.uncoveredSeekFixture()
+        var now: TimeInterval = 0
+        let clockLock = NSLock()
+        var cancelledTokens: [ObjectIdentifier] = []
+        let lock = NSLock()
+        let scheduler: (TimeInterval, @escaping () -> Void) -> Any? = { _, _ in NSObject() }
+        let canceller: (Any?) -> Void = { token in
+            guard let token else { return }
+            lock.lock(); cancelledTokens.append(ObjectIdentifier(token as AnyObject)); lock.unlock()
+        }
+        // Nothing ever matches, and the head never moves: pure pause.
+        let sink = makeSink(
+            seekCorrectionScheduler: scheduler,
+            seekCorrectionTickCanceller: canceller,
+            seekCorrectionNow: { clockLock.lock(); defer { clockLock.unlock() }; return now }
+        )
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-13")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(200)), "premise: the estimate seek ran")
+        // The head sits at the estimate so every poll sees no discontinuity — a paused but
+        // still-open session — while the wall clock runs. Nothing is mapped, so a live session
+        // would never seek; only the cap ends it.
+        playback.setPositionMs(200_000)
+        // 121 seconds of wall clock, one poll per second. Clear before the poll where the cap
+        // fires (120) so an absent cap's seek in that same poll is still on record.
+        for tick in 1...121 {
+            clockLock.lock(); now += 1; clockLock.unlock()
+            if tick == 120 { playback.clearCalls() }
+            await MainActor.run { sink.pollSeekCorrection() }
+        }
+        let anySeek = playback.calls.contains { if case .seekTo = $0 { return true }; return false }
+        XCTAssertFalse(anySeek, "no correction — the session expired on the wall-clock cap")
+        lock.lock(); let cancelled = cancelledTokens.count; lock.unlock()
+        XCTAssertEqual(cancelled, 1, "the session's timer is stopped when the cap fires")
+    }
+
+    /// A NEGATIVE reference target is an offset back from the episode end and can estimate
+    /// before the start; a negative value handed to the duration-aware seekTo would resolve
+    /// back from the END and jump the listener near the end. The estimate clamps to the start,
+    /// and no correction session opens: the target itself is unreachable.
+    func testANegativeTargetEstimateClampsToTheEpisodeStartAndOpensNoCorrection() async {
+        self.pendingFixture = """
+            event: action
+            data: {"tool":"playback","action":"seek_to","params":{"reference_position_ms":-60000}}
+
+            event: done
+            data: {"usage":{"input_tokens":1,"output_tokens":0}}
+
+            """
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-14")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(0)), "the negative estimate clamps to the episode start, not an offset back from the end")
+        // No session: a later poll must not seek again — the plain seek was the whole answer.
+        playback.clearCalls()
+        await MainActor.run { sink.pollSeekCorrection() }
+        let anySeek = playback.calls.contains { if case .seekTo = $0 { return true }; return false }
+        XCTAssertFalse(anySeek, "no correction session follows a clamped negative-target seek")
+    }
+
+    /// A correction whose destination computes before the episode start must clamp to 0 —
+    /// a negative value handed to the duration-aware seekTo resolves back from the END.
+    func testACorrectionBeforeTheEpisodeStartClampsToZero() async {
+        self.uncoveredSeekFixture()
+        // The head converges at 215 s against reference 450 s; the target is 200 s, so the
+        // correction's difference is 200 − 450 = −250 and the destination is 215 − 250 < 0.
+        mapper.observedOffsets = [100.0: 15.0]
+        mapper.matchedReferenceForPlayback = [215.0: 450.0]
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-15")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(215)), "premise: the estimate seek ran")
+        playback.setPositionMs(215_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertTrue(playback.calls.contains(.seekTo(0)), "the correction clamps to the episode start (215 − 250 < 0)")
+    }
+
+
+
+    /// A `play_quote` on an uncovered target is REFUSED and moves nothing, so it must not
+    /// cancel a correction an earlier action in the same turn opened: the seek stays an
+    /// estimate only until matching converges, and that convergence still corrects.
+    func testARefusedUncoveredPlayQuoteDoesNotCancelTheCorrectionItFollows() async {
+        self.pendingFixture = """
+            event: action
+            data: {"tool":"playback","action":"seek_to","params":{"reference_position_ms":200000}}
+
+            event: action
+            data: {"tool":"playback","action":"play_quote","params":{"reference_position_ms":200000}}
+
+            event: done
+            data: {"usage":{"input_tokens":1,"output_tokens":0}}
+
+            """
+        // Ads already observed: 15 s of load at the last covered point before the target.
+        mapper.observedOffsets = [100.0: 15.0]
+        // After the estimate the head matches reference 180 s: a 20 s gap, over the 3 s bound.
+        mapper.matchedReferenceForPlayback = [215.0: 180.0]
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-12")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(215)), "premise: the estimate seek ran (200 + 15 observed)")
+        let unavailable = await MainActor.run { sink.unavailableReferenceSeek }
+        XCTAssertNotNil(unavailable, "premise: the uncovered play_quote was refused, moving nothing")
+        // The refused quote must NOT have scrapped the session: the poll after the turn still
+        // corrects the seek the earlier action opened.
+        playback.setPositionMs(215_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertTrue(playback.calls.contains(.seekTo(235)), "the session opened by the seek survives the refused quote and corrects on convergence (215 + (200 − 180))")
+    }
+
+
+    /// An episode change cancels the correction even when the new episode's position sits
+    /// close enough to the expected one to converge numerically: only the episode-identity
+    /// check rejects the poll, so a correction must never seek another episode.
+    func testAnEpisodeChangeCancelsTheCorrection() async {
+        self.uncoveredSeekFixture()
+        var episodeId: String? = "ep-a"
+        let epLock = NSLock()
+        // The NEW episode's position also matches (reference 180 s): without the identity
+        // check the poll would correct and seek the wrong episode.
+        mapper.matchedReferenceForPlayback = [201.0: 180.0]
+        let sink = makeSink(seekCorrectionEpisodeId: { epLock.lock(); defer { epLock.unlock() }; return episodeId })
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-8")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(200)), "premise: the estimate seek ran")
+        // The user switches episodes; the new episode happens to sit 1 s from the expected
+        // position — close enough that only the episode-identity check can reject the poll.
+        epLock.lock(); episodeId = "ep-b"; epLock.unlock()
+        playback.setPositionMs(201_000)
+        // Clear BEFORE the poll under test and assert straight after it: the double's seekTo
+        // does not move positionMs, so a later poll would cancel on the jump and hide the seek.
+        playback.clearCalls()
+        await MainActor.run { sink.pollSeekCorrection() }
+        let anySeek = playback.calls.contains { if case .seekTo = $0 { return true }; return false }
+        XCTAssertFalse(anySeek, "the correction belongs to the old episode and must not seek the new one")
+    }
+
+    /// A newer voice TURN supersedes a pending correction even when its action does not move
+    /// playback itself (a pause): the old session must not survive to correct under the new turn.
+    func testANewerVoiceTurnSupersedesThePendingCorrection() async {
+        self.uncoveredSeekFixture()
+        mapper.matchedReferenceForPlayback = [200.0: 180.0]
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-9")
+        XCTAssertTrue(playback.calls.contains(.seekTo(200)), "premise: the estimate seek ran")
+
+        // A newer identified PAUSE arrives while the correction is pending: it moves nothing,
+        // so only the turn-level supersede can cancel the old session.
+        self.pendingFixture = """
+            event: action
+            data: {"operation_id":"op-pause-1","capability_version":"v1","tool":"playback","action":"pause","params":{}}
+
+            event: done
+            data: {"usage":{"input_tokens":1,"output_tokens":0}}
+
+            """
+        _ = await sink.routeToCloud(request: "pause", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-9b")
+        XCTAssertTrue(playback.calls.contains(.pause), "premise: the newer pause executed")
+        playback.clearCalls()
+        playback.setPositionMs(200_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        let anySeek = playback.calls.contains { if case .seekTo = $0 { return true }; return false }
+        XCTAssertFalse(anySeek, "the superseded correction must not seek under the newer turn")
+    }
+
+    /// A newer voice action supersedes a pending correction: a relative seek during the window
+    /// cancels it, and no later convergence corrects.
+    func testANewerRelativeSeekSupersedesThePendingCorrection() async {
+        self.uncoveredSeekFixture()
+        mapper.matchedReferenceForPlayback = [200.0: 180.0]
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-9")
+        XCTAssertTrue(playback.calls.contains(.seekTo(200)), "premise: the estimate seek ran")
+
+        // A newer identified relative seek arrives while the correction is pending.
+        self.pendingFixture = """
+            event: action
+            data: {"operation_id":"op-rel-1","capability_version":"v1","tool":"playback","action":"seek_relative","params":{"delta_seconds":30}}
+
+            event: done
+            data: {"usage":{"input_tokens":1,"output_tokens":0}}
+
+            """
+        _ = await sink.routeToCloud(request: "skip ahead", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-9b")
+        XCTAssertTrue(playback.calls.contains(.seekRelative(30, .forward)), "premise: the newer relative seek executed")
+        playback.clearCalls()
+        playback.setPositionMs(200_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        let anySeek = playback.calls.contains { if case .seekTo = $0 { return true }; return false }
+        XCTAssertFalse(anySeek, "the superseded correction must not seek after the newer action")
+    }
+
+    /// The correction runs on ONE repeating timer: repeated polls add no live timers, and a
+    /// cancellation stops the only one.
+    func testRepeatedPollsKeepASingleLiveCorrectionTimerAndCancelStopsIt() async {
+        self.uncoveredSeekFixture()
+        var liveTokens: [ObjectIdentifier] = []
+        var cancelledTokens: [ObjectIdentifier] = []
+        let lock = NSLock()
+        let scheduler: (TimeInterval, @escaping () -> Void) -> Any? = { _, _ in
+            let token = NSObject()
+            lock.lock(); liveTokens.append(ObjectIdentifier(token)); lock.unlock()
+            return token
+        }
+        let canceller: (Any?) -> Void = { token in
+            guard let token else { return }
+            lock.lock(); cancelledTokens.append(ObjectIdentifier(token as AnyObject)); lock.unlock()
+        }
+        mapper.matchedReferenceForPlayback = [:]   // never converges: every poll keeps waiting
+        let sink = makeSink(seekCorrectionScheduler: scheduler, seekCorrectionTickCanceller: canceller)
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-5")
+
+        lock.lock(); let afterStart = liveTokens.count; lock.unlock()
+        XCTAssertEqual(afterStart, 1, "the session opens exactly one timer")
+        // Sit at the estimate point so every poll takes the keep-waiting branch (matched nil,
+        // no discontinuity) — the branch that must not create more timers.
+        playback.setPositionMs(200_000)
+        for _ in 1...5 {
+            await MainActor.run { sink.pollSeekCorrection() }
+        }
+        lock.lock(); let afterPolls = liveTokens.count; lock.unlock()
+        XCTAssertEqual(afterPolls, 1, "polls that keep waiting must not add timers")
+        // A user seek through the manager cancels the session and stops the only timer.
+        NotificationCenter.default.post(
+            name: Constants.Notifications.playbackSeekPerformed,
+            object: nil,
+            userInfo: [Constants.Notifications.playbackSeekTargetSecondsKey: TimeInterval(400)]
+        )
+        await MainActor.run { sink.pollSeekCorrection() }
+        lock.lock(); let cancelled = cancelledTokens; lock.unlock()
+        XCTAssertEqual(cancelled.count, 1, "cancellation stops the one live timer")
+        XCTAssertEqual(cancelled.first, liveTokens.first, "the cancelled token is the timer the session opened")
+    }
+
+    /// Any later playback change cancels a pending correction: a user seek during the pending
+    /// window produces no correction, and nothing further seeks.
+    func testAUserSeekDuringThePendingWindowCancelsTheCorrection() async {
+        self.uncoveredSeekFixture()
+        mapper.matchedReferenceForPlayback = [300.0: 280.0]
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-3")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(200)), "premise: estimate seek ran")
+        // The user seeks elsewhere between ticks: the head is far from where the action put it.
+        // (The match entry is set before makeSink — the mapper is a struct.)
+        playback.setPositionMs(300_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        playback.clearCalls()
+        // Even a later convergence must not correct: the session is cancelled.
+        await MainActor.run { sink.pollSeekCorrection() }
+        let anySeek = playback.calls.contains { if case .seekTo = $0 { return true }; return false }
+        XCTAssertFalse(anySeek, "a correction only ever adjusts the position its action produced")
+    }
+
+    // MARK: Position rule (plan step 2): seek only when the mapped target leaves the window
+
+    /// The rule measures the mapped target `T = p + (target − r)` against where the action's
+    /// LAST seek landed (overshoot, more than 3 s back) or against the current head (still
+    /// ahead, more than 3 s on) — never against elapsed time. A correct estimate converging
+    /// later must NOT correct: the elapsed-difference rule it replaces would seek by the drift.
+    func testACorrectEstimateConvergingTenSecondsLaterDoesNotCorrect() async {
+        self.uncoveredSeekFixture()
+        // Estimate: observed offset 15 s at reference 100 s → seek 215 for target 200.
+        mapper.observedOffsets = [100.0: 15.0]
+        // The offset holds: playback 225 matches reference 210, so target 200 sits at
+        // playback 215 — exactly where the estimate landed. Convergence confirms it.
+        mapper.matchedReferenceForPlayback = [225.0: 210.0]
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-10")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(215)), "premise: estimate seek ran")
+        playback.setPositionMs(225_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        let seekCount = playback.calls.filter { if case .seekTo = $0 { return true }; return false }.count
+        XCTAssertEqual(seekCount, 1, "convergence confirms a correct estimate; playback reached the target on its own")
+    }
+
+    /// The estimate stopped short of a 20 s unplayed ad: convergence 30 s after the seek maps
+    /// the target past the ad, more than 3 s ahead of the head — the correction seeks FORWARD.
+    func testAnUnplayedAdBetweenEstimateAndTargetSeeksForwardOnConvergence() async {
+        self.uncoveredSeekFixture()
+        // No offset observed yet: the estimate is the raw target.
+        mapper.observedOffsets = [100.0: 0.0]
+        // The unobserved ad turned out to be 20 s: at the landing the fingerprint matches
+        // reference 182 — the target sits 18 s of reference ahead. Playback 202 matches
+        // reference 182, so target 200 sits at playback 220 — more than 3 s ahead of the head.
+        mapper.matchedReferenceForPlayback = [202.0: 182.0]
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-11")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(200)), "premise: estimate seek ran")
+        playback.setPositionMs(202_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertTrue(playback.calls.contains(.seekTo(220)), "the correction carries the ad across: 202 + (200 − 182)")
+    }
+
+    /// The estimate overshot because the observed offset shrank: convergence maps the target
+    /// MORE than 3 s behind where the action landed — the correction seeks BACK.
+    func testAShrunkObservedOffsetSeeksBackOnConvergence() async {
+        self.uncoveredSeekFixture()
+        // Estimate: observed offset 20 s at reference 100 s → seek 220 for target 200.
+        mapper.observedOffsets = [100.0: 20.0]
+        // The offset ran NEGATIVE at the landing: the fingerprint at playback 220 matches
+        // reference 228, so target 200 sits at playback 192 — more than 3 s behind the
+        // landing itself. The rule's overshoot branch, with the head still at the landing.
+        mapper.matchedReferenceForPlayback = [220.0: 228.0]
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-12")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(220)), "premise: estimate seek ran")
+        playback.setPositionMs(220_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertTrue(playback.calls.contains(.seekTo(192)), "the correction seeks back to 220 + (200 − 228)")
+    }
+
+    /// The window edges are exclusive in both directions: a mapped target within 3 s of the
+    /// landing (here 2 s behind it) is reached-on-its-own even though the matched reference
+    /// differs from the target by more than 3 — the elapsed-difference rule this replaces
+    /// would seek by that difference.
+    func testASmallDriftPastTheTargetDoesNotCorrect() async {
+        self.uncoveredSeekFixture()
+        mapper.observedOffsets = [100.0: 15.0]
+        // Playback 218 (3 s past the landing at 215) matches reference 205: the target sits
+        // at 218 − 5 = 213 — 2 s behind the landing, inside the window on both sides.
+        mapper.matchedReferenceForPlayback = [218.0: 205.0]
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-13")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(215)), "premise: estimate seek ran")
+        playback.setPositionMs(218_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        let seekCount = playback.calls.filter { if case .seekTo = $0 { return true }; return false }.count
+        XCTAssertEqual(seekCount, 1, "a target 2 s behind the landing needs no correction, whatever the elapsed difference says")
+    }
+
+    /// Item 1 through the seek path: a target inside a 60 s inserted ad's reference span is
+    /// UNCOVERED even though the reference clock alone brackets it tightly (4 s reference gap
+    /// = 64 s playback gap). The estimate carries the nearest observed offset; it never
+    /// interpolates across the ad, and convergence lands reached-on-its-own, not mid-ad.
+    func testAMidAdUncoveredTargetSeeksTheEstimateNotTheInterpolation() async {
+        self.pendingFixture =
+            """
+            event: action
+            data: {"tool":"playback","action":"seek_to","params":{"reference_position_ms":102000}}
+
+            event: done
+            data: {"usage":{"input_tokens":1,"output_tokens":0}}
+
+            """
+        // Anchors (100,100) and (104,164): the ad. Only reference 100 is covered.
+        mapper.observedOffsets = [100.0: 0.0]
+        // Convergence at the ad's far edge: playback 104 matches reference 100, so the
+        // target (reference 102) maps to 106 — inside the window, reached-on-its-own.
+        mapper.matchedReferenceForPlayback = [104.0: 100.0]
+        let sink = makeSink()
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-14")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(102)), "the estimate is the target plus the observed offset (0): 102")
+        playback.setPositionMs(104_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertFalse(playback.calls.contains(.seekTo(132)), "no interpolation across the ad (naive midpoint 132)")
+        XCTAssertFalse(playback.calls.contains(.seekTo(166)), "no leap to the ad's far edge (166)")
+        let seekCount = playback.calls.filter { if case .seekTo = $0 { return true }; return false }.count
+        XCTAssertEqual(seekCount, 1, "exactly the estimate seek; no correction across the ad")
+    }
+
+    /// The 120 s session cap counts from the ANSWER HOLD'S RELEASE, not the seek: matching
+    /// cannot converge while the sink pauses playback for the spoken answer, so that pause
+    /// must not spend the cap. Here the answer streamed for 100 s of session clock between
+    /// the seek (t=0) and the release (t=100); 21 s after the release the correction must
+    /// still land — counting from the seek would have expired the session at t=120.
+    func testTheSessionCapCountsFromTheAnswerHoldRelease() async {
+        self.uncoveredSeekFixture()
+        mapper.observedOffsets = [100.0: 15.0]
+        // Convergence past the ad: playback 216 matches reference 190, target 200 sits at
+        // playback 226 — more than 3 s ahead of the head.
+        mapper.matchedReferenceForPlayback = [216.0: 190.0]
+        var now: TimeInterval = 0
+        let clockLock = NSLock()
+        func advanceClock(_ seconds: TimeInterval) {
+            clockLock.lock(); now += seconds; clockLock.unlock()
+        }
+        // The answer streams while playback is paused: the clock runs on between the seek
+        // (session start, t=0) and the turn-end release (t=100). The episode-identity read
+        // sits INSIDE startSeekCorrection just after the session start is read — the
+        // observable point between the two. Later reads (the poll loop's episode guard)
+        // must not move the clock.
+        var episodeReadAdvanced = false
+        let sink = makeSink(
+            seekCorrectionNow: { clockLock.lock(); defer { clockLock.unlock() }; return now },
+            seekCorrectionEpisodeId: {
+                if !episodeReadAdvanced {
+                    episodeReadAdvanced = true
+                    advanceClock(100)
+                }
+                return nil
+            }
+        )
+        _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-corr-15")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(215)), "premise: estimate seek ran")
+        XCTAssertTrue(playback.calls.contains(.resume), "premise: the answer hold released and playback resumed")
+        // Polls during the pause: the head sits exactly where the action put it, so no
+        // playing time accumulates and (no match at 215) no correction fires yet.
+        playback.clearCalls()
+        playback.setPositionMs(215_000)
+        for _ in 0..<20 {
+            advanceClock(1)
+            await MainActor.run { sink.pollSeekCorrection() }
+        }
+        XCTAssertFalse(playback.calls.contains { if case .seekTo = $0 { return true }; return false },
+                       "premise: nothing corrected during the pause (t=120, cap not yet reached from the release)")
+        // 21 s past the release: the session is alive and the correction lands.
+        advanceClock(1)
+        playback.setPositionMs(216_000)
+        await MainActor.run { sink.pollSeekCorrection() }
+        XCTAssertTrue(playback.calls.contains(.seekTo(226)), "the cap counts from the release: the session survives and corrects (216 + (200 − 190))")
     }
 
     /// The same gap through `play_quote`, which shares the conversion path.
@@ -1483,7 +2418,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         fatalError("expected an owner disposition")
     }
 
-    private func makeSinkWithConsumer(_ consumer: RecordingResultConsumer, conversationManager: CloudConversationManager? = nil, operationJournal: OperationJournal? = nil, audioPayloads: [Data] = [], episodeAvailable: (() -> Bool)? = nil, playbackManager: PlaybackManager? = nil) -> CloudRouteSink {
+    private func makeSinkWithConsumer(_ consumer: CloudOperationResultConsuming = RecordingResultConsumer(), conversationManager: CloudConversationManager? = nil, operationJournal: OperationJournal? = nil, audioPayloads: [Data] = [], episodeAvailable: (() -> Bool)? = nil, playbackManager: PlaybackManager? = nil, seekCorrectionScheduler: ((TimeInterval, @escaping () -> Void) -> Any?)? = nil, seekCorrectionTickCanceller: ((Any?) -> Void)? = nil, seekCorrectionNow: (() -> TimeInterval)? = nil, seekCorrectionEpisodeId: (() -> String?)? = nil, audioPlayer: CloudAudioPlayer? = nil) -> CloudRouteSink {
         let cloudConfig = CloudConfig(defaults: defaults)
         let producerHold = pendingProducerHold
         pendingProducerHold = nil
@@ -1529,6 +2464,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
                 return built.client
             },
             isConfigured: { !cloudConfig.baseUrl.isEmpty },
+            audioPlayer: audioPlayer,
             playbackManager: playbackManager,
             playbackSink: playback,
             fingerprintMapper: mapper,
@@ -1538,17 +2474,23 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             analytics: VoiceAnalytics(analytics: analytics),
             operationResultConsumer: consumer,
             operationJournal: operationJournal,
-            conversationManager: conversationManager ?? testConversationManager()
+            conversationManager: conversationManager ?? testConversationManager(),
+            seekCorrectionScheduler: seekCorrectionScheduler,
+            seekCorrectionTickCanceller: seekCorrectionTickCanceller,
+            seekCorrectionNow: seekCorrectionNow,
+            seekCorrectionEpisodeId: seekCorrectionEpisodeId
         )
     }
 
     /// An unmapped reference seek must reach the injected consumer with the refused outcome and
     /// the mapping-unavailable reason — the production read of the outcome that previously only
     /// landed in a test-only stored field.
-    func testUnmappedReferenceSeekReachesTheOperationResultConsumer() async {
+    func testUnmappedReferencePlayQuoteReachesTheOperationResultConsumer() async {
+        // `play_quote` on an uncovered reference stays refused under the seek-correction spec
+        // (only `seek_to` self-corrects); this pins the refusal through the consumer.
         self.pendingFixture = """
             event: action
-            data: {"tool":"playback","action":"seek_to","params":{"reference_position_ms":200000}}
+            data: {"tool":"playback","action":"play_quote","params":{"reference_position_ms":200000}}
 
             event: done
             data: {"usage":{"input_tokens":1,"output_tokens":0}}
@@ -1559,7 +2501,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-17")
 
         let refusals = consumer.consumed.filter { $0.result.outcome == .refused }
-        XCTAssertEqual(refusals.count, 1, "exactly one refused app_operation_result for one unmapped seek; got \(consumer.consumed)")
+        XCTAssertEqual(refusals.count, 1, "exactly one refused app_operation_result for one unmapped play_quote; got \(consumer.consumed)")
         XCTAssertEqual(refusals.first?.result.reason, OperationReason.referenceMappingUnavailable)
     }
 
@@ -1584,10 +2526,12 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     /// THROUGH-TRANSPORT control: an IDENTIFIED unmapped reference seek must send the
     /// `app_operation_result` frame on the turn's own captured socket, correlated to the
     /// server-issued operation id, with the refused outcome and mapping-unavailable reason.
-    func testIdentifiedUnmappedSeekSendsRefusedResultFrameThroughTheSocket() async throws {
+    func testIdentifiedUnmappedPlayQuoteSendsRefusedResultFrameThroughTheSocket() async throws {
+        // `play_quote` on an uncovered reference stays refused under the seek-correction spec
+        // (only `seek_to` self-corrects); this pins the refused frame through the turn socket.
         self.pendingFixture = """
             event: action
-            data: {"operation_id":"op-seek-1","capability_version":"v1","tool":"playback","action":"seek_to","params":{"reference_position_ms":200000}}
+            data: {"operation_id":"op-seek-1","capability_version":"v1","tool":"playback","action":"play_quote","params":{"reference_position_ms":200000}}
 
             event: done
             data: {"usage":{"input_tokens":1,"output_tokens":0}}
@@ -1921,9 +2865,12 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
 
             """
         self.pendingFixture = fixture
+        let controls = CloudAudioPlayerControls()
+        let sinkPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
         let sink = makeSinkWithConsumer(
             RecordingResultConsumer(),
-            audioPayloads: (0..<40).map { Data([UInt8($0)]) }
+            audioPayloads: (0..<40).map { Data([UInt8($0)]) },
+            audioPlayer: sinkPlayer
         )
         // Withhold the ACTUAL stop: the error terminal's release must wait for it, not for the
         // cancel request. Delivery (and therefore the stop confirmation) happens only below.
@@ -1942,22 +2889,22 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         }
         let delivery = DeliveryBox()
         await MainActor.run {
-            sink.audioPlayerForTesting?.setCapturedStopNotificationForTesting { _, deliver in
+            controls.setStopNotificationCapture({ _, deliver in
                 delivery.store(deliver)
-            }
+            })
         }
         let turn = Task { await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-30") }
         // The turn cannot finish while the stop is unconfirmed: no resume, no confirmed epoch.
         try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertEqual(playback.calls.filter { $0 == .resume }.count, 0,
                        "an unconfirmed stop does not release the host playback")
-        let confirmedBefore = await MainActor.run { sink.audioPlayerForTesting?.confirmedStopEpoch() ?? 0 }
+        let confirmedBefore = await MainActor.run { sinkPlayer.confirmedStopEpoch() }
         XCTAssertEqual(confirmedBefore, 0, "the stop is not confirmed before it completes")
         // Deliver the actual stop: NOW the release lands, exactly once.
         var delivered = false
         for _ in 0..<100 {
             await MainActor.run { delivery.deliverIfStored() }
-            if await MainActor.run(body: { sink.audioPlayerForTesting?.confirmedStopEpoch() ?? 0 }) > 0 {
+            if await MainActor.run(body: { sinkPlayer.confirmedStopEpoch() }) > 0 {
                 delivered = true; break
             }
             try await Task.sleep(nanoseconds: 20_000_000)
@@ -1967,11 +2914,11 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         _ = result
         XCTAssertTrue(playback.awaitResume(timeout: 5), "the release lands at the confirmed stop")
         XCTAssertEqual(playback.calls.filter { $0 == .resume }.count, 1, "exactly one release")
-        let confirmed = await MainActor.run { sink.audioPlayerForTesting?.confirmedStopEpoch() ?? 0 }
+        let confirmed = await MainActor.run { sinkPlayer.confirmedStopEpoch() }
         XCTAssertGreaterThan(confirmed, 0, "the stop was confirmed")
-        let pending = await MainActor.run { sink.audioPlayerForTesting?.hasPendingAudio ?? true }
+        let pending = await MainActor.run { sinkPlayer.hasPendingAudio }
         XCTAssertFalse(pending, "no owned audio survives the confirmed stop")
-        await MainActor.run { sink.audioPlayerForTesting?.setCapturedStopNotificationForTesting(nil) }
+        await MainActor.run { controls.setStopNotificationCapture(nil) }
     }
 
     /// PER-ACTION TRUE RESULT: play_quote WITHOUT its reference target refuses
@@ -2041,6 +2988,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
 
             """
         mapper.playbackSecondsForReference = [200.0: 215.0]
+        mapper.referenceBracketed = true
         let sink = makeSink()
         _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-33")
 
@@ -2063,6 +3011,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
 
             """
         mapper.playbackSecondsForReference = [200.0: 215.0]
+        mapper.referenceBracketed = true
         let sink = makeSink()
         _ = await sink.routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-34")
 
@@ -2075,6 +3024,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     func testStopQuoteWithoutPlayQuoteInLaterTurnDoesNotUseStalePosition() async {
         // RecordingFingerprintMapper is a struct — configure it before the sink copies it.
         mapper.playbackSecondsForReference = [500.0: 510.0]
+        mapper.referenceBracketed = true
         playback.setPositionMs(900_000)
         let sink = makeSink()
 
@@ -2230,9 +3180,13 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         // is no predecessor to claim (which is how this control first passed vacuously).
         let latch = HoldLatch()
         pendingProducerHold = latch
+        let sinkProbe = CloudAudioPlayerProbe()
+        let controls = CloudAudioPlayerControls()
+        let sinkPlayer = CloudAudioPlayer(outputIsAvailable: { true }, observer: sinkProbe, controls: controls)
         let sink = makeSinkWithConsumer(
             RecordingResultConsumer(),
-            audioPayloads: (0..<4).map { _ in Data(repeating: 0x11, count: 4_800 * 2) })
+            audioPayloads: (0..<4).map { _ in Data(repeating: 0x11, count: 4_800 * 2) },
+            audioPlayer: sinkPlayer)
 
         let prior = Task {
             await sink.routeToCloud(
@@ -2270,7 +3224,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         // connection failure the user never experienced. `continue` drops the frame and keeps
         // draining, so the turn reaches its terminal.
         let result = await prior.value
-        let enqueued = await MainActor.run { sink.audioPlayerForTesting?.framesEnqueuedForTesting ?? 0 }
+        let enqueued = await MainActor.run { sinkProbe.lastFramesEnqueued }
         XCTAssertEqual(enqueued, 0,
                        "an interrupted turn must not deliver audio the user already took back; "
                        + "the player received \(enqueued) frame(s)")
@@ -2285,6 +3239,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     /// parsed" — and the first three versions of the control below were vacuous for exactly that.
     func testLateActionReachesThePlayerWithoutABargeIn() async {
         mapper.playbackSecondsForReference = [1130.0: 1200.0]
+        mapper.referenceBracketed = true
         playback.setPositionMs(500_000)
         self.pendingFixture = """
         event: action
@@ -2317,6 +3272,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     /// would satisfy a log assertion and fail this one.
     func testARealBargeInDoesNotExecuteTheInterruptedTurnsLateAction() async {
         mapper.playbackSecondsForReference = [1130.0: 1200.0]
+        mapper.referenceBracketed = true
         playback.setPositionMs(500_000)
         self.pendingFixture = """
         event: action
@@ -2379,6 +3335,10 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     private func makeSink(
         rendersStructuredResults: Bool = false,
         routeHint: CloudRouteHint? = nil,
+        seekCorrectionScheduler: ((TimeInterval, @escaping () -> Void) -> Any?)? = nil,
+        seekCorrectionTickCanceller: ((Any?) -> Void)? = nil,
+        seekCorrectionNow: (() -> TimeInterval)? = nil,
+        seekCorrectionEpisodeId: (() -> String?)? = nil,
         audioPlayer: CloudAudioPlayer? = nil
     ) -> CloudRouteSink {
         let cloudConfig = CloudConfig(defaults: defaults)
@@ -2392,6 +3352,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
                 return built.client
             },
             isConfigured: { !cloudConfig.baseUrl.isEmpty },
+            audioPlayer: audioPlayer,
             playbackSink: playback,
             fingerprintMapper: mapper,
             playbackPositionMs: { self.playback.positionMs },
@@ -2399,7 +3360,11 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             analytics: voiceAnalytics,
             rendersStructuredResults: rendersStructuredResults,
             routeHintProvider: { routeHint },
-            conversationManager: testConversationManager()
+            conversationManager: testConversationManager(),
+            seekCorrectionScheduler: seekCorrectionScheduler,
+            seekCorrectionTickCanceller: seekCorrectionTickCanceller,
+            seekCorrectionNow: seekCorrectionNow,
+            seekCorrectionEpisodeId: seekCorrectionEpisodeId
         )
     }
 
@@ -2860,6 +3825,237 @@ func testOwnerTaskCancelDuringIdentifiedOperationEffectOnceAndRecoveryByRecordSt
         }
     }
 
+    // MARK: - Barge-in at onset (#core:a787ed4a)
+    //
+    // Genuine speech onset while a cloud answer is audible stops the output IMMEDIATELY —
+    // before recognition, before routing, whatever the utterance routes to — and meets the
+    // interruption contract's reporting obligation for the playing turn:
+    //   (a) socket open  -> `interrupt` frame on that socket, exactly once even when the
+    //       utterance later routes to cloud (its hold/ack contract runs WITHOUT a second frame);
+    //   (b) socket closed after `done` with buffered audio -> no frame; the pending report rides
+    //       the next cloud turn's authentication frame.
+
+    /// (a) ONSET OVER A LIVE TURN: output stops, the interrupt goes out, and a cloud-routed
+    /// successor holds and acknowledges WITHOUT re-sending the frame.
+    @MainActor
+    func testSpeechOnsetOverALiveTurnStopsOutputSendsOneInterruptAndLetsTheSuccessorHoldWithoutResending() async throws {
+        let controls = CloudAudioPlayerControls()
+        let probe = CloudAudioPlayerProbe()
+        let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true }, observer: probe, controls: controls)
+        self.pendingFixture = """
+        event: connected
+        data: {"codec":"pcm_s16le@24k"}
+
+        event: done
+        data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+        """
+        // The transport parks AFTER the audio frames are served but BEFORE `done`, so the
+        // turn's socket stays OPEN with audible output when the onset lands — the premise
+        // path (a) needs. (connected = 1 text frame, then the 8 audio payloads.)
+        let latch = HoldLatch()
+        pendingDeclaredPark = latch
+        pendingDeclaredParkAfterFrames = 9
+        let sink = makeSinkWithConsumer(
+            RecordingResultConsumer(),
+            audioPayloads: (0..<8).map { _ in Data(repeating: 0x10, count: 4_800) },
+            audioPlayer: hookedPlayer
+        )
+        let prior = Task {
+            await sink.routeToCloud(
+                request: "prior question", tier: .free, context: self.sampleContext(),
+                origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-onset")
+        }
+        var owned = false
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            let live = await MainActor.run {
+                sink.activeResultSocketForTesting?.boundIdentity != nil
+                    && probe.lastBuffered > 0
+            }
+            if live { owned = true; break }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertTrue(owned, "premise: a live registered socket AND audible output before the onset")
+
+        // THE ONSET.
+        await sink.stopOutputForSpeechOnset()
+
+        // Output stopped AT ONSET.
+        let cancelCount = await MainActor.run { probe.cancelCount }
+        XCTAssertGreaterThanOrEqual(
+            cancelCount, 1, "the onset stop must reach the player")
+        // The stop is a cancel REQUEST; the physical stop confirms on the player's runner.
+        var quiet = false
+        let quietDeadline = Date().addingTimeInterval(5)
+        while Date() < quietDeadline {
+            quiet = await MainActor.run { !hookedPlayer.hasOutstandingOutput }
+            if quiet { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(quiet, "nothing may stay audible after the onset stop")
+
+        // The interrupt frame went out on the OPEN socket.
+        func sentFrames() -> [[String: Any]] {
+            (capturedTask?.sentTextFrames ?? []).compactMap { text -> [String: Any]? in
+                guard let data = text.data(using: .utf8) else { return nil }
+                return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            }
+        }
+        var interruptFrame: [String: Any]?
+        let frameDeadline = Date().addingTimeInterval(5)
+        while Date() < frameDeadline && interruptFrame == nil {
+            interruptFrame = sentFrames().first { ($0["type"] as? String) == "interrupt" }
+            if interruptFrame == nil { try await Task.sleep(nanoseconds: 5_000_000) }
+        }
+        let frame = try XCTUnwrap(interruptFrame, "path (a): the interrupt frame must be sent")
+        XCTAssertEqual(frame["request_id"] as? String, "u-onset")
+
+        // NO pending report on the open-socket path: the frame is the whole obligation.
+        let owesReport = await MainActor.run { sink.interruptionStateForTesting.hasPendingReport }
+        XCTAssertFalse(owesReport)
+
+        // Snapshot the predecessor's socket traffic: once the successor registers, capturedTask
+        // moves to the successor's transport, and the onset's frame lives on the predecessor's.
+        let predecessorFrames = capturedTask?.sentTextFrames ?? []
+
+        // A fresh completing fixture for the successor's own transport.
+        self.pendingFixture = """
+        event: connected
+        data: {"codec":"pcm_s16le@24k"}
+
+        event: done
+        data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+        """
+
+        // The utterance routes to CLOUD while the predecessor is STILL LIVE: its barge-in
+        // contract runs WITHOUT a second interrupt frame, and it may not authenticate until the
+        // predecessor settles.
+        let successor = Task {
+            await sink.routeToCloud(
+                request: "the clearer request", tier: .free, context: self.sampleContext(),
+                origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-barge")
+        }
+        try await Task.sleep(nanoseconds: 400_000_000)
+        let earlyAuth = sentFrames().contains {
+            ($0["type"] as? String) == "authenticate" && ($0["request_id"] as? String) == "u-barge"
+        }
+        XCTAssertFalse(earlyAuth, "the successor may not authenticate before the predecessor settles")
+
+        latch.release()
+        _ = await prior.value
+        let successorOutcome = await successor.value
+
+        XCTAssertEqual(successorOutcome.outcome, .completed,
+            "the successor proceeds once the predecessor settles")
+        let auths = sentFrames().filter {
+            ($0["type"] as? String) == "authenticate" && ($0["request_id"] as? String) == "u-barge"
+        }
+        XCTAssertEqual(auths.count, 1,
+            "the successor authenticates exactly once, after the predecessor settles")
+        let predecessorInterrupts = predecessorFrames.compactMap { text -> [String: Any]? in
+            guard let data = text.data(using: .utf8) else { return nil }
+            return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        }.filter { ($0["type"] as? String) == "interrupt" }
+        XCTAssertEqual(
+            predecessorInterrupts.count, 1,
+            "the onset sent the interrupt; the successor's contract must not re-send it")
+        let successorInterrupts = sentFrames().filter { ($0["type"] as? String) == "interrupt" }
+        XCTAssertTrue(
+            successorInterrupts.isEmpty,
+            "the successor's own transport carries no interrupt frame")
+    }
+
+    /// (b) ONSET OVER BUFFERED PLAYBACK (socket already closed after `done`): no frame, the
+    /// pending report is created at the onset, and the NEXT cloud turn's auth frame carries it.
+    @MainActor
+    func testSpeechOnsetOverBufferedPlaybackRecordsTheReportForTheNextAuthWithoutAnyInterruptFrame() async throws {
+        let controls = CloudAudioPlayerControls()
+        let probe = CloudAudioPlayerProbe()
+        let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true }, observer: probe, controls: controls)
+        self.pendingFixture = """
+        event: connected
+        data: {"codec":"pcm_s16le@24k"}
+
+        event: done
+        data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+        """
+        let sink = makeSinkWithConsumer(
+            RecordingResultConsumer(),
+            audioPayloads: (0..<40).map { Data([UInt8($0)]) },
+            audioPlayer: hookedPlayer
+        )
+        let turn = Task {
+            await sink.routeToCloud(
+                request: "x", tier: .free, context: self.sampleContext(),
+                origin: cloudTestOrigin, selection: .wakeWord, utteranceId: "u-settled")
+        }
+        _ = await turn.value
+        let bound = await MainActor.run {
+            sink.interruptionStateForTesting.bufferedPlaybackOwnerRequestIdForTesting
+        }
+        XCTAssertEqual(bound, "u-settled", "premise: done with buffered audio binds ownership")
+
+        // THE ONSET, after the socket closed.
+        await sink.stopOutputForSpeechOnset()
+
+        let cancelCount = await MainActor.run { probe.cancelCount }
+        XCTAssertGreaterThanOrEqual(cancelCount, 1, "the onset stop must reach the player")
+        var quiet = false
+        let quietDeadline = Date().addingTimeInterval(5)
+        while Date() < quietDeadline {
+            quiet = await MainActor.run { !hookedPlayer.hasOutstandingOutput }
+            if quiet { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(quiet, "output stops at the onset")
+        let binding = await MainActor.run {
+            sink.interruptionStateForTesting.bufferedPlaybackOwnerRequestIdForTesting
+        }
+        XCTAssertNil(binding, "the stop consumed the buffered ownership it reported")
+        let owesReport = await MainActor.run { sink.interruptionStateForTesting.hasPendingReport }
+        XCTAssertTrue(owesReport, "path (b): the report is owed to the next auth frame")
+
+        // A LOCALLY HANDLED utterance between the onset and the next cloud turn never reaches
+        // the sink at all — the sink has no local surface, a local turn sends no authentication
+        // frame — so the report's survival across such a gap is structural: nothing runs between
+        // the onset and the next auth that could consume it. Asserted here as the report still
+        // being owed right before the follow-up turn is routed.
+        let stillOwes = await MainActor.run { sink.interruptionStateForTesting.hasPendingReport }
+        XCTAssertTrue(stillOwes, "no locally routed activity consumes the report")
+
+        // NO interrupt frame: the socket is closed; the report is the obligation.
+        let interruptFrames = (capturedTask?.sentTextFrames ?? []).compactMap { text -> [String: Any]? in
+            guard let data = text.data(using: .utf8) else { return nil }
+            return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        }.filter { ($0["type"] as? String) == "interrupt" }
+        XCTAssertTrue(interruptFrames.isEmpty, "a closed socket must not be sent an interrupt")
+
+        // The next cloud turn carries the report on its authentication frame.
+        pendingFixture = """
+        event: done
+        data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+        """
+        _ = await sink.routeToCloud(
+            request: "follow up", tier: .free, context: sampleContext(),
+            origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-next")
+        let frames = (capturedTask?.sentTextFrames ?? []).compactMap { text -> [String: Any]? in
+            guard let data = text.data(using: .utf8) else { return nil }
+            return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        }
+        let auth = try XCTUnwrap(frames.last { ($0["type"] as? String) == "authenticate" })
+        XCTAssertEqual(auth["request_id"] as? String, "u-next")
+        let report = try XCTUnwrap(auth["interrupts"] as? [String: Any])
+        XCTAssertEqual(report["request_id"] as? String, "u-settled")
+        let stillPending = await MainActor.run { sink.interruptionStateForTesting.hasPendingReport }
+        XCTAssertFalse(stillPending)
+    }
+
     /// AN ORDINARY TURN THAT SETTLES WITH BUFFERED AUDIO BINDS OWNERSHIP, AND A SUCCESSOR'S STOP
     /// CREATES ITS REPORT — executed through the real turn lifecycle, not by poking state.
     ///
@@ -2875,6 +4071,29 @@ func testOwnerTaskCancelDuringIdentifiedOperationEffectOnceAndRecoveryByRecordSt
         try await checkBufferedPlaybackNextAuth(drainBeforeFollowUp: true)
     }
 
+    /// DETERMINISTIC SETTLE-BEFORE-WAIT: a resolution recorded while nobody is parked is
+    /// returned to the next waiter immediately — the latch remembers the outcome even though
+    /// the ticket it rode in on is gone. Pins the first half of the one-shot contract the
+    /// acknowledgement latch owes the interruption path.
+    @MainActor
+    func testASettlementLandingBeforeTheWaiterParksIsReturnedImmediately() async throws {
+        let token = CloudRouteSink.CloudTurnToken()
+        token.markAcknowledgement(.refused)
+        let waited = await token.awaitAcknowledgement(timeout: 0.05)
+        XCTAssertEqual(waited, .refused, "the parked waiter reads the recorded resolution, not the bound's default")
+    }
+
+    /// DETERMINISTIC DOUBLE-SETTLE: a second mark of the same latch settles nothing — a waiter
+    /// still reads the FIRST winner, not the later mark. Pins the second half of the one-shot
+    /// contract: exactly one winner per latch, whoever arrives first.
+    @MainActor
+    func testASecondSettlementOfTheSameLatchSettlesNothingAndTheWaiterReadsTheFirstWinner() async throws {
+        let token = CloudRouteSink.CloudTurnToken()
+        token.markAcknowledgement(.acknowledged)
+        token.markAcknowledgement(.refused)
+        let waited = await token.awaitAcknowledgement(timeout: 0.05)
+        XCTAssertEqual(waited, .acknowledged, "the waiter reads the first winner, not the later mark")
+    }
     /// THE WIRE DECIDES WHAT IS RESUMABLE. A turn that receives `connected` makes its conversation
     /// the one later turns resume; the same turn WITHOUT the frame leaves nothing to resume, and
     /// the next follow-up opens a fresh conversation. Both halves run through the real sink over a
@@ -3019,8 +4238,8 @@ func testOwnerTaskCancelDuringIdentifiedOperationEffectOnceAndRecoveryByRecordSt
         // player consumes frames silently, `hasPendingAudio` is false, and `done` correctly binds
         // nothing (measured — the first version of this control failed for exactly that reason and
         // was reporting on the silent-consume case, not the buffered-playback one).
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
-        defer { CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil }
+        let controls = CloudAudioPlayerControls()
+        let hookedPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
         // `connected` is what makes the conversation real — it is sent after admission — so the
         // scripted turn carries it, as the protocol does. Without it the follow-up below would be
         // naming a conversation the server never acknowledged, which is the case the change is for.
@@ -3034,7 +4253,8 @@ func testOwnerTaskCancelDuringIdentifiedOperationEffectOnceAndRecoveryByRecordSt
             """
         let sink = makeSinkWithConsumer(
             RecordingResultConsumer(),
-            audioPayloads: (0..<40).map { Data([UInt8($0)]) }
+            audioPayloads: (0..<40).map { Data([UInt8($0)]) },
+            audioPlayer: hookedPlayer
         )
         // Turn A is a WAKE that opens the conversation. Stated as one because it is: a turn that
         // does not say it is a follow-up is not continuing anything, and after this change it no
@@ -3063,7 +4283,7 @@ func testOwnerTaskCancelDuringIdentifiedOperationEffectOnceAndRecoveryByRecordSt
         }
         XCTAssertFalse(owesReport, "nothing is owed yet: the user has not stopped hearing it")
         if drainBeforeFollowUp {
-            let player = await MainActor.run { sink.audioPlayerForTesting }
+            let player = await MainActor.run { hookedPlayer }
             let actualPlayer = try XCTUnwrap(player)
             let epoch = actualPlayer.finish()
             let drained = await actualPlayer.awaitActualStop(after: epoch, timeout: 5)
@@ -3104,6 +4324,27 @@ func testOwnerTaskCancelDuringIdentifiedOperationEffectOnceAndRecoveryByRecordSt
     }
 }
 
+
+/// A tiny lock-guarded array for stop notifications captured in tests: the capture closure
+/// runs on the player's delivery path while the waitUntil conditions poll from another
+/// executor, so a bare array is a data race. Its lock, not test isolation, is what makes the
+/// captured array safe — the waitUntil conditions still run off-main.
+private final class NotificationCaptureBox {
+    private let lock = NSLock()
+    private var items: [() -> Void] = []
+    func append(_ item: @escaping () -> Void) {
+        lock.lock(); items.append(item); lock.unlock()
+    }
+    var count: Int {
+        lock.lock(); defer { lock.unlock() }; return items.count
+    }
+    var isEmpty: Bool {
+        lock.lock(); defer { lock.unlock() }; return items.isEmpty
+    }
+    subscript(index: Int) -> () -> Void {
+        lock.lock(); defer { lock.unlock() }; return items[index]
+    }
+}
 
 /// A playback double whose reads and writes are SYNCHRONIZED.
 ///
@@ -3152,6 +4393,17 @@ private final class RecordingPlaybackSink: VoicePlaybackSink, @unchecked Sendabl
     func setPositionMs(_ value: Int64) {
         lock.lock(); storedPositionMs = value; lock.unlock()
     }
+
+    /// When true, every seekTo posts the user-seek event inline, like the real
+    /// PlaybackManager does.
+    var postsSeekEventOnSeekTo = false
+    /// With `postsSeekEventOnSeekTo`, posts the event clamped to the duration handed to the
+    /// seek — what PlaybackManagerSink's clamp does to a destination past the episode end,
+    /// so the posted target differs from the value the sink commanded.
+    var postsSeekEventClampedToDuration = false
+    /// With `postsSeekEventOnSeekTo`, posts THIS target instead of the seek destination —
+    /// a user seek landing in the same instant as the sink's own seek.
+    var seekEventOverrideTarget: Int?
 
     func clearCalls() {
         lock.lock(); storedCalls = []; lock.unlock()
@@ -3203,13 +4455,28 @@ private final class RecordingPlaybackSink: VoicePlaybackSink, @unchecked Sendabl
         return .silent
     }
 
-    /// A negative position resolves back from the episode end, as the real sink
-    /// does; the double records the resolved absolute position.
+    /// The double records the value it was HANDED, unresolved: resolving a negative back from
+    /// the episode end is PlaybackManagerSink's contract, so a negative in the record means a
+    /// caller handed one over — exactly what the correction clamps must never do.
     func seekTo(positionSeconds: Int, episodeDurationSeconds: Int) -> VoiceResponse {
-        let resolved = positionSeconds < 0
-            ? max(episodeDurationSeconds + positionSeconds, 0)
-            : positionSeconds
-        record(.seekTo(resolved))
+        record(.seekTo(positionSeconds))
+        // Models the REAL path: PlaybackManagerSink's seek lands in
+        // PlaybackManager.seekTo, which posts the seek event from inside the call.
+        if postsSeekEventOnSeekTo {
+            let target: Double
+            if postsSeekEventClampedToDuration {
+                target = Double(min(max(positionSeconds, 0), max(episodeDurationSeconds, 0)))
+            } else if let override = seekEventOverrideTarget {
+                target = Double(override)
+            } else {
+                target = Double(positionSeconds)
+            }
+            NotificationCenter.default.post(
+                name: Constants.Notifications.playbackSeekPerformed,
+                object: nil,
+                userInfo: [Constants.Notifications.playbackSeekTargetSecondsKey: target]
+            )
+        }
         return .silent
     }
 
@@ -3221,11 +4488,33 @@ private final class RecordingPlaybackSink: VoicePlaybackSink, @unchecked Sendabl
 
 private struct RecordingFingerprintMapper: FingerprintMappingProviding {
     var playbackSecondsForReference: [TimeInterval: TimeInterval] = [:]
+    /// Observed offsets (playback − reference) keyed by the covered point they were seen at.
+    var observedOffsets: [TimeInterval: TimeInterval] = [:]
+    /// Matched reference answers for the correction poll, keyed by playback position.
+    var matchedReferenceForPlayback: [TimeInterval: TimeInterval] = [:]
+    /// The mapping's own coverage answer: nil means "this double cannot tell". Set on the cases
+    /// that ask the coverage question; a case that leaves it nil exercises the unverifiable
+    /// mapping (which the sink must treat as uncovered, never as covered).
+    /// The test double's answer to the coverage question. Defaults to false: an unknown
+    /// mapping must never read as covered.
+    var referenceBracketed = false
 
-    func matchedReferenceTime(forPlaybackTime playbackTime: TimeInterval) -> TimeInterval? { nil }
+    func matchedReferenceTime(forPlaybackTime playbackTime: TimeInterval) -> TimeInterval? {
+        matchedReferenceForPlayback[playbackTime]
+    }
 
     func playbackTime(forReferenceTime referenceTime: TimeInterval) -> TimeInterval? {
         playbackSecondsForReference[referenceTime]
+    }
+
+    func observedOffsetSeconds(beforeReferenceTime referenceTime: TimeInterval) -> Double? {
+        let covered = observedOffsets.keys.filter { $0 <= referenceTime }
+        guard let nearest = covered.max() else { return nil }
+        return observedOffsets[nearest]
+    }
+
+    func isBracketedReference(_ referenceTime: TimeInterval) -> Bool {
+        referenceBracketed
     }
 }
 
@@ -3250,6 +4539,80 @@ private final class ProbeCompletionFlag: @unchecked Sendable {
 }
 
 final class CloudRouteSupersedeTests: SocketCapturingTestCase {
+
+    /// (a2) ONSET + EXPIRED ACKNOWLEDGEMENT: a successor whose predecessor never settles (the
+    /// acknowledgement bound expires) must NOT authenticate — the `.failed` branch ends the turn
+    /// locally instead of dispatching it as an ordinary turn.
+    @MainActor
+    func testASuccessorOverAnOnsetInterruptedTurnNeverAuthenticatesWhenTheAcknowledgementExpires() async throws {
+        let producerRelease = DispatchSemaphore(value: 0)
+        addTeardownBlock { producerRelease.signal() }
+        blockProducerAfterFrames = (9, producerRelease) // connected + 8 audio, parked before done.
+        self.nextTurnFixture = Self.doneOnlyFixture
+        nextTurnAudioPayloads = (0..<8).map { _ in Data(repeating: 0x10, count: 4_800) }
+        let controls = CloudAudioPlayerControls()
+        let probe = CloudAudioPlayerProbe()
+        let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true }, observer: probe, controls: controls)
+        let sink = makeSink(
+            acknowledgementTimeout: 0.4,
+            audioPlayer: hookedPlayer
+        )
+        let prior = Task {
+            await sink.routeToCloud(
+                request: "prior question", tier: .free, context: self.sampleContext(),
+                origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-onset2")
+        }
+        var owned = false
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            let live = await MainActor.run {
+                sink.activeResultSocketForTesting?.boundIdentity != nil && probe.lastBuffered > 0
+            }
+            if live { owned = true; break }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertTrue(owned, "premise: a live registered socket AND audible output before the onset")
+
+        // THE ONSET: the frame goes out, and the emission is claimed.
+        await sink.stopOutputForSpeechOnset()
+        func sentFrames() -> [[String: Any]] {
+            (capturedTask?.sentTextFrames ?? []).compactMap { text -> [String: Any]? in
+                guard let data = text.data(using: .utf8) else { return nil }
+                return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            }
+        }
+        var sawInterrupt = false
+        let frameDeadline = Date().addingTimeInterval(5)
+        while Date() < frameDeadline && !sawInterrupt {
+            sawInterrupt = sentFrames().contains {
+                ($0["type"] as? String) == "interrupt" && ($0["request_id"] as? String) == "u-onset2"
+            }
+            if !sawInterrupt { try await Task.sleep(nanoseconds: 5_000_000) }
+        }
+        XCTAssertTrue(sawInterrupt, "premise: the onset interrupt frame went out")
+        let predecessorFrames = capturedTask?.sentTextFrames ?? []
+
+        // The successor waits for an acknowledgement that never arrives (the predecessor's
+        // producer is still parked). The bound expires; the turn must END LOCALLY.
+        let successor = Task {
+            await sink.routeToCloud(
+                request: "too late", tier: .free, context: self.sampleContext(),
+                origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-late")
+        }
+        let outcome = await successor.value
+
+        XCTAssertNotEqual(outcome.outcome, .completed,
+            "an expired acknowledgement must not be promoted to an ordinary turn")
+        let lateAuths = sentFrames().filter {
+            ($0["type"] as? String) == "authenticate" && ($0["request_id"] as? String) == "u-late"
+        }
+        XCTAssertTrue(lateAuths.isEmpty, "the successor never authenticates after expiry")
+        let predecessorInterrupts = predecessorFrames.filter { $0.contains("\"interrupt\"") }
+        XCTAssertEqual(predecessorInterrupts.count, 1, "exactly the onset's frame, never a second")
+        let successorInterrupts = sentFrames().filter { ($0["type"] as? String) == "interrupt" }
+        XCTAssertTrue(successorInterrupts.isEmpty, "no interrupt on any later transport")
+    }
     private var playback: RecordingPlaybackSink!
     private var mapper: RecordingFingerprintMapper!
     private var analytics: RecordingAnalytics!
@@ -3315,6 +4678,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         XCTAssertEqual(fresh.wait(timeout: .now() + 0.5), .success, "release opens the fresh park")
     }
 
+    @MainActor
     func testDoneKeepsTheHoldWhileOnlyScheduledAudioRemains() async throws {
         try await exerciseScheduledOnlyDone(coalesceBeforeDone: false)
     }
@@ -3326,30 +4690,36 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
 
     @MainActor
     private func exerciseScheduledOnlyDone(coalesceBeforeDone: Bool) async throws {
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1))
-        CloudAudioPlayer.configureEngineForTesting = { engine in
+                let probe = CloudAudioPlayerProbe()
+                let controls = CloudAudioPlayerControls()
+                let engineBox = OfflineEngineBox()
+                let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true },
+            configureEngine: { engine in
             try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4_096)
-        }
-        addTeardownBlock {
-            CloudAudioPlayer.configureEngineForTesting = nil
-            CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil
-        }
+            engineBox.engine = engine
+            },
+            observer: probe,
+            controls: controls
+        )
         let producerRelease = DispatchSemaphore(value: 0)
         blockProducerAfterFrames = (8, producerRelease) // Seven binary PCM messages, then park before done.
         nextTurnFixture = Self.doneOnlyFixture
         nextTurnAudioPayloads = (0..<7).map { _ in Data(repeating: 0x11, count: 4_800 * 2) }
         holdCounters = (AtomicInteger(), AtomicInteger())
         playback.setPlaying(true)
-        let sink = makeSink(withHoldCounters: true)
-        let player = try XCTUnwrap(sink.audioPlayerForTesting)
+        let sink = makeSink(withHoldCounters: true,
+            audioPlayer: hookedPlayer
+        )
+        let player = hookedPlayer
         let reference = PlaybackEchoReference()
         let handoff = EchoReferenceHandoff(reference: reference, capacity: 16)
         player.emittedPCMReference = reference
         player.echoReferenceHandoff = handoff
         addTeardownBlock { @MainActor in
             producerRelease.signal()
-            player.openPhysicalStopGateForTesting()
+            controls.openPhysicalStopGate()
             let stop = player.cancel()
             let settled = await player.awaitActualStop(after: stop)
             XCTAssertTrue(settled, "cleanup must settle before resetting the shared offline hook")
@@ -3361,10 +4731,13 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
                                     origin: cloudTestOrigin, selection: .wakeWord, utteranceId: "scheduled-only")
         }
         try await waitUntil("audio reached the real player before done", timeout: 3) {
-            reference.streamIndex == 22_400 && player.bufferedFrameCountForTesting == 0
+            reference.streamIndex == 22_400 && probe.lastBuffered == 0
         }
-        let engine = try XCTUnwrap(player.engineForTesting)
-        let node = try XCTUnwrap(player.playerNodeForTesting)
+        let engine = try XCTUnwrap(engineBox.engine)
+        let node = try XCTUnwrap(
+            engine.attachedNodes.compactMap { $0 as? AVAudioPlayerNode }.first,
+            "the offline engine's attached player node"
+        )
         let output = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_096))
         XCTAssertEqual(try engine.renderOffline(128, to: output), .success)
         XCTAssertLessThan(try XCTUnwrap(player.renderPosition(of: node)).renderedFrames, 33_600)
@@ -3395,7 +4768,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             XCTFail("the notifiable physical stop did not release the retained hold: \(error)")
         }
         if let priorDrain {
-            XCTAssertEqual(player.confirmedStopEpochForTesting, priorDrain.stopEpoch,
+            XCTAssertEqual(probe.lastConfirmedEpoch, priorDrain.stopEpoch,
                            "the superseded done request must not be relabelled as a physical stop")
         }
     }
@@ -3422,34 +4795,41 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
 
     @MainActor
     private func exerciseThirdUtteranceOverAFinishedTurnsTail(thirdUtterance: Bool) async throws -> ThirdUtteranceOutcome {
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1))
-        CloudAudioPlayer.configureEngineForTesting = { engine in
+                let probe = CloudAudioPlayerProbe()
+                let controls = CloudAudioPlayerControls()
+                let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true },
+            configureEngine: { engine in
             try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4_096)
-        }
-        addTeardownBlock {
-            CloudAudioPlayer.configureEngineForTesting = nil
-            CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil
-        }
+            },
+            observer: probe,
+            controls: controls
+        )
         let producerRelease = DispatchSemaphore(value: 0)
-        // NINE received frames now: seven binary PCM messages, then `connected`, then `done`.
-        // The park counts RECEIVED frames, so adding the admission frame moves the boundary:
-        // leaving it at eight parked the producer on `connected` itself, before the terminal
-        // the turn must read, and the case hung rather than failing.
+        // NINE received frames: `connected` first, then seven binary PCM messages, then `done`.
+        // Parking at nine holds `done` BACK: the producer is parked holding the terminal, so the
+        // turn cannot complete until the release below delivers it — exactly the held-producer
+        // state this exercise needs. (Under the stub's old audio-before-text order eight worked;
+        // with `connected` now leading, parking at eight would hold the last audio frame
+        // instead, and the turn would block on audio rather than on its terminal.)
         blockProducerAfterFrames = (9, producerRelease)
         nextTurnFixture = Self.doneOnlyFixture
         nextTurnAudioPayloads = (0..<7).map { _ in Data(repeating: 0x11, count: 4_800 * 2) }
         playback.setPlaying(true)
         mapper.playbackSecondsForReference = [1130.0: 1200.0, 1500.0: 1600.0]
-        let sink = makeSink()
-        let player = try XCTUnwrap(sink.audioPlayerForTesting)
+        mapper.referenceBracketed = true
+        let sink = makeSink(
+            audioPlayer: hookedPlayer
+        )
+        let player = hookedPlayer
         let reference = PlaybackEchoReference()
         let handoff = EchoReferenceHandoff(reference: reference, capacity: 16)
         player.emittedPCMReference = reference
         player.echoReferenceHandoff = handoff
         addTeardownBlock { @MainActor in
             producerRelease.signal()
-            player.openPhysicalStopGateForTesting()
+            controls.openPhysicalStopGate()
             let stop = player.cancel()
             _ = await player.awaitActualStop(after: stop)
             withExtendedLifetime(handoff) {}
@@ -3466,7 +4846,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
                                     origin: cloudTestOrigin, selection: .wakeWord, utteranceId: "u-n")
         }
         try await waitUntil("N's audio reached the real player", timeout: 3) {
-            reference.streamIndex == 22_400 && player.bufferedFrameCountForTesting == 0
+            reference.streamIndex == 22_400 && probe.lastBuffered == 0
         }
         XCTAssertTrue(player.hasOutstandingOutput, "premise: N's audio is still outstanding")
         let nTask = try XCTUnwrap(capturedTask, "premise: N's socket")
@@ -3486,13 +4866,13 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             """
         }
         nextTurnFixture = seekFixture(1_130_000)
-        player.armPhysicalStopGateForTesting(allow: 0)
+        controls.armPhysicalStopGate(allow: 0)
         let successor = Task {
             await sink.routeToCloud(request: "second", tier: .free, context: sampleContext(),
                                     origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-n1")
         }
         try await waitUntil("N+1 is admitted and waiting on a held stop", timeout: 3) {
-            sink.activeTurnIsCancelledForTesting == false && player.physicalStopGateArrivalsForTesting >= 1
+            sink.activeTurnIsCancelledForTesting == false && probe.gateArrivals >= 1
         }
         // N+1's client exists (it is built at admission) but must have sent nothing yet.
         let nPlusOneTask = try XCTUnwrap(capturedTask, "premise: N+1's socket")
@@ -3517,7 +4897,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
                 }
             }
         }
-        player.openPhysicalStopGateForTesting()
+        controls.openPhysicalStopGate()
         let nPlusOne = await successor.value
         outcome.nPlusOneOutcome = nPlusOne.outcome
         if let third { outcome.thirdOutcome = await third.value.outcome }
@@ -3571,15 +4951,18 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         nextTurnAudioPayloads = (0..<3).map { _ in Data(repeating: 0x33, count: 4_800 * 2) }
         blockProducerAfterFrames = (4, release) // three binary frames, then park before the terminal
         nextTurnFixture = terminal
-        let sink = makeSink()
-        let player = try XCTUnwrap(sink.audioPlayerForTesting)
+        let sinkProbe = CloudAudioPlayerProbe()
+        let controls = CloudAudioPlayerControls()
+        let sinkPlayer = CloudAudioPlayer(outputIsAvailable: { true }, observer: sinkProbe, controls: controls)
+        let sink = makeSink(audioPlayer: sinkPlayer)
+        let player = sinkPlayer
         addTeardownBlock { release.signal() }
         let turn = Task {
             await sink.routeToCloud(request: "hi", tier: .free, context: sampleContext(),
                                     origin: cloudTestOrigin, selection: nil, utteranceId: id)
         }
         try await waitUntil("the three frames reached the player", timeout: 3) {
-            player.framesEnqueuedForTesting >= 3
+            sinkProbe.lastFramesEnqueued >= 3
         }
         // Another actor clears the player after this turn's last frame and before its terminal.
         _ = player.cancel()
@@ -3622,15 +5005,17 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     /// that wait: its frames must not be counted as this turn's.
     @MainActor
     func testLatencyRecordDoesNotCountASuccessorsFramesEnqueuedDuringTheTerminalsStopWait() async throws {
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1))
-        CloudAudioPlayer.configureEngineForTesting = { engine in
+                let probe = CloudAudioPlayerProbe()
+                let controls = CloudAudioPlayerControls()
+                let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true },
+            configureEngine: { engine in
             try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4_096)
-        }
-        addTeardownBlock {
-            CloudAudioPlayer.configureEngineForTesting = nil
-            CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil
-        }
+            },
+            observer: probe,
+            controls: controls
+        )
         let id = "u-wait-\(UUID().uuidString)"
         nextTurnAudioPayloads = (0..<3).map { _ in Data(repeating: 0x33, count: 4_800 * 2) }
         nextTurnFixture =
@@ -3639,20 +5024,22 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             data: {"code":"provider_error","message":"upstream failed"}
 
             """
-        let sink = makeSink()
-        let player = try XCTUnwrap(sink.audioPlayerForTesting)
-        player.armPhysicalStopGateForTesting(allow: 0)
-        addTeardownBlock { @MainActor in player.openPhysicalStopGateForTesting() }
+        let sink = makeSink(
+            audioPlayer: hookedPlayer
+        )
+        let player = hookedPlayer
+        controls.armPhysicalStopGate(allow: 0)
+        addTeardownBlock { @MainActor in controls.openPhysicalStopGate() }
         let turn = Task {
             await sink.routeToCloud(request: "hi", tier: .free, context: sampleContext(),
                                     origin: cloudTestOrigin, selection: nil, utteranceId: id)
         }
         try await waitUntil("the error terminal is waiting on its stop", timeout: 3) {
-            player.physicalStopGateArrivalsForTesting >= 1
+            probe.gateArrivals >= 1
         }
         // A successor's audio lands on the same player while this turn still waits.
         for _ in 0..<4 { player.enqueue(CloudAudioFrame(data: Data(repeating: 0x44, count: 4_800 * 2))) }
-        player.openPhysicalStopGateForTesting()
+        controls.openPhysicalStopGate()
         _ = await turn.value
         var line = ""
         for _ in 0..<40 {
@@ -3675,29 +5062,33 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     /// must start a new scheduling boundary.
     @MainActor
     func testASuccessorOverAFinishedTurnsTailPlaysItsOwnAudio() async throws {
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1))
-        CloudAudioPlayer.configureEngineForTesting = { engine in
+                let probe = CloudAudioPlayerProbe()
+                let controls = CloudAudioPlayerControls()
+                let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true },
+            configureEngine: { engine in
             try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4_096)
-        }
-        addTeardownBlock {
-            CloudAudioPlayer.configureEngineForTesting = nil
-            CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil
-        }
+            },
+            observer: probe,
+            controls: controls
+        )
         let producerRelease = DispatchSemaphore(value: 0)
         blockProducerAfterFrames = (8, producerRelease)
         nextTurnFixture = Self.doneOnlyFixture
         nextTurnAudioPayloads = (0..<7).map { _ in Data(repeating: 0x11, count: 4_800 * 2) }
         playback.setPlaying(true)
-        let sink = makeSink()
-        let player = try XCTUnwrap(sink.audioPlayerForTesting)
+        let sink = makeSink(
+            audioPlayer: hookedPlayer
+        )
+        let player = hookedPlayer
         let reference = PlaybackEchoReference()
         let handoff = EchoReferenceHandoff(reference: reference, capacity: 16)
         player.emittedPCMReference = reference
         player.echoReferenceHandoff = handoff
         addTeardownBlock { @MainActor in
             producerRelease.signal()
-            player.openPhysicalStopGateForTesting()
+            controls.openPhysicalStopGate()
             let stop = player.cancel()
             _ = await player.awaitActualStop(after: stop)
             withExtendedLifetime(handoff) {}
@@ -3709,7 +5100,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
                                     origin: cloudTestOrigin, selection: .wakeWord, utteranceId: "u-n")
         }
         try await waitUntil("N's audio reached the real player", timeout: 3) {
-            reference.streamIndex == 22_400 && player.bufferedFrameCountForTesting == 0
+            reference.streamIndex == 22_400 && probe.lastBuffered == 0
         }
         XCTAssertTrue(player.hasOutstandingOutput, "premise: N's audio is still outstanding")
         producerRelease.signal()
@@ -3721,13 +5112,13 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         blockProducerAfterFrames = nil
         nextTurnFixture = Self.doneOnlyFixture
         nextTurnAudioPayloads = (0..<7).map { _ in Data(repeating: 0x22, count: 4_800 * 2) }
-        let enqueuedBefore = player.framesEnqueuedForTesting
+        let enqueuedBefore = probe.lastFramesEnqueued
         let boundariesBefore = player.schedulingBoundaryCount
         let successorId = "u-successor-\(UUID().uuidString)"
         let successor = await sink.routeToCloud(request: "second", tier: .free, context: sampleContext(),
                                                 origin: cloudTestOrigin, selection: .followUp, utteranceId: successorId)
         XCTAssertEqual(successor.outcome, .completed, "N+1 completes")
-        XCTAssertEqual(player.framesEnqueuedForTesting - enqueuedBefore, 7,
+        XCTAssertEqual(probe.lastFramesEnqueued - enqueuedBefore, 7,
                        "every audio frame N+1 receives must reach the player")
         // Offline manual rendering can stall well past a few seconds under load on a shared
         // Mac; the budget is deliberately generous and the condition is the event itself,
@@ -3775,21 +5166,22 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     /// count unchanged, so the gate barrier itself fails.
     @MainActor
     func testASuccessorsAudioIsNeverLostToAPredecessorsStop() async throws {
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
-        addTeardownBlock {
-            CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil
-        }
+        let probe = CloudAudioPlayerProbe()
+        let controls = CloudAudioPlayerControls()
+        let hookedPlayer = CloudAudioPlayer(outputIsAvailable: { true }, observer: probe, controls: controls)
         let producerRelease = DispatchSemaphore(value: 0)
         blockProducerAfterFrames = (8, producerRelease)
         nextTurnFixture = Self.doneOnlyFixture
         nextTurnAudioPayloads = (0..<7).map { _ in Data(repeating: 0x11, count: 4_800 * 2) }
         playback.setPlaying(true)
-        let sink = makeSink()
-        let player = try XCTUnwrap(sink.audioPlayerForTesting)
+        let sink = makeSink(
+            audioPlayer: hookedPlayer
+        )
+        let player = hookedPlayer
         addTeardownBlock { @MainActor in
             producerRelease.signal()
-            player.openPhysicalStopGateForTesting()
-            player.setCapturedStopNotificationForTesting(nil)
+            controls.openPhysicalStopGate()
+            controls.setStopNotificationCapture(nil)
             let stop = player.cancel()
             _ = await player.awaitActualStop(after: stop)
             withExtendedLifetime(sink) {}
@@ -3799,7 +5191,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
                                     origin: cloudTestOrigin, selection: .wakeWord, utteranceId: "u-n")
         }
         try await waitUntil("N's audio reached the player", timeout: 3) {
-            player.framesEnqueuedForTesting == 7
+            probe.lastFramesEnqueued == 7
         }
         producerRelease.signal()
         let nResult = await turnN.value
@@ -3823,10 +5215,10 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         let stopBox = StopDeliveryBox()
         let claimRelease = DispatchSemaphore(value: 0)
         player.claimRelease = claimRelease
-        player.setCapturedStopNotificationForTesting { epoch, deliver in stopBox.store(epoch, deliver) }
-        let confirmedBefore = player.confirmedStopEpoch()
-        let enqueuedBefore = player.framesEnqueuedForTesting
-        let cancelsBefore = player.cancelRequestCountForTesting
+        controls.setStopNotificationCapture({ epoch, deliver in stopBox.store(epoch, deliver) })
+        let confirmedBefore = probe.lastConfirmedEpoch
+        let enqueuedBefore = probe.lastFramesEnqueued
+        let cancelsBefore = probe.cancelCount
         let boundariesBefore = player.schedulingBoundaryCount
         let nTask = capturedTask
         let successor = Task {
@@ -3837,20 +5229,20 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         // PROOF 1: the retire cancel was requested. An admission that skips the retire wait never
         // requests it, so this barrier fails rather than the test passing without the barrier.
         try await waitUntil("N+1's retire cancel was requested", timeout: 3) {
-            player.cancelRequestCountForTesting > cancelsBefore
+            probe.cancelCount > cancelsBefore
         }
         XCTAssertEqual(player.confirmedStopEpoch(), confirmedBefore,
                        "premise: N's stop is still unconfirmed when the retire cancel lands")
         // Let the claimed drain proceed: its physical stop IS the retire cancel's stop, and it
         // parks at the armed gate (allow 0) instead of confirming.
-        player.armPhysicalStopGateForTesting(allow: 0)
+        controls.armPhysicalStopGate(allow: 0)
         claimRelease.signal()
         // PROOF 2: the physical stop reached the armed gate and parked.
         try await waitUntil("the retire's physical stop parked at the gate", timeout: 3) {
-            player.physicalStopGateArrivalsForTesting >= 1
+            probe.gateArrivals >= 1
         }
         // Release the park: the engine stop runs and its notification is captured, not delivered.
-        player.openPhysicalStopGateForTesting()
+        controls.openPhysicalStopGate()
         // PROOF 3: the stop's confirmation is genuinely HELD — the box owns a delivery for an
         // epoch at or after the retire's, and nothing has confirmed it yet.
         try await waitUntil("the retire stop's confirmation is held in the box", timeout: 3) {
@@ -3858,7 +5250,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         }
         XCTAssertEqual(player.confirmedStopEpoch(), confirmedBefore,
                        "premise: N's stop is still unconfirmed while N+1 waits")
-        XCTAssertEqual(player.framesEnqueuedForTesting, enqueuedBefore,
+        XCTAssertEqual(probe.lastFramesEnqueued, enqueuedBefore,
                        "no successor audio may be enqueued before the retire wait confirms N's stop")
         XCTAssertNotNil(capturedTask)
         XCTAssertFalse(capturedTask === nTask, "premise: N+1 has its own socket")
@@ -3866,13 +5258,13 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
                       "premise: N+1 has not reached the wire while N's confirmation is withheld")
         // Uninstall the capture first so N+1's OWN drain stop delivers normally, then deliver
         // N's withheld confirmation: the retire wait resolves and N+1 admits its own audio.
-        player.setCapturedStopNotificationForTesting(nil)
+        controls.setStopNotificationCapture(nil)
         stopBox.deliverAll()
         let successorResult = await successor.value
         XCTAssertEqual(successorResult.outcome, .completed, "N+1 completes")
         XCTAssertGreaterThan(player.confirmedStopEpoch(), confirmedBefore,
                              "N's stop was confirmed")
-        XCTAssertEqual(player.framesEnqueuedForTesting - enqueuedBefore, 7,
+        XCTAssertEqual(probe.lastFramesEnqueued - enqueuedBefore, 7,
                        "every audio frame N+1 receives must reach the player")
         // Offline manual rendering can stall well past a few seconds under load on a shared
         // Mac; the budget is deliberately generous and the condition is the event itself,
@@ -3994,7 +5386,9 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         self.nextTurnAudioPayloads = (0..<40).map { Data([UInt8($0)]) }
         let aGate = DispatchSemaphore(value: 0)
         self.blockProducerAfterFrames = (40, aGate)
-        let sink = makeSink()
+        let controls = CloudAudioPlayerControls()
+        let sinkPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
+        let sink = makeSink(audioPlayer: sinkPlayer)
         hookedSink = sink
         final class Box: @unchecked Sendable {
             private let lock = NSLock()
@@ -4003,11 +5397,11 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             func deliverAll() { lock.lock(); let all = deliveries; deliveries = []; lock.unlock(); all.forEach { $0() } }
         }
         let box = Box()
-        await MainActor.run { sink.audioPlayerForTesting?.setDrainHoldForTesting(true) }
+        await MainActor.run { controls.setDrainHold(true) }
         let slow = Task { await sink.routeToCloud(request: "first", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-51") }
         var aEnqueued = false
         for _ in 0..<600 {
-            let pending: Bool = await MainActor.run { sink.audioPlayerForTesting?.hasPendingAudio ?? false }
+            let pending: Bool = await MainActor.run { sinkPlayer.hasPendingAudio }
             if pending { aEnqueued = true; break }
             try await Task.sleep(nanoseconds: 5_000_000)
         }
@@ -4015,9 +5409,9 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         let aTask = capturedTask
         // Withhold stop-notification delivery: B's admission await suspends on the retire stop.
         await MainActor.run {
-            sink.audioPlayerForTesting?.setCapturedStopNotificationForTesting { _, deliver in
+            controls.setStopNotificationCapture({ _, deliver in
                 box.store(deliver)
-            }
+            })
         }
         self.nextTurnFixture =
             """
@@ -4048,22 +5442,22 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         // this case names.
         var retired = false
         for _ in 0..<600 {
-            let clears: Int = await MainActor.run { sink.audioPlayerForTesting?.bufferClearCount ?? 0 }
+            let clears: Int = await MainActor.run { sinkPlayer.bufferClearCount }
             if clears >= 1 { retired = true; break }
             try await Task.sleep(nanoseconds: 5_000_000)
         }
         XCTAssertTrue(retired, "premise: B's retire cancel actually ran")
         // A's frames were retired synchronously; nothing new is admitted while B waits.
-        let pendingNow: Bool = await MainActor.run { sink.audioPlayerForTesting?.hasPendingAudio ?? true }
+        let pendingNow: Bool = await MainActor.run { sinkPlayer.hasPendingAudio }
         XCTAssertFalse(pendingNow, "no successor audio is buffered while A's stop is unconfirmed")
         // Release the drain hold FIRST: the runner is parked inside the hold and must process
         // the queued retire stop (and issue its notification) before anything can confirm.
-        await MainActor.run { sink.audioPlayerForTesting?.setDrainHoldForTesting(false) }
+        await MainActor.run { controls.setDrainHold(false) }
         try await Task.sleep(nanoseconds: 150_000_000)
         // Deliver the retire stop: B proceeds, admits ITS OWN audio, and completes. The capture
         // hook is uninstalled first so B's OWN drain stop delivers normally.
         await MainActor.run {
-            sink.audioPlayerForTesting?.setCapturedStopNotificationForTesting(nil)
+            controls.setStopNotificationCapture(nil)
             box.deliverAll()
         }
         let bResult = await fast.value
@@ -4081,8 +5475,8 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         }
         XCTAssertEqual(resumes, 1, "only B restores the window")
         await MainActor.run {
-            sink.audioPlayerForTesting?.setCapturedStopNotificationForTesting(nil)
-            sink.audioPlayerForTesting?.setDrainHoldForTesting(false)
+            controls.setStopNotificationCapture(nil)
+            controls.setDrainHold(false)
         }
     }
 
@@ -4102,26 +5496,31 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             """
         self.nextTurnAudioPayloads = (0..<40).map { Data([UInt8($0)]) }
         holdCounters = (AtomicInteger(), AtomicInteger())
-        let sink = makeSink(withHoldCounters: true)
+        let controls = CloudAudioPlayerControls()
+        let sinkPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
+        let sink = makeSink(withHoldCounters: true, audioPlayer: sinkPlayer)
         hookedSink = sink
         final class Box: @unchecked Sendable {
             private let lock = NSLock()
             private var deliveries: [() -> Void] = []
             func store(_ d: @escaping () -> Void) { lock.lock(); deliveries.append(d); lock.unlock() }
             var count: Int { lock.lock(); defer { lock.unlock() }; return deliveries.count }
+            var isEmpty: Bool {
+                lock.lock(); defer { lock.unlock() }; return deliveries.isEmpty
+            }
             func deliverAll() { lock.lock(); let all = deliveries; deliveries = []; lock.unlock(); all.forEach { $0() } }
         }
         let box = Box()
         await MainActor.run {
-            sink.audioPlayerForTesting?.setDrainHoldForTesting(true)
-            sink.audioPlayerForTesting?.setCapturedStopNotificationForTesting { _, deliver in
+            controls.setDrainHold(true)
+            controls.setStopNotificationCapture({ _, deliver in
                 box.store(deliver)
-            }
+            })
         }
         let a = Task { await sink.routeToCloud(request: "A", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-53") }
         var aBuffered = false
         for _ in 0..<600 {
-            let pending: Bool = await MainActor.run { sink.audioPlayerForTesting?.hasPendingAudio ?? false }
+            let pending: Bool = await MainActor.run { sinkPlayer.hasPendingAudio }
             if pending { aBuffered = true; break }
             try await Task.sleep(nanoseconds: 5_000_000)
         }
@@ -4146,19 +5545,19 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         // Confirm A's stop so B is admitted for real: the runner must leave its park to
         // process the retire stop, then the withheld notification is delivered.
         try await Task.sleep(nanoseconds: 120_000_000)
-        await MainActor.run { sink.audioPlayerForTesting?.setDrainHoldForTesting(false) }
+        await MainActor.run { controls.setDrainHold(false) }
         // BARRIER on the retire stop's notification being captured — not a fixed sleep. Under
         // load on a shared Mac the runner can take longer than any chosen interval to reach the
         // stop, and a premature deliverAll() would leave the retire stop undelivered: B then
         // waits out its quiescence bounds and rolls back instead of completing.
         var retireCaptured = false
         for _ in 0..<600 {
-            if box.count > 0 { retireCaptured = true; break }
+            if !box.isEmpty { retireCaptured = true; break }
             try await Task.sleep(nanoseconds: 5_000_000)
         }
         XCTAssertTrue(retireCaptured, "the retire stop's notification was captured before delivery")
         await MainActor.run {
-            sink.audioPlayerForTesting?.setCapturedStopNotificationForTesting(nil)
+            controls.setStopNotificationCapture(nil)
             box.deliverAll()
         }
         let bResult = await b.value
@@ -4206,7 +5605,9 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             """
         self.nextTurnAudioPayloads = (0..<40).map { Data([UInt8($0)]) }
         holdCounters = (AtomicInteger(), AtomicInteger())
-        let sink = makeSink(withHoldCounters: true)
+        let controls = CloudAudioPlayerControls()
+        let sinkPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
+        let sink = makeSink(withHoldCounters: true, audioPlayer: sinkPlayer)
         hookedSink = sink
         final class Box: @unchecked Sendable {
             private let lock = NSLock()
@@ -4216,15 +5617,15 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         }
         let box = Box()
         await MainActor.run {
-            sink.audioPlayerForTesting?.setDrainHoldForTesting(true)
-            sink.audioPlayerForTesting?.setCapturedStopNotificationForTesting { _, deliver in
+            controls.setDrainHold(true)
+            controls.setStopNotificationCapture({ _, deliver in
                 box.store(deliver)
-            }
+            })
         }
         let a = Task { await sink.routeToCloud(request: "A", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-55") }
         var aBuffered = false
         for _ in 0..<600 {
-            let pending: Bool = await MainActor.run { sink.audioPlayerForTesting?.hasPendingAudio ?? false }
+            let pending: Bool = await MainActor.run { sinkPlayer.hasPendingAudio }
             if pending { aBuffered = true; break }
             try await Task.sleep(nanoseconds: 5_000_000)
         }
@@ -4250,10 +5651,10 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         let pauses = playback.calls.filter { $0 == .pause }.count
         XCTAssertGreaterThanOrEqual(pauses, 1, "the host was auto-paused for A's cloud audio")
         // Confirm E1: B's release responsibility fires exactly here.
-        await MainActor.run { sink.audioPlayerForTesting?.setDrainHoldForTesting(false) }
+        await MainActor.run { controls.setDrainHold(false) }
         try await Task.sleep(nanoseconds: 150_000_000)
         await MainActor.run {
-            sink.audioPlayerForTesting?.setCapturedStopNotificationForTesting(nil)
+            controls.setStopNotificationCapture(nil)
             box.deliverAll()
         }
         var ends = 0
@@ -4286,7 +5687,9 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
 
             """
         self.nextTurnAudioPayloads = (0..<40).map { Data([UInt8($0)]) }
-        let sink = makeSink()
+        let controls = CloudAudioPlayerControls()
+        let sinkPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
+        let sink = makeSink(audioPlayer: sinkPlayer)
         hookedSink = sink
         final class Box: @unchecked Sendable {
             private let lock = NSLock()
@@ -4296,18 +5699,18 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         }
         let box = Box()
         await MainActor.run {
-            sink.audioPlayerForTesting?.setCapturedStopNotificationForTesting { epoch, deliver in
+            controls.setStopNotificationCapture({ epoch, deliver in
                 box.record(epoch)
                 deliver() // auto-confirm: the first stop's confirmation reaches B immediately
-            }
+            })
         }
         // Premise: the runner is parked INSIDE the claimed drain (claim seam) when B's cancel
         // lands. The seam is installed BEFORE A runs so the drain claim cannot be missed.
         let claimReached = DispatchSemaphore(value: 0)
         let claimRelease = DispatchSemaphore(value: 0)
         await MainActor.run {
-            sink.audioPlayerForTesting?.claimReached = claimReached
-            sink.audioPlayerForTesting?.claimRelease = claimRelease
+            sinkPlayer.claimReached = claimReached
+            sinkPlayer.claimRelease = claimRelease
         }
         let a = Task { await sink.routeToCloud(request: "A", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-57") }
         let aResult = await a.value
@@ -4330,12 +5733,12 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         try await Task.sleep(nanoseconds: 120_000_000)
         // Park the SUBSEQUENT stop: the first physical stop (the drain end, which IS the
         // cancel's stop) passes; any later stop parks.
-        await MainActor.run { sink.audioPlayerForTesting?.armPhysicalStopGateForTesting(allow: 1) }
+        await MainActor.run { controls.armPhysicalStopGate(allow: 1) }
         claimRelease.signal()
         // THE PIN: exactly TWO physical stops carry confirmations — the drain end (which IS
         // the cancel's stop) and B's own done-drain. The defect ran a THIRD stop (the
         // unconsumed cancel flag) between them.
-        await MainActor.run { sink.audioPlayerForTesting?.openPhysicalStopGateForTesting() }
+        await MainActor.run { controls.openPhysicalStopGate() }
         let bResult = await b.value
         XCTAssertEqual(bResult.outcome, .completed, "B completes once its own drain stop passes the gate")
         _ = await a.value
@@ -4386,7 +5789,10 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
 
             """
         self.nextTurnAudioPayloads = (0..<40).map { Data([UInt8($0)]) }
-        let sink = makeSink()
+        let probe = CloudAudioPlayerProbe()
+        let controls = CloudAudioPlayerControls()
+        let hookedPlayer = CloudAudioPlayer(outputIsAvailable: { true }, observer: probe, controls: controls)
+        let sink = makeSink(audioPlayer: hookedPlayer)
         hookedSink = sink
         final class Flag: @unchecked Sendable {
             private let lock = NSLock()
@@ -4396,15 +5802,14 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         }
         let bDone = Flag()
         playback.setPlaying(true)
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
         // Arm the gate FIRST: the very next physical stop parks.
-        await MainActor.run { sink.audioPlayerForTesting?.armPhysicalStopGateForTesting(allow: 0) }
+        await MainActor.run { controls.armPhysicalStopGate(allow: 0) }
         // A's drain hold keeps the runner away from A's stop until the cancel has landed.
-        await MainActor.run { sink.audioPlayerForTesting?.setDrainHoldForTesting(true) }
+        await MainActor.run { controls.setDrainHold(true) }
         let a = Task { await sink.routeToCloud(request: "A", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-59") }
         var aBuffered = false
         for _ in 0..<600 {
-            let pending: Bool = await MainActor.run { sink.audioPlayerForTesting?.hasPendingAudio ?? false }
+            let pending: Bool = await MainActor.run { hookedPlayer.hasPendingAudio }
             if pending { aBuffered = true; break }
             try await Task.sleep(nanoseconds: 5_000_000)
         }
@@ -4429,24 +5834,24 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         }
         var cancelled = false
         for _ in 0..<600 {
-            let count: Int = await MainActor.run { sink.audioPlayerForTesting?.cancelRequestCountForTesting ?? 0 }
+            let count: Int = await MainActor.run { probe.cancelCount }
             if count >= 1 { cancelled = true; break }
             try await Task.sleep(nanoseconds: 5_000_000)
         }
         XCTAssertTrue(cancelled, "B's retire cancel landed while the drain is still held")
         // Release the hold: the runner reaches the claimed drain and its REAL stop parks.
-        await MainActor.run { sink.audioPlayerForTesting?.setDrainHoldForTesting(false) }
+        await MainActor.run { controls.setDrainHold(false) }
         var parked = false
         var bDoneEarly = false
         for _ in 0..<600 {
-            let arrivals: Int = await MainActor.run { sink.audioPlayerForTesting?.physicalStopGateArrivalsForTesting ?? 0 }
+            let arrivals: Int = await MainActor.run { probe.gateArrivals }
             if arrivals >= 1 { parked = true; break }
             if bDone.isSet { bDoneEarly = true; break }
             try await Task.sleep(nanoseconds: 5_000_000)
         }
-        let arrivalsAtPark: Int = await MainActor.run { sink.audioPlayerForTesting?.physicalStopGateArrivalsForTesting ?? -1 }
+        let arrivalsAtPark: Int = await MainActor.run { probe.gateArrivals }
         let outcomeAtPark: String = await MainActor.run {
-            switch sink.audioPlayerForTesting?.physicalStopGateOutcomeForTesting {
+            switch probe.lastGateOutcome {
             case .released: return "released"
             case .timedOut: return "timedOut"
             case .admitted: return "admitted"
@@ -4455,7 +5860,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         }
         XCTAssertTrue(parked, "premise: the REAL stop operation reached the armed gate and parked (no B completion first: \(bDoneEarly)) [arrivals=\(arrivalsAtPark) outcome=\(outcomeAtPark)]")
         let outcomeParked: String = await MainActor.run {
-            switch sink.audioPlayerForTesting?.physicalStopGateOutcomeForTesting {
+            switch probe.lastGateOutcome {
             case .released: return "released"
             case .timedOut: return "timedOut"
             case .admitted: return "admitted"
@@ -4467,26 +5872,26 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         // The parked premise IS the arrival: the gate is still armed and parking (allow == 0).
         // The outcome only becomes `released` once the wait ENDS, so it is asserted AFTER the
         // release below — asserting it here would read a value that cannot exist yet.
-        let allowWhileParked: Int = await MainActor.run { sink.audioPlayerForTesting?.physicalStopGateAllowProbeForTesting ?? -99 }
+        let allowWhileParked: Int = await MainActor.run { probe.lastGateAllow }
         XCTAssertEqual(allowWhileParked, 0, "the gate is still armed and parking (allow=\(allowWhileParked))")
         // While parked, NOTHING is admitted or confirmed. (No scheduled-frame reading here: the
         // runner-owned scheduling counter has no synchronized publish path, so a cross-thread
         // read would be unsynchronized evidence — see reviewer 76215282.)
-        let confirmedParked: Int = await MainActor.run { sink.audioPlayerForTesting?.confirmedStopEpoch() ?? -1 }
+        let confirmedParked: Int = await MainActor.run { hookedPlayer.confirmedStopEpoch() }
         let resumesParked: Int = await MainActor.run { playback.calls.filter { $0 == .resume }.count }
         XCTAssertLessThan(confirmedParked, 2, "no stop is confirmed before the physical stop ran")
         XCTAssertFalse(bDone.isSet, "B has not completed while the stop is parked")
         XCTAssertEqual(resumesParked, 0, "no host resume precedes the physical stop")
         // Release: the physical stop RUNS and confirms the retire cancel's identity.
-        await MainActor.run { sink.audioPlayerForTesting?.openPhysicalStopGateForTesting() }
+        await MainActor.run { controls.openPhysicalStopGate() }
         let bResult = await b.value
         XCTAssertEqual(bResult.outcome, .completed, "B completes once its own drain settles")
-        let confirmedFinal: Int = await MainActor.run { sink.audioPlayerForTesting?.confirmedStopEpoch() ?? -1 }
+        let confirmedFinal: Int = await MainActor.run { hookedPlayer.confirmedStopEpoch() }
         XCTAssertEqual(confirmedFinal, 2, "the physical stop confirmed the retire cancel's identity (2); got \(confirmedFinal)")
         // Gate-exit cause (reviewer 6453dfaa): the park ended because the gate was RELEASED,
         // not because its bound expired and the runner proceeded anyway.
         let outcomeFinal: String = await MainActor.run {
-            switch sink.audioPlayerForTesting?.physicalStopGateOutcomeForTesting {
+            switch probe.lastGateOutcome {
             case .released: return "released"
             case .timedOut: return "timedOut"
             case .admitted: return "admitted"
@@ -4519,7 +5924,12 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
 
             """
         self.nextTurnAudioPayloads = (0..<40).map { Data([UInt8($0)]) }
-        let sink = makeSink()
+        let sinkProbe = CloudAudioPlayerProbe()
+        let controls = CloudAudioPlayerControls()
+        let sinkPlayer = CloudAudioPlayer(outputIsAvailable: { true }, observer: sinkProbe, controls: controls)
+        let sink = makeSink(
+            audioPlayer: sinkPlayer,
+        )
         final class Box: @unchecked Sendable {
             private let lock = NSLock()
             private var deliveries: [() -> Void] = []
@@ -4528,15 +5938,15 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         }
         let box = Box()
         await MainActor.run {
-            sink.audioPlayerForTesting?.setDrainHoldForTesting(true)
-            sink.audioPlayerForTesting?.setCapturedStopNotificationForTesting { _, deliver in
+            controls.setDrainHold(true)
+            controls.setStopNotificationCapture({ _, deliver in
                 box.store(deliver)
-            }
+            })
         }
         let a = Task { await sink.routeToCloud(request: "A", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-61") }
         var aBuffered = false
         for _ in 0..<600 {
-            let pending: Bool = await MainActor.run { sink.audioPlayerForTesting?.hasPendingAudio ?? false }
+            let pending: Bool = await MainActor.run { sinkPlayer.hasPendingAudio }
             if pending { aBuffered = true; break }
             try await Task.sleep(nanoseconds: 5_000_000)
         }
@@ -4554,10 +5964,10 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         let c = Task { await sink.routeToCloud(request: "C", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-63") }
         try await Task.sleep(nanoseconds: 150_000_000)
         // Process the coalesced stop: ONE notification for B's and C's queued requests.
-        await MainActor.run { sink.audioPlayerForTesting?.setDrainHoldForTesting(false) }
+        await MainActor.run { controls.setDrainHold(false) }
         try await Task.sleep(nanoseconds: 150_000_000)
         await MainActor.run {
-            sink.audioPlayerForTesting?.setCapturedStopNotificationForTesting(nil)
+            controls.setStopNotificationCapture(nil)
             box.deliverAll()
         }
         let cResult = await c.value
@@ -4580,19 +5990,19 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         // Accounting settles eventually: wait (bounded) for the counter to drain before D.
         var settled = false
         for _ in 0..<200 {
-            let q: Bool = await MainActor.run { sink.audioPlayerForTesting?.hasQueuedStop ?? true }
+            let q: Bool = await MainActor.run { sinkPlayer.hasQueuedStop }
             if !q { settled = true; break }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
         XCTAssertTrue(settled, "stop accounting settles after the coalesced pair")
-        let cancelsBeforeD: Int = await MainActor.run { sink.audioPlayerForTesting?.cancelRequestCountForTesting ?? -1 }
+        let cancelsBeforeD: Int = await MainActor.run { sinkProbe.cancelCount }
         let d = Task { await sink.routeToCloud(request: "D", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-64") }
         let dResult = await d.value
         XCTAssertEqual(dResult.outcome, .completed, "a later admission is not refused by stranded stop accounting")
         // Settled accounting: D's admission sees nothing outstanding and issues NO stop request.
         // Per-request increment accounting strands the counter positive, so D would spuriously
         // retire (an extra stop identity shift) even with nothing to stop.
-        let cancelsAfterD: Int = await MainActor.run { sink.audioPlayerForTesting?.cancelRequestCountForTesting ?? -1 }
+        let cancelsAfterD: Int = await MainActor.run { sinkProbe.cancelCount }
         XCTAssertEqual(cancelsAfterD, cancelsBeforeD, "D's admission issues no stop request when nothing is outstanding")
     }
 
@@ -4613,7 +6023,9 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             """
         self.nextTurnAudioPayloads = [Data([0])] // one frame: below the play threshold — the
         // engine never starts (isPlaying false), which is exactly the cleared-buffer window.
-        let sink = makeSink()
+        let controls = CloudAudioPlayerControls()
+        let sinkPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
+        let sink = makeSink(audioPlayer: sinkPlayer)
         final class Box: @unchecked Sendable {
             private let lock = NSLock()
             private var deliveries: [() -> Void] = []
@@ -4622,20 +6034,20 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         }
         let box = Box()
         await MainActor.run {
-            sink.audioPlayerForTesting?.setDrainHoldForTesting(true)
-            sink.audioPlayerForTesting?.setCapturedStopNotificationForTesting { _, deliver in
+            controls.setDrainHold(true)
+            controls.setStopNotificationCapture({ _, deliver in
                 box.store(deliver)
-            }
+            })
         }
         let a = Task { await sink.routeToCloud(request: "A", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-65") }
         var aBuffered = false
         for _ in 0..<600 {
-            let pending: Bool = await MainActor.run { sink.audioPlayerForTesting?.hasPendingAudio ?? false }
+            let pending: Bool = await MainActor.run { sinkPlayer.hasPendingAudio }
             if pending { aBuffered = true; break }
             try await Task.sleep(nanoseconds: 5_000_000)
         }
         XCTAssertTrue(aBuffered, "A's audio is buffered under the drain hold")
-        let aPlaying: Bool = await MainActor.run { sink.audioPlayerForTesting?.isPlaying ?? true }
+        let aPlaying: Bool = await MainActor.run { sinkPlayer.isPlaying }
         XCTAssertFalse(aPlaying, "A's engine never started: the window is buffer-only")
         // B supersedes A (retire E1 queued behind the parked runner), then C supersedes B
         // (retire E2): with the queued stop invisible to buffer/isPlaying, only the explicit
@@ -4670,13 +6082,13 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
                        "C is suspended: the queued stop it cannot see holds its admission while the runner is parked")
         // And C RETIRED before admitting: E1's clear (A's leftovers) plus C's own retire clear.
         // A C that skipped its wait (queued stop invisible) never performs the second clear.
-        let clears: Int = await MainActor.run { sink.audioPlayerForTesting?.bufferClearCount ?? 0 }
+        let clears: Int = await MainActor.run { sinkPlayer.bufferClearCount }
         XCTAssertEqual(clears, 2, "C retired B's queued-stop-window output before admitting")
         // Process the queue: the runner handles E1 then E2; confirmations withheld until now.
-        await MainActor.run { sink.audioPlayerForTesting?.setDrainHoldForTesting(false) }
+        await MainActor.run { controls.setDrainHold(false) }
         try await Task.sleep(nanoseconds: 150_000_000)
         await MainActor.run {
-            sink.audioPlayerForTesting?.setCapturedStopNotificationForTesting(nil)
+            controls.setStopNotificationCapture(nil)
             box.deliverAll()
         }
         let cResult = await c.value
@@ -4706,7 +6118,9 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
 
             """
         self.nextTurnAudioPayloads = (0..<40).map { Data([UInt8($0)]) }
-        let sink = makeSink()
+        let controls = CloudAudioPlayerControls()
+        let sinkPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
+        let sink = makeSink(audioPlayer: sinkPlayer)
         final class Box: @unchecked Sendable {
             private let lock = NSLock()
             private var deliveries: [() -> Void] = []
@@ -4716,15 +6130,15 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         }
         let box = Box()
         await MainActor.run {
-            sink.audioPlayerForTesting?.setDrainHoldForTesting(true)
-            sink.audioPlayerForTesting?.setCapturedStopNotificationForTesting { _, deliver in
+            controls.setDrainHold(true)
+            controls.setStopNotificationCapture({ _, deliver in
                 box.store(deliver)
-            }
+            })
         }
         let a = Task { await sink.routeToCloud(request: "A", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-68") }
         let aResult = await a.value
         XCTAssertEqual(aResult.outcome, .completed, "A completed its network work")
-        let aPending: Bool = await MainActor.run { sink.audioPlayerForTesting?.hasPendingAudio ?? false }
+        let aPending: Bool = await MainActor.run { sinkPlayer.hasPendingAudio }
         XCTAssertTrue(aPending, "A's playback is still pending (network-complete ≠ quiescent)")
         // B supersedes the network-COMPLETED A: its admission must await A's quiescence.
         self.nextTurnFixture =
@@ -4745,11 +6159,11 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         // stop may follow B's admission. From here every stop is recorded and delivered
         // immediately, so the total count over the rest of the test is exact.
         await MainActor.run {
-            sink.audioPlayerForTesting?.setCapturedStopNotificationForTesting { _, deliver in
+            controls.setStopNotificationCapture({ _, deliver in
                 box.store(deliver)
                 deliver()
-            }
-            sink.audioPlayerForTesting?.setDrainHoldForTesting(false)
+            })
+            controls.setDrainHold(false)
         }
         let bResult = await b.value
         XCTAssertEqual(bResult.outcome, .completed, "B completes once A is quiescent")
@@ -4768,7 +6182,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertEqual(resumes, 1, "only B restores the window")
-        let pending = await MainActor.run { sink.audioPlayerForTesting?.hasPendingAudio ?? true }
+        let pending = await MainActor.run { sinkPlayer.hasPendingAudio }
         XCTAssertFalse(pending, "no audio survives")
     }
 
@@ -4792,7 +6206,9 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         self.nextTurnAudioPayloads = (0..<40).map { Data([UInt8($0)]) }
         let aGate = DispatchSemaphore(value: 0)
         self.blockProducerAfterFrames = (40, aGate)
-        let sink = makeSink()
+        let controls = CloudAudioPlayerControls()
+        let sinkPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
+        let sink = makeSink(audioPlayer: sinkPlayer)
         hookedSink = sink
         final class Box: @unchecked Sendable {
             private let lock = NSLock()
@@ -4802,20 +6218,20 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             func pendingCount() -> Int { lock.lock(); let c = deliveries.count; lock.unlock(); return c }
         }
         let box = Box()
-        await MainActor.run { sink.audioPlayerForTesting?.setDrainHoldForTesting(true) }
+        await MainActor.run { controls.setDrainHold(true) }
         let slow = Task { await sink.routeToCloud(request: "first", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-70") }
         var aEnqueued = false
         for _ in 0..<600 {
-            let pending: Bool = await MainActor.run { sink.audioPlayerForTesting?.hasPendingAudio ?? false }
+            let pending: Bool = await MainActor.run { sinkPlayer.hasPendingAudio }
             if pending { aEnqueued = true; break }
             try await Task.sleep(nanoseconds: 5_000_000)
         }
         XCTAssertTrue(aEnqueued, "A's audio is enqueued while its producer is parked")
         let aTaskForInterrupt = capturedTask
         await MainActor.run {
-            sink.audioPlayerForTesting?.setCapturedStopNotificationForTesting { _, deliver in
+            controls.setStopNotificationCapture({ _, deliver in
                 box.store(deliver)
-            }
+            })
         }
         self.nextTurnFixture =
             """
@@ -4844,7 +6260,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         try await Task.sleep(nanoseconds: 200_000_000)
         // Release the drain hold so the runner processes the retire stop, then deliver E1:
         // B is admitted and its FIRST-frame hook injects E2.
-        await MainActor.run { sink.audioPlayerForTesting?.setDrainHoldForTesting(false) }
+        await MainActor.run { controls.setDrainHold(false) }
         try await Task.sleep(nanoseconds: 150_000_000)
         await MainActor.run { box.deliverOldest() }
         let bResult = await fast.value
@@ -4868,8 +6284,8 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
                                     "A resolved without needing the later stop's confirmation")
         // Cleanup: deliver E2 and release the drain hold so nothing stays stranded.
         await MainActor.run {
-            sink.audioPlayerForTesting?.setCapturedStopNotificationForTesting(nil)
-            sink.audioPlayerForTesting?.setDrainHoldForTesting(false)
+            controls.setStopNotificationCapture(nil)
+            controls.setDrainHold(false)
             box.deliverOldest()
         }
     }
@@ -4889,20 +6305,22 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         self.nextTurnAudioPayloads = (0..<40).map { Data([UInt8($0)]) }
         let gate = DispatchSemaphore(value: 0)
         self.blockProducerAfterFrames = (40, gate)
-        let sink = makeSink()
+        let sinkProbe = CloudAudioPlayerProbe()
+        let controls = CloudAudioPlayerControls()
+        let sinkPlayer = CloudAudioPlayer(outputIsAvailable: { true }, observer: sinkProbe, controls: controls)
+        let sink = makeSink(audioPlayer: sinkPlayer)
         // Hold the DEQUEUE, not just the producer: with a live engine these tiny frames are
         // consumed as fast as they arrive, so A would own nothing by the time B starts and the
         // restore assertion would be about a turn that never had output.
-        await MainActor.run { sink.audioPlayerForTesting?.setDrainHoldForTesting(true) }
+        await MainActor.run { controls.setDrainHold(true) }
         let slow = Task { await sink.routeToCloud(request: "first", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-72") }
         // Parked mid-stream with its audio enqueued, so A owns the window when B arrives.
         var ownsWindow = false
         for _ in 0..<600 {
             ownsWindow = await MainActor.run {
-                guard let player = sink.audioPlayerForTesting else { return false }
                 // The park fires BEFORE the last frame is delivered, so the enqueued count is one
                 // short of the payload count; what matters is that output is outstanding.
-                return player.framesEnqueuedForTesting > 0 && player.hasOutstandingOutput
+                return sinkProbe.lastFramesEnqueued > 0 && sinkPlayer.hasOutstandingOutput
             }
             if ownsWindow { break }
             try await Task.sleep(nanoseconds: 5_000_000)
@@ -4926,7 +6344,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         // Open A's producer so its parked receive can reach the interrupt terminal, and let the
         // runner move again so each turn's stop can confirm.
         gate.signal()
-        await MainActor.run { sink.audioPlayerForTesting?.setDrainHoldForTesting(false) }
+        await MainActor.run { controls.setDrainHold(false) }
         _ = await b.value
         _ = await slow.value
 
@@ -5031,7 +6449,15 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     /// "A is still in flight when B starts", which is the whole premise of these
     /// cases; the socket is also where "the losing turn was closed, not left
     /// running" is observable (`StubWebSocketTask.cancelled`).
-    private var heldTurn: (task: StubWebSocketTask, gate: Gate)?
+    /// The held-turn record is written inside the client factory (which runs on the route's
+    /// own context) and read from the test body / polling helpers, so it is lock-guarded:
+    /// a bare property raced here under Thread Sanitizer.
+    private let heldTurnLock = NSLock()
+    private var heldTurnStorage: (task: StubWebSocketTask, gate: Gate)?
+    private var heldTurn: (task: StubWebSocketTask, gate: Gate)? {
+        get { heldTurnLock.lock(); defer { heldTurnLock.unlock() }; return heldTurnStorage }
+        set { heldTurnLock.lock(); heldTurnStorage = newValue; heldTurnLock.unlock() }
+    }
 
     /// BOUNDED completion probe (review 9fc2603e): an INDEPENDENT completion flag set by a
     /// detached watcher; the probe polls the flag under a bound and NEVER awaits the watched
@@ -5460,12 +6886,14 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     /// BEFORE that dispatch suppresses the successor at the service's admission gate instead, and
     /// the arm under test never runs — measured, and the reason an earlier version of this control
     /// passed without the fix.
+    @MainActor
     func testARefusedInterruptionReleasesTheGraceHoldItsTurnTook() async throws {
         try await checkLocalInterruptionEndReleasesGraceHold(refused: true)
     }
 
     /// The same obligation when no acknowledgement can ever arrive. Production hits this on a slow or
     /// lost interrupt acknowledgement — a bad network, not a race.
+    @MainActor
     func testAnUnacknowledgedInterruptionReleasesTheGraceHoldItsTurnTook() async throws {
         try await checkLocalInterruptionEndReleasesGraceHold(refused: false)
     }
@@ -5477,6 +6905,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     /// waits on the token it captured BEFORE the send — not on `activeTurn` read after it.
     /// Against the unfixed sink this case fails EVERY run: the post-send read saw no active turn,
     /// skipped the acknowledgement wait, and the successor dispatched as an ordinary turn.
+    @MainActor
     func testARefusalSettledWhileTheInterruptSendIsInFlightEndsTheSuccessorRefused() async throws {
         // Under load: every frame delayed, as in the sibling cases the ordering must survive.
         StubWebSocketTask.sendDelayNanoseconds = 20_000_000
@@ -6011,6 +7440,10 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
 
     private func makeSink(conversationManager: CloudConversationManager? = nil, withHoldCounters: Bool = false, acknowledgementTimeout: TimeInterval = CloudRouteSink.interruptionAcknowledgementTimeout, interruptionState: CloudInterruptionState = CloudInterruptionState(), audioPlayer: CloudAudioPlayer? = nil) -> CloudRouteSink {
         let cloudConfig = CloudConfig(defaults: defaults)
+        // Resolve the player ONCE: the sink and the injected-stop hook must act on the same
+        // instance. Capturing the optional parameter in the hook would silently no-op for a
+        // caller that arms the hook without injecting.
+        let resolvedPlayer = audioPlayer ?? CloudAudioPlayer()
         let built = CloudRouteSink(
             clientFactory: {
                 let fixture = CloudRouteSinkTests.injectOperationIdentity(self.nextTurnFixture ?? self.nextFixture())
@@ -6068,11 +7501,10 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
                     self.cancelPlayerOnFirstFrameForNextBuild = false
                     built.client.onFrameReceived = { [weak self] in
                         guard let self else { return }
-                        let sink = self.hookedSink
                         Task { @MainActor in
                             guard !(self.injectedStopDone) else { return }
                             self.injectedStopDone = true
-                            sink?.audioPlayerForTesting?.cancel()
+                            resolvedPlayer.cancel()
                         }
                     }
                 }
@@ -6080,6 +7512,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
                 return built.client
             },
             isConfigured: { !cloudConfig.baseUrl.isEmpty },
+            audioPlayer: resolvedPlayer,
             playbackSink: playback,
             fingerprintMapper: mapper,
             playbackPositionMs: { self.playback.positionMs },
@@ -6197,6 +7630,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     /// late-action assertion could not discriminate.
     func testTheLateActionFixtureActuallySeeksWhenNotSuperseded() async throws {
         mapper.playbackSecondsForReference = [100.0: 110.0]
+        mapper.referenceBracketed = true
         self.nextTurnFixture = Self.actionThenDoneFixture
         let sink = makeSink()
         _ = await sink.routeToCloud(
@@ -6215,11 +7649,13 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     /// Ordering is CONTROLLED: A's output is held, the case waits on an EXPLICIT BARRIER until B
     /// has reached the transport, then releases A — so A's action arrives after A lost the turn.
     /// A's stream is fed one event per receive, so releasing A delivers its ACTION.
+    @MainActor
     func testSupersededTurnsLateActionIsSuppressedAfterSuccessorInstallsItsToken() async throws {
         defer { self.heldTurn = nil }
 
         // A VALID mapping, so the action would seek if it were allowed to run.
         mapper.playbackSecondsForReference = [100.0: 110.0]
+        mapper.referenceBracketed = true
         self.nextTurnFixture = Self.actionThenDoneFixture
         let gate = holdNextTurn()
         let sink = makeSink()
@@ -6409,7 +7845,6 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     /// fires because the frames were consumed with no engine at all.
     @MainActor
     func testAFailedEngineStartIsRetriedAndTheAudioStillSchedules() async throws {
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
         // THROW ONCE: the first attempt fails the way a contended or halted audio server fails;
         // later attempts install a real offline-rendering engine so the retry can succeed.
         final class ThrowOnce: @unchecked Sendable {
@@ -6423,16 +7858,21 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             }
         }
         let throwOnce = ThrowOnce()
-        CloudAudioPlayer.configureEngineForTesting = { engine in try throwOnce.arm(engine) }
-        addTeardownBlock {
-            CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil
-            CloudAudioPlayer.configureEngineForTesting = nil
-        }
+                let probe = CloudAudioPlayerProbe()
+                let controls = CloudAudioPlayerControls()
+                let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true },
+            configureEngine: { engine in try throwOnce.arm(engine) },
+            observer: probe,
+            controls: controls
+        )
         self.nextTurnFixture = Self.doneOnlyFixture
         self.nextTurnAudioPayloads = (0..<7).map { _ in Data(repeating: 0x33, count: 4_800 * 2) }
         playback.setPlaying(true)
-        let sink = makeSink()
-        let player = try XCTUnwrap(sink.audioPlayerForTesting)
+        let sink = makeSink(
+            audioPlayer: hookedPlayer
+        )
+        let player = hookedPlayer
         let boundariesBefore = player.schedulingBoundaryCount
         addTeardownBlock { @MainActor in
             let stop = player.cancel()
@@ -6443,7 +7883,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             request: "audio", tier: .free, context: sampleContext(),
             origin: cloudTestOrigin, selection: .wakeWord, utteranceId: "u-t17")
         XCTAssertEqual(result.outcome, .completed, "the turn completes")
-        XCTAssertEqual(player.framesEnqueuedForTesting, 7, "premise: the frames arrived")
+        XCTAssertEqual(probe.lastFramesEnqueued, 7, "premise: the frames arrived")
         // The audio must be SCHEDULED — the failed first start must not have consumed the
         // frames silently. The retry wake re-enters the runner without a new frame.
         try await waitUntil("the retried start schedules the audio", timeout: 5) {
@@ -6459,7 +7899,6 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     /// of a contended audio server.
     @MainActor
     func testAThirdFailedStartEndsTheTurnAsAVisibleFailureWithNoFourthAttempt() async throws {
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
         // ALWAYS throws: every attempt this turn fails, and the count below proves the
         // budget stopped at three.
         final class AlwaysThrow: @unchecked Sendable {
@@ -6475,16 +7914,19 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             }
         }
         let attempts = AlwaysThrow()
-        CloudAudioPlayer.configureEngineForTesting = { engine in try attempts.arm(engine) }
-        addTeardownBlock {
-            CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil
-            CloudAudioPlayer.configureEngineForTesting = nil
-        }
+                let controls = CloudAudioPlayerControls()
+                let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true },
+            configureEngine: { engine in try attempts.arm(engine) },
+            controls: controls
+        )
         self.nextTurnFixture = Self.doneOnlyFixture
         self.nextTurnAudioPayloads = (0..<7).map { _ in Data(repeating: 0x33, count: 4_800 * 2) }
         playback.setPlaying(true)
-        let sink = makeSink()
-        let player = try XCTUnwrap(sink.audioPlayerForTesting)
+        let sink = makeSink(
+            audioPlayer: hookedPlayer
+        )
+        let player = hookedPlayer
         let boundariesBefore = player.schedulingBoundaryCount
         addTeardownBlock { @MainActor in
             let stop = player.cancel()
@@ -6552,14 +7994,14 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     /// the discard assertion catches the loss — the route's completion proves nothing.
     @MainActor
     func testAStragglerFrameBelowTheResumeThresholdIsStillDiscarded() async throws {
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
-        CloudAudioPlayer.configureEngineForTesting = { _ in
+                let controls = CloudAudioPlayerControls()
+                let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true },
+            configureEngine: { _ in
             throw NSError(domain: "t17", code: 5)
-        }
-        addTeardownBlock {
-            CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil
-            CloudAudioPlayer.configureEngineForTesting = nil
-        }
+        },
+        controls: controls
+        )
         // The park fires on the Nth RECEIVED frame, before delivering it: with no connected
         // frame ahead of the audio (matching the streamed-frames sibling), parking at 7
         // delivers exactly SIX audio frames — the drop lands on 6 buffered frames — and the
@@ -6573,8 +8015,10 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         self.nextTurnFixture = Self.doneOnlyFixture
         self.nextTurnAudioPayloads = (0..<7).map { _ in Data(repeating: 0x55, count: 4_800 * 2) }
         playback.setPlaying(true)
-        let sink = makeSink()
-        let player = try XCTUnwrap(sink.audioPlayerForTesting)
+        let sink = makeSink(
+            audioPlayer: hookedPlayer
+        )
+        let player = hookedPlayer
         let boundariesBefore = player.schedulingBoundaryCount
         addTeardownBlock { @MainActor in
             let stop = player.cancel()
@@ -6633,7 +8077,6 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     /// exactly 3 attempts total, the later frames discarded and counted, never a 4th start.
     @MainActor
     func testAFramesStreamingAfterTheDropGetNoFourthStart() async throws {
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
         final class AttemptCounter: @unchecked Sendable {
             private let lock = NSLock()
             private var n = 0
@@ -6641,14 +8084,15 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             func value() -> Int { lock.lock(); defer { lock.unlock() }; return n }
         }
         let attempts = AttemptCounter()
-        CloudAudioPlayer.configureEngineForTesting = { engine in
+                let controls = CloudAudioPlayerControls()
+                let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true },
+            configureEngine: { engine in
             attempts.bump()
             throw NSError(domain: "t17", code: 4)
-        }
-        addTeardownBlock {
-            CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil
-            CloudAudioPlayer.configureEngineForTesting = nil
-        }
+        },
+        controls: controls
+        )
         let producerRelease = DispatchSemaphore(value: 0)
         // Eleven binary PCM messages, then park before done: the first 7 exhaust the budget
         // while the producer is parked; releasing it streams the rest into a terminal turn.
@@ -6657,8 +8101,10 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         self.nextTurnFixture = Self.doneOnlyFixture
         self.nextTurnAudioPayloads = (0..<12).map { _ in Data(repeating: 0x44, count: 4_800 * 2) }
         playback.setPlaying(true)
-        let sink = makeSink()
-        let player = try XCTUnwrap(sink.audioPlayerForTesting)
+        let sink = makeSink(
+            audioPlayer: hookedPlayer
+        )
+        let player = hookedPlayer
         let boundariesBefore = player.schedulingBoundaryCount
         addTeardownBlock { @MainActor in
             let stop = player.cancel()
@@ -6716,7 +8162,6 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     /// delay (250 ms) again.
     @MainActor
     func testAStartFailureStreakInALaterTurnStartsTheBudgetFresh() async throws {
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
         // The counter is SHARED across both turns: turn one burns calls 1-3 (its whole
         // budget). Turn two therefore throws on calls 4-5 — twice, recovering on its THIRD
         // and last attempt. That depth is the point: a partial reset (a budget restored to
@@ -6733,28 +8178,36 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             }
         }
         let phase = TwoPhase()
-        CloudAudioPlayer.configureEngineForTesting = { engine in try phase.arm(engine) }
-        addTeardownBlock {
-            CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil
-            CloudAudioPlayer.configureEngineForTesting = nil
-        }
+                let controls = CloudAudioPlayerControls()
+                let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true },
+            configureEngine: { engine in try phase.arm(engine) },
+            controls: controls
+        )
         playback.setPlaying(true)
         // ONE sink, TWO sequential turns (as in a real conversation): the per-turn budget
         // lives on the turn's player, and only a reset at `connected` lets turn two recover.
         // Each turn gets its own fixture — a turn built with none gets an empty script.
-        let sink = makeSink()
-        let player = try XCTUnwrap(sink.audioPlayerForTesting)
+        let sink = makeSink(
+            audioPlayer: hookedPlayer
+        )
+        let player = hookedPlayer
         addTeardownBlock { @MainActor in
             let stop = player.cancel()
             _ = await player.awaitActualStop(after: stop)
         }
-        // Only log content written AFTER this point counts: the sibling case shares the log
-        // file, and its drop line must never satisfy this one's barriers.
+        // Everything this case asserts is scoped to ITS OWN two turns by request id, and to
+        // this RUN by a log offset (the simulator's log file persists across runs). The generic
+        // "never started — dropping" line carries no identity, so a sibling case's drop line in
+        // the shared log could satisfy this case's barriers; the per-turn latency record is the
+        // scoped surface — it carries `request_id=` — and `playback_failed=true dropped_frames=N`
+        // is turn one's exhaustion exactly.
         let logLengthAtStart = await FileLog.shared.logFileAsString().count
-        func dropLinesSinceStart() async -> [String] {
+        func records(_ ids: [String], failed: Bool) async -> [String] {
             await FileLog.shared.logFileAsString()
                 .dropFirst(logLengthAtStart).split(separator: "\n").map(String.init)
-                .filter { $0.contains("cloud audio engine never started — dropping") }
+                .filter { $0.contains("cloudTurnLatency") && ids.contains(where: $0.contains) }
+                .filter { $0.contains("playback_failed=\(failed)") }
         }
 
         // `connected` must be part of each turn's fixture: it is where the sink binds the
@@ -6769,7 +8222,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         let exhaustDeadline = Date().addingTimeInterval(10)
         var exhausted = false
         while !exhausted && Date() < exhaustDeadline {
-            exhausted = !(await dropLinesSinceStart()).isEmpty
+            exhausted = !(await records(["u-t17c1"], failed: true)).isEmpty
             if !exhausted { try await Task.sleep(nanoseconds: 50_000_000) }
         }
         XCTAssertTrue(exhausted, "turn one's budget never exhausted")
@@ -6791,18 +8244,27 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         try await waitUntil("turn two's audio schedules on the fresh budget", timeout: 5) {
             player.schedulingBoundaryCount > boundariesBefore
         }
-        let dropsAfterReset = await dropLinesSinceStart()
-        XCTAssertEqual(dropsAfterReset.count, 1, "exactly turn one dropped; turn two recovered")
+        // THE SCOPED VERDICT: across this case's two turns exactly one record carries the
+        // playback failure — turn one's. A neighbour's drop can never tip this either way.
+        let failedRecords = await records(["u-t17c1", "u-t17c2"], failed: true)
+        XCTAssertEqual(failedRecords.count, 1, "exactly turn one failed: \(failedRecords)")
+        XCTAssertTrue(
+            failedRecords.first?.contains("request_id=u-t17c1") ?? false,
+            "the failure is turn one's, not turn two's: \(failedRecords)")
     }
 
     /// POSITIVE CONTROL for the audio path: a turn carrying binary audio must actually put
     /// NONEMPTY audio in front of the player. Without this, "no audio pending" afterwards cannot
     /// be distinguished from "no audio ever arrived", which is exactly how the first version of
     /// the output assertion was vacuous.
+    @MainActor
     func testATurnCarryingBinaryAudioActuallyReachesThePlayer() async throws {
         self.nextTurnFixture = Self.doneOnlyFixture
         self.nextTurnAudioPayloads = [Self.audioPayload]
-        let sink = makeSink()
+        let sinkProbe = CloudAudioPlayerProbe()
+        let controls = CloudAudioPlayerControls()
+        let sinkPlayer = CloudAudioPlayer(outputIsAvailable: { true }, observer: sinkProbe, controls: controls)
+        let sink = makeSink(audioPlayer: sinkPlayer)
 
         _ = await sink.routeToCloud(
             request: "audio", tier: .free, context: sampleContext(),
@@ -6811,9 +8273,9 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
 
         // The player must have been given audio: the enqueue path ran, and by the end of the turn
         // the audio has drained rather than been dropped.
-        let playerRef = await MainActor.run { sink.audioPlayerForTesting }
+        let playerRef = await MainActor.run { sinkPlayer }
         let player = try XCTUnwrap(playerRef)
-        let enqueued = player.framesEnqueuedForTesting
+        let enqueued = sinkProbe.lastFramesEnqueued
         XCTAssertTrue(
             enqueued > 0,
             "binary audio must be DELIVERED to the player — otherwise an output assertion proves nothing"
@@ -6863,15 +8325,17 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
 
     @MainActor
     private func exerciseInterruptedDoneDrainsOrDiscards(outcome: String) async throws {
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1))
-        CloudAudioPlayer.configureEngineForTesting = { engine in
+                let probe = CloudAudioPlayerProbe()
+                let controls = CloudAudioPlayerControls()
+                let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true },
+            configureEngine: { engine in
             try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4_096)
-        }
-        addTeardownBlock {
-            CloudAudioPlayer.configureEngineForTesting = nil
-            CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil
-        }
+            },
+            observer: probe,
+            controls: controls
+        )
         // Seven binary frames then the terminal, so the producer can be parked AFTER its audio
         // is enqueued and BEFORE `done` is read.
         let producerRelease = DispatchSemaphore(value: 0)
@@ -6883,8 +8347,10 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         """
         nextTurnAudioPayloads = (0..<7).map { _ in Data(repeating: 0x11, count: 4_800 * 2) }
         playback.setPlaying(true)
-        let sink = makeSink()
-        let player = try XCTUnwrap(sink.audioPlayerForTesting)
+        let sink = makeSink(
+            audioPlayer: hookedPlayer
+        )
+        let player = hookedPlayer
         // The reference counts samples the player actually SCHEDULED, which is what separates
         // "played out" from "shed": both leave the buffer empty.
         let reference = PlaybackEchoReference()
@@ -6893,8 +8359,8 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         player.echoReferenceHandoff = handoff
         addTeardownBlock { @MainActor in
             producerRelease.signal()
-            player.setDrainHoldForTesting(false)
-            player.openPhysicalStopGateForTesting()
+            controls.setDrainHold(false)
+            controls.openPhysicalStopGate()
             let stop = player.cancel()
             _ = await player.awaitActualStop(after: stop)
             withExtendedLifetime(handoff) {}
@@ -6902,7 +8368,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         }
         // Hold the runner so the seven frames stay BUFFERED: nothing is scheduled yet, and the
         // terminal's own choice is the only thing that can move them.
-        player.setDrainHoldForTesting(true)
+        controls.setDrainHold(true)
         let turn = Task {
             await sink.routeToCloud(request: "answer", tier: .free, context: sampleContext(),
                                     origin: cloudTestOrigin, selection: .wakeWord, utteranceId: "u-interrupted-\(outcome)")
@@ -6911,8 +8377,8 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         // reaches the hold — so waiting on it proves the runner is genuinely parked inside the
         // hold with all seven frames still buffered, not merely that they arrived.
         try await waitUntil("the runner is parked in the hold with the whole answer buffered", timeout: 5) {
-            player.framesEnqueuedForTesting == 7
-                && player.bufferedFrameCountForTesting == 7
+            probe.lastFramesEnqueued == 7
+                && probe.lastBuffered == 7
                 && player.hasOutstandingOutput
         }
         XCTAssertEqual(reference.streamIndex, 0, "premise: nothing has been scheduled yet")
@@ -6920,15 +8386,15 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         // queued but not yet performed.
         producerRelease.signal()
         _ = await turn.value
-        let bufferedAtTerminal = player.bufferedFrameCountForTesting
+        let bufferedAtTerminal = probe.lastBuffered
         let scheduledAtTerminal = reference.streamIndex
         // The turn's own report must name what happened: an interrupted turn is not a completion,
         // and analytics must not record it as one (`cloud-assistant.md` → Turn observability).
         let recordedOutcome = analytics.events.last(where: { $0.0 == "cloud_assistant_turn" })?.1["outcome"] as? String
         // Release the runner: a queued DRAIN plays the frames, a DISCARD has already shed them.
-        player.setDrainHoldForTesting(false)
+        controls.setDrainHold(false)
         try await waitUntil("the runner settled the terminal's request", timeout: 5) {
-            !player.hasQueuedStop && player.bufferedFrameCountForTesting == 0
+            !player.hasQueuedStop && probe.lastBuffered == 0
         }
         // The runner settles ASYNCHRONOUSLY after the hold opens, so poll for the samples rather
         // than reading once: an instant read can land before the drain has scheduled anything.
@@ -6974,8 +8440,9 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     @MainActor
     func testAnInterruptedTurnEmitsItsOwnLatencyRecord() async throws {
         let utteranceId = "u-\(UUID().uuidString.prefix(12))-int-record"
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
-        addTeardownBlock { CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil }
+        let probe = CloudAudioPlayerProbe()
+        let controls = CloudAudioPlayerControls()
+        let hookedPlayer = CloudAudioPlayer(outputIsAvailable: { true }, observer: probe, controls: controls)
         let release = DispatchSemaphore(value: 0)
         blockProducerAfterFrames = (8, release)
         nextTurnFixture = """
@@ -6985,7 +8452,9 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         """
         nextTurnAudioPayloads = (0..<7).map { _ in Data(repeating: 0x11, count: 4_800 * 2) }
         playback.setPlaying(true)
-        let sink = makeSink()
+        let sink = makeSink(
+            audioPlayer: hookedPlayer
+        )
         addTeardownBlock { release.signal() }
         let turn = Task {
             await sink.routeToCloud(request: "answer", tier: .free, context: sampleContext(),
@@ -6994,9 +8463,9 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         // Barrier on the PRODUCER-side fact: all seven frames are in the player before the
         // terminal is read. Without it the turn could end with no audio at all and the frame
         // count below would be satisfied by a turn that never received any.
-        let player = try XCTUnwrap(sink.audioPlayerForTesting)
+        let player = hookedPlayer
         try await waitUntil("all seven frames reached the player", timeout: 5) {
-            player.framesEnqueuedForTesting == 7
+            probe.lastFramesEnqueued == 7
         }
         release.signal()
         _ = await turn.value
@@ -7047,17 +8516,19 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     @MainActor
     func testAnInterruptedTurnKeepsTheAudibleInstantItMeasuredBeforeTheStop() async throws {
         let utteranceId = "u-\(UUID().uuidString.prefix(12))-int-audible"
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
         let fmt = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1))
         let engineBox = OfflineEngineBox()
-        CloudAudioPlayer.configureEngineForTesting = { engine in
+                let probe = CloudAudioPlayerProbe()
+                let controls = CloudAudioPlayerControls()
+                let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true },
+            configureEngine: { engine in
             try engine.enableManualRenderingMode(.offline, format: fmt, maximumFrameCount: 4_096)
             engineBox.engine = engine
-        }
-        addTeardownBlock {
-            CloudAudioPlayer.configureEngineForTesting = nil
-            CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil
-        }
+            },
+            observer: probe,
+            controls: controls
+        )
         let release = DispatchSemaphore(value: 0)
         blockProducerAfterFrames = (8, release)
         nextTurnFixture = """
@@ -7067,15 +8538,17 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         """
         nextTurnAudioPayloads = (0..<7).map { _ in Data(repeating: 0x11, count: 4_800 * 2) }
         playback.setPlaying(true)
-        let sink = makeSink()
-        let player = try XCTUnwrap(sink.audioPlayerForTesting)
+        let sink = makeSink(
+            audioPlayer: hookedPlayer
+        )
+        let player = hookedPlayer
         let reference = PlaybackEchoReference()
         let handoff = EchoReferenceHandoff(reference: reference, capacity: 16)
         player.emittedPCMReference = reference
         player.echoReferenceHandoff = handoff
         addTeardownBlock { @MainActor in
             release.signal()
-            player.openPhysicalStopGateForTesting()
+            controls.openPhysicalStopGate()
             let stop = player.cancel()
             _ = await player.awaitActualStop(after: stop)
             withExtendedLifetime(handoff) {}
@@ -7091,7 +8564,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
                                     latency: LatencyHandle(latencyContext))
         }
         try await waitUntil("all seven frames reached the player", timeout: 5) {
-            player.framesEnqueuedForTesting == 7
+            probe.lastFramesEnqueued == 7
         }
         // Render the answer BEFORE the terminal, so the player has taken its first-audible mark
         // while the turn is still live. This is the premise the whole case rests on.
@@ -7183,7 +8656,10 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         let gate = holdNextTurn()
         let manager = CloudConversationManager()
         manager.registerLiveOrigin(cloudTestOrigin)
-        let sink = makeSink(conversationManager: manager)
+        let sinkProbe = CloudAudioPlayerProbe()
+        let controls = CloudAudioPlayerControls()
+        let sinkPlayer = CloudAudioPlayer(outputIsAvailable: { true }, observer: sinkProbe, controls: controls)
+        let sink = makeSink(conversationManager: manager, audioPlayer: sinkPlayer)
 
         let live = Task {
             await sink.routeToCloud(
@@ -7216,8 +8692,8 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         var pending: Bool?
         let drainDeadline = Date().addingTimeInterval(5)
         while Date() < drainDeadline {
-            enqueued = await MainActor.run { sink.audioPlayerForTesting?.framesEnqueuedForTesting }
-            pending = await MainActor.run { sink.audioPlayerForTesting?.hasPendingAudio }
+            enqueued = await MainActor.run { sinkProbe.lastFramesEnqueued }
+            pending = await MainActor.run { sinkPlayer.hasPendingAudio }
             if (enqueued ?? 0) > 0 && pending == false { break }
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
@@ -7241,12 +8717,16 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     /// the resumed episode. Awaiting the route's return therefore stops BEFORE restoration, which is
     /// why an earlier attempt saw the resume appear on some runs and not others. This case drives
     /// the drain event the player actually sends, so restoration is awaited rather than raced.
+    @MainActor
     func testHeldLiveStaleRefusalOrderingIsDeterministicAndRestoresPlayback() async throws {
         self.nextTurnFixture = Self.doneOnlyFixture
         let gate = holdNextTurn()
         let manager = CloudConversationManager()
         manager.registerLiveOrigin(cloudTestOrigin)
-        let sink = makeSink(conversationManager: manager)
+        let sinkProbe = CloudAudioPlayerProbe()
+        let controls = CloudAudioPlayerControls()
+        let sinkPlayer = CloudAudioPlayer(outputIsAvailable: { true }, observer: sinkProbe, controls: controls)
+        let sink = makeSink(conversationManager: manager, audioPlayer: sinkPlayer)
 
         // Playback RUNNING before the hold, so the live turn takes one.
         playback.setPlaying(true)
@@ -7288,9 +8768,9 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
 
         // THE SUCCESSOR'S AUDIO WAS DELIVERED, and because it was still pending at `done` the
         // restoration is deferred — so drive the drain event the player sends.
-        let enqueued = await MainActor.run { sink.audioPlayerForTesting?.framesEnqueuedForTesting }
-        XCTAssertTrue((enqueued ?? 0) > 0, "the successor's audio must reach the player")
-        let currentEpoch = await MainActor.run { sink.audioPlayerForTesting?.currentDrainEpoch ?? 0 }
+        let enqueued = await MainActor.run { sinkProbe.lastFramesEnqueued }
+        XCTAssertTrue(enqueued > 0, "the successor's audio must reach the player")
+        let currentEpoch = await MainActor.run { sinkPlayer.currentDrainEpoch }
         await MainActor.run { sink.audioPlayerDidStop(drainEpoch: currentEpoch) }
 
         // ONLY NOW must restoration have happened: the live owner released its hold exactly once.
@@ -7315,18 +8795,21 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     /// restoration, and the release of the drain lets the player's REAL stop notification run —
     /// asserted on the same turn, so a mismatch between the turn that carried the audio and the
     /// turn the assertions read would fail.
+    @MainActor
     func testSingleOwnerPendingAudioDefersRestorationUntilItsOwnDrain() async throws {
         let manager = CloudConversationManager()
         manager.registerLiveOrigin(cloudTestOrigin)
-        let sink = makeSink(conversationManager: manager)
+        let controls = CloudAudioPlayerControls()
+        let sinkPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
+        let sink = makeSink(conversationManager: manager, audioPlayer: sinkPlayer)
 
         playback.setPlaying(true)
         playback.setPositionMs(60_000)
 
-        let maybePlayer = await MainActor.run { sink.audioPlayerForTesting }
+        let maybePlayer = await MainActor.run { sinkPlayer }
         let owningPlayer = try XCTUnwrap(maybePlayer, "the sink must own an audio player")
-        await MainActor.run { owningPlayer.setDrainHoldForTesting(true) }
-        defer { Task { @MainActor in owningPlayer.setDrainHoldForTesting(false) } }
+        await MainActor.run { controls.setDrainHold(true) }
+        defer { Task { @MainActor in controls.setDrainHold(false) } }
 
         self.nextTurnFixture = Self.doneOnlyFixture
         self.nextTurnAudioPayloads = [Self.audioPayload]
@@ -7356,7 +8839,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         // RELEASE the drain. The player then drains for real and emits its OWN stop notification —
         // no manual stop-callback invocation, so the deferred callback is reached through the
         // production path rather than being called by the test.
-        await MainActor.run { owningPlayer.setDrainHoldForTesting(false) }
+        await MainActor.run { controls.setDrainHold(false) }
 
         // The restoration is signalled by the resume landing, awaited rather than read once.
         try await waitUntil("the deferred restoration ran after the real drain") {
@@ -7376,20 +8859,27 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     ///
     /// Clearing the shared flag prevents a DUPLICATE restoration; this asks whether the FIRST
     /// notification restores too early, which is the obligation the case names.
+    /// The captured stop notifications live in a lock-guarded box (the waitUntil polls run
+    /// off-main); @MainActor keeps the rest of the test's state single-threaded.
+    @MainActor
     func testACapturedOlderTurnNotificationDoesNotRestoreWhileTheInheritorIsInFlight() async throws {
         let manager = CloudConversationManager()
         manager.registerLiveOrigin(cloudTestOrigin)
-        let sink = makeSink(conversationManager: manager)
+        let controls = CloudAudioPlayerControls()
+        let sinkPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
+        let sink = makeSink(conversationManager: manager, audioPlayer: sinkPlayer)
 
-        let maybePlayer = await MainActor.run { sink.audioPlayerForTesting }
+        let maybePlayer = await MainActor.run { sinkPlayer }
         let player = try XCTUnwrap(maybePlayer, "the sink must own an audio player")
 
-        // CAPTURE A's real notification instead of letting it be delivered.
-        var capturedNotification: (() -> Void)?
+        // CAPTURE A's real notification instead of letting it be delivered. The capture
+        // closure runs on the player's delivery path, so the captured value is lock-guarded
+        // like its sibling test's box.
+        let capturedNotificationBox = NotificationCaptureBox()
         await MainActor.run {
-            player.setCapturedStopNotificationForTesting { _, deliver in capturedNotification = deliver }
+            controls.setStopNotificationCapture({ _, deliver in capturedNotificationBox.append(deliver) })
         }
-        defer { Task { @MainActor in player.setCapturedStopNotificationForTesting(nil) } }
+        defer { Task { @MainActor in controls.setStopNotificationCapture(nil) } }
 
         // (1) TURN A: completes with audio pending -> deferred.
         playback.setPlaying(true)
@@ -7407,11 +8897,11 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         )
 
         // (2) A's REAL drain produces its notification, captured.
-        await MainActor.run { player.setDrainHoldForTesting(false) }
+        await MainActor.run { controls.setDrainHold(false) }
         try await waitUntil("turn A's real drain produced its stop notification") {
-            capturedNotification != nil
+            !capturedNotificationBox.isEmpty
         }
-        let deliverAsNotification = try XCTUnwrap(capturedNotification, "A's notification must exist")
+        let deliverAsNotification = try XCTUnwrap(capturedNotificationBox.isEmpty ? nil : capturedNotificationBox[0], "A's notification must exist")
 
         // (3) TURN B: starts and INHERITS the hold, held before its `done`.
         let gate = holdNextTurn()
@@ -7463,19 +8953,28 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     /// contained B — so A's notification restored and CLEARED B's deferred record. Identity of the
     /// arriving stop is what distinguishes them, so the notification carries the identity captured
     /// when it was scheduled.
+    /// The captured stop notifications live in a lock-guarded box (the waitUntil polls run
+    /// off-main); @MainActor keeps the rest of the test's state single-threaded.
+    @MainActor
     func testAnOldNotificationDoesNotClearTheDeferringSuccessorsRecord() async throws {
         let manager = CloudConversationManager()
         manager.registerLiveOrigin(cloudTestOrigin)
-        let sink = makeSink(conversationManager: manager)
+        let controls = CloudAudioPlayerControls()
+        let sinkPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
+        let sink = makeSink(conversationManager: manager, audioPlayer: sinkPlayer)
 
-        let maybePlayer = await MainActor.run { sink.audioPlayerForTesting }
+        let maybePlayer = await MainActor.run { sinkPlayer }
         let player = try XCTUnwrap(maybePlayer, "the sink must own an audio player")
 
-        var capturedNotifications: [() -> Void] = []
+        // The stop-notification closure is invoked from the player's own delivery hop; the
+        // waitUntil conditions read the array from the polling executor. A lock gives the
+        // captured state one owner — a bare array raced here (TSan, and the crash behind
+        // Buildkite #245).
+        let capturedNotifications = NotificationCaptureBox()
         await MainActor.run {
-            player.setCapturedStopNotificationForTesting { _, deliver in capturedNotifications.append(deliver) }
+            controls.setStopNotificationCapture({ _, deliver in capturedNotifications.append(deliver) })
         }
-        defer { Task { @MainActor in player.setCapturedStopNotificationForTesting(nil) } }
+        defer { Task { @MainActor in controls.setStopNotificationCapture(nil) } }
 
         // A DEFERS.
         playback.setPlaying(true)
@@ -7487,12 +8986,12 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             origin: cloudTestOrigin, selection: .wakeWord
         , utteranceId: "u-91")
         XCTAssertEqual(a.outcome, .completed, "turn A returns")
-        await MainActor.run { player.setDrainHoldForTesting(false) }
+        await MainActor.run { controls.setDrainHold(false) }
         try await waitUntil("A produced its stop notification") { !capturedNotifications.isEmpty }
         let aNotification = capturedNotifications[0]
 
         // B ALSO DEFERS, so `activeTurn` and the deferred record both name B.
-        await MainActor.run { player.setDrainHoldForTesting(true) }
+        await MainActor.run { controls.setDrainHold(true) }
         playback.setPlaying(true)
         self.nextTurnFixture = Self.doneOnlyFixture
         self.nextTurnAudioPayloads = [Self.audioPayload]
@@ -7513,7 +9012,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
 
         // B's OWN drain must still be able to restore — the old notification must leave B's record
         // intact rather than clearing it.
-        await MainActor.run { player.setDrainHoldForTesting(false) }
+        await MainActor.run { controls.setDrainHold(false) }
         try await waitUntil("B's own drain produced its notification") { capturedNotifications.count >= 2 }
         let bNotification = capturedNotifications[1]
         await MainActor.run { bNotification() }
@@ -8548,20 +10047,22 @@ final class CloudAudioPlayerClaimIdentityTests: XCTestCase {
     /// consuming the runner.
     @MainActor
     func testAClaimedDrainKeepsItsAllocatedIdentityWhenASuccessorSchedulesInsideTheWindow() async throws {
-        let player = CloudAudioPlayer()
+        let probe = CloudAudioPlayerProbe()
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
         let delegate = RecordingAudioPlayerDelegate()
         player.delegate = delegate
-        defer { player.setDrainHoldForTesting(false) }
+        defer { controls.setDrainHold(false) }
 
         var emittedIdentities: [Int] = []
-        player.setCapturedStopNotificationForTesting { identity, completion in
+        controls.setStopNotificationCapture({ identity, completion in
             emittedIdentities.append(identity)
             completion() // the REAL notification continuation: records the physical confirmation
-        }
+        })
 
         // PREREQUISITE: nonempty audio is enqueued and pending.
         player.enqueue(CloudAudioFrame(data: Data(repeating: 0x01, count: 320)))
-        XCTAssertEqual(player.framesEnqueuedForTesting, 1, "a frame must be enqueued")
+        XCTAssertEqual(probe.lastFramesEnqueued, 1, "a frame must be enqueued")
         XCTAssertTrue(player.hasPendingAudio, "the frame must still be pending")
 
         let arrived = DispatchSemaphore(value: 0)
@@ -8603,7 +10104,7 @@ final class CloudAudioPlayerClaimIdentityTests: XCTestCase {
             emittedIdentities, [aAllocated],
             "emitted=\(emittedIdentities) aAllocated=\(aAllocated) bAllocated=\(bAllocated)"
         )
-        assertNoStrandedStopNotifications(player, "parked A + successor B finish")
+        assertNoStrandedStopNotifications(probe, "parked A + successor B finish")
     }
 
 
@@ -8613,15 +10114,17 @@ final class CloudAudioPlayerClaimIdentityTests: XCTestCase {
     /// relabelled onto it, and A's unperformed identity must never be promoted by a later stop.
     @MainActor
     func testAMidDrainCancelEmitsTheCancelIdentityExactlyOnceAndNeverRelabelsA() async throws {
-        let player = CloudAudioPlayer()
+        let probe = CloudAudioPlayerProbe()
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
         let delegate = RecordingAudioPlayerDelegate()
         player.delegate = delegate
-        defer { player.setDrainHoldForTesting(false) }
+        defer { controls.setDrainHold(false) }
 
         var emittedIdentities: [Int] = []
-        player.setCapturedStopNotificationForTesting { identity, _ in
+        controls.setStopNotificationCapture({ identity, _ in
             emittedIdentities.append(identity)
-        }
+        })
 
         player.enqueue(CloudAudioFrame(data: Data(repeating: 0x01, count: 320)))
         XCTAssertTrue(player.hasPendingAudio, "a frame must be pending for the drain to be scheduled")
@@ -8659,7 +10162,7 @@ final class CloudAudioPlayerClaimIdentityTests: XCTestCase {
             emittedIdentities, [cRequested],
             "emitted=\(emittedIdentities) aAllocated=\(aAllocated) cRequested=\(cRequested): the physical stop belongs to the cancel"
         )
-        assertNoStrandedStopNotifications(player, "mid-drain cancel")
+        assertNoStrandedStopNotifications(probe, "mid-drain cancel")
     }
 
     /// REVIEWER-SPECIFIED CONTROL (dc70303d): combined B.finish + cancel. A successor's
@@ -8668,15 +10171,17 @@ final class CloudAudioPlayerClaimIdentityTests: XCTestCase {
     /// second stop fires for it.
     @MainActor
     func testCombinedSuccessorFinishAndCancelKeepDistinctIdentitiesWithoutASecondStop() async throws {
-        let player = CloudAudioPlayer()
+        let probe = CloudAudioPlayerProbe()
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
         let delegate = RecordingAudioPlayerDelegate()
         player.delegate = delegate
-        defer { player.setDrainHoldForTesting(false) }
+        defer { controls.setDrainHold(false) }
 
         var emittedIdentities: [Int] = []
-        player.setCapturedStopNotificationForTesting { identity, _ in
+        controls.setStopNotificationCapture({ identity, _ in
             emittedIdentities.append(identity)
-        }
+        })
 
         player.enqueue(CloudAudioFrame(data: Data(repeating: 0x01, count: 320)))
         XCTAssertTrue(player.hasPendingAudio, "a frame must be pending for the drain to be scheduled")
@@ -8713,15 +10218,15 @@ final class CloudAudioPlayerClaimIdentityTests: XCTestCase {
             emittedIdentities, [cRequested],
             "emitted=\(emittedIdentities) a=\(aAllocated) b=\(bAllocated) c=\(cRequested): exactly one stop, the cancel's"
         )
-        assertNoStrandedStopNotifications(player, "combined B finish + cancel")
+        assertNoStrandedStopNotifications(probe, "combined B finish + cancel")
     }
 
     /// REVIEWER 47f67d4d: coalesced accounting must include in-flight claim work — the
     /// pending-stop-notification counter must return to ZERO after every parked scenario,
     /// or a stranded increment refuses every future admission.
-    private func assertNoStrandedStopNotifications(_ player: CloudAudioPlayer, _ label: String) {
+    private func assertNoStrandedStopNotifications(_ probe: CloudAudioPlayerProbe, _ label: String) {
         XCTAssertEqual(
-            player.pendingStopNotificationsForTesting, 0,
+            probe.lastPendingNotifications, 0,
             "\(label): pending stop notifications must settle to zero"
         )
     }
@@ -8732,10 +10237,12 @@ final class CloudAudioPlayerClaimIdentityTests: XCTestCase {
     /// on its bound), proving the exact-set settlement does not promote bystanders.
     @MainActor
     func testMidDrainCancelSettlesTheDisplacedOwnerExplicitlyAndNeverABystanderLowerIdentity() async throws {
-        let player = CloudAudioPlayer()
+        let probe = CloudAudioPlayerProbe()
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
         let delegate = RecordingAudioPlayerDelegate()
         player.delegate = delegate
-        defer { player.setDrainHoldForTesting(false) }
+        defer { controls.setDrainHold(false) }
 
         player.enqueue(CloudAudioFrame(data: Data(repeating: 0x01, count: 320)))
         XCTAssertTrue(player.hasPendingAudio)
@@ -8760,6 +10267,13 @@ final class CloudAudioPlayerClaimIdentityTests: XCTestCase {
         // release: the bystander's epoch = cancelEpoch (performed ⇒ settles true, useless) — so use
         // bystander = aAllocated - 1 relative to a RAISED floor: perform one full turn first.
         let firstAllocated = player.finish()
+        // The setup turn is NOT the mid-drain park this case exercises: without a release
+        // signal the runner would sit out the claim-release bound before stopping, and the
+        // setup wait would race that 5 s bound against its own (a lost race reads as
+        // "the first turn never stopped"). Reach the claim, release it, then await the stop.
+        let firstClaimedInTime = await Task.detached { arrived.wait(timeout: .now() + 5) == .success }.value
+        XCTAssertTrue(firstClaimedInTime, "setup: the runner must reach the first claim")
+        release.signal()
         let settledFirst = await player.awaitActualStop(after: firstAllocated, timeout: 5)
         XCTAssertTrue(settledFirst, "setup: the first turn must fully stop to raise the floor to \(firstAllocated)")
         // Now floor == firstAllocated. The bystander must be ABOVE the floor (else it answers
@@ -8790,7 +10304,7 @@ final class CloudAudioPlayerClaimIdentityTests: XCTestCase {
             bystanderSettled,
             "a lower identity outside the displaced record must NOT be implicitly promoted"
         )
-        assertNoStrandedStopNotifications(player, "mid-drain cancel")
+        assertNoStrandedStopNotifications(probe, "mid-drain cancel")
     }
 
     /// REVIEWER 82714c29, deterministic: a coalesced B.finish settles under A's physical stop;
@@ -8798,10 +10312,12 @@ final class CloudAudioPlayerClaimIdentityTests: XCTestCase {
     /// retained explicit settlement fact — not strand because the confirmed floor is A's.
     @MainActor
     func testLatelyRegisteredWaiterOnACoalescedFinishResolvesFromItsRetainedSettlement() async throws {
-        let player = CloudAudioPlayer()
+        let probe = CloudAudioPlayerProbe()
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
         let delegate = RecordingAudioPlayerDelegate()
         player.delegate = delegate
-        defer { player.setDrainHoldForTesting(false) }
+        defer { controls.setDrainHold(false) }
 
         player.enqueue(CloudAudioFrame(data: Data(repeating: 0x01, count: 320)))
         XCTAssertTrue(player.hasPendingAudio)
@@ -8831,7 +10347,7 @@ final class CloudAudioPlayerClaimIdentityTests: XCTestCase {
         var aEmitted = false
         let deadline = Date().addingTimeInterval(5)
         while Date() < deadline, !aEmitted {
-            aEmitted = player.confirmedStopEpochForTesting >= aAllocated
+            aEmitted = probe.lastConfirmedEpoch >= aAllocated
             if !aEmitted { try await Task.sleep(nanoseconds: 20_000_000) }
         }
         XCTAssertTrue(aEmitted, "A's physical stop must be confirmed before B's waiter registers")
@@ -8842,7 +10358,7 @@ final class CloudAudioPlayerClaimIdentityTests: XCTestCase {
             bSettled,
             "a late waiter on a coalesced finish resolves from its explicit settlement, never strands"
         )
-        assertNoStrandedStopNotifications(player, "late B waiter after settlement")
+        assertNoStrandedStopNotifications(probe, "late B waiter after settlement")
     }
 
     /// REVIEWER 20ec6eaa: the retained settlement set must be BOUNDED — a repeated
@@ -8850,21 +10366,23 @@ final class CloudAudioPlayerClaimIdentityTests: XCTestCase {
     /// settled waiter still resolves BEFORE retirement gets to its entry.
     @MainActor
     func testRepeatedCoalesceStopCyclesKeepTheRetainedSettlementSetBounded() async throws {
-        let player = CloudAudioPlayer()
+        let probe = CloudAudioPlayerProbe()
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
         let delegate = RecordingAudioPlayerDelegate()
         player.delegate = delegate
-        defer { player.setDrainHoldForTesting(false) }
+        defer { controls.setDrainHold(false) }
 
         // EXACTLY-ONCE LEDGER (reviewer 38dffe3e): every notification identity across ALL
         // cycles — a second physical stop for a coalesced request would show up here.
         var emittedIdentities: [Int] = []
-        player.setCapturedStopNotificationForTesting { identity, completion in
+        controls.setStopNotificationCapture({ identity, completion in
             emittedIdentities.append(identity)
             completion() // the REAL notification continuation: records the physical confirmation
-        }
+        })
 
         // Before any stop, the baseline is empty.
-        XCTAssertEqual(player.settledDisplacedIdentitiesForTesting, [], "baseline: nothing settled")
+        XCTAssertEqual(probe.settledIds, [], "baseline: nothing settled")
 
         for cycle in 1...4 {
             player.enqueue(CloudAudioFrame(data: Data(repeating: 0x01, count: 320)))
@@ -8910,10 +10428,10 @@ final class CloudAudioPlayerClaimIdentityTests: XCTestCase {
             // The exact membership can lag the confirmation (async notification delivery), so
             // assert the BOUND, not a specific set.
             XCTAssertLessThanOrEqual(
-                player.settledDisplacedIdentitiesForTesting.count, 2,
+                probe.settledIds.count, 2,
                 "cycle \(cycle): retained settlements must stay within this cycle's coalesced requests"
             )
-            assertNoStrandedStopNotifications(player, "cycle \(cycle)")
+            assertNoStrandedStopNotifications(probe, "cycle \(cycle)")
         }
 
         // FINAL RETIREMENT: one more plain physical stop confirms a floor above every retained
@@ -8923,14 +10441,14 @@ final class CloudAudioPlayerClaimIdentityTests: XCTestCase {
         let lastSettled = await player.awaitActualStop(after: lastAllocated, timeout: 5)
         XCTAssertTrue(lastSettled, "setup: the final turn must fully stop")
         let deadline = Date().addingTimeInterval(5)
-        while Date() < deadline, !player.settledDisplacedIdentitiesForTesting.isEmpty {
+        while Date() < deadline, !probe.settledIds.isEmpty {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertEqual(
-            player.settledDisplacedIdentitiesForTesting, [],
+            probe.settledIds, [],
             "a physical floor above every retained identity retires them all — bounded storage"
         )
-        assertNoStrandedStopNotifications(player, "final retirement")
+        assertNoStrandedStopNotifications(probe, "final retirement")
 
         // EXACTLY ONCE (reviewer 38dffe3e), asserted AFTER all notifications settled: one
         // physical stop per cycle plus the final one; the coalesced b/c requests never
@@ -8946,7 +10464,9 @@ final class CloudAudioPlayerClaimIdentityTests: XCTestCase {
     /// scheduling luck the way a shortened bound does.
     @MainActor
     func testAWithheldReleaseTimesOutSoTheSuccessAssertionIsLoadBearing() async throws {
-        let player = CloudAudioPlayer()
+        let probe = CloudAudioPlayerProbe()
+        let controls = CloudAudioPlayerControls()
+        let player = CloudAudioPlayer(observer: probe, controls: controls)
         let delegate = RecordingAudioPlayerDelegate()
         player.delegate = delegate
 
@@ -9414,6 +10934,10 @@ final class CloudRouteExpiredConversationTests: SocketCapturingTestCase {
             "premise: the delayed turn must still be the live turn when its refusal lands"
         )
         XCTAssertFalse(hold.released, "premise: the delayed turn's terminal is still withheld")
+
+        // The older window then expires (production expiry path) — admission keeps the turn
+        // eligible through it, so the successor wake supersedes nothing.
+        signal.expireForTesting()
 
         // A NEWER WINDOW opens its own conversation while that turn is still waiting for its answer.
         // Prepared directly at the manager: this is the state a second window leaves behind, and it

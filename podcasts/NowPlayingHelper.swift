@@ -1,5 +1,6 @@
 import Foundation
 import MediaPlayer
+import UIKit
 import PocketCastsDataModel
 import PocketCastsUtils
 
@@ -35,6 +36,22 @@ enum NowPlayingHelper {
         }
 
         let size = ImageManager.sizeFor(imageSize: .page)
+        // Only a USER episode has artwork that can be resolved without the network: a user
+        // episode with no image of its own falls back to the bundled/derived default, and
+        // `image(for:size:)` returns nil for it when nothing is cached. A podcast episode's
+        // artwork is an HTTP fetch, and the lock-screen artwork is decorative — the downloaded
+        // feed artwork arrives through `.episodeEmbeddedArtworkLoaded`, which re-runs this
+        // path. Publishing the placeholder now keeps a launch with nothing to play offline.
+        // A user episode whose artwork is one of the server's solid-colour DEFAULTS would
+        // need an HTTP fetch; that colour is rendered locally instead. A user episode with a
+        // custom remote image (imageColor == 0 with an imageUrl) has real artwork, and so does
+        // a podcast episode (the show image) — both keep the fetch, including when playback
+        // starts.
+        if let userEpisode = episode as? UserEpisode, userEpisode.imageColor > 0 {
+            publishColorArtwork(color: AppTheme.userEpisodeColor(number: Int(userEpisode.imageColor)), size: CGFloat(size), into: nowPlayingInfoWithProgress)
+            return
+        }
+
         ImageManager.shared.image(for: episode, size: .page) { image in
             let imageToUse = image ?? UIImage(named: "noartwork-page")!
 
@@ -47,7 +64,56 @@ enum NowPlayingHelper {
         }
     }
 
-    static func clearNowPlayingInfo() {
+    private class func publishColorArtwork(color: UIColor, size: CGFloat, into nowPlayingInfo: [String: AnyObject]) {
+        var nowPlayingInfo = nowPlayingInfo
+        let imageToUse = UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { context in
+            color.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: size, height: size))
+        }
+        let artwork = MPMediaItemArtwork(boundsSize: CGSize(width: size, height: size), requestHandler: { _ in imageToUse })
+        nowPlayingInfo[MPMediaItemPropertyArtwork] = artwork
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
+    }
+
+    /// Publishes the now-playing info for the episode restored at launch, resolving the
+    /// artwork OFFLINE: a podcast episode gets the bundled placeholder, a user episode's
+    /// colour default is rendered locally. Never a network fetch — nobody is playing yet.
+    /// The first real playback publishes through `setAllNowPlayingInfo`, whose artwork
+    /// resolution replaces this.
+    class func publishRestoredNowPlayingInfo(for episode: BaseEpisode?) {
+        guard let episode else {
+            clearNowPlayingInfo()
+            return
+        }
+        let info = nowPlayingInfo(for: episode, currentChapters: Chapters())
+        let size = CGFloat(ImageManager.sizeFor(imageSize: .page))
+        var artwork: MPMediaItemArtwork?
+        if let userEpisode = episode as? UserEpisode, userEpisode.imageColor > 0 {
+            artwork = colourArtwork(color: AppTheme.userEpisodeColor(number: Int(userEpisode.imageColor)), size: size)
+        }
+        publish(info, artwork: artwork ?? bundledPlaceholderArtwork(size: size))
+    }
+
+    private class func colourArtwork(color: UIColor, size: CGFloat) -> MPMediaItemArtwork {
+        let imageToUse = UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { context in
+            color.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: size, height: size))
+        }
+        return MPMediaItemArtwork(boundsSize: CGSize(width: size, height: size), requestHandler: { _ in imageToUse })
+    }
+
+    private class func bundledPlaceholderArtwork(size: CGFloat) -> MPMediaItemArtwork {
+        let imageToUse = UIImage(named: "noartwork-page")!
+        return MPMediaItemArtwork(boundsSize: CGSize(width: size, height: size), requestHandler: { _ in imageToUse })
+    }
+
+    private class func publish(_ info: [String: AnyObject], artwork: MPMediaItemArtwork) {
+        var nowPlayingInfo = info
+        nowPlayingInfo[MPMediaItemPropertyArtwork] = artwork
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
+    }
+
+    class func clearNowPlayingInfo() {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 

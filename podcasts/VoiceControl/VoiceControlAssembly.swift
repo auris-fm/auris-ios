@@ -7,9 +7,16 @@ import PocketCastsServer
 import PocketCastsUtils
 
 class VoiceControlAssembly {
+    init(interruptionHandler: AudioSessionInterruptionHandler = AudioSessionInterruptionHandler()) {
+        self.interruptionHandler = interruptionHandler
+    }
     /// Retains the route-scope subscription for the lifetime of the assembly. The
     /// service holds the engine, so the binding must live at least as long.
     private var cancellables = Set<AnyCancellable>()
+    /// The interruption handler this assembly wires into its services.
+    /// Constructor dependency (default: a fresh handler for production), so a
+    /// control can observe hold state on the very handler the service uses.
+    let interruptionHandler: AudioSessionInterruptionHandler
     /// The client factory the assembly used, retained so the acceptance operator entry submits through
     /// the SAME client the sink was built with rather than constructing a second one. Set when the
     /// service is built; production and tests both flow through it.
@@ -32,16 +39,43 @@ class VoiceControlAssembly {
         return factory
     }
 
+    // MARK: - Injection-pair checks
+
+    /// The one coherence pair: `inference` and `modelManager` must be injected both or neither.
+    /// `clientFactory`/`cloudConfig` are deliberately NOT a pair — `cloudConfig` feeds only the
+    /// sink's `isConfigured` probe while `clientFactory` replaces the transport, so each stands
+    /// alone. Returns a caller-facing message for a violation, nil when the shape is valid.
+    static func modelPairInjectionError(
+        inference: (any LfmInference)?,
+        modelManager: ModelManager?
+    ) -> String? {
+        switch (inference != nil, modelManager != nil) {
+        case (true, false):
+            return "partial injection: inference was injected without modelManager — the build would fill the pair with a real ModelManager that downloads on arm; inject both or neither"
+        case (false, true):
+            return "partial injection: modelManager was injected without inference — the build would fill the pair with the native inference default; inject both or neither"
+        default:
+            return nil
+        }
+    }
+
     /// Main-actor isolated because it constructs and warms the TTS engine and
     /// the renderer, which are main-actor types.
     @MainActor
     func buildVoiceControlService(
         audioSession: AudioSessionControlling = RealAudioSession(),
+        sessionReactivator: (() throws -> Void)? = nil,
+        lifecycleSink: MicLifecycleLogSink? = nil,
         conditionMonitor: LiveConditionMonitor? = nil,
         capture injectedCapture: (any AudioCaptureSource)? = nil,
         inference injectedInference: (any LfmInference)? = nil,
         modelManager injectedModelManager: ModelManager? = nil,
         clientFactory injectedClientFactory: (() -> CloudRouteClient)? = nil,
+        audioPlayer injectedAudioPlayer: CloudAudioPlayer? = nil,
+        // Test-only injection: controls that must observe the FEEDBACK channel's outputs
+        // (error earcons, local speech) supply the renderer; nil in production — the real
+        // renderer is built unchanged.
+        audioFeedbackRenderer injectedAudioFeedbackRenderer: AudioFeedbackRenderer? = nil,
         playbackSink injectedPlaybackSink: VoicePlaybackSink? = nil,
         graceTimeout injectedGraceTimeout: TimeInterval? = nil,
         cloudConfig injectedCloudConfig: CloudConfig? = nil,
@@ -63,6 +97,18 @@ class VoiceControlAssembly {
         // depend on an external recording that a clean checkout does not have.
         injectedSpeechClassifier: SpeechFrameClassifier? = nil
     ) -> VoiceControlService? {
+        // THE PAIR RULE first, before any wiring: `inference` and `modelManager` are one
+        // coherence pair. The mixed branch below used to fill a missing half with a production
+        // default — `ModelManager()` reaches the network on arm — so a partial injection
+        // silently bypassed an offline fixture and leaked real downloads into unrelated tests.
+        // A partial injection is a caller bug; refuse it at build time instead of quietly
+        // rebuilding the hazard.
+        if let pairError = VoiceControlAssembly.modelPairInjectionError(
+            inference: injectedInference,
+            modelManager: injectedModelManager
+        ) {
+            preconditionFailure(pairError)
+        }
         // Test-only injection: a controlled (short) clock lets a control hold actual playback
         // PAST the grace timeout without real sleeps of 30s.
         let gracePeriodSignal = GracePeriodSignal(timeout: injectedGraceTimeout ?? 30.0)
@@ -97,7 +143,7 @@ class VoiceControlAssembly {
             playbackContextPublisher: PlaybackContextConditionSource
                 .production(provider: playbackContextAvailable).publisher
         )
-        let interruptionHandler = AudioSessionInterruptionHandler()
+        let interruptionHandler = self.interruptionHandler
 
         let locale = Locale.current
         guard let asrBackend = resolveAsrBackend(locale: locale, override: injectedBackend) else {
@@ -128,7 +174,9 @@ class VoiceControlAssembly {
             verifiedModelIdentity: deployment.identity
         )
 
-        let cloudAudioPlayer = CloudAudioPlayer()
+        // Injectable so a test can supply a player built with its own offline-rendering
+        // configuration and output judgement; production takes the default, a plain player.
+        let cloudAudioPlayer = injectedAudioPlayer ?? CloudAudioPlayer()
 
         // Classified speech, not a fixed energy level. A room whose ambient noise sits above
         // 0.020 makes every frame "speech" under the energy rule, so no silence endpoint arrives
@@ -333,8 +381,8 @@ class VoiceControlAssembly {
 
         let intentRouter = injectedInference == nil && injectedModelManager == nil
             ? LfmIntentRouter()
-            : LfmIntentRouter(modelManager: injectedModelManager ?? ModelManager(),
-                              inference: injectedInference ?? LfmNativeInference())
+            : LfmIntentRouter(modelManager: injectedModelManager!,
+                              inference: injectedInference!)
 
         let analyticsService = DefaultAnalyticsService()
         let voiceAnalytics = VoiceAnalytics(analytics: analyticsService)
@@ -410,7 +458,11 @@ class VoiceControlAssembly {
                 // Eligibility survives the window it was admitted under (voice-control-core.md:270),
                 // so the dispatch fence must admit a claimed-but-expired origin. This is the
                 // PRODUCTION registration path; the authority reads the live admission state.
-                admittedWorkAuthority: { gracePeriodSignal.admittedWorkAuthority }
+                admittedWorkAuthority: { gracePeriodSignal.admittedWorkAuthority },
+                // The dispatch is recorded where it is actually ADMITTED (the sink's boundary),
+                // not at the claim: a claimed-but-refused turn must stay fenced as stale work,
+                // while a dispatched turn must never be discarded by a later wake.
+                dispatchAdmissionBoundary: { gracePeriodSignal.markTurnDispatched(utteranceId: $0) }
             ),
             playbackContextProvider: playbackContextProvider,
             gracePeriodSignal: gracePeriodSignal,
@@ -427,7 +479,8 @@ class VoiceControlAssembly {
         earconPlayer.emittedPCMReference = echoReference
         earconPlayer.handoff = echoHandoff
         let ttsEngine = AVSpeechTtsEngine()
-        let audioRenderer = AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: ttsEngine)
+        let audioRenderer = injectedAudioFeedbackRenderer
+            ?? AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: ttsEngine)
 
         // Pre-warm TTS engine so first speak has no init penalty.
         // Language matches the device locale (same as ASR pipeline).
@@ -440,6 +493,8 @@ class VoiceControlAssembly {
             conditionMonitor: conditionMonitor,
             routeMonitor: routeMonitor,
             interruptionHandler: interruptionHandler,
+            sessionReactivator: sessionReactivator ?? { [audioSession] in try audioSession.setSessionActive(true) },
+            lifecycleSink: lifecycleSink,
             asrEngine: asrEngine,
             wakeWordDetector: wakeWordDetector,
             intentRouter: intentRouter,

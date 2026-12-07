@@ -26,6 +26,42 @@ import XCTest
 /// FollowUpIfAny` is the production bridge from acknowledgement to submission; it is not executed
 /// here (see the limit note on `testAcknowledgedFollowUpIsReleasedExactlyOnce`).
 final class InterruptionOrderingControl: SocketCapturingTestCase {
+
+    // MARK: - Onset-claimed emissions settle without a held follow-up
+
+    /// An ONSET barge-in claims the interrupt emission BEFORE recognition has routed anything, so
+    /// the interrupted turn can reach its terminal (or its send can fail) while NOTHING is held.
+    /// The claim is a single slot: if settlement skipped claim-free turns, every later turn's
+    /// `claimInterruptEmission` would be refused forever and no later turn could ever be
+    /// interrupted — e.g. after one locally handled utterance between the onset and the next
+    /// cloud answer.
+    @MainActor
+    func testAnOnsetClaimedEmissionSettlesWhenTheTerminalArrivesBeforeAnyFollowUpIsHeld() {
+        let state = CloudInterruptionState()
+        XCTAssertTrue(state.claimInterruptEmission(forRequestId: "u-a"),
+            "premise: the onset claim is the first and only claim")
+        // The turn's own terminal arrives; no follow-up was ever held (nothing was recognized).
+        XCTAssertNil(state.recordTerminalAcknowledgement(forRequestId: "u-a"),
+            "no follow-up is released, but the claim must still settle")
+        // A later turn interrupts a later live turn: the freed slot must admit the claim.
+        XCTAssertTrue(state.claimInterruptEmission(forRequestId: "u-b"),
+            "the settled claim must not lock out later interruptions")
+    }
+
+    @MainActor
+    func testAnOnsetClaimedEmissionFreesTheSlotWhenTheSendFailsBeforeAnyFollowUpIsHeld() {
+        let state = CloudInterruptionState()
+        XCTAssertTrue(state.claimInterruptEmission(forRequestId: "u-a"))
+        // The onset send never left the client; no follow-up is held.
+        state.releaseUnsentHold(forRequestId: "u-a")
+        XCTAssertTrue(state.claimInterruptEmission(forRequestId: "u-b"),
+            "an unsent claim gives up the slot (without resolving the turn)")
+        // The interrupted turn itself was never settled, so a claim for IT still works too.
+        state.releaseUnsentHold(forRequestId: "u-b")
+        XCTAssertTrue(state.claimInterruptEmission(forRequestId: "u-a"),
+            "an unsent turn is not resolved: it may be interrupted again")
+    }
+
     private var playback: InterruptPlaybackSink!
     private var mapper: EmptyInterruptionMapper!
     private var contextState: CloudPlaybackContextState!
@@ -50,7 +86,6 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
 
     override func tearDown() {
         CloudRouteTestURLProtocol.reset()
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil
         defaults.removePersistentDomain(forName: suiteName)
         super.tearDown()
     }
@@ -790,6 +825,8 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
 private struct EmptyInterruptionMapper: FingerprintMappingProviding {
     func matchedReferenceTime(forPlaybackTime playbackTime: TimeInterval) -> TimeInterval? { nil }
     func playbackTime(forReferenceTime referenceTime: TimeInterval) -> TimeInterval? { nil }
+        func observedOffsetSeconds(beforeReferenceTime referenceTime: TimeInterval) -> Double? { nil }
+        func isBracketedReference(_ referenceTime: TimeInterval) -> Bool { false }
 }
 
 private final class InterruptPlaybackSink: VoicePlaybackSink, @unchecked Sendable {

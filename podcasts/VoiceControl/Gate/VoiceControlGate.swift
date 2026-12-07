@@ -23,6 +23,13 @@ class VoiceControlGate {
     /// Whether an external microphone is actually available to capture from. The diagnostic
     /// exception must never override a real candidate.
     private let hasExternalMicrophoneCandidate: Bool
+    /// An active audio-session interruption (began → ended). Held as a gate INPUT, not
+    /// a one-shot stop: every gate emission (route settle, context flip, grace tick)
+    /// re-runs `start(in:)`, so without this the capture re-arms mid-interruption —
+    /// a phone call or Siri would hear the mic come back. From began until ended the
+    /// gate is closed; on ended the published flip re-runs the gate and capture
+    /// resumes through the normal path.
+    private let interruptionActive: Bool
 
     init(
         setup: GateSetup,
@@ -30,6 +37,7 @@ class VoiceControlGate {
         context: GateContext,
         micExposure: MicExposure,
         gracePeriodActive: Bool,
+        interruptionActive: Bool = false,
         admitsBuiltInMicForSimulatorDiagnostic: Bool = false,
         hasExternalMicrophoneCandidate: Bool = true
     ) {
@@ -40,9 +48,11 @@ class VoiceControlGate {
         self.gracePeriodActive = gracePeriodActive
         self.admitsBuiltInMicForSimulatorDiagnostic = admitsBuiltInMicForSimulatorDiagnostic
         self.hasExternalMicrophoneCandidate = hasExternalMicrophoneCandidate
+        self.interruptionActive = interruptionActive
     }
 
     var state: GateState {
+        guard !interruptionActive else { return .off(reason: .audioSessionInterrupted) }
         guard setup.isReady else { return .off(reason: .setupNotReady) }
         guard conflicts.isClear else { return .off(reason: .conflictBlocking) }
         guard context != .none else { return .off(reason: .noContext) }

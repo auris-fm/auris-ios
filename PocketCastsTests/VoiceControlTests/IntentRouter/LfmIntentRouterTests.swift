@@ -90,10 +90,12 @@ final class LfmIntentRouterTests: XCTestCase {
         let inference = FakeLfmInference()
         inference.loadResult = false
         inference.lastErrorMessage = "invalid classifier.bin magic"
-        // Fail-fast session for both manifest fetch and asset downloads.
+        // Fail-fast session for both manifest fetch and asset downloads: a
+        // protocol that refuses every request offline, so the failure the test
+        // needs does not depend on a real host answering (a timeout still
+        // reaches the real network before it fails).
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 0.1
-        config.timeoutIntervalForResource = 0.1
+        config.protocolClasses = [FailingURLProtocol.self]
         let session = URLSession(configuration: config)
         let manager = ModelManager(
             storageDir: tempDir,
@@ -464,4 +466,16 @@ private extension Result {
     }
 
     var isFailure: Bool { !isSuccess }
+}
+
+
+/// Refuses every request immediately — the offline stand-in for "the network
+/// is not there". The guard counts real hosts; this never leaves the process.
+private final class FailingURLProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+    }
+    override func stopLoading() {}
 }

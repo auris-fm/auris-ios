@@ -3,7 +3,15 @@ import XCTest
 import PocketCastsDataModel
 
 final class DownloadManagerTests: DBTestCase {
+
+    override func tearDown() {
+        // Release any download the gate held so a later suite never waits on it.
+        LoopbackDownloadServer.shared.teardown()
+        super.tearDown()
+    }
     func testStuckSingleDownload() async throws {
+        // The gate holds the response so the download stays in flight for the stuck-state assertions.
+        LoopbackDownloadServer.shared.armGate()
         let (_, task) = try await setUpQueuedDownload()
 
         // Create an expectation to check when task state is completed

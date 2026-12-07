@@ -24,8 +24,23 @@ agents:
   queue: auris-ios
 
 steps:
+  # The lint gate every build runs, before the tests: the same strict `make
+  # lint` the beta upload's archive executes through its SwiftLint build phase
+  # (which the test step skips with SKIP_LINT=1, because linting is not its
+  # subject). Running it here means a violation fails the PR that introduces
+  # it instead of surfacing on the next main build and breaking the beta lane.
+  - label: ":swiftlint: Lint"
+    key: lint
+    timeout_in_minutes: 30
+    command: .buildkite/commands/auris-lint.sh
+    artifact_paths:
+      - "artifacts/*.log"
+
   - label: ":xcode: Build and test"
     key: build-and-test
+    depends_on:
+      - lint
+    allow_dependency_failure: false
     # The last line of defence, above the sum of the internal caps so a
     # pathological run reaches its own verdict and artifacts instead of being
     # cancelled before either is printed: build 45 min + post-erase readiness up
@@ -41,22 +56,30 @@ steps:
       - "artifacts/*.log"
       - "artifacts/*.xcresult.zip"
 
-  # Beta rollout: on a green run on main, archive the app and upload it to
-  # TestFlight internal testers. The upload runs only on main, only after
-  # a passed test step (allow_dependency_failure keeps a red or skipped
-  # test step from running it), and never on PR branches. The command's
-  # preflight runs before any heavy work and fails fast when the App Store
-  # Connect key env vars or the device llama build are missing.
+  # Beta rollout: on every green run on main, archive the app and upload
+  # it to TestFlight internal testers — every green main build publishes,
+  # so there is no flag to forget. The step runs only on main, only
+  # after a passed test step (allow_dependency_failure keeps a red or
+  # skipped test step from running it), and never on PR branches. The
+  # command's preflight runs before any heavy work and fails fast when
+  # the App Store Connect key env vars or the device llama build are
+  # missing. Successive uploads cannot collide: the build number is the
+  # TestFlight version, and Buildkite numbers are unique.
   - label: ":rocket: TestFlight beta upload"
     key: beta-upload
     if: build.branch == "main"
     depends_on: build-and-test
     allow_dependency_failure: false
+    # Measured costs on the iOS agent: llama device build ~1 min warm /
+    # ~4 min cold, and the hour-long stall in the step that hit this ceiling
+    # was `bundle install` re-fetching every gem into a wiped vendor/bundle,
+    # now fixed by the persistent AURIS_BUNDLE_PATH. Nothing measured needs
+    # more than an hour for the archive itself.
     timeout_in_minutes: 60
     command: .buildkite/commands/auris-beta-upload.sh
-    # A run without BETA_UPLOAD=1 leaves a signed archive and nothing else.
-    # Keep it: it is the artifact a person installs to check a build, and the
-    # only evidence of what was signed when the upload is deliberately off.
+    # The archive, its dSYM and the step log are kept on every run: they are
+    # the evidence of what was signed and uploaded, and the artifact a person
+    # installs to check a build when TestFlight is not enough.
     artifact_paths:
       - "artifacts/*.ipa"
       - "artifacts/*.xcarchive.zip"

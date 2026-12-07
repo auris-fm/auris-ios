@@ -170,7 +170,14 @@ struct StubTokenProvider: CloudTokenProviding {
 /// so the case can assert on the frames the client *sent*. Held per instance
 /// rather than in a process-wide global, which would leak between tests.
 class SocketCapturingTestCase: XCTestCase {
-    var capturedTask: StubWebSocketTask?
+    /// Lock-guarded: client factories write it from the route's own context while tests and
+    /// waitUntil polls read it from other executors (a bare property was a TSan-reported race).
+    private let capturedTaskLock = NSLock()
+    private var capturedTaskStorage: StubWebSocketTask?
+    var capturedTask: StubWebSocketTask? {
+        get { capturedTaskLock.lock(); defer { capturedTaskLock.unlock() }; return capturedTaskStorage }
+        set { capturedTaskLock.lock(); capturedTaskStorage = newValue; capturedTaskLock.unlock() }
+    }
 }
 
 /// A valid prepared conversation for envelope construction in tests. Each call
@@ -246,14 +253,26 @@ extension CloudRouteClient {
         /// the binary payload the transport treats as audio, followed by the text event that
         /// follows it. Empty by default, so every existing text fixture behaves exactly as before.
         audioPayloads: [Data] = [],
-        prepareTask: @Sendable (StubWebSocketTask) -> Void = { _ in }
+        prepareTask: @Sendable (StubWebSocketTask) -> Void = { _ in },
+        tokenProvider: CloudTokenProviding? = nil
     ) -> (client: CloudRouteClient, task: StubWebSocketTask) {
         var messages: [URLSessionWebSocketTask.Message] = []
         let textFrames = StubWebSocketTask.frames(fromFixture: fixture)
-        // Interleave: deliver each audio payload, then the text frames that follow it. With no
-        // payloads this is exactly the previous text-only behaviour.
+        // PRODUCTION ORDER: the server's first frame is always `connected` — it names the codec
+        // the binary frames use, and the sink binds the turn's fresh budget on it. So the
+        // fixture's leading `connected` goes first, then the audio payloads, then the remaining
+        // text frames. Any test that relied on audio-before-`connected` was testing an order
+        // production cannot produce. Fixtures with no `connected` frame keep the previous
+        // audio-then-text order.
+        var leading: [String] = []
+        var trailing = textFrames
+        if let idx = textFrames.firstIndex(where: { $0.contains(#""type":"connected""#) }) {
+            leading = Array(textFrames[...idx])
+            trailing = Array(textFrames[(textFrames.index(after: idx))...])
+        }
+        messages.append(contentsOf: leading.map { .string($0) })
         messages.append(contentsOf: audioPayloads.map { .data($0) })
-        messages.append(contentsOf: textFrames.map { .string($0) })
+        messages.append(contentsOf: trailing.map { .string($0) })
         let task = StubWebSocketTask(messages)
         // Install holds BEFORE the client exists: the producer parks at its FIRST receive, so a
         // cancellation-insensitive park cannot be raced by stream end.
@@ -261,7 +280,7 @@ extension CloudRouteClient {
         let client = CloudRouteClient(
             baseURL: baseURL,
             requestTimeoutSeconds: 15,
-            tokenProvider: StubTokenProvider(token: token),
+            tokenProvider: tokenProvider ?? StubTokenProvider(token: token),
             webSocketTaskFactory: { _ in task }
         )
         return (client, task)
@@ -638,6 +657,13 @@ final class StubWebSocketTask: CloudRouteClient.WebSocketTasking {
     }
 
     private let scriptLock = NSLock()
+
+    /// TEST-ONLY: a synchronized snapshot of everything sent so far. Reads of `sent` must go
+    /// through this — the producer appends under `scriptLock`, so a bare read races the write.
+    func sentSnapshot() -> [URLSessionWebSocketTask.Message] {
+        scriptLock.lock(); defer { scriptLock.unlock() }
+        return sent
+    }
 
     /// Parks currently holding a receive callback open (see `releaseProductionParks`). A control
     /// parks a producer to keep a turn live; a terminal or interrupt must be able to reach it, so

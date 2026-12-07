@@ -170,6 +170,9 @@ make_upload_repo() {
   make_on_main_repo "$TMP/up"
   mkdir -p "$TMP/up/ThirdParty/llama-cpp-build/ios-device/lfm" "$TMP/up/bin" "$TMP/up/podcasts/Credentials"
   cp "$ROOT/.ruby-version" "$ROOT/.xcode-version" "$TMP/up/"
+  mkdir -p "$TMP/up/fastlane/lib"
+  cp "$ROOT/fastlane/Fastfile" "$TMP/up/fastlane/Fastfile"
+  cp "$ROOT/fastlane/lib/helpers.rb" "$TMP/up/fastlane/lib/helpers.rb"
   sed 's/%{[^}]*}/real-value/g' "$ROOT/podcasts/Credentials/ApiCredentials.tpl" > "$TMP/up/podcasts/Credentials/LocalApiCredentials.swift"
   printf '#!/bin/sh\necho "$@" >> "%s/lanes.txt"\nexit 0\n' "$TMP/up" > "$TMP/up/bin/bundle"
   printf '#!/bin/sh\nif [ "$1" = "-version" ]; then echo "Xcode %s"; exit 0; fi\nexit 0\n' "$(sed -E 's/^~> ?//' "$ROOT/.xcode-version")" > "$TMP/up/bin/xcodebuild"
@@ -189,55 +192,77 @@ run_upload() { # $1.. = extra env assignments; echoes output, sets $status
 
 lanes_run() { cat "$TMP/up/lanes.txt" 2>/dev/null || true; }
 
-# 1. Gate unset: archive and sign, upload nothing, succeed.
+# 1. A plain run archives and uploads: every green main build reaches
+#    TestFlight, with no flag to forget. Both lanes run, in order, with the
+#    build number.
 make_upload_repo
 rm -f "$TMP/up/lanes.txt"
 run_upload
-[[ "$status" == 0 ]] || fail "gate-unset run failed (got: $out)"
-[[ "$(lanes_run)" == *"auris_beta_build"* ]] || fail "gate unset did not archive (lanes: $(lanes_run))"
-[[ "$(lanes_run)" != *"auris_beta_upload"* ]] || fail "gate unset still uploaded (lanes: $(lanes_run))"
-report "no BETA_UPLOAD: archives and signs, uploads nothing"
-
-# 2. Gate explicitly 0: same as unset.
-make_upload_repo
-run_upload BETA_UPLOAD=0
-[[ "$status" == 0 ]] || fail "BETA_UPLOAD=0 run failed (got: $out)"
-[[ "$(lanes_run)" != *"auris_beta_upload"* ]] || fail "BETA_UPLOAD=0 uploaded (lanes: $(lanes_run))"
-report "BETA_UPLOAD=0 behaves like unset"
-
-# 3. Gate on: both lanes run, in order, with the build number.
-make_upload_repo
-run_upload BETA_UPLOAD=1
-[[ "$status" == 0 ]] || fail "BETA_UPLOAD=1 run failed (got: $out)"
+[[ "$status" == 0 ]] || fail "plain run failed (got: $out)"
 [[ "$(lanes_run)" == *"auris_beta_build build_number:4242"* ]] || fail "archive missing build number (lanes: $(lanes_run))"
-[[ "$(lanes_run)" == *"auris_beta_upload"* ]] || fail "BETA_UPLOAD=1 did not upload (lanes: $(lanes_run))"
-report "BETA_UPLOAD=1 archives then uploads"
+[[ "$(lanes_run)" == *"auris_beta_upload"* ]] || fail "plain run did not upload (lanes: $(lanes_run))"
+report "a plain run archives then uploads; no flag gates the upload"
 
-# 4. Gate on with a missing key: fail closed BEFORE archiving. An upload
-#    that cannot authenticate must not burn a device archive first.
-make_upload_repo
-run_upload BETA_UPLOAD=1 APP_STORE_CONNECT_API_KEY_KEY=
-[[ "$status" != 0 ]] || fail "BETA_UPLOAD=1 with no key succeeded"
-[[ "$out" == *"missing env: APP_STORE_CONNECT_API_KEY_KEY"* ]] || fail "no key error not reported (got: $out)"
-[[ "$(lanes_run)" != *"auris_beta_build"* ]] || fail "archived despite a missing key (lanes: $(lanes_run))"
-report "BETA_UPLOAD=1 with a missing key fails closed before archiving"
-
-# 5. Gate off with a missing key: the archive still needs the key to sign,
-#    so this fails too — but on the key, not silently. Pins that turning
-#    the gate off does not turn the preflight off.
+# 2. A missing key: fail closed BEFORE archiving. An upload that cannot
+#    authenticate must not burn a device archive first.
 make_upload_repo
 run_upload APP_STORE_CONNECT_API_KEY_KEY=
-[[ "$status" != 0 ]] || fail "gate-off run with no key succeeded"
-[[ "$out" == *"missing env: APP_STORE_CONNECT_API_KEY_KEY"* ]] || fail "gate-off missing key not reported (got: $out)"
-report "gate off still requires the signing key"
+[[ "$status" != 0 ]] || fail "run with no key succeeded"
+[[ "$out" == *"missing env: APP_STORE_CONNECT_API_KEY_KEY"* ]] || fail "no key error not reported (got: $out)"
+[[ "$(lanes_run)" != *"auris_beta_build"* ]] || fail "archived despite a missing key (lanes: $(lanes_run))"
+report "a missing key fails closed before archiving"
 
-# 6. An unrecognised gate value is not "on": only 1 uploads. Guards against
-#    a typo'd or truthy-looking value silently publishing a build.
+# 7. A beta run with no configure key must not fail. Upstream's `before_all`
+#    decrypts Pocket Casts' secrets with Automattic's key, which we do not
+#    have and do not need: the auris lanes take credentials from the local
+#    file the preflight already shape-checked.
+#
+#    This case drives the REAL Fastfile and the REAL helper together — what
+#    is pinned is their joint decision, so a broken helper cannot hide behind
+#    a stub. fastlane sets FASTLANE_LANE_NAME just before it runs `before_all`;
+#    the stub bundle does the same, loads `fastlane/lib/helpers.rb`, defines
+#    only what `before_all` calls but fastlane would otherwise provide
+#    (`configure_apply`, `setup_ci`, `Dotenv`, the env-file path constant),
+#    and evaluates the Fastfile's own `before_all` block. `configure_apply`
+#    prints a marker, so a run that decrypts is visible in the output.
 make_upload_repo
-run_upload BETA_UPLOAD=true
-[[ "$status" == 0 ]] || fail "BETA_UPLOAD=true run failed (got: $out)"
-[[ "$(lanes_run)" != *"auris_beta_upload"* ]] || fail "BETA_UPLOAD=true uploaded (lanes: $(lanes_run))"
-report "only BETA_UPLOAD=1 uploads; other values do not"
+cat > "$TMP/up/bin/bundle" <<STUB
+#!/bin/sh
+echo "\$@" >> "$TMP/up/lanes.txt"
+case "\$*" in
+  *auris_*) ;;
+  *) exit 0 ;;
+esac
+exec "$(command -v ruby)" -e '
+  def configure_apply; puts "CONFIGURE_APPLY_RAN"; end
+  def setup_ci; end
+  module Dotenv; def self.load(*) = nil; end
+  USER_ENV_FILE_PATH = "/dev/null"
+  ENV["FASTLANE_LANE_NAME"] = "auris_beta_build"
+  load ARGV[1]
+  eval(File.read(ARGV[0])[/before_all do\n(.*?)\nend/m, 1])
+' "$TMP/up/fastlane/Fastfile" "$TMP/up/fastlane/lib/helpers.rb"
+STUB
+chmod +x "$TMP/up/bin/bundle"
+run_upload
+[[ "$status" == 0 ]] || fail "beta run failed with no configure key (got: $out)"
+[[ "$(lanes_run)" == *"auris_beta_build"* ]] || fail "archive did not run (lanes: $(lanes_run))"
+[[ "$out" != *"CONFIGURE_APPLY_RAN"* ]] || fail "the beta run decrypted upstream secrets (got: $out)"
+report "an auris lane runs with no configure key: before_all skips the decryption"
+
+# 8. The lane-name rule in the real helper, read directly: every `auris_`
+#    lane skips the decryption, and every other lane — including an unset
+#    lane name — still decrypts (upstream's own lanes need it).
+make_upload_repo
+helper_verdict() { # $1 = lane name (may be empty)
+  env -i PATH="/usr/bin:/bin:/opt/homebrew/bin" FASTLANE_LANE_NAME="$1" \
+    ruby -e 'load ARGV[0]; print skip_secret_decryption?' "$TMP/up/fastlane/lib/helpers.rb"
+}
+[[ "$(helper_verdict auris_beta_build)" == "true" ]] || fail "auris_beta_build would decrypt"
+[[ "$(helper_verdict auris_beta_upload)" == "true" ]] || fail "auris_beta_upload would decrypt"
+[[ "$(helper_verdict test)" == "false" ]] || fail "upstream lane 'test' would skip the decryption"
+[[ "$(helper_verdict '')" == "false" ]] || fail "no lane name would skip the decryption"
+report "only auris_ lanes skip the decryption; every other lane still decrypts"
 
 # ---------------------------------------------------------------------------
 # Environment parity with the sibling build-and-test step. Each case removes
@@ -257,7 +282,7 @@ make_env_repo() {
   # bundle: records the invocation, and `bundle check` reports missing gems.
   cat > "$TMP/env/bin/bundle" <<STUB
 #!/bin/sh
-echo "bundle \$@" >> "$TMP/env/calls.txt"
+echo "bundle \$@ BUNDLE_PATH=\$BUNDLE_PATH" >> "$TMP/env/calls.txt"
 echo "\${LC_ALL:-\${LANG:-unset}}" > "$TMP/env/locale.txt"
 if [ "\$1" = "check" ]; then exit \${BUNDLE_CHECK_EXIT:-1}; fi
 exit 0
@@ -335,6 +360,28 @@ run_env BUNDLE_CHECK_EXIT=1
 [[ "$(env_calls)" == *"bundle install"* ]] || fail "missing gems not repaired because vendor/bundle exists (calls: $(env_calls))"
 report "repairs missing gems even when vendor/bundle already exists"
 
+# 7b. The install is not --quiet: a beta step once lost an hour inside a
+#     suppressed `bundle install --quiet` (vendor/bundle is wiped by the
+#     clean checkout, so it ran on every build). Without --quiet a slow
+#     install is visible in the step log. Mutant: re-adding --quiet.
+make_env_repo
+run_env
+[[ "$(env_calls)" == *"bundle install BUNDLE_PATH"* ]] || fail "install call not recorded with bundle path (calls: $(env_calls))"
+[[ "$(env_calls)" != *"--quiet"* ]] || fail "install is still quiet (calls: $(env_calls))"
+report "bundle install shows its progress (no --quiet)"
+
+# 7c. The bundle path is persistent on the agent: AURIS_BUNDLE_PATH overrides
+#     the repo-local default, so the clean checkout reuses the gems instead of
+#     re-fetching them on every build; the default keeps local runs in-repo.
+make_env_repo
+run_env AURIS_BUNDLE_PATH=/opt/homebrew/var/buildkite-agent/cache/gems
+[[ "$(env_calls)" == *"BUNDLE_PATH=/opt/homebrew/var/buildkite-agent/cache/gems"* ]] || fail "AURIS_BUNDLE_PATH not honoured (calls: $(env_calls))"
+make_env_repo
+run_env
+[[ "$(env_calls)" == *"BUNDLE_PATH=vendor/bundle"* ]] || fail "default bundle path not repo-local (calls: $(env_calls))"
+report "AURIS_BUNDLE_PATH overrides; default stays vendor/bundle"
+
+
 # 8. Gems already present: no reinstall. Pins that the check is a check, not
 #    an unconditional install that would cost minutes on every main push.
 make_env_repo
@@ -343,9 +390,8 @@ run_env BUNDLE_CHECK_EXIT=0
 [[ "$(env_calls)" != *"bundle install"* ]] || fail "reinstalled gems that were present (calls: $(env_calls))"
 report "does not reinstall gems that are already present"
 
-# 9. A release archive must never be built from the empty credentials stub:
-#    that would ship testers an app with blank API keys. Absent file ⇒ refuse,
-#    before any archive, and never generate a stub here.
+# 9. A release archive needs A credentials file to shape-check: an absent one
+#    refuses before any archive, and this step never generates one.
 make_env_repo
 rm -f "$TMP/env/podcasts/Credentials/LocalApiCredentials.swift"
 run_env
@@ -365,15 +411,32 @@ run_env
 [[ "$(env_calls)" != *"auris_beta_build"* ]] || fail "archived from the template (calls: $(env_calls))"
 report "refuses a credentials file that still holds template placeholders"
 
-# 9c. An EMPTY-valued credentials file is a stub too: `make external_contributor`
-#     strips the placeholders to empty strings, so emptiness is the real shape
-#     of the stub this step must refuse.
+# 9c. An EMPTY-valued credentials file ARCHIVES: `make external_contributor`
+#     strips the placeholders to empty strings, and every credential is
+#     optional — the app hides or degrades the feature when a value is blank.
+#     The local file follows the same shape rule as the JSON source; only an
+#     unreplaced %{…} placeholder refuses (pinned by 9b). Mutant: restoring
+#     the empty-also-refuses pattern (this row goes red).
 make_env_repo
 sed 's/%{[^}]*}//g' "$TMP/env/podcasts/Credentials/ApiCredentials.tpl" > "$TMP/env/podcasts/Credentials/LocalApiCredentials.swift"
 run_env
-[[ "$status" != 0 ]] || fail "archived from the empty-valued stub"
-[[ "$(env_calls)" != *"auris_beta_build"* ]] || fail "archived from the empty stub (calls: $(env_calls))"
-report "refuses the empty-valued stub make external_contributor produces"
+[[ "$status" == 0 ]] || fail "refused the empty-valued credentials file (got: $out)"
+[[ "$(env_calls)" == *"auris_beta_build"* ]] || fail "did not archive the empty-valued credentials file (calls: $(env_calls))"
+report "archives the empty-valued file make external_contributor produces"
+
+# 9c-3. The whitespace rule reaches the LOCAL file too: one value of " " in an
+#       otherwise-blank LocalApiCredentials.swift refuses — the same broken-
+#       button case the JSON row pins, through the source that wins in the
+#       build. Red against a head whose local branch greps placeholders only.
+make_env_repo
+sed 's/%{[^}]*}//g' "$TMP/env/podcasts/Credentials/ApiCredentials.tpl" \
+  | awk '{if (!done && /""/) {sub(/""/, "\" \"", $0); done=1}; print}' \
+  > "$TMP/env/podcasts/Credentials/LocalApiCredentials.swift"
+run_env
+[[ "$status" != 0 ]] || fail "archived with a whitespace-only value in the local credentials file"
+[[ "$(env_calls)" != *"auris_beta_build"* ]] || fail "archived with a local whitespace-only credential (calls: $(env_calls))"
+report "refuses a whitespace-only value in the local credentials file"
+
 
 # 9d. Real credentials present: the archive proceeds. Pins that the refusal is
 #     about the values, not a blanket ban on the file.
@@ -443,16 +506,18 @@ run_env
 [[ "$(env_calls)" != *"auris_beta_build"* ]] || fail "archived from empty internal secrets (calls: $(env_calls))"
 report "refuses an internal secrets file with no values"
 
-# 14d. Keys present but EMPTY is the same blank-credentials build the stub
-#      produces: replace_secrets.rb substitutes "" as readily as a real value,
-#      so shape alone is not enough. Mutant: accepting any non-`{}` object.
+# 14d. Keys present but EMPTY now ARCHIVE: the beta-feature audit of the
+#      template found every credential optional — the app hides or degrades
+#      the feature cleanly when a value is blank, so a credentials-less beta
+#      runs. Only the shape is guarded: presence and string-ness. Mutant:
+#      restoring the non-empty requirement (this row goes red).
 make_env_repo
 rm -f "$TMP/env/podcasts/Credentials/LocalApiCredentials.swift"
 write_secrets ""
 run_env
-[[ "$status" != 0 ]] || fail "archived from empty-valued internal secrets"
-[[ "$(env_calls)" != *"auris_beta_build"* ]] || fail "archived from empty-valued internal secrets (calls: $(env_calls))"
-report "refuses internal secrets whose keys hold empty values"
+[[ "$status" == 0 ]] || fail "refused all-empty internal secrets (got: $out)"
+[[ "$(env_calls)" == *"auris_beta_build"* ]] || fail "did not archive all-empty internal secrets (calls: $(env_calls))"
+report "archives internal secrets whose keys hold empty values"
 
 # 14e. A MISSING key is worse than an empty one: `line % secrets` raises KeyError,
 #      so the archive would fail deep inside the build phase. Refuse up front and
@@ -467,7 +532,7 @@ run_env
 report "refuses internal secrets missing a template key, naming it"
 
 # 14f. Every template key present with a real value: archives. Pins that the
-#      check is about completeness and non-emptiness, not a blanket refusal.
+#      check is about presence and type, not a blanket refusal.
 make_env_repo
 rm -f "$TMP/env/podcasts/Credentials/LocalApiCredentials.swift"
 write_secrets
@@ -476,10 +541,10 @@ run_env
 [[ "$(env_calls)" == *"auris_beta_build"* ]] || fail "did not archive with complete internal secrets (calls: $(env_calls))"
 report "archives when every template key has a real value"
 
-# 14g. A JSON null or false is not a credential. `str(None)` is "None", so a
-#      truthiness check on the stringified value passes and Ruby interpolates an
-#      empty string for nil / "false" for false — a blank or bogus credential in
-#      a build testers install. Mutant: `not str(secrets[k]).strip()`.
+# 14g. A JSON null or false is not a credential. `str(None)` is "None" and
+#      Ruby interpolates "" for nil / "false" for false, so a mistyped value
+#      would land in the build as a bogus literal. Empty strings stay legal;
+#      the wrong TYPE does not. Mutant: `isinstance(secrets[k], str)` dropped.
 make_env_repo
 rm -f "$TMP/env/podcasts/Credentials/LocalApiCredentials.swift"
 write_secrets
@@ -492,6 +557,22 @@ run_env
 [[ "$status" != 0 ]] || fail "archived with null/false credentials"
 [[ "$(env_calls)" != *"auris_beta_build"* ]] || fail "archived with null/false credentials (calls: $(env_calls))"
 report "refuses non-string credential values (null, false)"
+# 14d-2. The whitespace refusal is targeted, not a blanket: real values with
+#        exactly one key holding " " refuse and name that key; "" everywhere
+#        (14d) still archives. Mutant: refusing "" too (14d goes red), or no
+#        whitespace check at all (this row goes red).
+make_env_repo
+rm -f "$TMP/env/podcasts/Credentials/LocalApiCredentials.swift"
+write_secrets
+python3 - "$TMP/.configure/pocketcasts-ios/secrets/pocket_casts_credentials.json" <<'PYJSON'
+import json,sys
+d=json.load(open(sys.argv[1])); d['sharing_server_secret']=' '
+json.dump(d, open(sys.argv[1],'w'))
+PYJSON
+run_env
+[[ "$status" != 0 ]] || fail "archived with a whitespace-only credential among real ones"
+[[ "$out" == *"whitespace-only credentials: sharing_server_secret"* ]] || fail "whitespace-only value not named (got: $out)"
+report "refuses one whitespace-only credential among real values, naming it"
 
 # 14h. The required keys come from the TEMPLATE, so the pattern must match any
 #      placeholder Ruby would substitute, not just lowercase-and-underscore.
@@ -537,6 +618,87 @@ run_env LC_ALL=C LANG=C
 grep -q 'UTF-8' "$TMP/env/locale.txt" 2>/dev/null || fail "inherited non-UTF-8 locale survived (got: $(cat "$TMP/env/locale.txt" 2>/dev/null))"
 report "overrides an inherited non-UTF-8 locale"
 
+# 16. The archive arguments carry no `match` provisioning specifier: upstream's
+#     release xcconfig hard-wires `PROVISIONING_PROFILE_SPECIFIER = match AppStore
+#     ...`, which conflicts with automatic signing on every target (BK archive
+#     refused to build). The signing flags must clear it. Drives the real
+#     `with_signing_key` from the Fastfile with the real helpers loaded.
+#     Mutant: dropping the empty PROVISIONING_PROFILE_SPECIFIER from the flags.
+make_upload_repo
+signing_flags=$(env -i PATH="/usr/bin:/bin:/opt/homebrew/bin" \
+  APP_STORE_CONNECT_API_KEY_KEY=test-key APP_STORE_CONNECT_API_KEY_KEY_ID=TESTKEYID \
+  APP_STORE_CONNECT_API_KEY_ISSUER_ID=11111111-2222-3333-4444-555555555555 \
+  "$(command -v ruby)" -Eutf-8 -e '
+    module Dotenv; def self.load(*) = nil; end
+    USER_ENV_FILE_PATH = "/dev/null"
+    ASC_API_KEY_ENV_VARS = %w[APP_STORE_CONNECT_API_KEY_KEY APP_STORE_CONNECT_API_KEY_KEY_ID APP_STORE_CONNECT_API_KEY_ISSUER_ID]
+    require "tmpdir"; require "fileutils"
+    class String; def shellescape = Shellwords.escape(self); end
+    require "shellwords"
+    load ARGV[1]
+    code = File.read(ARGV[0])[/^  def with_signing_key.*?^  end/m]
+    eval(code)
+    dir, flags = with_signing_key
+    puts flags
+  ' "$TMP/up/fastlane/Fastfile" "$TMP/up/fastlane/lib/helpers.rb") || fail "with_signing_key eval failed (out: $signing_flags)"
+[[ "$signing_flags" == *"PROVISIONING_PROFILE_SPECIFIER="* ]] || fail "archive arguments do not clear the inherited profile specifier (flags: $signing_flags)"
+[[ "$signing_flags" != *"-allowProvisioningUpdatesPROVISIONING"* ]] || fail "specifier flag mangled (flags: $signing_flags)"
+[[ "$signing_flags" != *"match AppStore"* ]] || fail "archive arguments carry a match specifier (flags: $signing_flags)"
+report "archive arguments clear the inherited profile specifier; no match specifier"
+
+# 17. beta-reports-active, CarPlay audio and playable-content do not reach the
+#     archive: App Store Connect injects the first into TestFlight profiles
+#     automatically, and the team's App ID lacks the other two capabilities
+#     (the beta ships without CarPlay), so their keys fail profile generation.
+#     The Fastfile strips them from the archive's entitlements before
+#     build_app and restores the file afterwards. Drives the real strip helper
+#     from the Fastfile against a fixture shaped like the app's.
+#     Mutant: removing the strip call, stripping other keys too, or leaving
+#     any of the three in.
+make_upload_repo
+# The REAL entitlements file from the checkout, copied so the strip helper can
+# mutate the copy: if the file's layout ever stops matching the helper's
+# pattern, this row must go red instead of the archive failing on main.
+FIX="$TMP/up/podcasts.entitlements"
+cp "$ROOT/podcasts/podcasts.entitlements" "$FIX"
+for key in beta-reports-active com.apple.developer.carplay-audio com.apple.developer.playable-content; do
+  grep -q "$key" "$FIX" || fail "checkout lost real key $key — update this row"
+done
+stripped=$("$(command -v ruby)" -Eutf-8 -e '
+  code = File.read(ARGV[0])[/^  def strip_entitlement_keys!.*?^  end/m]
+  eval(code)
+  original = strip_entitlement_keys!(ARGV[1], ["beta-reports-active", "com.apple.developer.carplay-audio", "com.apple.developer.playable-content"])
+  puts File.read(ARGV[1])
+  puts "ORIGINAL-HAS-KEY: #{original.include?("beta-reports-active")}"
+' "$TMP/up/fastlane/Fastfile" "$FIX") || fail "strip helper eval failed (out: $stripped)"
+for key in beta-reports-active com.apple.developer.carplay-audio com.apple.developer.playable-content; do
+  [[ "$stripped" != *"$key"* ]] || fail "$key survived the strip"
+done
+[[ "$stripped" == *"aps-environment"* && "$stripped" == *"com.apple.developer.applesignin"* ]] || fail "strip removed neighbouring keys (out: $stripped)"
+[[ "$stripped" == *"</plist>"* ]] || fail "strip broke the plist structure (out: $stripped)"
+[[ "$stripped" == *"ORIGINAL-HAS-KEY: true"* ]] || fail "original content not returned for restore"
+report "beta-reports-active, CarPlay and playable-content stripped; neighbours intact; original returned"
+
+# 17b. The row above drives the helper directly; it cannot see whether the lane
+#      actually CALLS it. Pin the lane body: auris_beta_build must strip exactly
+#      the three keys before build_app and restore the file in its ensure.
+#      Mutant: deleting the call from the lane, or dropping a key from the list.
+make_upload_repo
+lane_body=$(awk '/^  lane :auris_beta_build/,/^  end/' "$TMP/up/fastlane/Fastfile")
+for key in beta-reports-active com.apple.developer.carplay-audio com.apple.developer.playable-content; do
+  [[ "$lane_body" == *"$key"* ]] || fail "auris_beta_build no longer strips $key"
+done
+[[ "$lane_body" == *"strip_entitlement_keys!"* ]] || fail "auris_beta_build no longer calls the strip"
+[[ "$lane_body" == *"File.write(entitlements_path, original_entitlements) if original_entitlements"* ]] || fail "auris_beta_build no longer restores the entitlements"
+[[ "$lane_body" == *'CODE_SIGN_IDENTITY=\"Apple Development\" DEVELOPMENT_TEAM=6LL2R2A55F'* ]] || fail "auris_beta_build archive arguments no longer override the signing identity and team"
+[[ "$lane_body" == *"teamID: '6LL2R2A55F'"* ]] || fail "auris_beta_build export options no longer pin the team"
+[[ "$lane_body" == *"export_xcargs: 'PROVISIONING_PROFILE_SPECIFIER='"* ]] || fail "auris_beta_build export arguments no longer clear the profile specifier"
+[[ "$lane_body" != *"export_xcargs: key_flags"* ]] || fail "auris_beta_build repeats the authentication flags on the export; xcodebuild rejects a repeated option"
+[[ "$lane_body" == *"include_symbols: false"* ]] || fail "auris_beta_build no longer skips the symbols copy (gym maps it to uploadSymbols: false)"
+[[ "$lane_body" == *"method: 'app-store'"* ]] || fail "auris_beta_build export no longer uses a gym-supported export method"
+[[ "$lane_body" != *"uploadSymbols"* ]] || fail "auris_beta_build sets uploadSymbols directly; gym owns that key via include_symbols"
+report "auris_beta_build strips inside begin, restores conditionally, overrides the archive identity, and exports without symbols"
+
 echo "$cases/$cases upload-gate and environment cases passed"
 
 # Pipeline: the upload step exists, runs only on main, and waits for the
@@ -562,5 +724,46 @@ awk '/key: beta-upload/,/^  - label:|^$/' "$PIPE" | grep -q 'artifacts/\*.app.dS
 awk '/^  lane :auris_beta_build/,/^  end/' "$FASTFILE" | grep -q 'buildlog_path: ARTIFACTS_FOLDER' \
   || fail "pipeline declares artifacts/*.log but the lane writes its build log elsewhere"
 echo "ok: pipeline gates the upload step correctly and keeps the archive"
+
+
+# ---------------------------------------------------------------------------
+# App identity: the TestFlight upload must look the app up by the bundle id
+# the project actually builds (config/PocketCasts.base.xcconfig). A stale
+# upstream id in the Fastfile constant or the Appfile makes pilot resolve a
+# different app than the one just archived, and every upload fails. This
+# checks the WORKING TREE only (never a git ref, so it stays meaningful after
+# the fix lands). The argument must appear inside the `upload_to_testflight`
+# CALL's argument block within the `auris_beta_upload` lane — not merely
+# somewhere in the lane — and comment lines don't count. The red run against
+# the pre-fix tree is recorded in the PR description.
+# ---------------------------------------------------------------------------
+app_identity_check() {
+  local root id lane_body call_block
+  root=$(sed -ne 's/^[[:space:]]*PRODUCT_BUNDLE_IDENTIFIER_ROOT[[:space:]]*=[[:space:]]*//p' \
+    "$ROOT/config/PocketCasts.base.xcconfig" | head -1)
+  [ -n "$root" ] || { echo "FAIL: no PRODUCT_BUNDLE_IDENTIFIER_ROOT in config/PocketCasts.base.xcconfig"; return 1; }
+
+  id=$(sed -ne "s/^[[:space:]]*AURIS_APP_BUNDLE_IDENTIFIER[[:space:]]*=[[:space:]]*'\([^']*\)'.*/\1/p" \
+    "$ROOT/fastlane/Fastfile" | head -1)
+  [ "$id" = "$root" ] || { echo "FAIL: Fastfile AURIS_APP_BUNDLE_IDENTIFIER ('$id') != xcconfig root ('$root')"; return 1; }
+
+  # The lane body: from `lane :auris_beta_upload do` to the next indented `end`.
+  lane_body=$(awk '/^[[:space:]]*lane :auris_beta_upload do/{f=1} f{print} f&&/^[[:space:]]*end[[:space:]]*$/{exit}' \
+    "$ROOT/fastlane/Fastfile")
+  [ -n "$lane_body" ] || { echo "FAIL: no auris_beta_upload lane in the Fastfile"; return 1; }
+
+  # The upload call's argument block: from the `upload_to_testflight(` line
+  # to its closing parenthesis line.
+  call_block=$(echo "$lane_body" | awk '/upload_to_testflight[[:space:]]*\(/{f=1} f{print} f&&/^[[:space:]]*\)[[:space:]]*$/{exit}')
+  echo "$call_block" | grep -q 'upload_to_testflight[[:space:]]*(' || { echo "FAIL: auris_beta_upload does not call upload_to_testflight"; return 1; }
+  echo "$call_block" | grep -vE '^[[:space:]]*#' | grep -q 'app_identifier: AURIS_APP_BUNDLE_IDENTIFIER' || {
+    echo "FAIL: the upload_to_testflight call does not pass app_identifier: AURIS_APP_BUNDLE_IDENTIFIER"; return 1; }
+
+  id=$(sed -ne "s/^[[:space:]]*app_identifier[[:space:]]*'\([^']*\)'.*/\1/p" "$ROOT/fastlane/Appfile" | head -1)
+  [ "$id" = "$root" ] || { echo "FAIL: Appfile app_identifier ('$id') != xcconfig root ('$root')"; return 1; }
+  echo "ok: upload app identity agrees with the xcconfig root ($root)"
+}
+
+app_identity_check || fail "app identity check failed on the working tree"
 
 echo "all auris-beta-upload self-tests passed"

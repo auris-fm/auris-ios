@@ -245,7 +245,10 @@ class NativeVadSegmenter {
 
     /// Fires once when speech is CONFIRMED (the frame that reaches `minSpeechFrames`), not on pending energy:
     /// an unconfirmed burst is discarded by design and must not open a contribution.
-    var onSpeechStarted: ((_ confirmationFrameSamples: Int) -> Void)?
+    /// Carries the confirming frame's REAL samples and its capture instant alongside the count:
+    /// the barge-in onset gate correlates these against the playback echo reference, which needs
+    /// audio to compare and an instant to place it. Both are nil-safe for existing consumers.
+    var onSpeechStarted: ((_ initialSamples: [Float], _ capturedAt: MonotonicTime?, _ confirmationFrameSamples: Int) -> Void)?
 
     /// Fires per retained frame while a segment is active, reporting the total samples retained so far. Lets a
     /// consumer enforce a ceiling during the utterance instead of discovering overshoot after it ends.
@@ -253,7 +256,7 @@ class NativeVadSegmenter {
     /// The contribution consumer appends exactly these bytes to its own bounded copy, so what it claims to
     /// hold is what actually arrived. Kept separate from `onUtterance` so in-progress bounds hold even if
     /// the utterance is never emitted.
-    var onSpeechAccumulated: ((_ newSamples: ArraySlice<Float>, _ bufferCount: Int) -> Void)?
+    var onSpeechAccumulated: ((_ newSamples: ArraySlice<Float>, _ capturedAt: MonotonicTime?, _ bufferCount: Int) -> Void)?
 
     /// Fires when `reset` interrupts ACTIVE speech. Not fired on a natural end or on a reset with nothing
     /// open, so a cancelled partial is never confused with a completed utterance.
@@ -349,10 +352,10 @@ class NativeVadSegmenter {
             }
             if speechActive {
                 if !wasActive {
-                    onSpeechStarted?(samples.count)
-                    onSpeechAccumulated?(buffer[...], buffer.count)
+                    onSpeechStarted?(samples, capturedAt, samples.count)
+                    onSpeechAccumulated?(buffer[...], capturedAt, buffer.count)
                 } else {
-                    onSpeechAccumulated?(buffer.suffix(samples.count), buffer.count)
+                    onSpeechAccumulated?(buffer.suffix(samples.count), capturedAt, buffer.count)
                 }
             }
             silenceStart = nil
@@ -390,7 +393,7 @@ class NativeVadSegmenter {
                 // on positive classification would let a long hangover cross the bound and then
                 // be emitted by the endpoint without any interruption.
                 if checkRetainedCeiling() { return }
-                onSpeechAccumulated?(buffer.suffix(samples.count), buffer.count)
+                onSpeechAccumulated?(buffer.suffix(samples.count), capturedAt, buffer.count)
             }
             if let start = silenceStart,
                Date().timeIntervalSince(start) * 1000 > Double(silenceTimeoutMs) {
