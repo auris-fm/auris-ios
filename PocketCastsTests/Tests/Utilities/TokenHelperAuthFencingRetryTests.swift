@@ -36,7 +36,7 @@ final class TokenHelperAuthFencingRetryTests: XCTestCase {
 
     override func tearDown() {
         ServerSettings.setSyncingEmail(email: nil)
-        ServerSettings.saveSyncingPassword(nil)
+        ServerSettings.saveSyncingPassword("")
         ServerSettings.syncingV2Token = nil
         ServerSettings.setRefreshToken(nil)
         FencedStubURLProtocol.requestHandler = nil
