@@ -6393,10 +6393,13 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             """
         let gate = holdNextTurn()
         let sink = makeSink()
-        let slow = Task { await sink.routeToCloud(request: "first", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-74") }
-        try? await Task.sleep(nanoseconds: 200_000_000)
-        gate.release()
-
+        // DETERMINISTIC ORDER (replaces the old 200 ms sleep): A parks in its hold FIRST
+        // (the arming below waits for the registered continuation), B then supersedes A while
+        // A is parked, and only THEN the gate releases A's buffered action+done. The old
+        // structure released BEFORE B started, so A's drain raced B's supersession admission:
+        // usually B won and the late action was refused, occasionally A drained first and the
+        // action ran — the intermittent red. Here supersession always precedes the drain.
+        guard let (slow, _) = await armHeldTurn(sink, request: "first", utteranceId: "u-74") else { return }
         self.nextTurnFixture =
             """
             event: done
@@ -6404,6 +6407,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
 
             """
         _ = await sink.routeToCloud(request: "second", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-75")
+        gate.release()
         _ = await slow.value
 
         let seeks = playback.calls.filter { if case .seekTo = $0 { return true }; return false }
@@ -7808,6 +7812,43 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             try? await Task.sleep(nanoseconds: 2_000_000)
         }
         return nil
+    }
+
+    /// Sleep-free arming for a `holdNextTurn()` case: build the sink, start the held turn, and
+    /// return once the hold is genuinely PARKED — its continuation registered in the gate —
+    /// instead of after a fixed sleep. The old 200 ms sleep lost exactly this race: released
+    /// before the hold registered, the latch opened unobserved, the turn ran unimpeded, and the
+    /// supersession the case exists to exercise never happened. A lost wait fails promptly
+    /// instead of hanging.
+    private func armHeldTurn(
+        _ sink: CloudRouteSink,
+        request: String,
+        utteranceId: String,
+        timeout: TimeInterval = 2
+    ) async -> (Task<Void, Never>, StubWebSocketTask)? {
+        let turn: Task<Void, Never> = Task { await sink.routeToCloud(request: request, tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: utteranceId) }
+        guard let held = await waitForHeldTurn(timeout: timeout) else {
+            XCTFail("the held turn never reached the transport")
+            return nil
+        }
+        let gate = held.gate
+        let parked = await waitUntilTrue(timeout: timeout) { gate.hasWaiters }
+        guard parked else {
+            XCTFail("the held turn's receive never parked in its hold")
+            return nil
+        }
+        return (turn, held.task)
+    }
+
+    /// Bounded poll for a synchronous condition. Not a sleep stand-in: the condition is an
+    /// observable state transition, and the timeout only bounds a lost race as a failure.
+    private func waitUntilTrue(timeout: TimeInterval = 2, _ condition: () -> Bool) async -> Bool {
+        let deadline = Date(timeIntervalSinceNow: timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            try? await Task.sleep(nanoseconds: 2_000_000)
+        }
+        return false
     }
 
     /// Polls `condition` until it holds: an EXPLICIT BARRIER, not an elapsed sleep.
