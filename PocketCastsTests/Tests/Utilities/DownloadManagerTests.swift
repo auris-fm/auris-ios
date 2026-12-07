@@ -21,7 +21,7 @@ final class DownloadManagerTests: DBTestCase {
 
         // The task was queued on the *injected* manager (`setUpQueuedDownload`),
         // so the cleanup must run on the same instance. `DownloadManager.shared`
-        // is a different object constructed from `DataManager.sharedManager`, and
+        // is a different object constructed from `DataManager.shared`, and
         // cancelling there never reaches this task — which is why this case failed
         // in every CI run while the assertion read like a concurrency problem.
         await downloadManager.clearStuckDownloads()
