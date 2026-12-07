@@ -3,19 +3,21 @@ import PocketCastsUtils
 import XCTest
 @testable import PocketCastsServer
 
-/// The upstream `TokenHelperRetryTests` cover the same 401 → re-auth → retry flow, but their
-/// login stub returns no refresh token, and auris's fenced `commitAuthentication` refuses to
-/// commit a credential pair without one (crash-atomicity: the token and its refresh token are
-/// written as a unit). Production logins always carry a refresh token, so the real flow commits
-/// and retries — these tests prove it against auris's seams, stubbing a login response that
-/// includes one.
+/// The production 401 → re-auth → retry flow. With a refresh token in the keychain, the retry
+/// after a 401 renews through the refresh grant (`user/token`), not a password login — and the
+/// fenced `commitAuthentication` requires that refreshed credential pair to carry a refresh
+/// token (crash-atomic token+refresh write). The upstream `TokenHelperRetryTests` stub a
+/// password login with no refresh token, which that fence refuses; these tests stub the refresh
+/// grant the way production answers it and prove the retried request completes with 200.
 final class TokenHelperAuthFencingRetryTests: XCTestCase {
     private static let email = "test@test.com"
+    private static let expiredToken = "expired-token"
     private static let freshToken = "fresh-token"
-    private static let refreshToken = "fresh-refresh"
+    private static let refreshToken = "stored-refresh"
+    private static let refreshedRefresh = "fresh-refresh"
 
     private var readStateURL: URL { ServerHelper.asUrl(ServerConstants.Urls.api() + "user/whats_new/read_state/list") }
-    private var loginURL: URL { ServerHelper.asUrl(ServerConstants.Urls.api() + "user/login") }
+    private var tokenURL: URL { ServerHelper.asUrl(ServerConstants.Urls.api() + "user/token") }
 
     private var tokenHelper: TokenHelper!
 
@@ -23,7 +25,8 @@ final class TokenHelperAuthFencingRetryTests: XCTestCase {
         super.setUp()
         ServerSettings.setSyncingEmail(email: Self.email)
         ServerSettings.saveSyncingPassword("1234")
-        ServerSettings.syncingV2Token = "expired-token"
+        ServerSettings.syncingV2Token = Self.expiredToken
+        ServerSettings.setRefreshToken(Self.refreshToken)
 
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [FencedStubURLProtocol.self]
@@ -38,21 +41,22 @@ final class TokenHelperAuthFencingRetryTests: XCTestCase {
         super.tearDown()
     }
 
-    /// The expired token gets a 401, the login call issues a new pair, and the retried request completes.
+    /// The expired token gets a 401, the refresh grant issues a fresh pair, and the retried
+    /// request completes with 200 carrying the fresh token.
     func testRetryAfter401CompletesWithAFreshToken() throws {
-        let loginURL = loginURL
+        let tokenURL = tokenURL
         let readStateURL = readStateURL
         let authorizations = LockedArray<String?>()
 
         FencedStubURLProtocol.requestHandler = { request in
             switch request.url {
-            case loginURL:
-                var object = Api_UserLoginResponse()
-                object.token = Self.freshToken
-                object.refreshToken = Self.refreshToken
+            case tokenURL:
+                var object = Api_TokenLoginResponse()
+                object.accessToken = Self.freshToken
+                object.refreshToken = Self.refreshedRefresh
                 object.uuid = UUID().uuidString
                 object.email = Self.email
-                return (HTTPURLResponse(url: loginURL, statusCode: 200, httpVersion: nil, headerFields: nil)!, try object.serializedData())
+                return (HTTPURLResponse(url: tokenURL, statusCode: 200, httpVersion: nil, headerFields: nil)!, try object.serializedData())
             case readStateURL:
                 let authorization = request.value(forHTTPHeaderField: ServerConstants.HttpHeaders.authorization)
                 authorizations.append(authorization)
@@ -71,24 +75,24 @@ final class TokenHelperAuthFencingRetryTests: XCTestCase {
         }
 
         wait(for: [completed], timeout: 10)
-        XCTAssertEqual(authorizations.values, ["Bearer expired-token", "Bearer \(Self.freshToken)"])
+        XCTAssertEqual(authorizations.values, ["Bearer \(Self.expiredToken)", "Bearer \(Self.freshToken)"])
         XCTAssertEqual(ServerSettings.syncingV2Token, Self.freshToken)
     }
 
     /// Same path through the async overload, which `WhatsNewReadStateTask` uses.
     func testAsyncRetryAfter401CompletesWithAFreshToken() async throws {
-        let loginURL = loginURL
+        let tokenURL = tokenURL
         let readStateURL = readStateURL
 
         FencedStubURLProtocol.requestHandler = { request in
             switch request.url {
-            case loginURL:
-                var object = Api_UserLoginResponse()
-                object.token = Self.freshToken
-                object.refreshToken = Self.refreshToken
+            case tokenURL:
+                var object = Api_TokenLoginResponse()
+                object.accessToken = Self.freshToken
+                object.refreshToken = Self.refreshedRefresh
                 object.uuid = UUID().uuidString
                 object.email = Self.email
-                return (HTTPURLResponse(url: loginURL, statusCode: 200, httpVersion: nil, headerFields: nil)!, try object.serializedData())
+                return (HTTPURLResponse(url: tokenURL, statusCode: 200, httpVersion: nil, headerFields: nil)!, try object.serializedData())
             case readStateURL:
                 let authorization = request.value(forHTTPHeaderField: ServerConstants.HttpHeaders.authorization)
                 let statusCode = authorization == "Bearer \(Self.freshToken)" ? 200 : 401
