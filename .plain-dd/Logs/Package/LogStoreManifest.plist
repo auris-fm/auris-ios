@@ -6,7 +6,7 @@
 	<integer>12</integer>
 	<key>logs</key>
 	<dict>
-		<key>6BB2B73E-2BB1-424A-A305-AEC51EFC65A9</key>
+		<key>2FC2304B-3C52-40F5-975A-BC7A6DFB1BA7</key>
 		<dict>
 			<key>className</key>
 			<string>IDECommandLineBuildLog</string>
@@ -15,7 +15,7 @@
 			<key>domainType</key>
 			<string>Xcode.IDEActivityLogDomainType.BuildLog</string>
 			<key>fileName</key>
-			<string>6BB2B73E-2BB1-424A-A305-AEC51EFC65A9.xcactivitylog</string>
+			<string>2FC2304B-3C52-40F5-975A-BC7A6DFB1BA7.xcactivitylog</string>
 			<key>hasPrimaryLog</key>
 			<true/>
 			<key>primaryObservable</key>
@@ -34,13 +34,13 @@
 			<key>signature</key>
 			<string>Resolve Packages</string>
 			<key>timeStartedRecording</key>
-			<real>818318571.119802</real>
+			<real>818319940.34570396</real>
 			<key>timeStoppedRecording</key>
-			<real>818318575.71906495</real>
+			<real>818319944.33094501</real>
 			<key>title</key>
 			<string>Resolve Packages</string>
 			<key>uniqueIdentifier</key>
-			<string>6BB2B73E-2BB1-424A-A305-AEC51EFC65A9</string>
+			<string>2FC2304B-3C52-40F5-975A-BC7A6DFB1BA7</string>
 		</dict>
 		<key>ADA1D3FD-A15A-4F62-8586-2783B30DA5E8</key>
 		<dict>
