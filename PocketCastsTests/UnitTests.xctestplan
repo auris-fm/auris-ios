@@ -20,7 +20,6 @@
       "skippedTests" : [
         "IAPHelperTests",
         "IAPHelperTests\/testPurchase()",
-        "SupertonicDeviceGateTests",
         "TokenHelperRetryTests"
       ],
       "target" : {

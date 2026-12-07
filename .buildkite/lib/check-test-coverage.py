@@ -40,6 +40,7 @@ REQUIRED_TARGETS = [
     "PocketCastsUtilsTests",
     "PocketCastsDataModelTests",
     "PocketCastsServerTests",
+    "PocketCastsAnalyticsTests",
     "ModulesTests",
 ]
 
@@ -63,6 +64,7 @@ MINIMUM_TESTS = {
     "PocketCastsUtilsTests": 50,
     "PocketCastsDataModelTests": 450,
     "PocketCastsServerTests": 150,
+    "PocketCastsAnalyticsTests": 1,
     "ModulesTests": 1,
 }
 
@@ -166,10 +168,9 @@ BLOCKED_TARGETS = []
 # Skips to carry when a target returns to the plan, so it comes back with its
 # reasons rather than without them:
 #   PocketCastsDataModelTests:
-#     AutoAddCandidatesDataManagerTests/testNewQueryPerformance() — a performance
-#       measurement rather than a correctness check, too slow for CI.
-#     AutoAddCandidatesDataManagerTests/testSyncableUpNextSetting() — needs the
-#       sync server stack this plan does not stand up.
+#     AutoAddCandidatesDataManagerTests/testQueryPerformance() (was
+#       testNewQueryPerformance()) — a performance measurement rather than a
+#       correctness check, too slow for CI.
 
 # The skips that exist today, each for a stated reason. A skip absent from this
 # list fails the run, so adding one is a deliberate edit here with its reason.
@@ -189,10 +190,8 @@ EXPECTED_SKIPS = {
     "PocketCastsUtilsTests": set(),
     "PocketCastsDataModelTests": {
         # A performance measurement rather than a correctness check, too slow
-        # for CI.
-        "AutoAddCandidatesDataManagerTests/testNewQueryPerformance()",
-        # Needs the sync server stack this plan does not stand up.
-        "AutoAddCandidatesDataManagerTests/testSyncableUpNextSetting()",
+        # for CI (upstream renamed it from testNewQueryPerformance()).
+        "AutoAddCandidatesDataManagerTests/testQueryPerformance()",
     },
     "PocketCastsServerTests": set(),
     "ModulesTests": set(),
