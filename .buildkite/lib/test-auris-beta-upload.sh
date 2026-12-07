@@ -173,8 +173,11 @@ make_upload_repo() {
   mkdir -p "$TMP/up/fastlane/lib"
   cp "$ROOT/fastlane/Fastfile" "$TMP/up/fastlane/Fastfile"
   cp "$ROOT/fastlane/lib/helpers.rb" "$TMP/up/fastlane/lib/helpers.rb"
+  cp "$ROOT/podcasts/Credentials/ApiCredentials.tpl" "$TMP/up/podcasts/Credentials/ApiCredentials.tpl"
   sed 's/%{[^}]*}/real-value/g' "$ROOT/podcasts/Credentials/ApiCredentials.tpl" > "$TMP/up/podcasts/Credentials/LocalApiCredentials.swift"
-  printf '#!/bin/sh\necho "$@" >> "%s/lanes.txt"\nexit 0\n' "$TMP/up" > "$TMP/up/bin/bundle"
+  # The stub also records the secrets-dir env the lane saw, so a case can
+  # assert the archive was handed the same directory the preflight vetted.
+  printf '#!/bin/sh\necho "$@" >> "%s/lanes.txt"\necho "${BETA_SECRETS_DIR:-unset}" > "%s/secrets_dir.txt"\nexit 0\n' "$TMP/up" "$TMP/up" > "$TMP/up/bin/bundle"
   printf '#!/bin/sh\nif [ "$1" = "-version" ]; then echo "Xcode %s"; exit 0; fi\nexit 0\n' "$(sed -E 's/^~> ?//' "$ROOT/.xcode-version")" > "$TMP/up/bin/xcodebuild"
   printf '#!/bin/sh\necho "ruby %s"\n' "$(cat "$ROOT/.ruby-version")" > "$TMP/up/bin/ruby"
   chmod +x "$TMP/up/bin/"*
@@ -263,6 +266,42 @@ helper_verdict() { # $1 = lane name (may be empty)
 [[ "$(helper_verdict test)" == "false" ]] || fail "upstream lane 'test' would skip the decryption"
 [[ "$(helper_verdict '')" == "false" ]] || fail "no lane name would skip the decryption"
 report "only auris_ lanes skip the decryption; every other lane still decrypts"
+
+# 9. One definition of the secrets directory. Upstream's 8.26 xcconfig points
+#    SECRETS_DIR at the a8c-secrets layout, which a beta agent does not have;
+#    the beta's JSON lives in the auris layout. The script must export
+#    BETA_SECRETS_DIR, shape-check the JSON at exactly that path (no local
+#    Swift credentials here, so the JSON route is the one exercised), and the
+#    archive must be handed the SAME directory. A custom value proves the
+#    chain is the variable, not a second hard-coded path.
+make_upload_repo
+rm "$TMP/up/podcasts/Credentials/LocalApiCredentials.swift"
+mkdir -p "$TMP/custom-secrets"
+python3 - "$TMP/custom-secrets/pocket_casts_credentials.json" "$ROOT/podcasts/Credentials/ApiCredentials.tpl" <<'PYJSON'
+import json, re, sys
+keys = sorted(re.findall(r'%\{([A-Za-z0-9_]+)\}', open(sys.argv[2]).read()))
+json.dump({k: 'real-value' for k in keys}, open(sys.argv[1], 'w'))
+PYJSON
+echo '{"fake": "plist"}' > "$TMP/custom-secrets/GoogleService-Info.plist"
+rm -f "$TMP/up/lanes.txt"
+run_upload BETA_SECRETS_DIR="$TMP/custom-secrets"
+[[ "$status" == 0 ]] || fail "run with a custom secrets dir failed (got: $out)"
+[[ "$(lanes_run)" == *"auris_beta_build"* ]] || fail "archive did not run (lanes: $(lanes_run))"
+[[ "$(cat "$TMP/up/secrets_dir.txt")" == "$TMP/custom-secrets" ]] || fail "the archive was not handed the custom secrets dir (got: $(cat "$TMP/up/secrets_dir.txt"))"
+report "the preflight and the archive read the same secrets dir, from one definition"
+
+# 10. The same variable is what the preflight refuses on: with the custom dir
+#     EMPTY (no JSON, no local credentials) the refusal must name THAT path,
+#     not a hard-coded one — a preflight reading a different file than the
+#     build is how the beta would break at archive time instead.
+make_upload_repo
+rm "$TMP/up/podcasts/Credentials/LocalApiCredentials.swift"
+mkdir -p "$TMP/empty-secrets"
+run_upload BETA_SECRETS_DIR="$TMP/empty-secrets"
+[[ "$status" != 0 ]] || fail "a run with an empty secrets dir succeeded"
+[[ "$out" == *"$TMP/empty-secrets/pocket_casts_credentials.json"* ]] || fail "the refusal did not name the secrets dir the build reads (got: $out)"
+[[ "$(lanes_run)" != *"auris_beta_build"* ]] || fail "archived despite unvettable credentials (lanes: $(lanes_run))"
+report "the preflight refuses at the same path the archive would read"
 
 # ---------------------------------------------------------------------------
 # Environment parity with the sibling build-and-test step. Each case removes
@@ -524,7 +563,7 @@ report "archives internal secrets whose keys hold empty values"
 #      name the key. Mutant: checking only the keys that happen to be present.
 make_env_repo
 rm -f "$TMP/env/podcasts/Credentials/LocalApiCredentials.swift"
-write_secrets real-value zendesk_url
+write_secrets real-value sentry_dsn
 run_env
 [[ "$status" != 0 ]] || fail "accepted internal secrets missing a template key"
 [[ "$out" == *"$(cat "$TMP/.configure/pocketcasts-ios/secrets/pocket_casts_credentials.json.missing")"* ]] \
@@ -550,7 +589,7 @@ rm -f "$TMP/env/podcasts/Credentials/LocalApiCredentials.swift"
 write_secrets
 python3 - "$TMP/.configure/pocketcasts-ios/secrets/pocket_casts_credentials.json" <<'PYJSON'
 import json,sys
-d=json.load(open(sys.argv[1])); d['sentry_dsn']=None; d['zendesk_url']=False
+d=json.load(open(sys.argv[1])); d["encrypted_log_key"]=None; d["dotcom_secret"]=False
 json.dump(d, open(sys.argv[1],'w'))
 PYJSON
 run_env

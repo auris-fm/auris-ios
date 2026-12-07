@@ -794,6 +794,17 @@ platform :ios do
       # target; the export_options teamID below keeps the export on it.
       xcargs = "#{xcargs} CODE_SIGN_IDENTITY=\"Apple Development\" DEVELOPMENT_TEAM=6LL2R2A55F"
 
+      # The beta's credentials live in the auris secrets layout, not upstream's
+      # a8c-secrets one. auris-beta-upload.sh exports BETA_SECRETS_DIR as the
+      # single definition — its preflight shape-checks the file at exactly
+      # this path — and the command-line override here beats the xcconfig's
+      # SECRETS_DIR default (ccfb8fdc9d points that at ~/.a8c-secrets, which a
+      # beta agent does not have), so the build phase reads the credentials the
+      # preflight vetted, from one definition.
+      secrets_dir = ENV['BETA_SECRETS_DIR']
+      UI.user_error!('BETA_SECRETS_DIR must be set: the archive reads its credentials from there') if secrets_dir.to_s.strip.empty?
+      xcargs = "#{xcargs} SECRETS_DIR=#{secrets_dir.shellescape}"
+
       build_app(
         scheme: SCHEME,
         include_symbols: false,

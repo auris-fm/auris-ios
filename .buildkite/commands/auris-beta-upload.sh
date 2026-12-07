@@ -106,7 +106,7 @@ PYSECRETS
 
 assert_real_credentials() {
   local f=podcasts/Credentials/LocalApiCredentials.swift
-  local json="$HOME/.configure/pocketcasts-ios/secrets/pocket_casts_credentials.json"
+  local json="$BETA_SECRETS_DIR/pocket_casts_credentials.json"
   if [[ -f "$f" ]]; then
     # One rule with the JSON source: blanks are fine, an unreplaced %{…}
     # placeholder is the stub shape the build phase must never ship, and a
@@ -132,6 +132,16 @@ assert_real_credentials() {
   echo "missing $f (or $json): a beta archive needs a credentials file to shape-check, not an absent one"
   return 1
 }
+
+# The one definition of where the beta's secrets live. The build phase reads
+# the same value: the script exports BETA_SECRETS_DIR and the beta lane passes
+# it to the archive as a SECRETS_DIR override, because upstream's 8.26 xcconfig
+# (ccfb8fdc9d) points SECRETS_DIR at the a8c-secrets layout, which a beta agent
+# does not have. The preflight below shape-checks the file at THIS path, so a
+# drift between what the preflight reads and what the archive reads cannot
+# reintroduce itself quietly.
+BETA_SECRETS_DIR="${BETA_SECRETS_DIR:-$HOME/.configure/pocketcasts-ios/secrets}"
+export BETA_SECRETS_DIR
 
 prepare_inputs() {
   if [[ ! -d ThirdParty/llama-cpp-build/ios-device/lfm ]]; then
