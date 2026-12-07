@@ -23,8 +23,6 @@ APP_STORE_METADATA_LIMITS = {
   'keywords.txt' => { max_size: 100, budget: 95 }
 }.freeze
 
-# Whether `before_all`'s secret decryption must be skipped.
-#
 # Use this to ensure all env vars a lane requires are set.
 #
 # The best place to call this is at the start of a lane, to fail early.
