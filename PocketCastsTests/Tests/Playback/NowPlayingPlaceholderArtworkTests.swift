@@ -52,12 +52,12 @@ final class NowPlayingPlaceholderArtworkTests: XCTestCase {
     }
 
     func test_aRestoredNowPlayingForAPodcastEpisodePublishesTheBundledPlaceholderWithoutFetching() {
-        let originalManager = DataManager.sharedManager
-        defer { DataManager.sharedManager = originalManager }
+        let originalManager = DataManager.shared
+        defer { DataManager.shared = originalManager }
 
         let mock = InitArtworkDataManager()
         let episode = seededPodcastEpisode(in: mock)
-        DataManager.sharedManager = mock
+        DataManager.shared = mock
 
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
 
@@ -74,19 +74,19 @@ final class NowPlayingPlaceholderArtworkTests: XCTestCase {
     // MARK: - Playback-time publish still resolves real podcast artwork
 
     func test_bPublishingNowPlayingForAPodcastEpisodeDeliversTheCachedShowImageToNowPlaying() {
-        let originalManager = DataManager.sharedManager
-        defer { DataManager.sharedManager = originalManager }
+        let originalManager = DataManager.shared
+        defer { DataManager.shared = originalManager }
 
         let mock = InitArtworkDataManager()
         let episode = seededPodcastEpisode(in: mock)
-        DataManager.sharedManager = mock
+        DataManager.shared = mock
 
         // Seed the show artwork cache with a DISTINCT image. A synchronous placeholder or a
         // fallback would publish something else; only the real resolution delivers this.
         let url = ServerHelper.imageUrl(podcastUuid: episode.podcastUuid ?? "?", size: ImageManager.sizeFor(imageSize: .page))
         let showImage = solidImage(color: UIColor(red: 0.2, green: 0.75, blue: 0.4, alpha: 1), side: 97)
         let cacheSeeded = DispatchSemaphore(value: 0)
-        ImageManager.sharedManager.subscribedPodcastsCache.store(showImage, forKey: url.cacheKey) { _ in cacheSeeded.signal() }
+        ImageManager.shared.subscribedPodcastsCache.store(showImage, forKey: url.cacheKey) { _ in cacheSeeded.signal() }
         cacheSeeded.wait(timeout: .now() + 10)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
 
