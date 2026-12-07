@@ -64,7 +64,7 @@ enum NowPlayingHelper {
         }
     }
 
-    private class func publishColorArtwork(color: UIColor, size: CGFloat, into nowPlayingInfo: [String: AnyObject]) {
+    private static func publishColorArtwork(color: UIColor, size: CGFloat, into nowPlayingInfo: [String: AnyObject]) {
         var nowPlayingInfo = nowPlayingInfo
         let imageToUse = UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { context in
             color.setFill()
@@ -80,7 +80,7 @@ enum NowPlayingHelper {
     /// colour default is rendered locally. Never a network fetch — nobody is playing yet.
     /// The first real playback publishes through `setAllNowPlayingInfo`, whose artwork
     /// resolution replaces this.
-    class func publishRestoredNowPlayingInfo(for episode: BaseEpisode?) {
+    static func publishRestoredNowPlayingInfo(for episode: BaseEpisode?) {
         guard let episode else {
             clearNowPlayingInfo()
             return
@@ -94,7 +94,7 @@ enum NowPlayingHelper {
         publish(info, artwork: artwork ?? bundledPlaceholderArtwork(size: size))
     }
 
-    private class func colourArtwork(color: UIColor, size: CGFloat) -> MPMediaItemArtwork {
+    private static func colourArtwork(color: UIColor, size: CGFloat) -> MPMediaItemArtwork {
         let imageToUse = UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { context in
             color.setFill()
             context.fill(CGRect(x: 0, y: 0, width: size, height: size))
@@ -102,18 +102,18 @@ enum NowPlayingHelper {
         return MPMediaItemArtwork(boundsSize: CGSize(width: size, height: size), requestHandler: { _ in imageToUse })
     }
 
-    private class func bundledPlaceholderArtwork(size: CGFloat) -> MPMediaItemArtwork {
+    private static func bundledPlaceholderArtwork(size: CGFloat) -> MPMediaItemArtwork {
         let imageToUse = UIImage(named: "noartwork-page")!
         return MPMediaItemArtwork(boundsSize: CGSize(width: size, height: size), requestHandler: { _ in imageToUse })
     }
 
-    private class func publish(_ info: [String: AnyObject], artwork: MPMediaItemArtwork) {
+    private static func publish(_ info: [String: AnyObject], artwork: MPMediaItemArtwork) {
         var nowPlayingInfo = info
         nowPlayingInfo[MPMediaItemPropertyArtwork] = artwork
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
     }
 
-    class func clearNowPlayingInfo() {
+    static func clearNowPlayingInfo() {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
