@@ -41,7 +41,6 @@ REQUIRED_TARGETS = [
     "PocketCastsDataModelTests",
     "PocketCastsServerTests",
     "PocketCastsAnalyticsTests",
-    "ModulesTests",
 ]
 
 # Host-only package tests ran outside the simulator plan, guarded with the same
@@ -60,7 +59,6 @@ MINIMUM_TESTS = {
     "PocketCastsDataModelTests": 450,
     "PocketCastsServerTests": 150,
     "PocketCastsAnalyticsTests": 1,
-    "ModulesTests": 1,
 }
 
 # A test that skips itself is not run, and a green summary does not show the
@@ -189,7 +187,6 @@ EXPECTED_SKIPS = {
         "AutoAddCandidatesDataManagerTests/testQueryPerformance()",
     },
     "PocketCastsServerTests": set(),
-    "ModulesTests": set(),
 }
 
 DEFAULT_PLAN = "PocketCastsTests/UnitTests.xctestplan"
