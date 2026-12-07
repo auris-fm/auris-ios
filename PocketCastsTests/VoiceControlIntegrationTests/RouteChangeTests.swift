@@ -147,7 +147,7 @@ final class RouteChangeTests: XCTestCase {
     /// Every route change re-reads the selected input, not only physical device changes: an
     /// `.override`, `.categoryChange` or `.routeConfigurationChange` can move the input to the
     /// built-in microphone, and a stale `.isolated` would leave capture running on it.
-    func test_routeChange_forNonDeviceReasonStillRefreshesExposure() {
+    func test_routeChange_forNonDeviceReasonStillRefreshesExposure() async {
         let session = FakeAudioSessionControlling()
         session.outputs = [port(.bluetoothA2DP, uid: "bt-out")]
         session.inputs = [port(.builtInMic, uid: "built-in")]
@@ -157,6 +157,9 @@ final class RouteChangeTests: XCTestCase {
         let epoch = monitor.physicalDeviceChangeEpoch
         session.inputs = [port(.bluetoothHFP, uid: "bt-mic")]
         postRouteChange(reason: .categoryChange)
+        // Route notifications are received on main at the source, so delivery is
+        // ordered but asynchronous relative to this post.
+        await waitUntil(timeout: 5) { monitor.micExposure == .isolated }
 
         XCTAssertEqual(monitor.micExposure, .isolated,
                        "the selected input is re-read for every route change")
@@ -541,6 +544,7 @@ final class RouteChangeTests: XCTestCase {
             userInfo: [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue]
         )
 
+        await waitUntil(timeout: 5) { monitor.micExposure == .exposed }
         XCTAssertEqual(monitor.micExposure, .exposed, "a disconnected external mic must stop capture eligibility")
     }
 
@@ -555,9 +559,16 @@ final class RouteChangeTests: XCTestCase {
 
         let result = await monitor.acquireExternalInput()
 
-        XCTAssertEqual(result, .notApplicable)
-        XCTAssertEqual(session.configureCount, 0, "no acquisition is attempted for a built-in route")
-        XCTAssertEqual(session.activateCount, 0)
+        if DiagnosticMicOverride.isActive {
+            // Debug simulator only: the owner-approved built-in-mic diagnostic admits the
+            // built-in route, so acquisition IS attempted and opens the session input-capable.
+            XCTAssertEqual(result, .acquired)
+            XCTAssertEqual(session.configureCount, 1)
+        } else {
+            XCTAssertEqual(result, .notApplicable)
+            XCTAssertEqual(session.configureCount, 0, "no acquisition is attempted for a built-in route")
+            XCTAssertEqual(session.activateCount, 0)
+        }
     }
 
     func test_builtInReceiverRoute_noAcquisitionAttempted() async {
@@ -568,8 +579,15 @@ final class RouteChangeTests: XCTestCase {
 
         let result = await monitor.acquireExternalInput()
 
-        XCTAssertEqual(result, .notApplicable)
-        XCTAssertEqual(session.configureCount, 0)
+        if DiagnosticMicOverride.isActive {
+            // Debug simulator only: the owner-approved built-in-mic diagnostic admits the
+            // built-in route, so acquisition IS attempted.
+            XCTAssertEqual(result, .acquired)
+            XCTAssertEqual(session.configureCount, 1)
+        } else {
+            XCTAssertEqual(result, .notApplicable)
+            XCTAssertEqual(session.configureCount, 0)
+        }
     }
 
     // MARK: - Gate matrix
@@ -632,7 +650,7 @@ final class RouteChangeTests: XCTestCase {
         session.availableAfterConfigure = [port(.bluetoothHFP, uid: "bt-mic")]
         session.selectionTakesEffect = true
 
-        let service = VoiceControlAssembly().buildVoiceControlService(audioSession: session, capture: SucceedingCapture())!
+        let service = VoiceControlAssembly().buildVoiceControlService(audioSession: session, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { service.isListening }
@@ -660,7 +678,7 @@ final class RouteChangeTests: XCTestCase {
 
         let conditionMonitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal())
         let service = VoiceControlAssembly()
-            .buildVoiceControlService(audioSession: session, conditionMonitor: conditionMonitor, capture: SucceedingCapture())!
+            .buildVoiceControlService(audioSession: session, conditionMonitor: conditionMonitor, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { session.configureCount >= 1 }
@@ -763,7 +781,7 @@ final class RouteChangeTests: XCTestCase {
 
         var playbackActive = false
         let service = VoiceControlAssembly()
-            .buildVoiceControlService(audioSession: session, capture: SucceedingCapture(), isPlaybackActive: { playbackActive })!
+            .buildVoiceControlService(audioSession: session, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() }, isPlaybackActive: { playbackActive })!
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { service.isListening }
@@ -792,7 +810,7 @@ final class RouteChangeTests: XCTestCase {
         session.selectionTakesEffect = true
 
         let service = VoiceControlAssembly()
-            .buildVoiceControlService(audioSession: session, capture: SucceedingCapture(), isPlaybackActive: { false })!
+            .buildVoiceControlService(audioSession: session, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() }, isPlaybackActive: { false })!
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { service.isListening }
@@ -820,7 +838,7 @@ final class RouteChangeTests: XCTestCase {
         session.availableAfterConfigure = []  // A exposes no external mic → the attempt fails
 
         let service = VoiceControlAssembly()
-            .buildVoiceControlService(audioSession: session, capture: SucceedingCapture())!
+            .buildVoiceControlService(audioSession: session, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { session.configureCount >= 1 }
@@ -867,7 +885,7 @@ final class RouteChangeTests: XCTestCase {
         session.inputsOnClear = [port(.builtInMic, uid: "built-in")]
 
         let service = VoiceControlAssembly()
-            .buildVoiceControlService(audioSession: session, capture: FailingCapture())!
+            .buildVoiceControlService(audioSession: session, capture: FailingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
         service.startIfAllowed()
 
         // Acquisition succeeds (exposure flips isolated), then capture start fails.
@@ -898,7 +916,7 @@ final class RouteChangeTests: XCTestCase {
         session.inputsOnClear = [port(.builtInMic, uid: "built-in")]
 
         let service = VoiceControlAssembly()
-            .buildVoiceControlService(audioSession: session, capture: FailingCapture())!
+            .buildVoiceControlService(audioSession: session, capture: FailingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { session.clearCount >= 1 }
@@ -934,7 +952,9 @@ final class RouteChangeTests: XCTestCase {
         let service = VoiceControlAssembly()
             .buildVoiceControlService(
                 audioSession: session,
-                capture: FailingCaptureWithPlaybackTeardown(monitorSession: session)
+                capture: FailingCaptureWithPlaybackTeardown(monitorSession: session),
+                inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(),
+                asrBackend: { FakeAsrBackend() }
             )!
         service.startIfAllowed()
 

@@ -81,6 +81,10 @@ final class CloudInterruptionState: @unchecked Sendable {
         /// How the recognized text was produced (native / platform / backend translation), so the
         /// follow-up dispatches under the same translation regime it was admitted with.
         let translationKind: TranslationKind?
+        /// The latency context the utterance was ADMITTED with (end of speech, endpoint decision).
+        /// Without it the resubmitted turn writes a record with no start: its measurement would be
+        /// absent for exactly the turns that were spoken over a playing answer.
+        let latency: LatencyHandle
         /// The INTERRUPTED turn this follow-up was addressed to — the subject of the pending
         /// report and, with the release, the whole authority to submit.
         let interruptedRequestId: String
@@ -94,6 +98,7 @@ final class CloudInterruptionState: @unchecked Sendable {
         let translationKind: TranslationKind?
         let utteranceId: String
         let origin: Int?
+        let latency: LatencyHandle
         /// The turn this utterance interrupts. Bound at hold time; a terminal for any other turn
         /// must not resolve it.
         let interruptedRequestId: String
@@ -128,6 +133,17 @@ final class CloudInterruptionState: @unchecked Sendable {
         return true
     }
 
+    /// Whether the interrupt frame for `requestId` was ALREADY emitted (an onset barge-in claimed
+    /// it before recognition). The caller must skip the send but may still run the
+    /// hold/acknowledgement contract — a hold taken AFTER this check does not make the frame
+    /// un-emitted, so `held` is deliberately not consulted here. A resolved turn no longer counts:
+    /// its interruption is over and a later "already emitted" must not authorize anything.
+    func interruptAlreadyEmitted(forRequestId requestId: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return interruptSentForRequestId == requestId
+            && !resolved.contains(requestId)
+    }
+
     // MARK: - Holding the follow-up
 
     /// Hold `request` as the follow-up for the interrupted turn `interruptedRequestId`.
@@ -145,6 +161,7 @@ final class CloudInterruptionState: @unchecked Sendable {
         sourceTranscript: String? = nil,
         sourceLanguage: String? = nil,
         translationKind: TranslationKind? = nil,
+        latency: LatencyHandle = LatencyHandle(),
         forRequestId interruptedRequestId: String
     ) -> Bool {
         lock.lock(); defer { lock.unlock() }
@@ -158,6 +175,7 @@ final class CloudInterruptionState: @unchecked Sendable {
             translationKind: translationKind,
             utteranceId: utteranceId,
             origin: origin,
+            latency: latency,
             interruptedRequestId: interruptedRequestId
         )
         return true
@@ -171,13 +189,29 @@ final class CloudInterruptionState: @unchecked Sendable {
     @discardableResult
     func recordTerminalAcknowledgement(forRequestId requestId: String) -> ReleasedFollowUp? {
         lock.lock(); defer { lock.unlock() }
-        guard let held else { return nil }
+        guard let held else {
+            // An interruption whose emission was CLAIMED but that never held a follow-up — an
+            // ONSET barge-in claims the emission at speech onset, before recognition has routed
+            // anything — must still settle when the interrupted turn's own terminal arrives.
+            // Leaving the claim set after the turn is finished would refuse every later turn's
+            // `claimInterruptEmission` (the claim slot is single), locking out all subsequent
+            // interruptions. Only the turn's own terminal settles it, exactly like the held path.
+            if interruptSentForRequestId == requestId, !resolved.contains(requestId) {
+                resolved.insert(requestId)
+                interruptSentForRequestId = nil
+            }
+            return nil
+        }
         // THE BINDING: only the interrupted turn's own terminal may release its follow-up.
         guard held.interruptedRequestId == requestId else { return nil }
         guard !resolved.contains(requestId) else { return nil }
         resolved.insert(requestId)
         self.held = nil
         if interruptSentForRequestId == requestId { interruptSentForRequestId = nil }
+        // The released follow-up always carries a context, so the tag survives a held utterance that
+        // was admitted without one (a fresh context knows no end of speech, which is the truth).
+        let latencyContext = held.latency.context ?? TurnLatencyContext()
+        latencyContext.followUpHeld = true
         return ReleasedFollowUp(
             request: held.request,
             utteranceId: held.utteranceId,
@@ -186,6 +220,7 @@ final class CloudInterruptionState: @unchecked Sendable {
             sourceTranscript: held.sourceTranscript,
             sourceLanguage: held.sourceLanguage,
             translationKind: held.translationKind,
+            latency: LatencyHandle(latencyContext),
             interruptedRequestId: requestId
         )
     }
@@ -211,6 +246,9 @@ final class CloudInterruptionState: @unchecked Sendable {
         // reach the wire. The contract forbids submitting it after a refusal.
         if let held, held.interruptedRequestId == requestId {
             suppressedUtterances.insert(held.utteranceId)
+            // The refusal DISCARDS the held utterance: its reservation is released here, exactly
+            // once — the same terminal the suppression path uses.
+            onFollowUpDiscarded?(held.utteranceId)
         }
         held = nil
         if interruptSentForRequestId == requestId { interruptSentForRequestId = nil }
@@ -286,7 +324,15 @@ final class CloudInterruptionState: @unchecked Sendable {
     /// path: the hold is dropped, not re-armed.
     func releaseUnsentHold(forRequestId requestId: String) {
         lock.lock(); defer { lock.unlock() }
-        guard let current = held, current.interruptedRequestId == requestId else { return }
+        guard let current = held, current.interruptedRequestId == requestId else {
+            // Same onset case as `recordTerminalAcknowledgement`: a claimed emission with no held
+            // follow-up must still give up the claim when its send fails, or every later claim is
+            // refused. NOT resolved — the turn never settled; it may be interrupted again.
+            if interruptSentForRequestId == requestId {
+                interruptSentForRequestId = nil
+            }
+            return
+        }
         // AN UNSENT INTERRUPT MUST ALSO SUPPRESS (reviewer c38ff4ba item 1).
         //
         // Releasing only the HOLD left the utterance free: its turn is already queued behind the
@@ -299,6 +345,9 @@ final class CloudInterruptionState: @unchecked Sendable {
         // cases), so a caller-side suppression added afterwards would find the hold already gone
         // and do nothing — which is exactly the defect this replaces.
         suppressedUtterances.insert(current.utteranceId)
+        // The send FAILED — the held utterance is discarded, never submitted: release its
+        // reservation here, exactly once, like every other discard path.
+        onFollowUpDiscarded?(current.utteranceId)
         held = nil
         if interruptSentForRequestId == requestId { interruptSentForRequestId = nil }
     }
@@ -315,6 +364,35 @@ final class CloudInterruptionState: @unchecked Sendable {
         // Remember the UTTERANCE, not just the turn: its queued dispatch asks this before sending.
         suppressedUtterances.insert(held.utteranceId)
         self.held = nil
+        if interruptSentForRequestId == requestId { interruptSentForRequestId = nil }
+        // The suppressed utterance is DISCARDED (design: the retained follow-up's eligibility
+        // lasts until the bridge submits or discards it). Discarding here is the ownership end:
+        // the reservation holder releases so the records cannot leak.
+        let discardedUtteranceId = held.utteranceId
+        onFollowUpDiscarded?(discardedUtteranceId)
+    }
+
+    /// Invoked when a held follow-up is DISCARDED (suppressed) rather than handed to the bridge.
+    /// The owner releases the utterance's admission reservation through it.
+    var onFollowUpDiscarded: ((String) -> Void)?
+
+    /// Drop a hold because the predecessor it was taken for will never be submitted at all.
+    ///
+    /// NOT `releaseUnsentHold`: that one suppresses, and suppression is right for an interrupt the
+    /// server never saw while the predecessor MAY have been admitted — the utterance it belongs to
+    /// then asserts a settlement that never happened. Here the opposite is true. The predecessor
+    /// had not authenticated, so nothing of it was ever submitted, there is no settlement to assert
+    /// and no history to correct; the utterance it belongs to is an ordinary question that must go
+    /// out as a fresh turn. Suppressing it would drop the user's speech over a turn the server never
+    /// heard of.
+    ///
+    /// The turn is NOT marked resolved — nothing happened to it, so a later turn may still
+    /// interrupt it — and the one-interrupt-per-turn claim is released so a later barge-in stands a
+    /// chance. Not a retry path: the hold is dropped, not re-armed.
+    func dropHoldForAbandonedPredecessor(forRequestId requestId: String) {
+        lock.lock(); defer { lock.unlock() }
+        guard let current = held, current.interruptedRequestId == requestId else { return }
+        held = nil
         if interruptSentForRequestId == requestId { interruptSentForRequestId = nil }
     }
 

@@ -32,6 +32,19 @@ final class CloudRouteClient {
     private let playbackTimingFactory: (String) -> CloudPlaybackTiming?
     private let webSocketTaskFactory: ((URLRequest) -> WebSocketTasking)?
 
+    /// Reports the age of a connection this turn inherited from an early open, or nil when the
+    /// connection is opened here. The freshness rule is decided from it before any socket is
+    /// created, so a stale connection is replaced rather than sent on.
+    private let inheritedConnectionAge: (() -> TimeInterval)?
+
+    /// Seam for the clock that times the early-connection age. The limit is nine seconds, so a real
+    /// clock makes the guard untestable except by a nine-second sleep — which is why the age rule
+    /// needs an injectable clock rather than a test that simply takes a long time.
+    private let now: () -> Date
+
+    /// A connection opened before its turn existed, waiting to be used or replaced.
+    private var earlyConnection: (task: WebSocketTasking, requestedAt: Date)?
+
     /// The state of the most recent PRODUCTION-created task, readable by a test. Exists because the
     /// injected-factory tests bypass the default path entirely.
     private(set) var lastProductionTaskStateForTesting: URLSessionTask.State?
@@ -59,6 +72,10 @@ final class CloudRouteClient {
         func send(_ message: URLSessionWebSocketTask.Message) async throws
         func receive() async throws -> URLSessionWebSocketTask.Message
         func cancel(with closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?)
+        /// Whether the socket can still carry a frame. Read when a turn TAKES an early connection:
+        /// age says how long it has been idle, not whether it is still open, and a socket that died
+        /// inside the age limit would otherwise be handed a turn whose first send cannot succeed.
+        var isAlive: Bool { get }
     }
 
     init(
@@ -67,8 +84,12 @@ final class CloudRouteClient {
         requestTimeoutSeconds: TimeInterval = CloudRouteClient.defaultTimeoutSeconds,
         tokenProvider: CloudTokenProviding? = nil,
         webSocketTaskFactory: ((URLRequest) -> WebSocketTasking)? = nil,
-        playbackTimingFactory: @escaping (String) -> CloudPlaybackTiming? = CloudPlaybackTiming.make
+        playbackTimingFactory: @escaping (String) -> CloudPlaybackTiming? = CloudPlaybackTiming.make,
+        now: @escaping () -> Date = Date.init,
+        inheritedConnectionAge: (() -> TimeInterval)? = nil
     ) {
+        self.now = now
+        self.inheritedConnectionAge = inheritedConnectionAge
         self.baseURL = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         // Seam (slice 5, design-only): the credential comes from one place so the
         // trusted-issuer swap (task #26) is a provider change. Default preserves
@@ -116,6 +137,61 @@ final class CloudRouteClient {
     /// Routes a turn AND hands back the handle its `app_operation_result` sends must travel by:
     /// the handle binds to the ORIGINAL socket registration, so late results from a retired turn
     /// are undelivered rather than routed onto a successor that reused the request id.
+    /// Opens a connection now, before a turn exists, so the handshake overlaps the tail of the
+    /// utterance instead of following it.
+    ///
+    /// Called when trailing silence begins on addressed speech: the user has finished talking, the
+    /// endpoint has not yet fired, and the connection will be needed either way. The socket is held
+    /// with the instant it was requested, and the turn that follows either uses it or replaces it.
+    ///
+    /// Returns nil when an early connection is already held. Opening a second would leak the first,
+    /// since only one can be handed to a turn.
+    @discardableResult
+    func openEarlyConnection() -> Bool {
+        guard earlyConnection == nil else {
+            FileLog.shared.addMessage("[CloudRoute] early open skipped — one is already held")
+            return false
+        }
+        guard let url = Self.webSocketURL(baseURL: baseURL, path: Self.routePath) else {
+            FileLog.shared.addMessage("[CloudRoute] early open skipped — websocket URL could not be built")
+            return false
+        }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = requestTimeoutSeconds
+
+        let requestedAt = now()
+        let task: WebSocketTasking
+        if let injected = webSocketTaskFactory?(req) {
+            task = injected
+        } else {
+            let production = session.webSocketTask(with: req)
+            production.resume()
+            task = production
+        }
+        earlyConnection = (task: task, requestedAt: requestedAt)
+        FileLog.shared.addMessage(
+            "[VoicePipeline] early connection opened (age limit \(Int(EarlyConnectionPolicy.maximumAgeSeconds))s)"
+        )
+        return true
+    }
+
+    /// Discards a held early connection.
+    ///
+    /// Called when the utterance that motivated it turns out not to need a turn — empty audio, or
+    /// gated out before routing. Holding it would leave a socket open for the life of the process.
+    func discardEarlyConnection(reason: String) {
+        guard let held = earlyConnection else { return }
+        earlyConnection = nil
+        held.task.cancel(with: .goingAway, reason: nil)
+        FileLog.shared.addMessage("[CloudRoute] early connection discarded — \(reason)")
+    }
+
+    /// The age of the held early connection, or nil when none is held.
+    private func heldConnectionAge() -> TimeInterval? {
+        guard let held = earlyConnection else { return nil }
+        return now().timeIntervalSince(held.requestedAt)
+    }
+
     func routeWithResultSocket(
         request: String,
         context: CloudRouteContext,
@@ -126,7 +202,9 @@ final class CloudRouteClient {
         // (cloud-assistant.md → Interruption): the server applies it to already-settled history
         // BEFORE assembling model input, so it must ride the auth frame rather than the turn body.
         pendingInterruptReport: CloudInterruptionState.PendingReport? = nil,
-        onReportAttached: (@Sendable (String) async -> Void)? = nil
+        onRequestSent: (@Sendable (MonotonicTime) -> Void)? = nil,
+        onReportAttached: (@Sendable (String) async -> Void)? = nil,
+        onAuthenticationSend: (@Sendable (TurnSocketLifetime?) async -> Bool)? = nil
     ) -> (stream: AsyncStream<CloudRouteEvent>, resultSocket: AppOperationResultSocket) {
         let socket = AppOperationResultSocket(requestId: turn.requestId)
         let lifetime = TurnSocketLifetime()
@@ -139,6 +217,7 @@ final class CloudRouteClient {
         // the consumer's claim and close still reach the registration after producer completion.
         socket.closeHook = { lifetime.close() }
         socket.claimHook = { lifetime.claimOwnership() }
+        socket.abandonBeforeAuthenticationHook = { lifetime.closeBeforeAuthentication() }
         // Bounded cleanup armed at creation: if no consumer ever claims the turn, the
         // registration is retired on a bound. claimOwnership() cancels this timer; a
         // claimed consumer is NEVER closed by it, however long its work takes.
@@ -152,7 +231,9 @@ final class CloudRouteClient {
             sourceTranscript: sourceTranscript,
             sourceLanguage: sourceLanguage,
             pendingInterruptReport: pendingInterruptReport,
-            onReportAttached: onReportAttached
+            onRequestSent: onRequestSent,
+            onReportAttached: onReportAttached,
+            onAuthenticationSend: onAuthenticationSend
         )
         return (stream, socket)
     }
@@ -171,6 +252,24 @@ final class CloudRouteClient {
         private var closed = false
         private var consumerClaimed = false
         private var graceTask: Task<Void, Never>?
+        /// Set under `closeLock` at the instant the authentication send is ABOUT to be invoked.
+        /// From that point the server may admit this turn, so it can no longer be abandoned as
+        /// unheard — the same conservative reading the transport's own submission rule uses.
+        private var authSendInvoked = false
+        /// Set under `closeLock` when THIS lifetime was closed by a winning abandonment. A later
+        /// barge-in against the same predecessor must read the same answer the first one got: the
+        /// turn is still unheard, so it is still abandonable, not a transport loss.
+        private var abandonedBeforeAuthentication = false
+
+        /// Whether this lifetime was closed BY a winning abandonment, as opposed to any other close.
+        /// Read at the bind-rejection site: an abandonment closes before the producer binds, so that
+        /// is the path a won abandonment takes, and it must not report a connection failure for a turn
+        /// that was deliberately taken away before it sent anything.
+        fileprivate var wasAbandonedBeforeAuthentication: Bool {
+            closeLock.lock()
+            defer { closeLock.unlock() }
+            return abandonedBeforeAuthentication
+        }
 
         /// True once the lifetime has closed. Read by the binding site so a socket that closed
         /// before its transport registered retires immediately at bind time instead of leaking.
@@ -178,6 +277,66 @@ final class CloudRouteClient {
             closeLock.lock()
             defer { closeLock.unlock() }
             return closed
+        }
+
+        /// THE ABANDON-BEFORE-AUTHENTICATION DECISION, as ONE transition.
+        ///
+        /// A barge-in that finds its predecessor still unauthenticated must abandon it before it
+        /// submits anything, and then send the interrupting utterance as a fresh turn. Reading
+        /// "has it authenticated?" and then closing are two steps, and the producer can invoke the
+        /// authentication send between them — leaving the server holding a turn the client believes
+        /// it cancelled. So the decision is made here, under the same lock the producer takes to
+        /// mark its send:
+        ///
+        /// - returns `true` when the lifetime is closed and its authentication send was never
+        ///   invoked — whether this call closed it or an earlier one did. Nothing of this turn will
+        ///   reach the server; the caller may abandon it.
+        /// - returns `false` when the send had already been invoked, or the lifetime closed by some
+        ///   other path. The turn may have been admitted, so it must be interrupted, not abandoned.
+        ///
+        /// IDEMPOTENT ON A WIN. A second barge-in arriving before the predecessor's binding clears
+        /// asks about the same unheard turn and must get the same answer; reporting `false` there
+        /// would classify an already-abandoned turn as undeliverable and silently drop the user's
+        /// utterance over a turn that never existed.
+        ///
+        /// CLOSES ONLY WHEN IT WINS. On the losing arm the lifetime is left OPEN, because the
+        /// interrupt still has to travel on that socket: closing it there would turn a deliverable
+        /// interruption into transport loss and drop the user's utterance.
+        func closeBeforeAuthentication() -> Bool {
+            closeLock.lock()
+            if abandonedBeforeAuthentication {
+                closeLock.unlock()
+                return true
+            }
+            guard !authSendInvoked, !closed else {
+                closeLock.unlock()
+                return false
+            }
+            closed = true
+            abandonedBeforeAuthentication = true
+            graceTask?.cancel()
+            closeLock.unlock()
+            if let client, let requestId, let identity {
+                client.retireSocket(requestId: requestId, identity: identity)
+            }
+            wsTask?.cancel(with: .goingAway, reason: nil)
+            return true
+        }
+
+        /// Marks the authentication send as invoked, or refuses it because the lifetime already
+        /// closed. Called by the producer immediately before the send, under the same lock the
+        /// abandonment decision takes, so exactly one of the two wins.
+        /// The transport's commitment to send: sets `authSendInvoked` under the same lock that
+        /// governs closure, so a barge-in either wins before it (the turn is abandoned, the
+        /// socket stays interrupt-eligible for whoever owns it next) or loses (the turn is on
+        /// the wire). The sink's authentication-send gate calls this as the LAST step of its
+        /// one ordered transition.
+        func beginAuthenticationSend() -> Bool {
+            closeLock.lock()
+            defer { closeLock.unlock() }
+            if closed { return false }
+            authSendInvoked = true
+            return true
         }
 
         /// Single synchronized bind/close transition: publishes the binding fields and returns
@@ -258,11 +417,13 @@ final class CloudRouteClient {
         sourceTranscript: String? = nil,
         sourceLanguage: String? = nil,
         pendingInterruptReport: CloudInterruptionState.PendingReport? = nil,
-        onReportAttached: (@Sendable (String) async -> Void)? = nil
+        onRequestSent: (@Sendable (MonotonicTime) -> Void)? = nil,
+        onReportAttached: (@Sendable (String) async -> Void)? = nil,
+        onAuthenticationSend: (@Sendable (TurnSocketLifetime?) async -> Bool)? = nil
     ) -> AsyncStream<CloudRouteEvent> {
         AsyncStream { continuation in
             let task = Task {
-                await self.performWebSocket(request: request, context: context, turn: turn, continuation: continuation, resultSocket: resultSocket, lifetime: lifetime, sourceTranscript: sourceTranscript, sourceLanguage: sourceLanguage, pendingInterruptReport: pendingInterruptReport, onReportAttached: onReportAttached)
+                await self.performWebSocket(request: request, context: context, turn: turn, continuation: continuation, resultSocket: resultSocket, lifetime: lifetime, sourceTranscript: sourceTranscript, sourceLanguage: sourceLanguage, pendingInterruptReport: pendingInterruptReport, onRequestSent: onRequestSent, onReportAttached: onReportAttached, onAuthenticationSend: onAuthenticationSend)
             }
             continuation.onTermination = { [lifetime] reason in
                 task.cancel()
@@ -441,8 +602,16 @@ final class CloudRouteClient {
         let boundTask: WebSocketTasking? = entry?.identity == socket.boundIdentity ? entry?.task : nil
         liveSocketsLock.unlock()
         guard let boundTask else {
+            // THE CAUSES ARE NOT THE SAME FACT and this line used to name only one of them. A
+            // registration is absent when the turn closed (consumer abandonment, bounded cleanup,
+            // a rejected bind) AND when the turn was abandoned before it ever authenticated, which
+            // is not a failure at all — it means the server holds no turn to interrupt. Naming the
+            // retired-registration case for both is how a healthy abandonment was read as transport
+            // loss in a full-plan run. So the logs distinguish them and name no cause here.
+            let abandoned = socket.boundIdentity == nil
             FileLog.shared.addMessage(
-                "[CloudRoute] interrupt undelivered: registration retired for turn \(socket.requestId)"
+                "[CloudRoute] interrupt undelivered: no live registration for turn \(socket.requestId)"
+                + (abandoned ? " (the turn never registered — it was abandoned before authentication)" : " (the registration was retired while the turn was still open)")
             )
             return .undelivered
         }
@@ -507,7 +676,9 @@ final class CloudRouteClient {
         sourceTranscript: String?,
         sourceLanguage: String?,
         pendingInterruptReport: CloudInterruptionState.PendingReport? = nil,
-        onReportAttached: (@Sendable (String) async -> Void)? = nil
+        onRequestSent: (@Sendable (MonotonicTime) -> Void)? = nil,
+        onReportAttached: (@Sendable (String) async -> Void)? = nil,
+        onAuthenticationSend: (@Sendable (TurnSocketLifetime?) async -> Bool)? = nil
     ) async -> Bool {
         let playbackTiming = playbackTimingFactory(turn.requestId)
         defer { playbackTiming?.receiverEnded() }
@@ -515,6 +686,9 @@ final class CloudRouteClient {
             // A distinguishable message, so a run's export says WHICH construction step failed rather
             // than reporting both under `invalid_request`.
             FileLog.shared.addMessage("[CloudRoute] invalid_request: websocket URL could not be built from baseURL='\(baseURL)'")
+            // The turn ends before the early connection is adopted (:745): close the held
+            // connection here, so no pre-adoption return leaks it.
+            discardEarlyConnection(reason: "route producer failed before adoption: invalid_request")
             continuation.yield(.error(source: .requestConstruction, code: "invalid_request", message: "request could not be built"))
             continuation.finish()
             return true
@@ -532,6 +706,8 @@ final class CloudRouteClient {
             // No credential: fail closed with a terminal event, so the sink can
             // speak/earcon the failure. Finishing silently would leave the user
             // with no error and no outcome.
+            // Same ownership: the lookup failed before adoption — close the held connection.
+            discardEarlyConnection(reason: "route producer failed before adoption: token lookup failed")
             continuation.yield(.error(source: .requestConstruction, code: "unauthorized", message: ""))
             continuation.finish()
             return true
@@ -539,8 +715,53 @@ final class CloudRouteClient {
 
         var req = URLRequest(url: url)
         req.timeoutInterval = requestTimeoutSeconds
-        let wsTask: WebSocketTasking
-        if let injected = webSocketTaskFactory?(req) {
+
+        // Take the early connection if one was opened while the utterance was still being spoken.
+        //
+        // The freshness rule is applied here, BEFORE the socket is used, and a stale connection is
+        // REPLACED rather than failed: the request is already built and the user has already
+        // spoken, so ending the turn for an idle socket would charge them for a timeout they did
+        // not cause. Deciding it here also avoids spending a send to discover what was already
+        // knowable: a socket found unusable AFTER its send failed is re-dialled further down, but
+        // that path costs a round trip and can meet `duplicate_request` if the frame did leave.
+        let inheritedAge = heldConnectionAge() ?? inheritedConnectionAge?()
+        var inheritedTask: WebSocketTasking?
+        if let age = inheritedAge {
+            // BOTH conditions, because they answer different questions: age bounds how long the
+            // socket has been idle, liveness says whether it is still open. A socket the server
+            // closed inside the age limit passes the age rule and fails this one.
+            if EarlyConnectionPolicy.canSend(connectionAge: age), earlyConnection?.task.isAlive == true {
+                inheritedTask = earlyConnection?.task
+                FileLog.shared.addMessage(
+                    "[CloudRoute] using the early connection (\(EarlyConnectionPolicy.describe(connectionAge: age)))"
+                )
+            } else {
+                // Which rule refused is recorded: "too old" and "already dead" call for different
+                // readings of a run, and one line for both would leave them indistinguishable.
+                let reason = earlyConnection?.task.isAlive == true
+                    ? EarlyConnectionPolicy.describe(connectionAge: age)
+                    : "the early connection is no longer open"
+                FileLog.shared.addMessage("[CloudRoute] \(reason) — not reusing it; opening a fresh connection")
+                earlyConnection?.task.cancel(with: .goingAway, reason: nil)
+            }
+        }
+        // Cleared whether or not it was usable: a connection belongs to exactly one turn, and
+        // leaving it set would offer a consumed socket to the next turn.
+        earlyConnection = nil
+
+        var wsTask: WebSocketTasking
+        // Only an INHERITED socket may be re-dialled. A connection this turn opened itself has no
+        // idle window in which it could have died unseen, so a failure on it is the server's or the
+        // network's answer about this turn — retrying that would repeat a request, not recover one.
+        let usedInheritedConnection = inheritedTask != nil
+        // Set only when this turn actually re-dialled. A `duplicate_request` on a turn that never
+        // re-dialled is a different fact — some other socket carried this id — and is passed through
+        // unchanged rather than relabelled as a loss this turn did not suffer.
+        var redialledInheritedConnection = false
+        if let inheritedTask {
+            // Already connecting since the early open: no new handshake, which is the whole point.
+            wsTask = inheritedTask
+        } else if let injected = webSocketTaskFactory?(req) {
             // A test double. It owns its own readiness, so nothing is resumed here.
             wsTask = injected
         } else {
@@ -563,7 +784,7 @@ final class CloudRouteClient {
         // `app_operation_result` sends ride the SAME socket the operation arrived on. The
         // registration identity is retired conditionally at close (a duplicate live id keeps
         // its own registration).
-        let socketRegistration = registerSocket(wsTask, requestId: turn.requestId, resultSocket: resultSocket)
+        var socketRegistration = registerSocket(wsTask, requestId: turn.requestId, resultSocket: resultSocket)
         // DETERMINISTIC BIND SEAM (test-only). This point is the last instant before the bind makes
         // its ACCEPTANCE DECISION, and the registration has already been published into the live
         // table — so a lifetime settled here is exactly the window that a publish-then-check bind
@@ -580,8 +801,23 @@ final class CloudRouteClient {
             if !lifetime.bind(requestId: turn.requestId, identity: socketRegistration, client: self, wsTask: wsTask) {
                 retireSocket(requestId: turn.requestId, identity: socketRegistration)
                 wsTask.cancel(with: .goingAway, reason: nil)
-                FileLog.shared.addMessage("[CloudRoute] connection_lost: the socket closed before the turn was submitted")
-                continuation.yield(.error(source: .requestConstruction, code: "connection_lost", message: "turn closed before submission"))
+                // WHY THE BIND WAS REJECTED DECIDES WHETHER THIS IS A FAILURE.
+                //
+                // An ABANDONMENT closes the lifetime before the producer reaches this bind, so this
+                // is the path a won abandonment actually takes — not the later auth-send refusal,
+                // which it never reaches. Reporting `connection_lost` here would speak a connection
+                // failure for a turn that was deliberately taken away before it sent anything.
+                //
+                // Any OTHER rejection is a real late bind against a settled lifetime and must still
+                // surface as a terminal transport fact, never as a silent no-op.
+                if lifetime.wasAbandonedBeforeAuthentication {
+                    FileLog.shared.addMessage(
+                        "[CloudRoute] turn abandoned before authentication — nothing submitted (request_id=\(turn.requestId))"
+                    )
+                } else {
+                    FileLog.shared.addMessage("[CloudRoute] connection_lost: the socket closed before the turn was submitted")
+                    continuation.yield(.error(source: .requestConstruction, code: "connection_lost", message: "turn closed before submission"))
+                }
                 continuation.finish()
                 return true
             }
@@ -599,18 +835,16 @@ final class CloudRouteClient {
             }
         }
 
-        // THERE IS NO never-submitted PRODUCER IN THIS TRANSPORT, and this is the place to say so
-        // plainly rather than leave a dead branch implying otherwise.
+        // WHAT MAY BE RE-DIALLED, AND WHY IT IS ONLY THIS.
         //
-        // The failure kinds that could precede submission — frame construction and encoding —
-        // already return above as `invalid_request` BEFORE this point. Everything that can fail
-        // from here on happens after the send has been INVOKED, and a send may transmit and then
-        // throw, so admission is possible and the outcome must be preserved rather than replayed.
+        // A send can TRANSMIT and then throw, so a failed send does not by itself prove the frame
+        // never left. Re-driving it is safe anyway on an INHERITED socket, because the retry carries
+        // the SAME `request_id`: if the first frame was admitted, the server answers the retry with
+        // `duplicate_request` and runs nothing a second time. That refusal is reported below as
+        // `connection_lost`, which is the truth — the answer went to a socket that died.
         //
-        // Consequence, stated as a limit: this client cannot currently produce the one outcome that
-        // would make eligible automatic recovery possible. The transport never reports "provably
-        // never submitted", so any recovery caller has nothing eligible to act on. Supplying that
-        // producer is separate work; until then, automatic retry of a turn is not available.
+        // Frame construction and encoding failures still return above as `invalid_request`; they are
+        // not transport failures and are never re-dialled.
 
         // PENDING INTERRUPTION REPORT ON THE AUTH FRAME (cloud-assistant.md → Interruption, spec
         // c5fe3416): the contract says to report the interruption in the NEXT turn's
@@ -649,8 +883,90 @@ final class CloudRouteClient {
             // admitted. The conservative reading is the correct one here: once the send is
             // INVOKED, admission is possible, so only a failure BEFORE entry proves the frame
             // never left.
-            try await wsTask.send(.string(authText))
-
+            // THE ABANDONMENT BOUNDARY. Marking the send as invoked and checking for a close are
+            // ONE transition under the lifetime's lock, so a barge-in either wins here and this
+            // turn never authenticates, or loses and takes the interrupt path. A refused mark means
+            // the turn was abandoned before submission: end it without sending anything.
+            // THE COMMITMENT. With a gate, the ordered transition — stale recheck, dispatch
+            // mark, and `beginAuthenticationSend` — runs as ONE step inside the gate, so a wake
+            // cannot land between the check and the mark, and `authSendInvoked` is set only
+            // when the send is allowed. Until commitment wins, the socket stays eligible for
+            // abandonment: a barge-in never targets a socket whose authentication the gate will
+            // refuse. Without a gate the commitment is the direct transition.
+            let committed: Bool
+            if let lifetime, let onAuthenticationSend {
+                committed = await onAuthenticationSend(lifetime)
+            } else if let lifetime {
+                committed = lifetime.beginAuthenticationSend()
+            } else if let onAuthenticationSend {
+                committed = await onAuthenticationSend(nil)
+            } else {
+                committed = true
+            }
+            if !committed {
+                retireSocket(requestId: turn.requestId, identity: socketRegistration)
+                wsTask.cancel(with: .goingAway, reason: nil)
+                FileLog.shared.addMessage(
+                    "[CloudRoute] turn abandoned before authentication — nothing submitted (request_id=\(turn.requestId))"
+                )
+                // NO ERROR EVENT. An abandoned turn did not fail: nothing of it was ever sent, so
+                // there is no failure to report and nothing for the user to be told about. Yielding
+                // `connection_lost` here would make this turn's own consumer speak "Connection lost.
+                // Please try again." and record an error outcome for a turn the server never heard
+                // of — the exact false-failure symptom this disposition exists to remove.
+                //
+                // Ending the stream alone classifies the turn as an incomplete one (`.earlyClose`,
+                // silent), which is what abandonment is. The successor cancels this turn's token at
+                // its admission, but that happens AFTER its interruption decision, so relying on the
+                // cancelled-owner guard in the error path would leave the symptom to scheduling luck.
+                continuation.finish()
+                return true
+            }
+            do {
+                try await wsTask.send(.string(authText))
+            } catch {
+                // Cancellation is the consumer abandoning the turn, not a transport failure.
+                if Task.isCancelled { throw error }
+                guard usedInheritedConnection else { throw error }
+                // ONE attempt, on a fresh socket, with the SAME frame — so the same request id.
+                // A loop here would turn a dead network into repeated submissions.
+                FileLog.shared.addMessage(
+                    "[CloudRoute] the inherited connection failed before the turn was sent — dialling a fresh one (request_id=\(turn.requestId))"
+                )
+                wsTask.cancel(with: .goingAway, reason: nil)
+                retireSocket(requestId: turn.requestId, identity: socketRegistration)
+                let replacement: WebSocketTasking
+                if let injected = webSocketTaskFactory?(req) {
+                    replacement = injected
+                } else {
+                    let production = session.webSocketTask(with: req)
+                    production.resume()
+                    replacement = production
+                }
+                redialledInheritedConnection = true
+                wsTask = replacement
+                socketRegistration = registerSocket(replacement, requestId: turn.requestId, resultSocket: resultSocket)
+                if let lifetime, !lifetime.bind(requestId: turn.requestId, identity: socketRegistration, client: self, wsTask: replacement) {
+                    retireSocket(requestId: turn.requestId, identity: socketRegistration)
+                    replacement.cancel(with: .goingAway, reason: nil)
+                    continuation.yield(.error(source: .requestConstruction, code: "connection_lost", message: "turn closed before submission"))
+                    continuation.finish()
+                    return true
+                }
+                try await replacement.send(.string(authText))
+            }
+            // CLOUD REQUEST SENT — the instant a send of this turn RETURNED, which is the first
+            // instant the client can report one without guessing. Logged after the send returns, so
+            // a send that failed is never reported as sent, and before any response is awaited, so
+            // it marks our send rather than the reply. On the re-dial path this is the SECOND send:
+            // the first may have transmitted before it threw, so this is not necessarily when the
+            // frame first reached the wire — only when a send was confirmed to have returned.
+            FileLog.shared.addMessage("[VoicePipeline] cloudRequestSent request_id=\(turn.requestId)")
+            // The same instant, recorded for the turn's latency measurement: a latency record must
+            // subtract THIS send, not the arrival of the server's first reply frame, which also
+            // carries admission (and possibly inference). `CACurrentMediaTime` is the clock every
+            // other instant in that record is read from.
+            onRequestSent?(CACurrentMediaTime())
             // THE REPORT IS NOW SPENT — confirmed only HERE, after the frame actually reached the
             // transport (reviewer ff00457c item 4). A URL/auth/encoding failure above throws before
             // this point, so the correction survives for the next attempt instead of being
@@ -703,6 +1019,21 @@ final class CloudRouteClient {
                             // an arbitrary server string is not known to be free of sensitive content,
                             // and the allowlist here is the acceptance protocol, not general traffic.
                             FileLog.shared.addMessage("[CloudRoute] server error code=\(code)")
+                        }
+                        // A DUPLICATE after this turn re-dialled an inherited socket means the
+                        // first frame WAS admitted and its answer went to the dead socket. The
+                        // user's turn was lost to the transport, not refused, so it is reported as
+                        // the same connection loss any other dead socket produces — never as a
+                        // refusal, which would read as "you may not do that".
+                        if redialledInheritedConnection, case .error(_, "duplicate_request", _) = event {
+                            // Admission is reported BEFORE the loss, and separately: the server holds
+                            // this conversation even though the answer went to a dead socket, so the
+                            // next follow-up may resume it. Yielding only the loss left the handle a
+                            // draft and restarted the user's thread on every such turn.
+                            continuation.yield(.admittedOnRetry)
+                            continuation.yield(.error(source: .transport, code: "connection_lost", message: ""))
+                            terminalFlag.set()
+                            break receiveLoop
                         }
                         continuation.yield(event)
                         // A terminal event ends the turn: the server closes the
@@ -886,7 +1217,11 @@ final class CloudRouteClient {
 
         case "done":
             let usage = parseDone(json: json)
-            return [.done(usage: usage)]
+            // The wire's REQUIRED `outcome`. Anything other than the one interruption value is
+            // read as a completion, so an omitted field keeps the behaviour it always had rather
+            // than discarding a finished answer.
+            let outcome = CloudTurnDoneOutcome(rawValue: json["outcome"] as? String ?? "") ?? .completed
+            return [.done(usage: usage, outcome: outcome)]
 
         case "error":
             guard let code = json["code"] as? String,
@@ -970,8 +1305,12 @@ extension CloudRouteJSONValue {
     }
 }
 
-// The real task satisfies the seam unchanged.
-extension URLSessionWebSocketTask: CloudRouteClient.WebSocketTasking {}
+// The real task satisfies the seam's calls unchanged; liveness reads its own state.
+extension URLSessionWebSocketTask: CloudRouteClient.WebSocketTasking {
+    /// `.running` is the only state that can carry a frame. `.suspended` has not started,
+    /// `.canceling`/`.completed` are finished — all three mean this socket cannot serve the turn.
+    var isAlive: Bool { state == .running }
+}
 
 /// A one-way flag shared between the receive loop and the first-frame timeout
 /// task. Plain cross-task `Bool` access is a data race; this is the smallest

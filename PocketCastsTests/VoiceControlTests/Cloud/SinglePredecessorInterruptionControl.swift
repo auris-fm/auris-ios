@@ -132,8 +132,14 @@ final class SinglePredecessorInterruptionControl: XCTestCase {
 
     // MARK: - Fixtures
 
+    /// An ADMITTED turn: `connected` then `done`, as the protocol sends them. The acknowledgement
+    /// is what makes the conversation resumable, so a follow-up in this window continues real
+    /// history — and a report about that history belongs to a conversation the server settled.
     private var doneFixture: String {
         """
+        event: connected
+        data: {"codec":"pcm_s16le@24k"}
+
         event: done
         data: {"usage":{"input_tokens":1,"output_tokens":1}}
 
@@ -208,6 +214,7 @@ final class SinglePredecessorInterruptionControl: XCTestCase {
                 ).client
             },
             cloudConfig: CloudConfig(defaults: UserDefaults(suiteName: self.defaultsSuite)!),
+            asrBackend: { FakeAsrBackend() },
             onInputTerminal: { input, outcome in terminals.record(input.utteranceId, outcome) },
             parsedIntentObserverFactory: { [queuedClassifications] input in
                 queuedClassifications.record(input.utteranceId ?? "-")

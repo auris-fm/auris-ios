@@ -28,28 +28,31 @@
       }
     },
     {
-      "skippedTests" : [
-        "AutoAddCandidatesDataManagerTests\/testNewQueryPerformance()",
-        "AutoAddCandidatesDataManagerTests\/testSyncableUpNextSetting()"
-      ],
       "target" : {
-        "containerPath" : "container:Modules\/DataModel",
+        "containerPath" : "container:Modules",
+        "identifier" : "PocketCastsUtilsTests",
+        "name" : "PocketCastsUtilsTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Modules",
         "identifier" : "PocketCastsDataModelTests",
         "name" : "PocketCastsDataModelTests"
       }
     },
     {
       "target" : {
-        "containerPath" : "container:Modules\/Server",
+        "containerPath" : "container:Modules",
         "identifier" : "PocketCastsServerTests",
         "name" : "PocketCastsServerTests"
       }
     },
     {
       "target" : {
-        "containerPath" : "container:Modules\/Utils",
-        "identifier" : "PocketCastsUtilsTests",
-        "name" : "PocketCastsUtilsTests"
+        "containerPath" : "container:Modules",
+        "identifier" : "ModulesTests",
+        "name" : "ModulesTests"
       }
     }
   ],

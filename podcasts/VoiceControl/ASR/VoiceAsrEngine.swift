@@ -1,5 +1,7 @@
+import AVFoundation
 import Foundation
 import PocketCastsUtils
+import Accelerate
 
 class VoiceAsrEngine {
     private let capture: any AudioCaptureSource
@@ -86,6 +88,392 @@ class VoiceAsrEngine {
     /// Attaches the shared emitted-PCM reference.
     func setEchoReference(_ reference: PlaybackEchoReference) {
         echoReference = reference
+    }
+
+    /// The output route's reported delay — the time between audio being written and it being
+    /// audible at the mic (`AVAudioSession.outputLatency + inputLatency + the IO buffer
+    /// duration`). The gate runs on the capture (real-time) thread, and a per-frame
+    /// `AVAudioSession` read is audio-server IPC that can block a real-time thread — so the
+    /// default provider returns a CACHED value instead, refreshed once at session setup and
+    /// on every route change (both off the audio thread, under the box's lock). Tests inject
+    /// a fake provider to reproduce an external route's delay exactly.
+    private let routeDelayCache = BoxedValue(0.0)
+    private let routeDelayProvider: BoxedValue<() -> TimeInterval>
+    private var routeChangeObserver: NSObjectProtocol?
+    /// Reads the live session's latency into the cache. Main-thread (or any non-audio-thread)
+    /// work: the audio-server IPC lives here, never in the per-frame read.
+    func refreshRouteDelay() {
+        let session = AVAudioSession.sharedInstance()
+        routeDelayCache.set(session.outputLatency + session.inputLatency + session.ioBufferDuration)
+    }
+
+    /// Half-width of the lag search around the route-anchored position, per route class.
+    ///
+    /// - builtInSpeaker: 960 samples (60 ms) — the fixed acoustic path leaves little jitter.
+    /// - isolated (wired/LE headset): 1920 samples (120 ms) — Bluetooth LE adds drift.
+    /// - external (HFP/A2DP/AirPlay/unknown): 4800 samples (300 ms) — codec latency is large
+    ///   and variable; the spec requires tracking, not the built-in window.
+    ///
+    /// PROVISIONAL ESTIMATES, like the residual threshold: chosen from the platforms' own
+    /// reported latency ranges (AVAudioSession latency properties; Bluetooth codec framing),
+    /// not measured on device. Covered by Merlin's device check together with the threshold.
+    static let onsetLagHalfWindow: [EchoFilterRoute: Int] = [
+        .builtInSpeaker: 960, .isolated: 1920, .external: 4800,
+    ]
+    /// Lag granularity: one capture frame. Once a segment's best lag is found, later frames
+    /// search only one frame around it (drift is slow within a phrase) — with a full-window
+    /// fallback when the tracked neighborhood stops fitting.
+    static let onsetLagStepSamples = 320
+    /// The lag search is a 16-sample grid refined to every offset near its best
+    /// (`judge`): a wideband reference correlates only near the true lag, so a coarse
+    /// grid alone judges noise like echo.
+    /// A search result counts as an ECHO FIT only if subtracting it removes most of the
+    /// frame's energy. Pure echo leaves ~0; speech that fits the reference at no lag leaves
+    /// nearly all of it — that is the no-fit decision, judged on mic energy. (Echo plus
+    /// near-end speech leaves the speech's share, which stays under the ratio and keeps the
+    /// lag tracking.) PROVISIONAL, like the threshold and the windows; device check.
+    static let onsetFitCredibilityRatio: Float = 0.75
+
+    /// Residual energy that counts as user speech after the echo subtraction. 10x the
+    /// segmenter's default energy bar (`NativeVadSegmenter.defaultThreshold`, 0.002): far above
+    /// the floor any plausible gain or alignment error leaves on the device's own output, far
+    /// below real speech. Kept as its own constant rather than coupled to the VAD so a VAD
+    /// retune cannot silently change barge-in behavior.
+    static let onsetResidualSpeechRms: Float = 0.02
+    /// Consecutive frames the residual must hold before the onset fires: about 60 ms at the
+    /// capture rate. Long enough that a single mis-placed frame cannot fire the barge-in, short
+    /// enough that the answer stops while the user is still speaking, not after the phrase.
+    static let onsetResidualRunFrames = 3
+
+    /// Gate state for the segment in flight: how many consecutive frames have carried
+    /// speech-level residual, and whether the onset has already fired. All three writers run on
+    /// the segmenter thread, so the lock only guards against the (theoretical) main-thread reset.
+    private final class OnsetGateState {
+        private let lock = NSLock()
+        private var run = 0
+        private var fired = false
+        private var skipNextAccumulation = false
+        /// The best-fitting LAG found for this segment — the signed distance from a frame's
+        /// own anchored placement to the reference slice that fit, NOT an absolute index.
+        /// The placement advances with capture time, so later frames re-anchor on their own
+        /// placement and search around `placement + lag`. Route delay drifts slowly within a
+        /// phrase, which is why the lag outlives single frames — but it dies with the segment.
+        private var bestLagSamples: Int?
+        func begin() { lock.lock(); run = 0; fired = false; skipNextAccumulation = true; bestLagSamples = nil; lock.unlock() }
+        /// The confirmation buffer (pre-roll plus the confirming frame) was ALREADY judged by
+        /// the onset delivery, which saw the confirming frame with its own instant. The
+        /// accumulated delivery replays that same audio with the confirming frame's instant
+        /// read as the FIRST sample's, which would compare it against a future playback
+        /// window — so the first accumulated call after the onset is skipped: every capture
+        /// frame reaches the residual exactly once, with its own timestamp.
+        func takeAccumulationTurn() -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if skipNextAccumulation { skipNextAccumulation = false; return false }
+            return true
+        }
+        /// True exactly once per segment, for the fail-open paths (no reference, unplaceable
+        /// frame): without it, every accumulated frame of an ordinary utterance would re-raise
+        /// the onset.
+        func consume() -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if fired { return false }
+            fired = true
+            return true
+        }
+        /// Returns true exactly once, when the run of speech-residual frames reaches the bound.
+        func record(residualRms: Float, micRms: Float) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if fired { return false }
+            if micRms >= NativeVadSegmenter.defaultThreshold,
+               residualRms >= VoiceAsrEngine.onsetResidualSpeechRms {
+                run += 1
+            } else {
+                run = 0
+            }
+            if run >= VoiceAsrEngine.onsetResidualRunFrames {
+                fired = true
+                return true
+            }
+            return false
+        }
+        /// An unplaceable frame carries NO evidence either way about echo, but it also breaks
+        /// the CONSECUTIVE frame requirement: separated positives must not satisfy the
+        /// three-frame rule. The segment stays eligible.
+        func breakRun() {
+            lock.lock(); run = 0; lock.unlock()
+        }
+        func rememberBestLag(_ lag: Int) {
+            lock.lock(); bestLagSamples = lag; lock.unlock()
+        }
+        func knownBestLag() -> Int? {
+            lock.lock(); defer { lock.unlock() }; return bestLagSamples
+        }
+        /// A route change retires the reference and changes the delay the lag describes, so
+        /// the tracked lag (and the run built under the old route) must not survive it.
+        func resetForRouteChange() {
+            lock.lock(); run = 0; bestLagSamples = nil; lock.unlock()
+        }
+    }
+
+    private let onsetGate = OnsetGateState()
+
+    /// THE ONSET ECHO GATE, per frame, for the whole time the answer plays.
+    ///
+    /// A one-shot correlation verdict at the segment's start cannot distinguish echo from the
+    /// cases the spec protects: user speech mixed with the answer from the first frame, and
+    /// speech that joins a segment the echo already opened. So instead of judging whether the
+    /// frame correlates, the gate SUBTRACTS the aligned, gain-fitted reference and watches the
+    /// residual: the device's own output leaves almost nothing after subtraction, while any
+    /// user speech — mixed or late-joining — leaves its own energy behind. The onset fires when
+    /// the residual has held speech level for `onsetResidualRunFrames` consecutive frames, so a
+    /// segment echo opened stays barge-in-eligible until it ends.
+    ///
+    /// Nothing playing means nothing to subtract: without a reference observation the onset
+    /// fires immediately, as it did before this gate existed. An unplaceable frame (no render
+    /// anchor to align against) also fails open rather than guess.
+    private func gateOnsetAgainstEcho(initialSamples: [Float], capturedAt: MonotonicTime?) {
+        onsetGate.begin()
+        evaluateOnsetEchoResidual(samples: initialSamples, capturedAt: capturedAt)
+    }
+
+    private func evaluateAccumulatedFrameForOnsetGate(samples: [Float], capturedAt: MonotonicTime?) {
+        guard onsetGate.takeAccumulationTurn() else { return }
+        evaluateOnsetEchoResidual(samples: samples, capturedAt: capturedAt)
+    }
+
+    private func evaluateOnsetEchoResidual(samples: [Float], capturedAt: MonotonicTime?) {
+        guard !samples.isEmpty else { return }
+        let mic: [Float] = samples
+        // THE ONLY IMMEDIATE PATHS ARE WHERE AURIS OUTPUT CANNOT REACH THE MIC: no reference
+        // at all means nothing is playing. Every output route WITH a reference runs the
+        // residual check — a headset or Bluetooth route does not prove echo is absent, so the
+        // gate must not be skipped there.
+        guard let observation = echoReference?.consistentObservation() else {
+            if onsetGate.consume() { raiseOnset("no playback reference to subtract") }
+            return
+        }
+        // UNPLACEABLE is not UNDECIDED-ABOUT-ECHO: a live answer can have a reference whose
+        // render anchor has not advanced yet, and a frame can straddle the retained window.
+        // Neither says anything about whether the frame is echo, so neither may consume the
+        // onset or reset the residual run — the segment stays eligible and the next frames
+        // are retried as coverage becomes available.
+        guard let placement = residualAfterEchoSubtraction(
+            mic: mic, capturedAt: capturedAt, observation: observation) else {
+            onsetGate.breakRun()
+            return
+        }
+        let residualRms = placement.residual
+        var micRms: Float = 0
+        vDSP_measqv(mic, 1, &micRms, vDSP_Length(mic.count))
+        micRms = sqrt(micRms)
+        if onsetGate.record(residualRms: residualRms, micRms: micRms) {
+            raiseOnset("residual speech above \(VoiceAsrEngine.onsetResidualSpeechRms) for "
+                + "\(VoiceAsrEngine.onsetResidualRunFrames) frames after echo subtraction")
+        }
+    }
+
+    /// The mic's energy after the best-fitting scaled copy of the aligned reference window is
+    /// removed. Gain is the least-squares fit over the frame; clamped so a near-silent
+    /// reference window cannot blow the subtraction up.
+    ///
+    ///
+    /// ROUTE ANCHORING: the built-in placement assumes the device's own short acoustic path.
+    /// On an external route (Bluetooth, AirPlay) the delay between writing audio and it being
+    /// audible at the mic is the route's REPORTED latency (`AVAudioSession.outputLatency +
+    /// inputLatency` + the IO buffer) — hundreds of samples that drift. So the search is
+    /// centered on THIS frame's placement shifted by the route's reported delay, spans the
+    /// route class's window, and takes the best-fitting offset.
+    ///
+    /// The tracked quantity is the best LAG (placement → slice distance), remembered per
+    /// segment: later frames re-anchor on their own placement and search one frame around
+    /// `placement + lag`, and the lag is UPDATED after every fit so it keeps following
+    /// playback. It is never an absolute index — the retained window's samples shift under
+    /// it as capture time advances, and a stale index would follow nothing.
+    ///
+    /// UNPLACEABLE vs NO FIT: nil comes back only when the reference for this frame's time is
+    /// unavailable (placement straddles the retained window) — that breaks the run and keeps
+    /// the segment eligible. When the reference IS there but the mic matches it at no lag
+    /// (for example a platform echo canceller already removed the echo), the best candidate
+    /// is still returned and judged like any frame: its gain fit is ≈ 0, so the residual is
+    /// the mic's own energy, and near-end speech crosses the threshold exactly as it would
+    /// with no echo. A frame is never penalized for the echo being absent.
+    private func residualAfterEchoSubtraction(
+        mic: [Float], capturedAt: MonotonicTime?,
+        observation: PlaybackEchoReference.ConsistentObservation) -> (residual: Float, offset: Int)? {
+        let segmentEndOffset = playbackEndOffsetForSegment(
+            capturedAt: capturedAt,
+            segmentSamples: mic.count,
+            observation: observation)
+        guard segmentEndOffset >= mic.count,
+              segmentEndOffset <= observation.samples.count else { return nil }
+        let routeDelaySamples = Int(
+            routeDelayProvider.get()() * PlaybackEchoReference.pipelineSampleRate)
+        let center = segmentEndOffset - routeDelaySamples
+        var micMeanSq: Float = 0
+        vDSP_measqv(mic, 1, &micMeanSq, vDSP_Length(mic.count))
+        let micRmsValue = sqrt(micMeanSq)
+        // A result is an ECHO FIT only when subtracting it explains most of the frame:
+        // pure echo → residual ≈ 0; a mic that matches at no lag → residual ≈ mic energy,
+        // which is the no-fit decision and is judged on its own (see below).
+        func isCredibleEchoFit(_ found: (residual: Float, offset: Int)) -> Bool {
+            micRmsValue > 0 && found.residual <= VoiceAsrEngine.onsetFitCredibilityRatio * micRmsValue
+        }
+        // The lag search is sample-exact (correlation peak over every integer offset), so it
+        // needs neither a grid nor a refinement pass.
+        // 1) TRACKING: the lag remembered for this segment, re-anchored on THIS frame's
+        // placement, searched one frame around.
+        let routeWindow = VoiceAsrEngine.onsetLagHalfWindow[echoFilterRoute]
+            ?? VoiceAsrEngine.onsetLagHalfWindow[.external]!
+        if let knownLag = onsetGate.knownBestLag() {
+            if let found = judge(
+                mic: mic, observation: observation,
+                around: center + knownLag, halfSpan: VoiceAsrEngine.onsetLagStepSamples),
+               isCredibleEchoFit(found) {
+                onsetGate.rememberBestLag(found.offset - center)
+                return found
+            }
+            // The tracked neighborhood stopped fitting (the route's delay moved beyond a
+            // frame): fall through and re-search the whole route window.
+        }
+        // 2) FULL ROUTE WINDOW: the initial search, and the fallback above.
+        if let found = judge(
+            mic: mic, observation: observation,
+            around: center, halfSpan: routeWindow),
+           isCredibleEchoFit(found) {
+            onsetGate.rememberBestLag(found.offset - center)
+            return found
+        }
+        // 3) NO FIT: the reference is there and in bounds, yet no lag credibly fits — a
+        // platform echo canceller may already have removed the echo. Judge the frame on its
+        // own energy (gain ≈ 0), never as unplaceable and never blocked.
+        return (micRmsValue, center)
+    }
+
+    /// Least-squares-judges candidate lags around `anchor` and returns the best fit.
+    /// The scan is a 16-sample grid across the span, refined to every offset within 15 of
+    /// the grid's best: wideband references correlate only near the true lag, so the grid
+    /// must sit inside their correlation width and the refinement covers the rest; smooth
+    /// references have a smooth residual landscape the grid tracks. ~600 fits for the widest
+    /// route window — millisecond-scale on the capture thread, paid when tracking starts or
+    /// loses the fit; tracked frames scan a one-frame neighborhood.
+    private func judge(
+        mic: [Float], observation: PlaybackEchoReference.ConsistentObservation,
+        around anchor: Int, halfSpan: Int) -> (residual: Float, offset: Int)? {
+        let n = mic.count
+        let lo = max(anchor - halfSpan, n)
+        let hi = min(anchor + halfSpan, observation.samples.count)
+        guard lo <= hi else { return nil }
+        func fit(_ offset: Int) -> (residual: Float, offset: Int)? {
+            residualAfterEchoSubtraction(
+                mic: mic,
+                window: Array(observation.samples[(offset - n)..<offset]),
+                offset: offset)
+        }
+        var best: (residual: Float, offset: Int)?
+        for offset in stride(from: lo, through: hi, by: 16) {
+            if let judged = fit(offset) {
+                if best == nil || judged.residual < best!.residual { best = judged }
+            }
+        }
+        // Two seeds, not one. The LS grid ranks SMOOTH references well (their residual
+        // landscape is gradual), but a wideband reference's correlation peak is narrower than
+        // the grid: every grid point then judges like noise, the coarse best is arbitrary, and
+        // refining around it cannot recover the true lag. So the correlation argmax seeds the
+        // second ring — it is sharp exactly where the LS grid is blind.
+        var seeds: [Int] = []
+        if let coarse = best { seeds.append(coarse.offset) }
+        if let peak = bestOffsetByCorrelation(
+            mic: mic, observation: observation, lo: lo, hi: hi) {
+            seeds.append(peak)
+        }
+        guard !seeds.isEmpty else { return nil }
+        best = nil
+        for seed in seeds {
+            for offset in (seed - 15)...(seed + 15) where offset >= lo && offset <= hi {
+                if let judged = fit(offset) {
+                    if best == nil || judged.residual < best!.residual { best = judged }
+                }
+            }
+        }
+        return best
+    }
+
+    /// The lag whose reference window has the highest energy-normalized correlation with the
+    /// mic, over the whole reachable span. A wideband reference correlates sharply ONLY near
+    /// the true lag (white noise has no autocorrelation to forgive a misalignment), so this
+    /// finds it even when no 16-sample grid point happens to land on it.
+    private func bestOffsetByCorrelation(
+        mic: [Float], observation: PlaybackEchoReference.ConsistentObservation,
+        lo: Int, hi: Int) -> Int? {
+        let n = mic.count
+        guard lo <= hi else { return nil }
+        // Prefix sums of squares over the reachable slice make each window's energy a
+        // subtraction — the per-window normalization the raw dot needs under an envelope.
+        let sliceStart = lo - n
+        let sliceEnd = hi
+        var squares = [Float](repeating: 0, count: sliceEnd - sliceStart + 1)
+        var running: Float = 0
+        for i in sliceStart..<sliceEnd {
+            let v = observation.samples[i]
+            running += v * v
+            squares[i - sliceStart + 1] = running
+        }
+        var bestOffset: Int?
+        var bestScore: Float = -.greatestFiniteMagnitude
+        mic.withUnsafeBufferPointer { micBuf in
+            observation.samples.withUnsafeBufferPointer { obsBuf in
+                guard let micBase = micBuf.baseAddress,
+                      let obsBase = obsBuf.baseAddress else { return }
+                var dot: Float = 0
+                for offset in lo...hi {
+                    vDSP_dotpr(micBase, 1, obsBase + (offset - n - sliceStart), 1, &dot,
+                               vDSP_Length(n))
+                    let windowEnergy = squares[offset - sliceStart] - squares[offset - n - sliceStart]
+                    let windowRms = sqrt(windowEnergy / Float(n))
+                    guard windowRms > 0 else { continue }
+                    let score = dot / windowRms
+                    if score > bestScore {
+                        bestScore = score
+                        bestOffset = offset
+                    }
+                }
+            }
+        }
+        return bestOffset
+    }
+
+    private func residualAfterEchoSubtraction(
+        mic: [Float], window: [Float], offset: Int) -> (residual: Float, offset: Int)? {
+        guard window.count == mic.count, !mic.isEmpty else { return nil }
+        var refEnergy: Float = 0
+        vDSP_measqv(window, 1, &refEnergy, vDSP_Length(window.count))
+        if refEnergy <= 0 {
+            // Nothing was emitted in this window: the subtraction is a no-op and the residual
+            // is the mic itself — a genuine NO FIT, judged, not an unplaceable frame.
+            var micMeanSq: Float = 0
+            vDSP_measqv(mic, 1, &micMeanSq, vDSP_Length(mic.count))
+            return (sqrt(micMeanSq), offset)
+        }
+        var dot: Float = 0
+        var prod = [Float](repeating: 0, count: mic.count)
+        vDSP_vmul(mic, 1, window, 1, &prod, 1, vDSP_Length(mic.count))
+        vDSP_sve(prod, 1, &dot, vDSP_Length(mic.count))
+        var gain = dot / (refEnergy * Float(window.count))
+        gain = min(max(gain, 0), 2)
+        var scaled = [Float](repeating: 0, count: mic.count)
+        var gainBoxed = gain
+        vDSP_vsmul(window, 1, &gainBoxed, &scaled, 1, vDSP_Length(mic.count))
+        var residual = [Float](repeating: 0, count: mic.count)
+        vDSP_vsub(scaled, 1, mic, 1, &residual, 1, vDSP_Length(mic.count))
+        var meanSq: Float = 0
+        vDSP_measqv(residual, 1, &meanSq, vDSP_Length(residual.count))
+        return (sqrt(meanSq), offset)
+    }
+
+    private func raiseOnset(_ reason: String) {
+        FileLog.shared.addMessage(
+            "[VoicePipeline] speech onset passes the echo gate (\(reason)) — the answer stops")
+        onGenuineSpeechOnsetBox.call()
     }
 
     /// Where the segment about to be examined begins within the retained reference.
@@ -187,7 +575,11 @@ class VoiceAsrEngine {
     /// utterance observed before the deadline stays eligible through recognition). It also has to
     /// be after the wake decision, not at the top of the method: a wake-selected turn opens its own
     /// window there, and reserving earlier would sample the preceding window's origin.
-    var onTurnAdmitted: ((_ utteranceId: String, _ origin: Int?) -> Void)?
+    /// Carries the tag of the connection this turn opened, so admission pins it to this utterance.
+    /// `speechEndedAt` is the utterance's acoustic end, on the monotonic clock, so the turn's
+    /// latency record can be measured from when the user stopped talking rather than from when the
+    /// client finished routing.
+    var onTurnAdmitted: ((_ utteranceId: String, _ origin: Int?, _ earlyConnectionTag: String?, _ speechEndedAt: MonotonicTime?, _ endpointDecisionAt: MonotonicTime?) -> Void)?
 
     /// Hands the router an input. It returns the ROUTER'S OWN acceptance result: a rejection (e.g.
     /// the service stopped) means nobody took ownership, so the engine keeps the turn and its
@@ -196,6 +588,21 @@ class VoiceAsrEngine {
     /// This is deliberately the same single operation that enqueues. A separate "can you accept?"
     /// precheck would be a DIFFERENT operation from the one that takes ownership, so a stop landing
     /// between them could reject the enqueue with no owner left to release.
+    /// GENUINE SPEECH ONSET (post-echo-filter), delivered at the segmenter's start signal — the
+    /// moment the spec's barge-in rule keys on ("genuine user speech interrupts output",
+    /// cloud-assistant.md → Interruption). The engine does not decide anything with it: it fires
+    /// the hook on every onset and the CONSUMER (the service, which owns the sinks) decides
+    /// whether cloud output is audible and must stop.
+    /// Lock-guarded rather than a bare var: the writer runs on main during service wiring while
+    /// the reader runs on the segmenter's thread — an unsynchronized cross-thread stored property
+    /// is both a data race and an exclusivity conflict (measured: "Simultaneous accesses" fatal
+    /// during a full-plan run).
+    private let onGenuineSpeechOnsetBox = CallbackBox()
+    var onGenuineSpeechOnset: (() -> Void)? {
+        get { onGenuineSpeechOnsetBox.get() }
+        set { onGenuineSpeechOnsetBox.set(newValue) }
+    }
+
     var onRoutingInputWithContext: ((IntentRoutingInput, VoiceSharingCollector.CaptureContext?) -> Bool)?
     var onRoutingInput: ((IntentRoutingInput) -> Bool)? {
         get { onRoutingInputWithContext.map { consumer in { consumer($0, nil) } } }
@@ -205,10 +612,56 @@ class VoiceAsrEngine {
     /// Invoked when a turn that was admitted leaves the engine WITHOUT reaching routing — a
     /// backend/recognition/translation drop or a cancellation. The routing path does not call it;
     /// ownership transfers to the routing chain there.
-    var onTurnReleased: ((_ utteranceId: String) -> Void)?
+    ///
+    /// Carries the tag of the connection this turn opened, so the drop closes ITS connection and
+    /// not a successor's.
+    var onTurnReleased: ((_ utteranceId: String, _ earlyConnectionTag: String?) -> Void)?
+    /// Opens the early connection when the utterance is routable AND its trailing silence is
+    /// already under way.
+    ///
+    /// One definition shared by both entry points, because they answer the same question at
+    /// different instants: silence began first and the score arrived later, or the score was
+    /// already held when silence began. Two copies would let one path drift and silently stop
+    /// opening for the utterances it exists for.
+    @discardableResult
+    private func openEarlyConnectionIfRoutableDuringTrailingSilence(result: WakeWordResult?) -> String? {
+        guard segmenter.isInTrailingSilence else { return nil }
+        let positive: Bool = {
+            if case .detected? = result { return true }
+            return false
+        }()
+        // Addressed means routable, not merely wake-positive. A follow-up spoken during grace is a
+        // real turn even though its wake score is negative, and it needs the same connection:
+        // requiring a positive score would open for first commands and never for follow-ups, which
+        // is the half a user in a conversation is most likely waiting on.
+        let duringGrace = gracePeriodSignal.isActive
+        guard positive || duringGrace else {
+            FileLog.shared.addMessage("[VoicePipeline] trailing silence — not routable (wake positive=\(positive), grace=\(duringGrace)), no early open")
+            return nil
+        }
+        FileLog.shared.addMessage("[VoicePipeline] opening early connection (wake positive=\(positive), grace=\(duringGrace))")
+        return onAddressedTrailingSilenceBegan?()
+    }
+
     /// Called on every positive detection so the service can reset grace and
     /// play the `WAKE_WORD` earcon exactly once.
     var onWakeWordDetected: (() -> Void)?
+
+    /// Called once when trailing silence begins on an utterance whose early wake score is already
+    /// positive — that is, an addressed utterance the user appears to have finished speaking.
+    ///
+    /// This is the instant a cloud connection can usefully be opened: the request is coming, and
+    /// the handshake can overlap the hangover and the ASR work instead of following them. It is
+    /// deliberately NOT the wake decision, which happens after the endpoint and therefore after
+    /// the wait this exists to remove.
+    /// Opens the early connection for the utterance now ending its speech, and returns the tag that
+    /// identifies it.
+    ///
+    /// Called on the audio thread. The implementation must therefore be non-blocking and must not
+    /// assume a main actor; the tag it returns is stored by the segmenter with the utterance and
+    /// delivered with the audio, so it cannot be confused with a later utterance's.
+    var onAddressedTrailingSilenceBegan: (() -> String?)?
+
     /// Called when a positive wake result leaves no routable transcript, i.e. the
     /// user woke the assistant and said nothing else. Silent by contract: the wake
     /// is the start of a session, not a failed question, so nothing is played.
@@ -264,7 +717,8 @@ class VoiceAsrEngine {
         gracePeriodSignal: GracePeriodSignal,
         clock: MonotonicClock = SystemMonotonicClock(),
         wakeThreshold: Float = 0.8,
-        translationStage: TranslationStage? = nil
+        translationStage: TranslationStage? = nil,
+        routeDelayProvider: (() -> TimeInterval)? = nil
     ) {
         self.capture = capture
         self.segmenter = segmenter
@@ -275,6 +729,19 @@ class VoiceAsrEngine {
         self.stageTimer = RecognitionStageTimer(clock: clock)
         self.wakeThreshold = wakeThreshold
         self.translationStage = translationStage
+        let cache = routeDelayCache
+        self.routeDelayProvider = BoxedValue<() -> TimeInterval>(
+            routeDelayProvider ?? { cache.get() })
+        // Session setup + route changes are the two moments the route's latency can change;
+        // both refresh the cache off the audio thread (the notification is delivered on main).
+        refreshRouteDelay()
+        routeChangeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.refreshRouteDelay() }
+    }
+
+    deinit {
+        if let routeChangeObserver { NotificationCenter.default.removeObserver(routeChangeObserver) }
     }
 
     private final class BackendReadyTaskBox {
@@ -423,7 +890,7 @@ class VoiceAsrEngine {
     /// Single definition of the capture wiring, so the fault forwarding cannot exist on one path
     /// and be missing on another.
     private func wireCaptureCallbacks() {
-        segmenter.onUtterance = { [weak self] utterance, capturedAt in
+        segmenter.onUtterance = { [weak self] utterance, capturedAt, earlyWakeResult, earlyConnectionTag, speechEndedAt in
             guard let self else { return }
             // Fenced as well as the notifications: an utterance emitted from a stopped session
             // is stale PCM, and suppressing only its UI event would still let that audio reach
@@ -444,15 +911,32 @@ class VoiceAsrEngine {
                     return
                 }
                 self.utteranceBodyGateForTesting?()
-                await self.processUtterance(utterance, capturedAt: capturedAt, frozenContext: frozen)
+                await self.processUtterance(
+                    utterance,
+                    capturedAt: capturedAt,
+                    frozenContext: frozen,
+                    earlyWakeResult: earlyWakeResult,
+                    speechEndedAt: speechEndedAt,
+                    // Travels WITH the utterance, captured before this task was launched: a later
+                    // utterance's open cannot overwrite it, because it is not read from a slot.
+                    earlyConnectionTag: earlyConnectionTag
+                )
             }
         }
-        segmenter.onSpeechStarted = { [weak self] count in
+        segmenter.onSpeechStarted = { [weak self] initialSamples, capturedAt, count in
             // PHASE 2 (name schema v1): freeze the REAL grace state at segment start — this closure
             // runs on the segmenter's start delivery, before any mode change, so the value is the
             // state the speech actually began under. Wake-word mode without grace requires the wake
             // word; anything else (grace window active, continuous mode) does not.
             guard let self else { return }
+            // THE BARGE-IN SIGNAL FIRST: an onset the collector never sees (nil collector) is
+            // still genuine speech over a playing answer, so delivery cannot sit behind the
+            // collector's early return. But it is GATED against captured speaker echo — the
+            // device's own answer picked up by the mic — by residual monitoring that runs for
+            // EVERY frame of the segment (see gateOnsetAgainstEcho): echo alone keeps the
+            // answer playing, speech mixed with the answer or joining a segment echo opened
+            // still stops it. No fire here when a reference is live: the residual run decides.
+            self.gateOnsetAgainstEcho(initialSamples: initialSamples, capturedAt: capturedAt)
             // NO-COLLECTOR observability: every capture call site is
             // `contributionCollector?.…`, so a nil reference skips collection with NO log line —
             // indistinguishable from a detector that never ran. The reference is a plain optional
@@ -467,10 +951,51 @@ class VoiceAsrEngine {
             let wakeRequired = listeningMode == .wakeWord && !gracePeriodSignal.isActive
             collector.speechStarted(confirmationFrameSamples: count, wakeRequired: wakeRequired)
         }
-        segmenter.onSpeechAccumulated = { [weak self] samples, total in
+        segmenter.onSpeechAccumulated = { [weak self] samples, capturedAt, total in
             self?.contributionCollector?.appendSamples(samples, reportedTotal: total)
+            // The onset gate stays live for the whole segment: speech that joins after the echo
+            // opened it must still barge in. Fired-once and confirmation-replay semantics live
+            // in the gate state.
+            self?.evaluateAccumulatedFrameForOnsetGate(samples: Array(samples), capturedAt: capturedAt)
         }
         segmenter.onSpeechCancelled = { [weak self] in self?.contributionCollector?.speechCancelled() }
+        // Early wake scoring: score the eligible prefix while the user is still speaking, so the
+        // decision does not wait for the endpoint.
+        //
+        // The result is held and consumed by the turn this utterance closes. It is deliberately
+        // keyed to the utterance in flight: a result left over from an earlier utterance would
+        // address a command using audio that is not that command's.
+        segmenter.onWakeScorablePrefix = { [weak self] prefix in
+            guard let self else { return }
+            let session = self.segmenter.currentSession ?? self.currentSession()
+            guard session == self.currentSession() else {
+                FileLog.shared.addMessage("[VoicePipeline] dropped early wake prefix from stale session=\(session) current=\(self.currentSession())")
+                return
+            }
+            let result = self.wakeWordDetector.detect(samples: prefix, sampleRate: 16000)
+            // Handed to the segmenter, which delivers it with the utterance it belongs to. Keeping
+            // it here until a later task read it is what let one utterance's score address another.
+            self.segmenter.earlyWakeResultForCurrentUtterance = result
+            FileLog.shared.addMessage("[VoicePipeline] wake scored early over \(prefix.count) samples")
+            // No open here: this callback runs in the SPEECH branch, so by the time a prefix is
+            // complete the utterance is still being spoken and no silence has begun. The
+            // short-utterance case — no prefix at all — is handled at the gate's forward verdict.
+        }
+        // Trailing silence on an ADDRESSED utterance: the user appears to have finished, so the
+        // connection that the coming turn will need can be opened now. The segmenter reports the
+        // silence; whether the utterance is addressed is this engine's judgement, made from the
+        // early wake score it already holds.
+        segmenter.onTrailingSilenceBegan = { [weak self] in
+            guard let self else { return nil }
+            let session = self.segmenter.currentSession ?? self.currentSession()
+            guard session == self.currentSession() else { return nil }
+            // When the score is already held, it decides; when it is not (a short utterance with
+            // no early prefix), grace alone can still make the utterance routable, and the late
+            // result path opens if the score arrives before the silence ends.
+            return self.openEarlyConnectionIfRoutableDuringTrailingSilence(
+                result: self.segmenter.earlyWakeResultForCurrentUtterance
+            )
+        }
         // Segmentation faults are forwarded so the interruption is observable outside this
         // component. A private flag would leave the user with unexplained silence.
         segmenter.onStuckActiveFault = { [weak self] fault in
@@ -565,6 +1090,11 @@ class VoiceAsrEngine {
 
         do {
             try capture.start()
+            // The session's latency is only meaningful once the session is ACTIVE: the values
+            // read at construction describe whatever session existed before capture claimed
+            // input, and route notifications don't fire on activation. Refresh here, off the
+            // audio thread, before any frame can be judged.
+            refreshRouteDelay()
             FileLog.shared.addMessage("[VoicePipeline] engine started mode=\(listeningMode)")
             return true
         } catch {
@@ -648,13 +1178,27 @@ class VoiceAsrEngine {
     /// sites attribute their observations to. Test-visible so a control can report against the same capture.
     private(set) var lastUtteranceContextForTesting: VoiceSharingCollector.CaptureContext?
 
-    func processUtterance(_ utterance: [Float], capturedAt: MonotonicTime? = nil, frozenContext: VoiceSharingCollector.CaptureContext? = nil) async {
+    func processUtterance(_ utterance: [Float], capturedAt: MonotonicTime? = nil, frozenContext: VoiceSharingCollector.CaptureContext? = nil, earlyWakeResult: WakeWordResult? = nil, speechEndedAt: MonotonicTime? = nil, earlyConnectionTag: String? = nil) async {
+        // The early result ARRIVED with this utterance, so it cannot belong to another by
+        // construction. Every exit below simply stops using it.
+        let earlyResult = earlyWakeResult
+        // This invocation's own tag, held in a LOCAL: independent utterance tasks and `stop()`
+        // must never share or clear it. A field here would let one turn read another's tag — the
+        // defect this whole item keeps returning to.
+        var turnEarlyConnectionTag = earlyConnectionTag
         let utteranceContext = frozenContext
         var captureHandedToRouting = false
         defer {
             if !captureHandedToRouting { contributionCollector?.finalizeDeferredCompletion(context: utteranceContext) }
         }
         lastUtteranceContextForTesting = utteranceContext
+
+        // The acoustic end of speech travels with the utterance: the endpoint fires a hangover
+        // later, and a latency record measured from the endpoint would report a wait shorter than
+        // the user's. The gap between the two is the capture-side hangover the turn pays before
+        // anything else happens, so it is reported as its own stage — taken HERE, the instant the
+        // endpoint admitted the utterance.
+        let endpointDecisionAt: MonotonicTime? = speechEndedAt == nil ? nil : CACurrentMediaTime()
         stageTimer.mark() // VAD segment ready
         // ONE identity from admission: the utterance is admitted HERE, so its
         // identity is minted here — not rebuilt later. Retries/duplicates that re-emit the SAME
@@ -662,6 +1206,12 @@ class VoiceAsrEngine {
         // trimming, router diagnostics, the prepared wire request_id and server diagnostics.
         let utteranceId = utteranceIdGeneratorForTesting?() ?? UUID().uuidString
         FileLog.shared.addMessage("[VoicePipeline] utterance admitted id=\(utteranceId)")
+        // The turn's latency bookkeeping, created HERE because this is where the turn begins and
+        // where its acoustic end is known. It travels on the routing input and dies with the turn,
+        // so no side table and no cleanup path is needed.
+        let latencyContext = TurnLatencyContext()
+        latencyContext.endOfSpeech = speechEndedAt
+        latencyContext.endpointDecisionAt = endpointDecisionAt
 
         if echoFilterRoute.appliesCorrelationWindow {
             // ONE consistent observation: samples, offset and anchor
@@ -711,8 +1261,27 @@ class VoiceAsrEngine {
         }
 
         // The detector observes every segment in both listening modes.
-        let result = wakeWordDetector.detect(samples: utterance, sampleRate: 16000) { [weak contributionCollector] identity in
-            contributionCollector?.engineUsedModel(slot: "wakeword", reference: identity, context: utteranceContext)
+        //
+        // If the eligible prefix was already scored while the user was still speaking, that score
+        // is definitive: no window past the prefix can change the maximum, so re-running on the
+        // finished segment would cost the same latency the early scoring exists to remove and
+        // could not change the answer. A short utterance has no early result and is scored here.
+        //
+        // Consumed at the TOP of the turn, not here. The bleed filter above can return before this
+        // line, and a score left behind by a dropped utterance would then address the next one
+        // using this utterance's audio — a wrong command rather than a missing one.
+        let result: WakeWordResult
+        if let earlyResult {
+            result = earlyResult
+            // The early decision was made by the same loaded detector; record its identity here
+            // because the early scoring site has no capture context to report against. A capture
+            // must carry its wake-model provenance whether the score came early or not.
+            contributionCollector?.engineUsedModel(slot: "wakeword", reference: wakeWordDetector.activeModelIdentity, context: utteranceContext)
+            FileLog.shared.addMessage("[VoicePipeline] wake used early result")
+        } else {
+            result = wakeWordDetector.detect(samples: utterance, sampleRate: 16000) { [weak contributionCollector] identity in
+                contributionCollector?.engineUsedModel(slot: "wakeword", reference: identity, context: utteranceContext)
+            }
         }
         stageTimer.mark() // wake result
 
@@ -782,6 +1351,28 @@ class VoiceAsrEngine {
                     decision: detected ? "detected" : "rejected",
                     score: measuredWake?.score, threshold: measuredWake?.threshold),
                 context: utteranceContext)
+            // The utterance is routable, which for a notDetected result means grace is active or
+            // the mode is continuous — both real turns, so opening here agrees with "addressed
+            // means routable" rather than widening it.
+            //
+            // A short utterance never reaches the eligible span, so it had no early result and
+            // nothing opened at silence onset; this is where its verdict first becomes known, and
+            // it is still before the backend wait, so it is the only remaining point that can save
+            // the handshake.
+            //
+            // The `earlyResult == nil` guard selects exactly that case: the line is for the
+            // utterances that had no earlier opportunity.
+            // Only an utterance that has no connection yet opens here. A grace follow-up already
+            // opened one at trailing silence and carries its tag; opening again would replace that
+            // socket with a second one, and the exits would submit the FIRST tag — so the
+            // connection this turn paid for would be the one left unused.
+            if earlyResult == nil && turnEarlyConnectionTag == nil {
+                FileLog.shared.addMessage("[VoicePipeline] short utterance routable — opening early connection before ASR")
+                // KEEP the tag: this is the only moment it exists. Dropping it would leave this
+                // socket unowned and unreused — opened, paid for, and then neither claimed nor
+                // closed by the turn it was opened for.
+                turnEarlyConnectionTag = onAddressedTrailingSilenceBegan?()
+            }
             if detected {
                 onWakeWordDetected?()
                 detectedConfidence = confidence(of: result)
@@ -803,7 +1394,10 @@ class VoiceAsrEngine {
         // capture (bleed, no grace, wake error) has already returned, so it cannot gain
         // eligibility; an empty utterance is excluded by the guard above.
         let admittedOrigin = gracePeriodSignal.currentGeneration()
-        onTurnAdmitted?(utteranceId, admittedOrigin)
+        // The connection this utterance opened, carried THROUGH it to both its exits: admission
+        // pins it to this utterance's turn, and a drop closes exactly this one.
+
+        onTurnAdmitted?(utteranceId, admittedOrigin, turnEarlyConnectionTag, speechEndedAt, endpointDecisionAt)
         // The reservation is owned for exactly as long as this turn is in the engine. Every exit
         // below — backend failure, wake-only, empty/non-content transcript, translation failure,
         // cancellation — passes through this defer and releases it. The routing path sets the flag
@@ -811,7 +1405,7 @@ class VoiceAsrEngine {
         // outcome. Without this, an early return leaves the reservation permanently in flight.
         var admissionHandedToRouting = false
         defer {
-            if !admissionHandedToRouting { onTurnReleased?(utteranceId) }
+            if !admissionHandedToRouting { onTurnReleased?(utteranceId, turnEarlyConnectionTag) }
         }
         let ready: Result<Void, Error>
         backendReadyLock.lock()
@@ -957,7 +1551,8 @@ class VoiceAsrEngine {
             routerText: finalized.text,
             translateNote: translateNote,
             selection: selection,
-            utteranceId: utteranceId
+            utteranceId: utteranceId,
+            latency: LatencyHandle(latencyContext)
         )
         if onRoutingInputWithContext?(routingInput, utteranceContext) ?? false {
             admissionHandedToRouting = true
@@ -972,7 +1567,8 @@ class VoiceAsrEngine {
         routerText: String,
         translateNote: String?,
         selection: CloudConversationSelection? = nil,
-        utteranceId: String
+        utteranceId: String,
+        latency: LatencyHandle = LatencyHandle()
     ) -> IntentRoutingInput {
         if let translateNote, translateNote.hasPrefix("translate=skip(backend)") {
             return IntentRoutingInput(
@@ -981,7 +1577,8 @@ class VoiceAsrEngine {
                 routerTranscript: routerText,
                 translationKind: .backend,
                 selection: selection,
-                utteranceId: utteranceId
+                utteranceId: utteranceId,
+                latency: latency
             )
         }
         if let translateNote,
@@ -993,7 +1590,8 @@ class VoiceAsrEngine {
                 routerTranscript: routerText,
                 translationKind: .platform,
                 selection: selection,
-                utteranceId: utteranceId
+                utteranceId: utteranceId,
+                latency: latency
             )
         }
         // NO FABRICATED language: an unknown LID stays nil on the input (and is omitted on the
@@ -1002,7 +1600,8 @@ class VoiceAsrEngine {
             transcript: routerText,
             language: source.detectedLanguage,
             selection: selection,
-            utteranceId: utteranceId
+            utteranceId: utteranceId,
+            latency: latency
         )
     }
 
@@ -1119,6 +1718,10 @@ class VoiceAsrEngine {
             backend: backend.requiredModel.id
         ) else { return }
         onStageTiming?(timing)
+        // The same measurements also go to the persisted log. Analytics needs a build to read back;
+        // the log is what a person can inspect on a device after the fact, and a latency
+        // investigation could not measure these stages at all when they existed only here.
+        FileLog.shared.addMessage("[VoicePipeline] stages \(timing.logField)")
     }
 
     private func confidenceMargin(_ confidence: Float?) -> String? {
@@ -1157,6 +1760,7 @@ class VoiceAsrEngine {
         guard echoFilterRoute != route else { return }
         FileLog.shared.addMessage("[VoicePipeline] echoFilterRoute=\(route)")
         echoFilterRoute = route
+        onsetGate.resetForRouteChange()
         // Retire on every transition, in both directions. The retained audio belongs to
         // the outgoing route and is not an aligned reference for the incoming one —
         // including built-in → external *and* external → built-in, where audio captured
@@ -1166,4 +1770,26 @@ class VoiceAsrEngine {
         // leave exactly that echo unfiltered during the handover.
         echoReference?.retire(retainingAcousticTail: Self.acousticTailSeconds)
     }
+}
+
+
+/// A lock-guarded one-argument-less callback slot. The engine's audio-side signals are written
+/// from main during wiring and read from segmenter threads for the lifetime of the engine; a
+/// bare stored property is a cross-thread race. (Class, not a computed pair on a var: the var
+/// form is what raced.)
+/// A lock-guarded value slot, for data written on main and read on an audio thread.
+final class BoxedValue<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: T
+    init(_ value: T) { self.value = value }
+    func set(_ v: T) { lock.lock(); value = v; lock.unlock() }
+    func get() -> T { lock.lock(); defer { lock.unlock() }; return value }
+}
+
+final class CallbackBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var callback: (() -> Void)?
+    func set(_ c: (() -> Void)?) { lock.lock(); callback = c; lock.unlock() }
+    func get() -> (() -> Void)? { lock.lock(); defer { lock.unlock() }; return callback }
+    func call() { lock.lock(); let c = callback; lock.unlock(); c?() }
 }

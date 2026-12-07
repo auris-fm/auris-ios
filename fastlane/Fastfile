@@ -2,6 +2,7 @@
 
 require 'dotenv'
 require 'open3'
+require 'fileutils'
 require 'tmpdir'
 
 fastlane_version '2.0'
@@ -207,8 +208,9 @@ before_all do
 
   # Decrypt the secrets. This is redundant on dev machines most of the time,
   # but it has such a negligible overhead that it's worth running it here to
-  # keep the individual lanes cleaner.
-  configure_apply
+  # keep the individual lanes cleaner. The auris lanes skip it — see
+  # `skip_secret_decryption?` for why.
+  configure_apply unless skip_secret_decryption?
 
   Dotenv.load(USER_ENV_FILE_PATH)
 end
@@ -697,6 +699,165 @@ platform :ios do
   #
   lane :trigger_release_build do |branch_to_build:, platform: 'ios', notify_slack: nil, create_release: nil|
     trigger_buildkite_release_build(branch: branch_to_build, beta: false, platform: platform, notify_slack: notify_slack, create_release: create_release)
+  end
+
+  # ------------------------------------------------------------------
+  # Auris beta distribution (TestFlight, internal testers)
+  #
+  # Independent of the upstream release choreography below: the app signs
+  # with the project's own identifiers (`fm.auris` and the project's
+  # DEVELOPMENT_TEAM) via automatic signing and the App Store Connect API
+  # key from the environment. No upstream lane, cert store or team id is
+  # used, and nothing here touches the enterprise/prototype configuration.
+  # ------------------------------------------------------------------
+
+  # The app's own bundle identifier (config/PocketCasts.base.xcconfig). The
+  # TestFlight upload lane must look the app up by THIS id, not the inherited
+  # upstream constant: pilot resolves the app in App Store Connect from the
+  # app_identifier (the Appfile's or this lane's), and a stale upstream id
+  # fails every main-build upload with a wrong-app lookup.
+  AURIS_APP_BUNDLE_IDENTIFIER = 'fm.auris'
+  AURIS_BUILD_OUTPUT_NAME = 'auris'
+  AURIS_XCARCHIVE_PATH = File.join(ARTIFACTS_FOLDER, "#{AURIS_BUILD_OUTPUT_NAME}.xcarchive")
+  AURIS_IPA_PATH = File.join(ARTIFACTS_FOLDER, "#{AURIS_BUILD_OUTPUT_NAME}.ipa")
+  AURIS_XCARCHIVE_ZIP_PATH = File.join(ARTIFACTS_FOLDER, "#{AURIS_BUILD_OUTPUT_NAME}.xcarchive.zip")
+
+  # Writes the App Store Connect API key (from the three env vars the
+  # upload uses) into a fresh temporary directory so xcodebuild can read
+  # it during automatic signing, and returns [dir, shell-string]: the
+  # directory must be removed by the caller in an `ensure` — a CI run
+  # must not leave the private key on disk. Raises when the key is
+  # absent, so the failure is at the start, not at the export step.
+  def with_signing_key
+    require_env_vars!(*ASC_API_KEY_ENV_VARS)
+    key_id = ENV['APP_STORE_CONNECT_API_KEY_KEY_ID']
+    issuer_id = ENV['APP_STORE_CONNECT_API_KEY_ISSUER_ID']
+    key_path = File.join(Dir.mktmpdir('auris-asc-key'), "AuthKey_#{key_id}.p8")
+    File.write(key_path, ENV['APP_STORE_CONNECT_API_KEY_KEY'])
+    File.chmod(0o600, key_path)
+    # Upstream's release xcconfig hard-wires a `match AppStore …` provisioning
+    # profile we do not have; an empty override on the command line clears it
+    # for every target, letting automatic signing pick profiles itself. The
+    # flags serve the archive arguments; the export passes only the specifier
+    # clearing (see the lane), because gym adds the authentication flags to
+    # the export itself and xcodebuild rejects a repeated option.
+    flags = "-allowProvisioningUpdates PROVISIONING_PROFILE_SPECIFIER= -authenticationKeyPath #{key_path.shellescape} -authenticationKeyID #{key_id.shellescape} -authenticationKeyIssuerID #{issuer_id.shellescape}"
+    [File.dirname(key_path), flags]
+  end
+
+  # Strips entitlement keys the Auris archive must not carry: App Store
+  # Connect injects `beta-reports-active` into TestFlight profiles
+  # automatically, and the team's App ID does not have the CarPlay audio or
+  # playable-content capabilities, so their manually listed keys fail
+  # profile generation. The beta ships without CarPlay.
+  # Returns the original content so the caller can restore it in an
+  # `ensure` — the checkout must stay clean.
+  def strip_entitlement_keys!(path, keys)
+    original = File.read(path)
+    stripped = original.dup
+    keys.each do |key|
+      stripped.gsub!(/^\s*<key>#{Regexp.escape(key)}<\/key>\n\s*<(?:true|false)\/>\n/, '')
+    end
+    File.write(path, stripped) if stripped != original
+    original
+  end
+
+  # Archives the Auris app for TestFlight. The speech runtime is linked
+  # into the binary by the project config (`-llfm_runtime` from
+  # `ThirdParty/llama-cpp-build/$(LLAMA_SLICE)/lfm`), so a device archive
+  # cannot exist without it: a missing device build fails the link, not
+  # the upload.
+  #
+  # @param build_number [String, nil] When given, overrides `VERSION_LONG`
+  #   (`CURRENT_PROJECT_VERSION`). Defaults to the xcconfig value.
+  #
+  lane :auris_beta_build do |build_number: nil|
+    key_dir, key_flags = with_signing_key
+    entitlements_path = File.join(PROJECT_ROOT_FOLDER, 'podcasts', 'podcasts.entitlements')
+    original_entitlements = nil
+    begin
+      # Stripping runs inside the begin so a failed strip cannot leave the
+      # key on disk: the ensure always runs.
+      original_entitlements = strip_entitlement_keys!(entitlements_path, \
+        ['beta-reports-active', 'com.apple.developer.carplay-audio', 'com.apple.developer.playable-content'])
+      xcargs = key_flags
+      xcargs = "#{build_number ? "VERSION_LONG=#{build_number} " : ''}#{xcargs}"
+      # The archive's automatic repair resolves to the development context,
+      # while the Release config pins `CODE_SIGN_IDENTITY = "Apple
+      # Distribution"`; that reads as a conflicting manual setting on every
+      # target and the archive refuses to build. Overriding the identity to
+      # the development one on the archive command line lets the repair
+      # proceed — the export re-signs for App Store with the distribution
+      # identity, so this override must ride with the archive arguments only,
+      # never with the export ones.
+      # The team id must also be explicit for the SwiftPM package targets:
+      # they do not read the app's xcconfig, so without it their signing fails
+      # with "requires a development team". The value is the same one the
+      # repo pins in PocketCasts.base.xcconfig and the project sets per
+      # target; the export_options teamID below keeps the export on it.
+      xcargs = "#{xcargs} CODE_SIGN_IDENTITY=\"Apple Development\" DEVELOPMENT_TEAM=6LL2R2A55F"
+
+      build_app(
+        scheme: SCHEME,
+        include_symbols: false,
+        clean: true,
+        xcargs: xcargs,
+        # The export command may not repeat the authentication flags: gym adds
+        # them itself to the export for an app-store export with provisioning
+        # updates, and xcodebuild rejects a repeated option. Only the profile
+        # specifier clearing must ride with the export arguments.
+        export_xcargs: 'PROVISIONING_PROFILE_SPECIFIER=',
+        export_options: {
+          method: 'app-store',
+          manageAppVersionAndBuildNumber: false,
+          signingStyle: 'automatic',
+          teamID: '6LL2R2A55F',
+          # gym maps the include_symbols setting above to the export plist's
+          # symbols flag: Xcode's IPA assembly shells out to /usr/bin/rsync
+          # for the symbols copy, and on this OS that binary is openrsync,
+          # which rejects the flag Xcode passes — every export then dies with
+          # a bare "Copy failed". Without the symbols copy the export
+          # succeeds; the beta IPA carries no symbol files, which TestFlight
+          # does not require. The archive and its dSYMs are kept and zipped
+          # below regardless.
+        },
+        archive_path: AURIS_XCARCHIVE_PATH,
+        output_directory: ARTIFACTS_FOLDER,
+        output_name: AURIS_BUILD_OUTPUT_NAME,
+        # gym's default log directory is outside the checkout, so the step's
+        # artifacts/*.log glob would collect nothing. Keep the xcodebuild log
+        # with the archive it describes.
+        buildlog_path: ARTIFACTS_FOLDER
+      )
+
+      # `build_app` writes the ipa and its dSYM zip but leaves the .xcarchive
+      # unzipped. Zip it so a gate-off dry run keeps an installable, inspectable
+      # archive — the pipeline declares artifacts/*.xcarchive.zip.
+      zip(path: AURIS_XCARCHIVE_PATH, output_path: AURIS_XCARCHIVE_ZIP_PATH)
+    ensure
+      # The key comes off disk first: if the entitlements restore raises, the
+      # key must not be left behind.
+      FileUtils.remove_entry_secure(key_dir)
+      File.write(entitlements_path, original_entitlements) if original_entitlements
+    end
+  end
+
+  # Uploads the archived Auris ipa to TestFlight for internal testers.
+  #
+  # @param ipa_path [String] Path to the `.ipa` file to upload.
+  # @param skip_waiting [Boolean] When true, returns right after the upload
+  #   instead of waiting for App Store Connect processing.
+  #
+  lane :auris_beta_upload do |ipa_path: AURIS_IPA_PATH, skip_waiting: true|
+    require_env_vars!(*ASC_API_KEY_ENV_VARS)
+
+    upload_to_testflight(
+      ipa: ipa_path,
+      app_identifier: AURIS_APP_BUNDLE_IDENTIFIER,
+      distribute_external: false,
+      skip_waiting_for_build_processing: skip_waiting,
+      api_key: app_store_connect_api_key
+    )
   end
 
   # Builds the app binary for distribution to App Store Connect

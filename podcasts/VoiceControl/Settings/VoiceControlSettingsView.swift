@@ -149,6 +149,7 @@ struct VoiceControlSettingsView: View {
         case .noContext: return "noContext"
         case .noMicrophone: return "noMicrophone"
         case .exposedMicrophone: return "exposedMicrophone"
+        case .audioSessionInterrupted: return "audioSessionInterrupted"
         }
     }
 

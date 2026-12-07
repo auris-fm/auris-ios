@@ -124,8 +124,17 @@ class PlaybackManager: ServerPlaybackDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(handleCurrentlyPlayingEpisodeUpdated), name: Constants.Notifications.currentlyPlayingEpisodeUpdated, object: nil)
 
         // run these on a background queue because some of them might call our singleton instance back, causing a crash because PlaybackManager.shared is called from the init method
+        // The lock screen still shows the restored episode at launch, but its artwork is
+        // resolved OFFLINE here (placeholder/cached — never a fetch): at init nobody is
+        // playing anything, and a fetch for the queue's restored top episode would hit the
+        // network before any playback exists. Starting playback publishes through the full
+        // path (updateAllNowPlayingData call sites), whose fetch replaces the offline image.
         DispatchQueue.global().async {
-            self.updateAllNowPlayingData()
+            #if !os(watchOS) && !APPCLIP
+            // MUST publish through publishRestoredNowPlayingInfo and never fetch: at init
+            // nobody is playing, so any artwork request here lands in arbitrary hosts.
+            NowPlayingHelper.publishRestoredNowPlayingInfo(for: self.queue.currentEpisode())
+            #endif
             self.updateChapterInfo()
             self.queue.updateUpNextInfo()
         }
@@ -571,6 +580,11 @@ class PlaybackManager: ServerPlaybackDelegate {
 
         let currentTime = playingEpisode.playedUpTo
         seekingTo = time
+        NotificationCenter.postOnMainThread(
+            notification: Constants.Notifications.playbackSeekPerformed,
+            object: playingEpisode.uuid,
+            userInfo: [Constants.Notifications.playbackSeekTargetSecondsKey: time]
+        )
         FileLog.shared.addMessage("seek to \(time) startPlaybackAfterSeek \(startPlaybackAfterSeek)")
 
         if let player, player.isReadyToPlay() {

@@ -1,3 +1,4 @@
+import PocketCastsUtils
 import XCTest
 @testable import podcasts
 
@@ -25,6 +26,42 @@ import XCTest
 /// FollowUpIfAny` is the production bridge from acknowledgement to submission; it is not executed
 /// here (see the limit note on `testAcknowledgedFollowUpIsReleasedExactlyOnce`).
 final class InterruptionOrderingControl: SocketCapturingTestCase {
+
+    // MARK: - Onset-claimed emissions settle without a held follow-up
+
+    /// An ONSET barge-in claims the interrupt emission BEFORE recognition has routed anything, so
+    /// the interrupted turn can reach its terminal (or its send can fail) while NOTHING is held.
+    /// The claim is a single slot: if settlement skipped claim-free turns, every later turn's
+    /// `claimInterruptEmission` would be refused forever and no later turn could ever be
+    /// interrupted — e.g. after one locally handled utterance between the onset and the next
+    /// cloud answer.
+    @MainActor
+    func testAnOnsetClaimedEmissionSettlesWhenTheTerminalArrivesBeforeAnyFollowUpIsHeld() {
+        let state = CloudInterruptionState()
+        XCTAssertTrue(state.claimInterruptEmission(forRequestId: "u-a"),
+            "premise: the onset claim is the first and only claim")
+        // The turn's own terminal arrives; no follow-up was ever held (nothing was recognized).
+        XCTAssertNil(state.recordTerminalAcknowledgement(forRequestId: "u-a"),
+            "no follow-up is released, but the claim must still settle")
+        // A later turn interrupts a later live turn: the freed slot must admit the claim.
+        XCTAssertTrue(state.claimInterruptEmission(forRequestId: "u-b"),
+            "the settled claim must not lock out later interruptions")
+    }
+
+    @MainActor
+    func testAnOnsetClaimedEmissionFreesTheSlotWhenTheSendFailsBeforeAnyFollowUpIsHeld() {
+        let state = CloudInterruptionState()
+        XCTAssertTrue(state.claimInterruptEmission(forRequestId: "u-a"))
+        // The onset send never left the client; no follow-up is held.
+        state.releaseUnsentHold(forRequestId: "u-a")
+        XCTAssertTrue(state.claimInterruptEmission(forRequestId: "u-b"),
+            "an unsent claim gives up the slot (without resolving the turn)")
+        // The interrupted turn itself was never settled, so a claim for IT still works too.
+        state.releaseUnsentHold(forRequestId: "u-b")
+        XCTAssertTrue(state.claimInterruptEmission(forRequestId: "u-a"),
+            "an unsent turn is not resolved: it may be interrupted again")
+    }
+
     private var playback: InterruptPlaybackSink!
     private var mapper: EmptyInterruptionMapper!
     private var contextState: CloudPlaybackContextState!
@@ -49,7 +86,6 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
 
     override func tearDown() {
         CloudRouteTestURLProtocol.reset()
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil
         defaults.removePersistentDomain(forName: suiteName)
         super.tearDown()
     }
@@ -65,6 +101,7 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
     private func makeSink(
         state: CloudInterruptionState,
         gate: Gate? = nil,
+        firstReceiveOnly: HoldLatch? = nil,
         fixture: @escaping () -> String
     ) -> CloudRouteSink {
         let cloudConfig = CloudConfig(defaults: defaults)
@@ -75,6 +112,7 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
                     fixture: fixture(),
                     prepareTask: { task in
                         if let gate { task.holdUntilReleased(gate) }
+                        if let firstReceiveOnly { task.holdFirstReceiveUntilReleased(firstReceiveOnly) }
                     }
                 )
                 self.capturedTask = built.task
@@ -305,9 +343,20 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
                 utteranceId: "u-turn-a"
             )
         }
-        // Wait until the prior turn owns the socket.
-        let socketAppeared = await waitUntil(timeout: 5) { await MainActor.run { sink.activeResultSocketForTesting != nil } }
-        XCTAssertTrue(socketAppeared, "premise: the prior turn's socket must open before the successor starts")
+        // THE PREMISE IS THE TRANSPORT'S REGISTRATION, not the sink's published binding. The
+        // binding is set on the main actor as soon as `routeWithResultSocket` returns, while the
+        // registration is created later inside the detached producer task — so a non-nil socket
+        // does NOT yet mean an interrupt can be delivered. Waiting on the binding alone let this
+        // control send its interrupt into a window where no registration existed at all, which is
+        // a different scenario from the refusal ordering it is here to prove.
+        let registered = await waitUntil(timeout: 5) {
+            await MainActor.run {
+                // `boundIdentity` is stamped BY registration, so requiring it observes the
+                // transport rather than the sink's earlier binding publication.
+                return sink.activeResultSocketForTesting?.boundIdentity != nil
+            }
+        }
+        XCTAssertTrue(registered, "premise: the prior turn's transport must be REGISTERED before the successor starts")
         let priorRequestId = await MainActor.run { sink.activeResultSocketForTesting?.requestId }
         XCTAssertNotNil(priorRequestId, "premise: the prior turn must own a live socket")
         // Snapshot the PRIOR socket now: the successor's client factory rebinds `capturedTask`, so
@@ -399,10 +448,15 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
                 origin: Self.origin, selection: .followUp, utteranceId: "u-turn-a"
             )
         }
+        // Registration, not merely the published binding — see the refusal-ordering control above.
         let appeared = await waitUntil(timeout: 5) {
-            await MainActor.run { sink.activeResultSocketForTesting != nil }
+            await MainActor.run {
+                // `boundIdentity` is stamped BY registration, so requiring it observes the
+                // transport rather than the sink's earlier binding publication.
+                return sink.activeResultSocketForTesting?.boundIdentity != nil
+            }
         }
-        XCTAssertTrue(appeared, "premise: turn A must own a live socket")
+        XCTAssertTrue(appeared, "premise: turn A's transport must be REGISTERED")
         let priorTask = capturedTask
         let priorRequestId = await MainActor.run { sink.activeResultSocketForTesting?.requestId }
         XCTAssertNotNil(priorRequestId, "premise: turn A's request id is known")
@@ -564,10 +618,15 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
                 origin: Self.origin, selection: .followUp, utteranceId: "u-first"
             )
         }
+        // Registration, not merely the published binding — see the refusal-ordering control above.
         let appeared = await waitUntil(timeout: 5) {
-            await MainActor.run { sink.activeResultSocketForTesting != nil }
+            await MainActor.run {
+                // `boundIdentity` is stamped BY registration, so requiring it observes the
+                // transport rather than the sink's earlier binding publication.
+                return sink.activeResultSocketForTesting?.boundIdentity != nil
+            }
         }
-        XCTAssertTrue(appeared, "premise: the first turn must own a live socket")
+        XCTAssertTrue(appeared, "premise: the first turn's transport must be REGISTERED")
         let firstTask = capturedTask
 
         let started = Date()
@@ -599,6 +658,91 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
         _ = await first.value
         _ = await second.value
     }
+    /// A REAL BARGE-IN CLOSES THE INTERRUPTED TURN'S EFFECTS — through `emitBargeIn`.
+    ///
+    /// The behaviour fix ("an interrupted turn admits no new effects") has to hold on the path
+    /// SHIPPING USES: service -> `emitEagerBargeInIfNeeded` -> `emitBargeIn`. Closing effects in
+    /// `routeToCloud`'s interrupt branch left that path uncovered, so a barge-in sent its interrupt
+    /// and the interrupted turn could still execute a late action.
+    ///
+    /// Asserted on the sink's OWN statement that it refused the late effect, which is observable
+    /// behaviour rather than internal state: the fixture carries a late action after the interrupt,
+    /// and the assertion is that the refusal line appears NAMING THAT TURN. If effects were still
+    /// open the action would simply execute and no refusal would be written.
+    func testARealBargeInStopsTheInterruptedTurnsLateAction() async {
+        let state = CloudInterruptionState()
+        let gate = Gate()
+        // A late action, and NO terminal: the turn stays live and parked after serving it, which is
+        // the window in which a barge-in arrives.
+        let lateActionFixture = """
+        event: action
+        data: {"tool":"playback","action":"seek_to","params":{"position_seconds":1130}}
+
+        """
+        // FIRST-RECEIVE-ONLY parking, not the shared gate: the gate parks EVERY receive, which
+        // would serve the action before the barge-in and leave nothing late to refuse. Holding
+        // only the first receive keeps the turn live with its action still unread.
+        let firstReceive = HoldLatch()
+        let sink = makeSink(state: state, firstReceiveOnly: firstReceive) { lateActionFixture }
+
+        let prior = Task {
+            await sink.routeToCloud(
+                request: "prior question",
+                tier: .free,
+                context: self.sampleContext(),
+                origin: Self.origin,
+                selection: .followUp,
+                utteranceId: "u-turn-a"
+            )
+        }
+        // Registration, not merely the published binding — see the refusal-ordering control above.
+        let appeared = await waitUntil(timeout: 5) {
+            await MainActor.run {
+                // `boundIdentity` is stamped BY registration, so requiring it observes the
+                // transport rather than the sink's earlier binding publication.
+                return sink.activeResultSocketForTesting?.boundIdentity != nil
+            }
+        }
+        XCTAssertTrue(appeared, "premise: the prior turn must be REGISTERED before it is interrupted")
+        let priorRequestId = await MainActor.run { sink.activeResultSocketForTesting?.requestId }
+        guard let priorRequestId else {
+            XCTFail("premise: the prior turn must own a live socket")
+            return
+        }
+
+        // The REAL barge-in path, the same call the service makes at input admission.
+        let emitted = await sink.emitBargeIn(
+            request: "play the next one",
+            utteranceId: "u-barge",
+            origin: Self.origin,
+            selection: CloudConversationSelection.followUp
+        )
+        XCTAssertEqual(emitted, priorRequestId, "the barge-in must claim the live predecessor")
+        let interruptFrames = capturedTask?.sentTextFrames ?? []
+        XCTAssertTrue(
+            interruptFrames.contains { $0.contains("\"interrupt\"") },
+            "premise: the barge-in must send an interrupt frame: \(interruptFrames)"
+        )
+
+        // Now release the FIRST receive, so the action is served AFTER the interrupt has gone
+        // out — the genuinely late frame. Effects are closed, so the sink must REFUSE it and say
+        // so, naming this turn.
+        let before = await FileLog.shared.logFileAsString()
+        firstReceive.release()
+        let refused = await waitUntil(timeout: 5) {
+            let log = await FileLog.shared.logFileAsString()
+            return String(log.dropFirst(before.count))
+                .contains("late action of interrupted turn \(priorRequestId) rejected")
+        }
+        XCTAssertTrue(
+            refused,
+            "a real barge-in must close the interrupted turn's effects, so its late action is "
+            + "refused and named; without the close at the shared interrupt point the action "
+            + "executes silently and no refusal is written"
+        )
+        _ = await prior.value
+    }
+
     /// AN UNDELIVERED INTERRUPT SUPPRESSES ITS UTTERANCE — driven through the sink.
     ///
     /// Supersedes a state-only test whose name claimed a boundary it never executed (reviewer
@@ -622,10 +766,15 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
                 utteranceId: "u-turn-a"
             )
         }
+        // Registration, not merely the published binding — see the refusal-ordering control above.
         let appeared = await waitUntil(timeout: 5) {
-            await MainActor.run { sink.activeResultSocketForTesting != nil }
+            await MainActor.run {
+                // `boundIdentity` is stamped BY registration, so requiring it observes the
+                // transport rather than the sink's earlier binding publication.
+                return sink.activeResultSocketForTesting?.boundIdentity != nil
+            }
         }
-        XCTAssertTrue(appeared, "premise: the prior turn must own a socket before we retire it")
+        XCTAssertTrue(appeared, "premise: the prior turn must be REGISTERED before we retire it")
         let priorRequestId = await MainActor.run { sink.activeResultSocketForTesting?.requestId }
         guard let priorRequestId else {
             XCTFail("premise: the prior turn must own a live socket")
@@ -676,6 +825,8 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
 private struct EmptyInterruptionMapper: FingerprintMappingProviding {
     func matchedReferenceTime(forPlaybackTime playbackTime: TimeInterval) -> TimeInterval? { nil }
     func playbackTime(forReferenceTime referenceTime: TimeInterval) -> TimeInterval? { nil }
+        func observedOffsetSeconds(beforeReferenceTime referenceTime: TimeInterval) -> Double? { nil }
+        func isBracketedReference(_ referenceTime: TimeInterval) -> Bool { false }
 }
 
 private final class InterruptPlaybackSink: VoicePlaybackSink, @unchecked Sendable {
@@ -684,10 +835,18 @@ private final class InterruptPlaybackSink: VoicePlaybackSink, @unchecked Sendabl
     var isPlaying: Bool { false }
     func pause() -> VoiceResponse { .silent }
     func resume() -> VoiceResponse { .silent }
-    func seekRelative(deltaSeconds: Int?, direction: SeekDirection) -> VoiceResponse { .silent }
-    func seekTo(positionSeconds: Int) -> VoiceResponse { .silent }
-    func seekTo(positionSeconds: Int, episodeDurationSeconds: Int) -> VoiceResponse { .silent }
-    func nextEpisode() -> VoiceResponse { .silent }
+    func seekRelative(deltaSeconds: Int?, direction: SeekDirection) -> VoiceResponse {
+        return .silent
+    }
+    func seekTo(positionSeconds: Int) -> VoiceResponse {
+        return .silent
+    }
+    func seekTo(positionSeconds: Int, episodeDurationSeconds: Int) -> VoiceResponse {
+        return .silent
+    }
+    func nextEpisode() -> VoiceResponse {
+        return .silent
+    }
 }
 
 private final class InterruptAnalytics: AnalyticsService, @unchecked Sendable {

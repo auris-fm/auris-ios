@@ -22,8 +22,8 @@ import AVFoundation
 ///
 /// # What is real here
 ///
-/// Frames enter through `CloudRouteSink.audioPlayerForTesting.enqueue` — the sink that owns the
-/// player, and the same call the socket handler makes. The runner thread then takes them through the
+/// Frames enter through `graph.cloud.enqueue` — the very player this file injected into the sink,
+/// and the same call the socket handler makes. The runner thread then takes them through the
 /// production path: `processFrames` → `playFrame`, which builds its OWN graph in `startEngine`,
 /// appends, reads the node's position with `renderPosition(of:)`, records the block range, and
 /// publishes through the handoff. No case calls `appendToEmittedReference` with a test-supplied
@@ -34,9 +34,9 @@ import AVFoundation
 ///
 /// # How the node's counter advances without hardware
 ///
-/// `CloudAudioPlayer.audioOutputIsAvailable` is false under a test configuration, so the player would
-/// build no graph at all. The single substituted fact is that judgement, via
-/// `audioOutputAvailabilityOverrideForTesting`; everything downstream is production code. To advance
+/// A test host has no audio output, so the production judgement would make the player build no
+/// graph at all. The single substituted fact is that judgement, via the constructor-injected
+/// output-availability provider; everything downstream is production code. To advance
 /// the resulting node's counter, the harness puts the PLAYER'S OWN engine into manual offline
 /// rendering and renders through it. Measured on this host (`/tmp/probe13`, results in
 /// `notes/pr49-interleaving-machine-answers.md`):
@@ -72,15 +72,11 @@ import AVFoundation
 /// wired BY the assembly, not merely in the same shape — is reported to @spec, not hidden.
 final class CloudProducerInterleavingControls: XCTestCase {
 
-    /// The sink is main-actor isolated (its delegate conformance is), so reaching the player through
-    /// it needs the actor. Every helper that touches the graph runs here rather than on the test's
-    /// thread; the offline render calls below are synchronous and short.
+    /// The graph holds the player this file constructed and injected into the sink, so no
+    /// accessor on the sink is needed to reach it.
     @MainActor
     private func player(in graph: Graph) -> CloudAudioPlayer {
-        try! XCTUnwrap(
-            graph.sink.audioPlayerForTesting,
-            "the sink owns no player, so there is no producer to drive"
-        )
+        graph.cloud
     }
 
     /// The pipeline rate. Used as both the render format's rate and the negotiated codec's rate, so
@@ -106,6 +102,9 @@ final class CloudProducerInterleavingControls: XCTestCase {
     private struct Graph {
         let sink: CloudRouteSink
         let cloud: CloudAudioPlayer
+        let cloudProbe: CloudAudioPlayerProbe
+        let controls: CloudAudioPlayerControls
+        let cloudEngineBox: OfflineEngineBox
         let tap: EpisodeOutputTap
         let earcon: EarconPlayer
         let handoff: EchoReferenceHandoff
@@ -127,10 +126,22 @@ final class CloudProducerInterleavingControls: XCTestCase {
     /// conversion is pinned in `EchoReferenceWiringTests`.
     @MainActor
     private func makeGraph() -> Graph {
+        let offlineFormat = try! XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1))
         let reference = PlaybackEchoReference()
         let handoff = EchoReferenceHandoff(reference: reference, capacity: 16)
 
-        let cloud = CloudAudioPlayer()
+        let cloudProbe = CloudAudioPlayerProbe()
+        let controls = CloudAudioPlayerControls()
+        let cloudEngineBox = OfflineEngineBox()
+        let cloud = CloudAudioPlayer(
+            outputIsAvailable: { true },
+            configureEngine: { engine in
+                try engine.enableManualRenderingMode(.offline, format: offlineFormat, maximumFrameCount: 4_096)
+                cloudEngineBox.engine = engine
+            },
+            observer: cloudProbe,
+            controls: controls
+        )
         cloud.emittedPCMReference = reference
         cloud.echoReferenceHandoff = handoff
         cloud.setNegotiatedCodec(try! XCTUnwrap(
@@ -149,7 +160,6 @@ final class CloudProducerInterleavingControls: XCTestCase {
             playbackPositionMs: { 0 },
             cloudPlaybackContextState: CloudPlaybackContextState()
         )
-        XCTAssert(sink.audioPlayerForTesting === cloud, "the sink must own the player under test")
 
         let engine = AVAudioEngine()
         let tap = EpisodeOutputTap(engine: engine)
@@ -158,7 +168,8 @@ final class CloudProducerInterleavingControls: XCTestCase {
         earcon.handoff = handoff
 
         return Graph(
-            sink: sink, cloud: cloud, tap: tap, earcon: earcon,
+            sink: sink, cloud: cloud, cloudProbe: cloudProbe, controls: controls,
+            cloudEngineBox: cloudEngineBox, tap: tap, earcon: earcon,
             handoff: handoff, reference: reference
         )
     }
@@ -166,11 +177,12 @@ final class CloudProducerInterleavingControls: XCTestCase {
     /// The player whose drain `feed` parked, released in `tearDown`: the runner thread outlives
     /// the case and must not sit parked on a dead graph.
     private var heldPlayer: CloudAudioPlayer?
+    nonisolated(unsafe) private var heldControls: CloudAudioPlayerControls?
 
     override func tearDown() {
-        heldPlayer?.setDrainHoldForTesting(false)
+        heldControls?.setDrainHold(false)
         heldPlayer = nil
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = nil
+        heldControls = nil
         super.tearDown()
     }
 
@@ -205,9 +217,8 @@ final class CloudProducerInterleavingControls: XCTestCase {
     @MainActor
     private func feed(_ blocks: [Block], to graph: Graph, waitForAnchor: Bool = true) throws -> Int {
         let cloud = player(in: graph)
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
         // A prior `feed` in the same case left the drain parked; release it first.
-        cloud.setDrainHoldForTesting(false)
+        heldControls?.setDrainHold(false)
 
         let contentFrames = blocks.reduce(0) { $0 + $1.referenceLength }
         for block in blocks {
@@ -444,7 +455,7 @@ final class CloudProducerInterleavingControls: XCTestCase {
         // production submit path: a position inside block 0 while blocks 1–2 sit appended but
         // unrendered — the queue lead. The anchor must land INSIDE block 0 (past its start: the
         // mapping used the position, not the block start), NOT at the newest append's origin.
-        _ = try submitRenderedPosition(800, through: graph, producer: graph.cloud.producerIdentityForTesting)
+        _ = try submitRenderedPosition(800, through: graph, producer: graph.cloudProbe.producerIdentity)
         let anchor = try XCTUnwrap(
             graph.reference.currentRenderAnchor,
             "a position inside a recorded block must produce an anchor"
@@ -491,7 +502,7 @@ final class CloudProducerInterleavingControls: XCTestCase {
         // through the production path — must map into the SECOND block's range at
         // `secondCloudOrigin`, not into block 0 by offset arithmetic.
         _ = try submitRenderedPosition(
-            cloud.frames + 800, through: graph, producer: graph.cloud.producerIdentityForTesting
+            cloud.frames + 800, through: graph, producer: graph.cloudProbe.producerIdentity
         )
         let anchor = try XCTUnwrap(
             graph.reference.currentRenderAnchor,
@@ -561,14 +572,14 @@ final class CloudProducerInterleavingControls: XCTestCase {
         // feed waits for the production path to carry the anchor into the fed block, so
         // `anchoredBefore` is a position the real playback established.
         try feed([block], to: graph)
-        try submitRenderedPosition(800, through: graph, producer: graph.cloud.producerIdentityForTesting)
+        try submitRenderedPosition(800, through: graph, producer: graph.cloudProbe.producerIdentity)
         let anchoredBefore = try XCTUnwrap(graph.reference.currentRenderAnchor).renderedFrames
 
         // The real retirement: the player stops its engine, which rotates its identity and reports it.
-        let incarnationBefore = graph.cloud.producerIdentityForTesting.incarnation
+        let incarnationBefore = graph.cloudProbe.producerIdentity.incarnation
         graph.cloud.cancel()
         XCTAssertTrue(
-            Self.waitForRotation(graph.cloud, from: incarnationBefore),
+            Self.waitForRotation(graph.cloud, probe: graph.cloudProbe, from: incarnationBefore),
             "the runner did not process the cancellation within 2 s, so this case observed nothing"
         )
 
@@ -595,17 +606,17 @@ final class CloudProducerInterleavingControls: XCTestCase {
         let graph = makeGraph()
         let block = Block(frames: 1_600, amplitude: 0.4)
         try feed([block], to: graph)
-        try submitRenderedPosition(800, through: graph, producer: graph.cloud.producerIdentityForTesting)
+        try submitRenderedPosition(800, through: graph, producer: graph.cloudProbe.producerIdentity)
         let anchoredBefore = try XCTUnwrap(graph.reference.currentRenderAnchor).renderedFrames
-        let incarnationBefore = graph.cloud.producerIdentityForTesting.incarnation
+        let incarnationBefore = graph.cloudProbe.producerIdentity.incarnation
 
         // Drive the producer's OWN stop path.
         graph.cloud.cancel()
         XCTAssertTrue(
-            Self.waitForRotation(graph.cloud, from: incarnationBefore),
+            Self.waitForRotation(graph.cloud, probe: graph.cloudProbe, from: incarnationBefore),
             "the runner did not process the cancellation within 2 s, so this case observed nothing"
         )
-        let active = graph.cloud.producerIdentityForTesting.incarnation
+        let active = graph.cloudProbe.producerIdentity.incarnation
         XCTAssertNotEqual(active, incarnationBefore, "`stopEngine` did not rotate the incarnation")
 
         // The old incarnation is now retired, so its positions are refused.
@@ -625,7 +636,7 @@ final class CloudProducerInterleavingControls: XCTestCase {
         // the retired node's total.
         let latestOrigin = try feed([Block(frames: 1_600, amplitude: 0.6)], to: graph)
         _ = try submitRenderedPosition(
-            400, through: graph, producer: graph.cloud.producerIdentityForTesting
+            400, through: graph, producer: graph.cloudProbe.producerIdentity
         )
         let landed = Int(try XCTUnwrap(
             graph.reference.currentRenderAnchor,
@@ -653,7 +664,7 @@ final class CloudProducerInterleavingControls: XCTestCase {
     func testAResetRetiresTheRecordedRangesWithTheSession() throws {
         let graph = makeGraph()
         try feed([Block(frames: 1_600, amplitude: 0.4)], to: graph)
-        try submitRenderedPosition(800, through: graph, producer: graph.cloud.producerIdentityForTesting)
+        try submitRenderedPosition(800, through: graph, producer: graph.cloudProbe.producerIdentity)
         XCTAssertNotNil(graph.reference.currentRenderAnchor, "precondition: a range was recorded")
 
         graph.handoff.reset()
@@ -686,22 +697,22 @@ final class CloudProducerInterleavingControls: XCTestCase {
     @MainActor
     func testANodeThatHasNotRenderedPublishesNoPosition() throws {
         let graph = makeGraph()
-        CloudAudioPlayer.audioOutputAvailabilityOverrideForTesting = true
         // Park the drain BEFORE crossing the resume threshold: `startEngine` runs before
         // `parkIfHeld`, so the runner builds the engine and parks with the pending frames
         // UNSCHEDULED — the node is attached but has never rendered (measured precondition).
         let cloud = player(in: graph)
-        cloud.setDrainHoldForTesting(true)
+        heldControls = graph.controls
+        heldControls?.setDrainHold(true)
         heldPlayer = cloud
         for _ in 0..<Self.resumeThreshold {
             cloud.enqueue(CloudAudioFrame(data: Self.int16Data(frames: 40, amplitude: 0.0)))
         }
         let deadline = Date().addingTimeInterval(5.0)
-        while Date() < deadline && cloud.engineForTesting == nil {
+        while Date() < deadline && graph.cloudEngineBox.engine == nil {
             RunLoop.current.run(until: Date().addingTimeInterval(0.01))
         }
         let node = try XCTUnwrap(
-            cloud.playerNodeForTesting,
+            graph.cloudEngineBox.engine?.attachedNodes.compactMap { $0 as? AVAudioPlayerNode }.first,
             "the parked runner did not build the graph, so there is no unrendered node to read"
         )
         graph.handoff.drain()
@@ -755,23 +766,23 @@ final class CloudProducerInterleavingControls: XCTestCase {
 
     /// Wait for the runner thread to drain its buffer: frames enter on the caller's thread and are
     /// appended on the runner's, so an append assertion needs the work to have happened.
-    private static func waitForEngineAndDrain(_ player: CloudAudioPlayer) -> Bool {
+    private static func waitForEngineAndDrain(_ player: CloudAudioPlayer, probe: CloudAudioPlayerProbe) -> Bool {
         // Stage 1: the engine must appear. If the runner missed the enqueue signal (see `feed`),
         // dribble one silent filler frame per cycle — the same re-arm the socket's arrivals do.
         let engineDeadline = Date().addingTimeInterval(5.0)
         var dribble = CloudAudioFrame(data: Data(repeating: 0, count: 80))
         while Date() < engineDeadline {
-            if player.engineForTesting != nil { break }
+            if probe.incarnation != 0 { break }
             player.enqueue(dribble)
             RunLoop.current.run(until: Date().addingTimeInterval(0.01))
         }
-        guard player.engineForTesting != nil else { return false }
+        guard probe.incarnation != 0 else { return false }
         // Stage 2: the buffer must empty. The runner clears it before the last append lands, so
         // drain past that point with further cycles — established with the arrival plateau.
         let drainDeadline = Date().addingTimeInterval(5.0)
         var idleFor = 0
         while Date() < drainDeadline {
-            if player.bufferedFrameCountForTesting == 0 {
+            if probe.lastBuffered == 0 {
                 idleFor += 1
                 if idleFor > 20 { return true }
             } else {
@@ -785,10 +796,10 @@ final class CloudProducerInterleavingControls: XCTestCase {
     /// Wait for the runner to act on a `cancel()`: the stop happens on the runner thread, so the
     /// rotation is not synchronous with the call. Poll the observable consequence — once
     /// `stopEngine()` has run, the producer's identity carries a different incarnation.
-    private static func waitForRotation(_ player: CloudAudioPlayer, from previous: UInt64) -> Bool {
+    private static func waitForRotation(_ player: CloudAudioPlayer, probe: CloudAudioPlayerProbe, from previous: UInt64) -> Bool {
         let deadline = Date().addingTimeInterval(2.0)
         while Date() < deadline {
-            if player.producerIdentityForTesting.incarnation != previous { return true }
+            if probe.producerIdentity.incarnation != previous { return true }
             RunLoop.current.run(until: Date().addingTimeInterval(0.01))
         }
         return false
@@ -814,4 +825,17 @@ private final class SilentPlaybackSink: VoicePlaybackSink, @unchecked Sendable {
 private struct EmptyFingerprintMapper: FingerprintMappingProviding {
     func matchedReferenceTime(forPlaybackTime playbackTime: TimeInterval) -> TimeInterval? { nil }
     func playbackTime(forReferenceTime referenceTime: TimeInterval) -> TimeInterval? { nil }
+        func observedOffsetSeconds(beforeReferenceTime referenceTime: TimeInterval) -> Double? { nil }
+        func isBracketedReference(_ referenceTime: TimeInterval) -> Bool { false }
+}
+
+/// Test-local capture of the live offline engine via the injected `configureEngine` hook — the
+/// probe never hands out the live graph.
+private final class OfflineEngineBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: AVAudioEngine?
+    var engine: AVAudioEngine? {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); stored = newValue; lock.unlock() }
+    }
 }

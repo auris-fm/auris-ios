@@ -82,6 +82,14 @@ class VoiceControlService: ObservableObject {
             .store(in: &cancellables)
         // The manager's prepare fence must admit a claimed-but-expired origin too, or the granted
         // claim is refused one step later at prepare.
+        // A held follow-up that is DISCARDED (suppressed) rather than submitted ends its
+        // ownership here: the admission records release on the utterance's own identity
+        // (retained-follow-up ownership transfer).
+        Task { @MainActor in
+            cloudRouteSink?.onHeldFollowUpDiscarded = { [weak gracePeriodSignal] utteranceId in
+                gracePeriodSignal?.releaseInFlightTurn(utteranceId: utteranceId)
+            }
+        }
         liveOriginManager.admittedWorkAuthority = { [weak gracePeriodSignal] in
             gracePeriodSignal?.admittedWorkAuthority
         }
@@ -229,6 +237,7 @@ class VoiceControlService: ObservableObject {
     /// Extracted so the presentation itself is assertable: published state alone leaves the
     /// silence unexplained, so the fault is also given audible feedback through the product's
     /// existing error earcon.
+    @MainActor
     func presentSegmentationFault(_ fault: VoiceAsrEngine.SegmentationFault) {
         segmentationFault = fault
         FileLog.shared.addMessage(
@@ -266,8 +275,8 @@ class VoiceControlService: ObservableObject {
     /// Observer for earcon requests, for controls that assert the user-facing presentation rather
     /// than only the internal state change.
     var earconObserverForTesting: ((EarconId) -> Void)? {
-        get { audioRenderer.earconObserverForTesting }
-        set { audioRenderer.earconObserverForTesting = newValue }
+        get { MainActor.assumeIsolated { audioRenderer.earconObserverForTesting } }
+        set { MainActor.assumeIsolated { audioRenderer.earconObserverForTesting = newValue } }
     }
     private var latestRouterMetrics: RouterClassificationMetrics?
 
@@ -293,7 +302,7 @@ class VoiceControlService: ObservableObject {
     private var intentRouterReadyTask: Task<Void, Never>?
 
     /// Owns the mic lifecycle logging rules (event choice, severity, dedup).
-    private let lifecycleLogger = MicLifecycleLogger(sink: OSLogMicLifecycleSink())
+    private let lifecycleLogger: MicLifecycleLogger
 
     /// Route-acquisition attempt. Cancelled when the gate stops requiring it;
     /// a late completion is discarded rather than starting capture.
@@ -330,6 +339,10 @@ class VoiceControlService: ObservableObject {
     /// The app's own acquire/release moves only `micExposure`, which is
     /// deliberately absent — own routing state is never a trigger.
     private var lastTriggerSignature: TriggerSignature?
+    /// Whether the most recent gate application consumed a restart trigger.
+    /// Read by the arm sink to force a second application when the trigger
+    /// arrived on an emission that changed nothing (see its comment).
+    private var lastTriggerFired = false
     /// The external-truth components of a gate evaluation. See
     /// [lastTriggerSignature].
     private struct TriggerSignature: Equatable {
@@ -339,10 +352,17 @@ class VoiceControlService: ObservableObject {
         let contextPresent: Bool
     }
 
+    // Main-actor because it wires main-actor callbacks: the interruption handler's
+    // callbacks are main-actor-typed, so assigning them from a nonisolated initialiser
+    // would be exactly the race this design removes. The one production caller
+    // (`buildVoiceControlService`) is already main-actor.
+    @MainActor
     init(
         conditionMonitor: LiveConditionMonitor,
         routeMonitor: IOSAudioRouteMonitor,
         interruptionHandler: AudioSessionInterruptionHandler,
+        sessionReactivator: (() throws -> Void)? = nil,
+        lifecycleSink: MicLifecycleLogSink? = nil,
         asrEngine: VoiceAsrEngine,
         wakeWordDetector: WakeWordDetectorProtocol,
         intentRouter: any IntentClassifying,
@@ -372,6 +392,9 @@ class VoiceControlService: ObservableObject {
         self.conditionMonitor = conditionMonitor
         self.routeMonitor = routeMonitor
         self.interruptionHandler = interruptionHandler
+        // The OSLog sink is the production default; a control injects a recording
+        // sink to assert which lifecycle events fired (constructor injection only).
+        self.lifecycleLogger = MicLifecycleLogger(sink: lifecycleSink ?? OSLogMicLifecycleSink())
         self.asrEngine = asrEngine
         self.wakeWordDetector = wakeWordDetector
         self.intentRouter = intentRouter
@@ -390,7 +413,7 @@ class VoiceControlService: ObservableObject {
         self.preparedObserverFactory = preparedObserverFactory
         self.testInputBarrier = testInputBarrier
 
-        interruptionHandler.onInterruptionBegan = { [weak self] in
+        interruptionHandler.onInterruptionBegan = { @MainActor [weak self] in
             guard let self else { return }
             let wasCapturing = self.isListening
             self.stop()  // stops capture, discards current pipeline state
@@ -413,10 +436,19 @@ class VoiceControlService: ObservableObject {
             }
         }
 
-        interruptionHandler.onInterruptionEnded = { [weak self] in
-            // Reactivate audio session
-            try? AVAudioSession.sharedInstance().setActive(true)
-            // Gate will recompute the mode via CombineLatest4 — no explicit restart needed
+        // Reactivate the audio session through the injected session controller
+        // (the assembly passes its route monitor's session, real or fake). The
+        // gate input clears only after this returns, so the synchronous gate
+        // delivery never starts capture against a session the app has not
+        // taken back.
+        let reactivate = sessionReactivator
+            ?? { try AVAudioSession.sharedInstance().setActive(true) }
+        interruptionHandler.onInterruptionEnded = {
+            // Reactivate audio session; the gate clears only after this
+            // SUCCEEDS. A failure propagates: the handler keeps the gate closed
+            // (the same hold as a no-resume ended) rather than arming capture
+            // on a dead session, until the next unrelated emission releases it.
+            try reactivate()
         }
 
         // Wired at construction, not at start: a route change before the first
@@ -441,24 +473,32 @@ class VoiceControlService: ObservableObject {
         // Include grace `$isActive` so mode flips wakeWord ↔ continuous when the
         // 30s timer starts or expires (CombineLatest4 alone never saw that change).
         Publishers.CombineLatest(
-            Publishers.CombineLatest4(
-                conditionMonitor.$setup,
-                conditionMonitor.$conflicts,
-                conditionMonitor.$context,
-                routeMonitor.$micExposure
+            Publishers.CombineLatest(
+                Publishers.CombineLatest4(
+                    conditionMonitor.$setup,
+                    conditionMonitor.$conflicts,
+                    conditionMonitor.$context,
+                    routeMonitor.$micExposure
+                ),
+                gracePeriodSignal.$isActive
             ),
-            gracePeriodSignal.$isActive
+            // The active interruption is a gate INPUT: began closes the gate, ended
+            // re-runs it. Without it, any other input emission re-arms capture while
+            // the interruption is live.
+            interruptionHandler.$isInterrupted
         )
         // Pass the published Bool through — do not re-read the signal inside the
         // gate (that raced with log-before-assign and inverted wakeWord/continuous).
-        .map { [weak routeMonitor] tuple, graceActive in
-            let (setup, conflicts, context, exposure) = tuple
+        .map { [weak routeMonitor] tuple, interrupted in
+            let (inner, graceActive) = tuple
+            let (setup, conflicts, context, exposure) = inner
             return VoiceControlGate(
                 setup: setup,
                 conflicts: conflicts,
                 context: context,
                 micExposure: exposure,
                 gracePeriodActive: graceActive,
+                interruptionActive: interrupted,
                 // Debug simulator only; `false` everywhere else by construction.
                 admitsBuiltInMicForSimulatorDiagnostic: DiagnosticMicOverride.isActive,
                 // Only ever consulted when the diagnostic is active; a real external microphone
@@ -471,79 +511,29 @@ class VoiceControlService: ObservableObject {
                 hasExternalMicrophoneCandidate: routeMonitor?.hasExternalMicrophoneCandidate ?? true
             )
         }
-        .sink { [weak self] gate in
+        // Plain synchronous delivery. The thread change happens at the SOURCE —
+        // `IOSAudioRouteMonitor` receives `routeChangeNotification` on main — so every
+        // write to `micExposure`, and therefore every emission here, is already on
+        // main and in order. A hop at this consumer would instead let an older queued
+        // emission race a newer inline one, and `.receive(on:)` here would also defer
+        // the acquisition's own synchronous exposure flip (15 acquisition failures).
+        // `acquireExternalInput` publishes on main directly and never passes through a
+        // notification, so the inline handoff is untouched.
+        .sink { @MainActor [weak self] gate in
             guard let self else { return }
-            let previous = self.gateState
-            self.gateState = gate.state
-            self.gatePosture = gate.posture
-
-            if gateDescription(previous) != gateDescription(gate.state) {
-                FileLog.shared.addMessage("[VoicePipeline] Gate: \(gateDescription(previous)) → \(gateDescription(gate.state))")
+            // Trigger re-fires published while a restart is WITHHELD look like a
+            // no-op gate emission: the trigger re-arms the policy, but the state
+            // stays `.off`, so the transition writes nothing. Re-apply in that case
+            // so the re-armed policy re-enters the gate (the `off` branch then
+            // acquires) instead of waiting on the next unrelated input change.
+            // The window is deliberately narrow — previous == new and the trigger
+            // fired in it — so a trigger on any real transition is still acted on
+            // exactly once, by that transition itself.
+            let previousDescription = self.gateDescription(self.gateState)
+            self.applyGate(gate)
+            if self.gateDescription(self.gateState) == previousDescription, self.lastTriggerFired {
+                self.applyGate(gate)
             }
-            // LABEL the diagnostic path (owner requirement): a simulator session that only reached
-            // listening because the built-in microphone was admitted must never be mistaken for a
-            // real isolated-microphone capture when reading logs.
-            if DiagnosticMicOverride.isActive, gate.state.isListening,
-               gate.posture.micExposure == .exposed || gate.posture.micExposure == .noMic {
-                FileLog.shared.addMessage(
-                    "[VoicePipeline] \(DiagnosticMicOverride.logLabel): listening on the BUILT-IN "
-                    + "microphone. The route is genuinely Exposed; this exception exists so the "
-                    + "simulator can exercise capture. Device and Release are unaffected."
-                )
-            }
-
-            guard !self.isStopping else { return }
-            let triggerFired = self.processRestartTriggers(posture: gate.posture)
-            let wasCapturing = self.isListening
-            switch gate.state {
-            case .off:
-                // A stop caused by the user's own device change (headset
-                // unplug, blocker clearing) is the trigger's doing, not an
-                // autonomous capture fault: the trigger re-arms, and the
-                // budget is neither spent nor a withhold logged.
-                if !triggerFired {
-                    self.accountCaptureEnd(posture: gate.posture, wasCapturing: wasCapturing)
-                } else {
-                    self.captureStartedAt = nil
-                }
-                self.stopCapture()
-                // While restarts are withheld, no acquisition either: an
-                // acquired-but-not-capturing external route would strand a
-                // headset's playback on the narrowband HFP path. The trigger
-                // that re-arms restarts re-enters this branch and acquires
-                // then.
-                if self.restartPolicy.mayStart {
-                    self.considerAcquisition(for: gate.posture)
-                }
-            case .listening(let mode):
-                // While automatic restarts are withheld, a start here would be
-                // an automatic restart: a genuine trigger re-armed the policy
-                // above first, so a disarmed policy means no trigger has
-                // arrived. Stay off until one does.
-                if !self.isListening, !self.restartPolicy.mayStart {
-                    FileLog.shared.addMessage("[VoicePipeline] automatic restart withheld — waiting for a new trigger")
-                    self.logLifecycleTransition(posture: gate.posture, wasCapturing: wasCapturing)
-                    return
-                }
-                // The acquisition's own exposure flip publishes synchronously
-                // from inside `acquireExternalInput`. Cancelling here would
-                // abort the very task committing the route, and its later
-                // cancellation check would clear the selection and drop capture.
-                if !self.isAcquiring {
-                    self.cancelAcquisition()
-                }
-                // DIAGNOSTIC (Debug simulator only): the gate admits the built-in microphone
-                // before any acquisition can run, so the session would never be made
-                // input-capable and the built-in mic would have no usable route. Arm the
-                // diagnostic acquisition on the same path the `.off` case uses. `isAcquiring`
-                // marks the task so the resulting exposure flip cannot cancel it.
-                if DiagnosticMicOverride.isActive,
-                   gate.posture.micExposure == .exposed || gate.posture.micExposure == .noMic {
-                    self.considerAcquisition(for: gate.posture)
-                }
-                self.start(in: mode)
-            }
-            self.logLifecycleTransition(posture: gate.posture, wasCapturing: wasCapturing)
         }
         .store(in: &cancellables)
 
@@ -551,6 +541,105 @@ class VoiceControlService: ObservableObject {
         // re-processes through (spec 0443b70) — armed at FIRST ARM, exactly as before the
         // extraction: same lifecycle, only the function boundary moved.
         wireAsrCallbacks()
+    }
+
+    /// Applies one gate emission. Main-actor because it mutates service state and
+    /// starts or stops capture; every caller establishes that before entering.
+    @MainActor
+    private func applyGate(_ gate: VoiceControlGate) {
+        // A stale no-resume hold: the gate is still closed by the interruption,
+        // but the interruption already ended without resume, and THIS emission is
+        // an unrelated input change. Release the hold; the `isInterrupted` flip
+        // re-runs the gate through the normal path. Re-entrant delivery lands
+        // before the outer call returns, and the outer call then returns without
+        // acting on its already-stale snapshot.
+        if gate.posture.offReason == .audioSessionInterrupted,
+           interruptionHandler.endedWithoutResume {
+            interruptionHandler.releaseEndedWithoutResumeHold()
+            return
+        }
+        let previous = gateState
+        gateState = gate.state
+        gatePosture = gate.posture
+
+        if gateDescription(previous) != gateDescription(gate.state) {
+            FileLog.shared.addMessage("[VoicePipeline] Gate: \(gateDescription(previous)) → \(gateDescription(gate.state))")
+        }
+        // LABEL the diagnostic path (owner requirement): a simulator session that only reached
+        // listening because the built-in microphone was admitted must never be mistaken for a
+        // real isolated-microphone capture when reading logs.
+        if DiagnosticMicOverride.isActive, gate.state.isListening,
+           gate.posture.micExposure == .exposed || gate.posture.micExposure == .noMic {
+            FileLog.shared.addMessage(
+                "[VoicePipeline] \(DiagnosticMicOverride.logLabel): listening on the BUILT-IN "
+                + "microphone. The route is genuinely Exposed; this exception exists so the "
+                + "simulator can exercise capture. Device and Release are unaffected."
+            )
+        }
+
+        guard !isStopping else { return }
+        // The trigger is evaluated BEFORE the transition is acted on: its
+        // signature covers the posture this emission carries, and re-arming
+        // here is what lets an `.off` transition caused by the user's own
+        // device change proceed without spending the restart budget.
+        let triggerFired = processRestartTriggers(posture: gate.posture)
+        lastTriggerFired = triggerFired
+        let wasCapturing = isListening
+        switch gate.state {
+        case .off:
+            // A stop caused by the user's own device change (headset unplug,
+            // blocker clearing) is the trigger's doing, not an autonomous
+            // capture fault: the trigger re-arms, and the budget is neither
+            // spent nor a withhold logged.
+            if !triggerFired {
+                accountCaptureEnd(posture: gate.posture, wasCapturing: wasCapturing)
+            } else {
+                captureStartedAt = nil
+            }
+            stopCapture()
+            // While restarts are withheld, no acquisition either: an
+            // acquired-but-not-capturing external route would strand a
+            // headset's playback on the narrowband HFP path. The trigger that
+            // re-arms restarts re-enters this branch and acquires then.
+            if restartPolicy.mayStart {
+                // Closed by an active interruption: hold, do not acquire. An
+                // acquisition launched now would (a) open an input route during a
+                // phone call or Siri, and (b) burn the route's one-shot dedup, so
+                // the legitimate re-acquisition after `ended` is skipped and
+                // capture never comes back.
+                if gate.posture.offReason != .audioSessionInterrupted {
+                    considerAcquisition(for: gate.posture)
+                }
+            }
+        case .listening(let mode):
+            // While automatic restarts are withheld, a start here would be
+            // an automatic restart: a genuine trigger re-armed the policy
+            // above first, so a disarmed policy means no trigger has
+            // arrived. Stay off until one does.
+            if !isListening, !restartPolicy.mayStart {
+                FileLog.shared.addMessage("[VoicePipeline] automatic restart withheld — waiting for a new trigger")
+                logLifecycleTransition(posture: gate.posture, wasCapturing: wasCapturing)
+                return
+            }
+            // The acquisition's own exposure flip publishes synchronously
+            // from inside `acquireExternalInput`. Cancelling here would
+            // abort the very task committing the route, and its later
+            // cancellation check would clear the selection and drop capture.
+            if !isAcquiring {
+                cancelAcquisition()
+            }
+            // DIAGNOSTIC (Debug simulator only): the gate admits the built-in microphone
+            // before any acquisition can run, so the session would never be made
+            // input-capable and the built-in mic would have no usable route. Arm the
+            // diagnostic acquisition on the same path the `.off` case uses. `isAcquiring`
+            // marks the task so the resulting exposure flip cannot cancel it.
+            if DiagnosticMicOverride.isActive,
+               gate.posture.micExposure == .exposed || gate.posture.micExposure == .noMic {
+                considerAcquisition(for: gate.posture)
+            }
+            start(in: mode)
+        }
+        logLifecycleTransition(posture: gate.posture, wasCapturing: wasCapturing)
     }
 
     /// Enqueues one utterance onto the serial routing chain — the single capture path for ASR
@@ -677,6 +766,14 @@ class VoiceControlService: ObservableObject {
                     if self?.consumeContinuationEnqueued(input.utteranceId) == true {
                         // This link handed ownership on; the continuation released it when IT
                         // reached its own terminal outcome.
+                    } else if terminal == .handedOffToFollowUpSubmission {
+                        // RETAINED-FOLLOW-UP HANDOFF IS AN OWNERSHIP TRANSFER: the follow-up
+                        // submitter is now
+                        // the ONE execution path for this utterance, and it releases the
+                        // reservation when it submits or discards. Releasing here would clear
+                        // the wake fence BEFORE the predecessor settles, so a newer wake could
+                        // no longer fence the follow-up: the queue link ending first, a wake
+                        // second, the acknowledgement third would let a stale origin dispatch.
                     } else {
                         self?.gracePeriodSignal.releaseInFlightTurn(utteranceId: input.utteranceId)
                     }
@@ -705,7 +802,15 @@ class VoiceControlService: ObservableObject {
                 // would have already stopped the user's audio and interrupted a turn for an input
                 // that is then rejected. The same check that gates the dispatch therefore gates
                 // the eager step, using the SAME window identity captured at admission.
-                let stillOwnedForEagerEffect = self?.isCaptureStillCurrent(epoch: epoch) ?? false
+                // The EAGER step's fence: a wake does not change the
+                // capture epoch, so the fence is checked BESIDE it. A fenced utterance must not
+                // stop shared audio, interrupt the live turn, or take the follow-up hold.
+                let supersededForEagerEffect: Bool = {
+                    guard let self else { return false }
+                    return self.gracePeriodSignal.isTurnSuperseded(utteranceId: input.utteranceId, origin: capturedOrigin)
+                }()
+                let stillOwnedForEagerEffect =
+                    (self?.isCaptureStillCurrent(epoch: epoch) ?? false) && !supersededForEagerEffect
                 var retainedByInterruption = false
                 if stillOwnedForEagerEffect {
                     retainedByInterruption = await self?.emitEagerBargeInIfNeeded(
@@ -838,6 +943,7 @@ class VoiceControlService: ObservableObject {
             sourceTranscript: input.sourceTranscript,
             sourceLanguage: input.sourceLanguage,
             translationKind: input.translationKind,
+            latency: input.latency,
             // The window this capture was ADMITTED under, carried to the effect boundary
             // (reviewer c38ff4ba item 3). A service stop/restart between the caller's check and
             // the main-actor hop is otherwise invisible: the sink would interrupt on behalf of a
@@ -857,22 +963,65 @@ class VoiceControlService: ObservableObject {
             self?.enqueueRoutingInput(input, captureContext: captureContext, origin: nil) ?? false
         }
 
+        // BARGE-IN AT ONSET (cloud-assistant.md → Interruption): genuine speech over a playing
+        // cloud answer stops it immediately — before recognition, before routing, whatever the
+        // utterance later turns out to be. The audio-thread callback hops to main (a real hop:
+        // the sink is main-actor) where the sink decides whether anything is audible.
+        asrEngine.onGenuineSpeechOnset = { [weak self] in
+            DispatchQueue.main.async {
+                self?.cloudRouteSink?.stopOutputForSpeechOnset()
+            }
+        }
         asrEngine.onWakeWordDetected = { [weak self] in
             self?.gracePeriodSignal.onWakeWordDetected()
-            self?.audioRenderer.playEarcon(.wakeWord)
+            Task { @MainActor in self?.audioRenderer.playEarcon(.wakeWord) }
+        }
+        // Trailing silence on an addressed utterance is when the connection should open: the user
+        // appears to have finished, the endpoint has not fired, so the handshake overlaps the
+        // remaining wait instead of following it. Opening at the wake decision would be too late —
+        // that decision happens after the endpoint. The turn reuses the connection if it is still
+        // fresh and replaces it silently if not, so opening early can never cost correctness.
+        // The tag identifies THIS connection and is returned synchronously so the segmenter can
+        // carry it with the utterance. The tag is minted HERE, off-main, because that is where
+        // this runs (audio thread): minting needs no actor. The open itself touches the sink, so
+        // it hops to main — a real hop, not `assumeIsolated`, which does not switch executors and
+        // would trap when called from the audio thread.
+        asrEngine.onAddressedTrailingSilenceBegan = { [weak self] in
+            guard let self else { return nil }
+            let tag = CloudRouteSink.mintEarlyConnectionTag()
+            DispatchQueue.main.async {
+                self.executor.beginEarlyCloudConnection(tag: tag)
+            }
+            return tag
         }
         // A turn is ADMITTED the moment the engine has settled its window origin and before the
         // backend wait, so a slow (cold-start) recognition cannot let the deadline retire it
         // (spec voice-control-core.md:270). Recorded against the turn's own id, and released on
         // its terminal outcome below, so eligibility lasts exactly as long as the work is live.
-        asrEngine.onTurnAdmitted = { [weak self] utteranceId, origin in
-            self?.gracePeriodSignal.admitInFlightTurn(utteranceId: utteranceId, origin: origin)
+        asrEngine.onTurnAdmitted = { [weak self] utteranceId, origin, earlyConnectionTag, speechEndedAt, endpointDecisionAt in
+            guard let self else { return }
+            self.gracePeriodSignal.admitInFlightTurn(utteranceId: utteranceId, origin: origin)
+            // Pin the connection to this utterance at the first instant its identity exists, so
+            // this turn's cloud route may take it and any other utterance is refused it. A real
+            // hop: this runs on whatever thread the engine's task is on.
+            guard let tag = earlyConnectionTag else { return }
+            DispatchQueue.main.async {
+                self.executor.claimEarlyCloudConnection(tag: tag, utteranceId: utteranceId)
+            }
         }
         // A turn that leaves the engine without reaching routing (backend failure, wake-only,
         // empty/non-content transcript, translation failure, cancellation) releases its own
         // reservation here, so it cannot leak for the life of the process.
-        asrEngine.onTurnReleased = { [weak self] utteranceId in
-            self?.gracePeriodSignal.releaseInFlightTurn(utteranceId: utteranceId)
+        asrEngine.onTurnReleased = { [weak self] utteranceId, earlyConnectionTag in
+            guard let self else { return }
+            self.gracePeriodSignal.releaseInFlightTurn(utteranceId: utteranceId)
+            guard let tag = earlyConnectionTag else { return }
+            // The turn left the engine without reaching routing, so the connection it opened will
+            // never be used. Close it — fenced by the tag it carries, so a drop that arrives after
+            // a successor opened leaves the successor's socket alone.
+            DispatchQueue.main.async {
+                self.executor.discardEarlyCloudConnection(tag: tag, reason: "turn released without routing")
+            }
         }
         // Silent by contract: a wake-only capture is the user opening a session,
         // not a failed question, so it plays nothing. The "command not understood"
@@ -881,7 +1030,7 @@ class VoiceControlService: ObservableObject {
         // left nil so the intent is visible at the call site.)
         asrEngine.onWakeOnly = {}
         asrEngine.onUnroutable = { [weak self] in
-            self?.audioRenderer.playEarcon(.error)
+            Task { @MainActor in self?.audioRenderer.playEarcon(.error) }
         }
 
         asrEngine.onStageTiming = { [weak self] timing in
@@ -898,16 +1047,27 @@ class VoiceControlService: ObservableObject {
         // silence unexplained, so this follows the product's existing feedback pattern: the same
         // error earcon already used when a capture could not be turned into a request.
         asrEngine.onSegmentationFault = { [weak self] fault in
-            self?.presentSegmentationFault(fault)
+            Task { @MainActor in self?.presentSegmentationFault(fault) }
         }
         intentRouter.onMetrics = { [weak self] metrics in
             self?.latestRouterMetrics = metrics
         }
 
         // Single-flight LFM load — one task even if startIfAllowed were re-entered.
-        intentRouterReadyTask = Task { [weak self] in
+        // Main-actor: `updateModelsReady` publishes `$setup`, which the gate chain
+        // reads on main, so this producer must reach main like the others rather
+        // than writing from the cooperative pool after `ensureReady()` resumes.
+        //
+        // Capture the ROUTER, not `self`, across the download. `guard let self` above an `await`
+        // keeps the whole service alive for as long as the model fetch takes — on a cold cache that
+        // outlives `stop()`, so a stopped service could not deallocate until the download finished.
+        // The router is what the await actually needs; everything after it re-binds weakly and does
+        // nothing if the service is gone. The download itself is deliberately NOT cancelled: it is
+        // single-flight and shared, so cancelling it would penalise the next start.
+        let router = intentRouter
+        intentRouterReadyTask = Task { @MainActor [weak self] in
+            let result = await router.ensureReady()
             guard let self else { return }
-            let result = await self.intentRouter.ensureReady()
             switch result {
             case .success:
                 FileLog.shared.addMessage("[VoicePipeline] Intent router ready")
@@ -921,6 +1081,7 @@ class VoiceControlService: ObservableObject {
         }
     }
 
+    @MainActor
     private func start(in mode: ListeningMode) {
         guard !isListening else {
             if listeningMode != mode {
@@ -964,6 +1125,7 @@ class VoiceControlService: ObservableObject {
         }
     }
 
+    @MainActor
     func stop() {
         guard !isStopping else { return }
         isStopping = true
@@ -972,6 +1134,7 @@ class VoiceControlService: ObservableObject {
         stopCapture()
     }
 
+    @MainActor
     private func stopCapture() {
         guard isListening else { return }
         FileLog.shared.addMessage("[VoicePipeline] stop listening")
@@ -1015,7 +1178,7 @@ class VoiceControlService: ObservableObject {
     typealias ParsedIntentObserver = @MainActor (any VoiceIntent) -> Void
 
     /// Submit the follow-up an interruption acknowledgement released
-    /// (`cloud-assistant.md` → Interruption, spec c5fe3416).
+    /// (`cloud-assistant.md` → Interruption).
     ///
     /// The contract's rule is precise and this follows it literally: after the prior turn's
     /// terminal acknowledgment the retained utterance is submitted ONCE, on its OWN socket, as a
@@ -1048,11 +1211,17 @@ class VoiceControlService: ObservableObject {
                 routerTranscript: released.request,
                 translationKind: released.translationKind ?? .none,
                 selection: released.selection,
-                utteranceId: released.utteranceId
+                utteranceId: released.utteranceId,
+                latency: released.latency
             ),
             origin: released.origin,
             selection: released.selection
         )
+        // THE BRIDGE ENDS THE OWNERSHIP TRANSFER: the hand-off skipped the
+        // queue link's release, so the bridge releases the reservation exactly once when the
+        // submission settles — success, silent stale drop, or any other terminal. The
+        // suppression/failed-send discards release through the interruption state's hook.
+        gracePeriodSignal.releaseInFlightTurn(utteranceId: released.utteranceId)
     }
 
     /// Returns the actual routing disposition, distinguishing capture loss from interruption suppression.
@@ -1256,7 +1425,8 @@ class VoiceControlService: ObservableObject {
                     // routing work, so a live read would attribute the turn to whichever window
                     // happens to be current now.
                     generation: capturedOrigin,
-                    selection: capturedSelection
+                    selection: capturedSelection,
+                    latency: input.latency
                 )
             }
 
@@ -1310,7 +1480,7 @@ class VoiceControlService: ObservableObject {
             reportExecution(executionVerdict, captureContext: captureContext,
                             predictedIntent: VoiceAnalytics.predictedIntentName(from: intent),
                             predictedTool: VoiceAnalytics.predictedToolName(from: intent))
-            // SUBMIT the retained follow-UP (cloud-assistant.md → Interruption, ).
+            // SUBMIT THE RETAINED FOLLOW-UP (cloud-assistant.md → Interruption).
             // When the turn that just settled was interrupted, the interrupting utterance was held
             // until its acknowledgement — a `done` for the prior turn, even `completed`, is that
             // acknowledgement. It is submitted here ONCE on its own socket, through the ordinary
@@ -1331,7 +1501,7 @@ class VoiceControlService: ObservableObject {
             }
             lastIntentType = intentType
             lastExecutionTime = Date()
-            audioRenderer.render(response)
+            await audioRenderer.render(response)
 
         case .dialogControl(let action):
             FileLog.shared.addMessage("[VoicePipeline] dialog \(action) ← '\(transcript)'")
@@ -1358,7 +1528,7 @@ class VoiceControlService: ObservableObject {
                 gracePeriodSignal.onCommandRecognized()
                 lastIntentType = String(describing: type(of: intent))
                 lastExecutionTime = Date()
-                audioRenderer.render(response)
+                await audioRenderer.render(response)
             } else if let reprocessValue = dialogResult.reprocessValue {
                 // REPROCESS vs SPEAK (spec 0443b70): a `new_command` control cancels the dialog
                 // and re-processes its value as a FRESH transcript — the value is a command the
@@ -1391,7 +1561,7 @@ class VoiceControlService: ObservableObject {
                     stage: "execution",
                     outcome: .init(state: "not_run", reason: "client_refused"),
                     context: captureContext)
-                audioRenderer.render(.spoken(question))
+                await audioRenderer.render(.spoken(question))
             }
             // If dialogResult has no intent and no question (e.g., cancel), nothing was executed —
             // but the record still needs releasing.
@@ -1444,6 +1614,17 @@ class VoiceControlService: ObservableObject {
                 )
             }
             if escalation == .escalate, dispatchGeneration == nil {
+                // A NEWER WAKE superseded this turn's origin while it was in recognition: the
+                // stale origin is discarded without dispatch (voice-intents.md Executor step 1),
+                // and that is OUR stale work, not the user's mistake — drop it silently, with no
+                // error chime and no allowance accounting.
+                if gracePeriodSignal.lastRefusalWasSupersededTurn(utteranceId: input.utteranceId) {
+                    FileLog.shared.addMessage(
+                        "[VoicePipeline] cloud escalation dropped (origin superseded by a newer wake) ← '\(transcript)'"
+                    )
+                    settleOwnedCapture(captureContext, cancelled: true, reason: "stale_origin_superseded")
+                    return .dropped
+                }
                 // Eligible, but this window's allowance is spent. A refused
                 // budget is a local failure and speaks on the *first* refusal:
                 // leaving it to the debounce gave the user silence for their next
@@ -1459,7 +1640,7 @@ class VoiceControlService: ObservableObject {
                     "[VoicePipeline] cloud escalation refused (\(cause)) ← '\(transcript)' (reason=\(reason ?? "?"))"
                 )
                 if gracePeriodSignal.claimRefusalTone() {
-                    audioRenderer.playEarcon(.error)
+                    await audioRenderer.playEarcon(.error)
                 }
                 return .routed
             }
@@ -1486,14 +1667,19 @@ class VoiceControlService: ObservableObject {
                         // Omitting it dropped the turn to the sink's provider fallback, so an
                         // escalated turn was classified by live window state rather than by what
                         // selected it — the exact defect the caller-level control exists to catch.
-                        selection: capturedSelection
+                        selection: capturedSelection,
+                        // The SAME turn's latency context. An escalated turn is still the turn the
+                        // user spoke, so its end-of-speech instant must reach the cloud request;
+                        // defaulting it here measured the escalation path as if the user had never
+                        // stopped talking.
+                        latency: input.latency
                     ),
                     preparedObserver: preparedObserver
                 )
                 // The escalation path resolves interruptions too: a barge-in that itself
                 // escalates must still submit its follow-up once acknowledged.
                 await submitRetainedFollowUpIfAny()
-                audioRenderer.render(response)
+                await audioRenderer.render(response)
                 return .routed
             }
 
@@ -1507,7 +1693,7 @@ class VoiceControlService: ObservableObject {
             // test). What is left are the capability failures — reasons where
             // the router could not do its job — and each speaks: the user asked
             // a real question and got nothing.
-            audioRenderer.playEarcon(.error)
+            await audioRenderer.playEarcon(.error)
             // Nothing was executed and no dispatch happened; release the record.
             settleOwnedCapture(captureContext, cancelled: false, reason: "client_refused")
         }
@@ -1978,6 +2164,7 @@ final class MicLifecycleLogger {
         if !posture.conflicts.batteryOk.isAllowed { reasons.append("BatteryOk") }
         if !posture.conflicts.otherAppPlaying.isAllowed { reasons.append("OtherAppPlaying") }
         if posture.context == .none { reasons.append("ListeningContext") }
+        if posture.offReason == .audioSessionInterrupted { reasons.append("AudioSessionInterrupted") }
         if posture.micExposure == .noMic { reasons.append("NoMic") }
         if posture.micExposure == .exposed { reasons.append("ExposedMic") }
         return reasons

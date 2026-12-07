@@ -1,5 +1,6 @@
 import Foundation
 import PocketCastsUtils
+import QuartzCore
 
 /// Real cloud route sink: WebSocket client → audio player → action dispatch.
 ///
@@ -28,6 +29,21 @@ struct CloudRouteResult: Equatable {
     let response: VoiceResponse
     let outcome: CloudRouteOutcome
     var fact: SinkActionFact? = nil
+}
+
+/// WHAT A BARGE-IN MAY DO WITH THE TURN IT FOUND, decided BEFORE anything is sent.
+///
+/// The two cases are not degrees of the same thing; they are different facts about the predecessor,
+/// and they authorize opposite actions.
+///
+/// - `abandoned`: the predecessor's authentication send had not been invoked, so nothing of it was
+///   ever submitted and the server holds no turn to settle. There is nothing to interrupt and no
+///   history to correct, so the interrupting utterance goes out as a FRESH turn.
+/// - `interruptSent`: the predecessor may have been admitted. It must be interrupted on its own
+///   socket, and the interrupting utterance may be submitted only once that turn acknowledges.
+private enum PriorTurnDisposition {
+    case abandoned
+    case interruptSent(CloudRouteClient.AppOperationResultSendReport)
 }
 
 /// Lock-guarded one-way flag: set synchronously from a cancellation handler, read from any task.
@@ -74,6 +90,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         return recordForTesting(utteranceId: utteranceId)?.instance
     }
     /// True when a live record exists for the utterance.
+    @MainActor
     func hasLiveRecordForTesting(utteranceId: String) -> Bool {
         ownershipLock.lock(); defer { ownershipLock.unlock() }
         return recordForTesting(utteranceId: utteranceId) != nil
@@ -109,9 +126,6 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// recently, which is the wrong subject for an identity comparison.
     typealias PreparedObserver = @MainActor (CloudPreparedConversation) -> Void
 
-    /// The cloud player this sink drives, so a test can reach the real producer through
-    /// the chain the app builds rather than constructing its own.
-    var audioPlayerForTesting: CloudAudioPlayer? { audioPlayer }
     /// The PRODUCTION client factory, extracted so the assembly reuses it VERBATIM and the test seam
     /// substitutes it. Production is unchanged: the default is this same factory.
     nonisolated static func productionClientFactory() -> () -> CloudRouteClient {
@@ -123,7 +137,175 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         }
     }
 
+    /// Begins the cloud connection for the utterance the user is finishing.
+    ///
+    /// Called when trailing silence begins on addressed speech — the wake result is already
+    /// positive, the endpoint has not fired — so the handshake overlaps the tail of the utterance
+    /// rather than following it. The turn that follows reuses this connection if it is still
+    /// fresh, and replaces it silently if not.
+    ///
+    /// A repeat open is decided by the TAG: the same tag keeps the held connection and returns it,
+    /// a different tag discards the held one and opens a new connection. Only one connection can be
+    /// handed to a turn, so a later utterance's open replaces rather than accumulates.
+    /// Opens a connection and returns the tag identifying it, or nil when none opened.
+    ///
+    /// The tag is minted HERE rather than supplied by the caller: the connection opens while the
+    /// utterance is still being spoken, so the utterance's own identity does not exist yet (it is
+    /// minted at admission, and deliberately so — retries of the same capture must carry it). The
+    /// tag therefore identifies the CONNECTION, and the utterance it belongs to is pinned to it at
+    /// admission with `claimEarlyConnection(tag:utteranceId:)`.
+    ///
+    /// Replacing a held connection rather than skipping is what keeps the tag honest: a held
+    /// connection belongs to ONE utterance, so a new utterance must never inherit it.
+    nonisolated static func mintEarlyConnectionTag() -> String { UUID().uuidString }
+
+    /// Opens a connection carrying `tag`, without an owner.
+    ///
+    /// The owning utterance is pinned separately at admission. A connection that no turn admits
+    /// therefore has no owner: it is not taken by anyone, and is replaced by the next open rather
+    /// than being closed on a guess.
+    @discardableResult
+    func beginEarlyConnection(tag: String) -> String? {
+        if let held = earlyRouteClient {
+            // REPLACEMENT BELONGS TO A NEW UTTERANCE. Speech that resumes and pauses again is the
+            // same utterance still being spoken — its second pause is not a new turn — so a
+            // connection held for it stays. Discarding it would throw away a handshake already in
+            // flight and pay for it twice.
+            //
+            // Identity is the CONNECTION's tag, not the owner. Two utterances that both open
+            // before either is admitted have no owner yet, so treating equal (nil) owners as "the
+            // same utterance" would keep the first socket while handing back the second tag —
+            // a tag that does not identify the connection it was returned with.
+            if tag == earlyRouteTag {
+                FileLog.shared.addMessage(
+                    "[CloudRoute] early connection kept — same connection \(tag.prefix(8)) opened again"
+                )
+                return earlyRouteTag
+            }
+            FileLog.shared.addMessage(
+                "[CloudRoute] early connection replaced — one was held by \(earlyRouteUtteranceId ?? "no utterance yet")"
+            )
+            earlyRouteClient = nil
+            earlyRouteTag = nil
+            earlyRouteUtteranceId = nil
+            pendingEarlyConnectionClaim = nil
+            held.discardEarlyConnection(reason: "replaced by a later utterance")
+        }
+        guard isConfigured() else {
+            FileLog.shared.addMessage("[VoicePipeline] early connection skipped — cloud not configured")
+            return nil
+        }
+        let client = clientFactory()
+        guard client.openEarlyConnection() else { return nil }
+        earlyRouteClient = client
+        earlyRouteTag = tag
+        // Honour a claim that was already waiting for this connection.
+        if let pending = pendingEarlyConnectionClaim, pending.tag == tag {
+            earlyRouteUtteranceId = pending.utteranceId
+            pendingEarlyConnectionClaim = nil
+        } else {
+            earlyRouteUtteranceId = nil
+        }
+        return tag
+    }
+
+    /// Pins the held connection to the utterance whose turn will use it.
+    ///
+    /// Called once, at admission, where the utterance's own identity is minted. After this the
+    /// connection belongs to exactly that utterance: only a drop carrying the same tag may close
+    /// it, and only that utterance's turn may take it.
+    func claimEarlyConnection(tag: String?, utteranceId: String) {
+        guard let tag else { return }
+        // The claim can be enqueued before the open it belongs to: both are submitted to main from
+        // the audio thread and independently. Recording the intent lets the open honour it, so the
+        // connection is not left unowned just because of which hop ran first.
+        if earlyRouteClient == nil {
+            pendingEarlyConnectionClaim = (tag: tag, utteranceId: utteranceId)
+            return
+        }
+        guard tag == earlyRouteTag else { return }
+        guard earlyRouteUtteranceId == nil else { return }
+        earlyRouteUtteranceId = utteranceId
+        pendingEarlyConnectionClaim = nil
+    }
+
+    /// A claim that arrived before its connection opened, applied when it does.
+    private var pendingEarlyConnectionClaim: (tag: String, utteranceId: String)?
+
+    /// Abandons a connection that its own utterance did not end up using.
+    ///
+    /// Fenced by identity: only the utterance tagged on the connection may close it. Without the
+    /// fence a predecessor whose drop arrives late would close the successor's socket, leaving that
+    /// turn waiting on a handshake that was cancelled underneath it.
+    ///
+    /// An unused connection is not a leak worth chasing through every way a turn can end: opening
+    /// the next one replaces it, and the server closes it on its own idle timeout. Cleanup exists
+    /// for the caller that knows the turn is over, not as a tax on every exit.
+    func discardEarlyConnection(openedBy utteranceId: String, reason: String) {
+        if pendingEarlyConnectionClaim?.utteranceId == utteranceId {
+            pendingEarlyConnectionClaim = nil
+        }
+        guard let client = earlyRouteClient else { return }
+        guard earlyRouteUtteranceId == utteranceId else {
+            FileLog.shared.addMessage(
+                "[CloudRoute] early connection kept — drop for \(utteranceId) does not own it "
+                    + "(\(earlyRouteUtteranceId ?? "none"))"
+            )
+            return
+        }
+        earlyRouteClient = nil
+        earlyRouteTag = nil
+        earlyRouteUtteranceId = nil
+        client.discardEarlyConnection(reason: reason)
+    }
+
+    /// Closes the connection identified by `tag`, if it is still the one held.
+    ///
+    /// Used where the caller knows the connection but the owning utterance's identity may not
+    /// exist yet (a turn that died before admission). Fencing on the tag rather than the utterance
+    /// is what lets a delayed drop be honoured for its own connection and ignored for a
+    /// successor's.
+    func discardEarlyConnection(tag: String, reason: String) {
+        // Retire a claim that was recorded before its open. The turn is gone, so its claim must go
+        // too: leaving it would let a later open install an owner belonging to an abandoned turn.
+        if pendingEarlyConnectionClaim?.tag == tag {
+            pendingEarlyConnectionClaim = nil
+        }
+        guard let client = earlyRouteClient else { return }
+        guard earlyRouteTag == tag else {
+            FileLog.shared.addMessage(
+                "[CloudRoute] early connection kept — drop for tag \(tag.prefix(8)) is not the held one"
+            )
+            return
+        }
+        earlyRouteClient = nil
+        earlyRouteTag = nil
+        earlyRouteUtteranceId = nil
+        client.discardEarlyConnection(reason: reason)
+    }
+
+    /// Whether an early connection is currently held, and which utterance owns it. Used by controls.
+    var hasEarlyConnectionForTesting: Bool { earlyRouteClient != nil }
+    var earlyConnectionOwnerForTesting: String? { earlyRouteUtteranceId }
+    var earlyConnectionTagForTesting: String? { earlyRouteTag }
+
     private let clientFactory: () -> CloudRouteClient
+
+    /// The client holding a connection opened before this turn existed, waiting to be used or
+    /// replaced. Cleared when a turn takes it, so one connection cannot span two turns.
+    ///
+    /// Tagged with the utterance that opened it. Without the tag, cleanup for a predecessor that
+    /// never reached the cloud could close a successor's socket — the same "one utterance using
+    /// another's state" defect the early result had, in the opposite direction.
+    private var earlyRouteClient: CloudRouteClient?
+
+    /// The utterance whose early open produced `earlyRouteClient`, or nil when none is held.
+    private var earlyRouteUtteranceId: String?
+
+    /// Identifies the connection itself, minted when it opens. Survives until the connection is
+    /// taken or closed; the utterance that owns it is pinned separately at admission.
+    private var earlyRouteTag: String?
+
     private let isConfigured: () -> Bool
     /// Prepares the conversation identity for each turn.
     private let conversationManager: CloudConversationManager
@@ -131,6 +313,8 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// `origin`? Nil means the sink was constructed without one and fences on the live origin
     /// alone (the pre-existing behaviour).
     private let admittedWorkAuthority: (() -> GracePeriodSignal.AdmittedWorkAuthority?)?
+    /// Called at the send boundary: the turn's request is committed to the wire.
+    private let dispatchAdmissionBoundary: ((String) -> Void)?
 
     /// TEST-only: an interleaving barrier invoked inside the coherent admission block, before the
     /// decision reads. Nil in production.
@@ -143,14 +327,49 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// Cross-turn interruption state: the retained follow-up and the pending report.
     private let interruptionState: CloudInterruptionState
 
+    /// Invoked when a HELD FOLLOW-UP is discarded (suppressed) instead of handed to the bridge
+    /// (retained-follow-up ownership transfer): the reservation holder
+    /// releases the utterance's admission records through it.
+    var onHeldFollowUpDiscarded: ((String) -> Void)? {
+        get { interruptionState.onFollowUpDiscarded }
+        set { interruptionState.onFollowUpDiscarded = newValue }
+    }
+    /// The predecessor whose interrupt frame an ONSET barge-in already sent. Set only between the
+    /// onset send and `emitBargeIn`'s decision; the state's own resolution clears the underlying
+    /// emission claim, after which this must not re-authorize anything.
+    @MainActor private var onsetInterruptedRequestId: String?
+    /// The onset's in-flight interrupt send, kept so a successor arriving while the send is still
+    /// pending can await its ACTUAL report instead of assuming `.submitted`.
+    @MainActor private var onsetSendTask: Task<CloudRouteClient.AppOperationResultSendReport, Never>?
+
     /// How long a successor waits for the interrupted turn's terminal before giving up on the
     /// acknowledgement: long enough for a normal settle, short enough that a dead turn cannot wedge
     /// the sink. On expiry the hold is dropped and the expiry is logged, never assumed away.
     static let interruptionAcknowledgementTimeout: TimeInterval = 10
 
-    /// The conversation of the most recently admitted turn. A refusal is recorded from the FAILING
+    /// The bound this sink actually waits, defaulting to the production value. Injected so a control
+    /// can drive the expiry without waiting out ten seconds.
+    private let interruptionAcknowledgementTimeout: TimeInterval
+
+    /// Codes the contract marks **Required**: the client must carry a code-specific template in
+    /// the user's own language, so a missing one is an observable client GAP rather than an
+    /// ordinary earcon (cloud-assistant.md, error vocabulary). `conversation_expired` is Required
+    /// and rendered; `connection_lost` is client-authored and has no row in the server table, but
+    /// it is spoken feedback the user is owed, so its absence is recorded on the same footing.
+    /// Generic codes are deliberately absent: their earcon is the specified behaviour, not a gap.
+    static let requiredTemplateCodes: Set<String> = [
+        "limit_exceeded", "no_answer", "retrieval_unavailable", "speech_unavailable",
+        "queue_overflow", "budget_exceeded", "turn_conflict", "corrupt_record",
+        "conversation_expired", "connection_lost",
+    ]
+
+    /// The conversation a report may be attributed to. A refusal is recorded from the FAILING
     /// turn, which is the same conversation as the turn it interrupted (a barge-in continues the
     /// conversation), so this is the id the retained report must carry.
+    ///
+    /// Stamped when `connected` arrives, not when a turn is sent: an id for a conversation the
+    /// server has not admitted is provisional, and a stamp taken from it made the next turn treat
+    /// a live conversation as changed and discard a report it owed.
     @MainActor private var lastAdmittedConversationId: String?
 
     /// The turn socket currently open, so an ordering control can establish that a PRIOR turn is
@@ -178,6 +397,54 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     var ownerCancelledNowForCurrentTurn: Bool { currentOwnerCancelFlag?.isSet ?? false }
     private let playbackSink: VoicePlaybackSink
     private let fingerprintMapper: FingerprintMappingProviding
+    private let seekCorrectionTickInterval: TimeInterval
+    private let seekCorrectionScheduler: ((TimeInterval, @escaping () -> Void) -> Any?)?
+    /// Stops a correction tick token. Tests inject a counter; production invalidates Timers.
+    private let seekCorrectionTickCanceller: ((Any?) -> Void)?
+    /// The correction window's clock (injected for tests; `CACurrentMediaTime` in
+    /// production). Monotonic, never wall time: a wall-clock change mid-session must not
+    /// shorten or stretch a correction window.
+    private let seekCorrectionNow: () -> TimeInterval
+    /// The episode the correction belongs to (injected for tests; the manager's current
+    /// episode uuid in production). A correction must never seek a different episode.
+    private let seekCorrectionEpisodeId: (() -> String?)?
+    /// A correction that has not converged this long after the action's seek gives up.
+    private let seekCorrectionWindowSeconds: TimeInterval = 60
+    /// Wall-clock cap on a correction session's total age, so a session opened while the
+    /// episode stays paused ends even though its playing-time window never fills.
+    private let seekCorrectionSessionMaxSeconds: TimeInterval = 120
+    /// The uncovered-target seek awaiting its convergence corrections, per ACTION.
+    private struct PendingSeekCorrection {
+        let targetReferenceMs: Int64
+        var correctionsRemaining: Int
+        /// Where the head should be if nothing but our own seeks moved it since; also the
+        /// reference point the window's movement test compares against (a paused head never
+        /// passes it).
+        var expectedPlaybackSeconds: Double
+        /// Where this action's LAST seek landed: the estimate at first, each corrective
+        /// destination after. The correction rule measures the mapped target against this,
+        /// not against the drifting head.
+        var lastSeekLanding: Double
+        /// The cap anchor on the monotonic clock: the seek time, overwritten by the answer
+        /// hold's release when that comes later — the cap counts 120 s from the LATER of the
+        /// two. Stamped by `restoreTransientAudioState` at every site that ends the pause.
+        var capAnchorSeconds: TimeInterval
+        /// PLAYING time accumulated toward the window: intervals between polls during which
+        /// the head advanced count in full; paused intervals do not.
+        var playingSeconds: TimeInterval
+        /// The session clock's reading at the previous poll, for the interval above.
+        var lastTickAt: TimeInterval
+        /// The episode playing when the action sought. Nil only when no identity source exists.
+        let episodeId: String?
+    }
+    private var pendingSeekCorrection: PendingSeekCorrection?
+    /// True only WITHIN a `playbackSink.seekTo` call the sink itself issues: the seek event
+    /// posts synchronously on main inside that call, so an event arriving while this is set
+    /// is the sink's own. Cleared as soon as the call returns. Same shape as Android's
+    /// `ownSeekInFlight`.
+    private var ownSeekInFlight = false
+    private var seekEventObserver: NSObjectProtocol?
+    private var correctionTickToken: Any?
     private let playbackPositionMs: () -> Int64
     private let cloudPlaybackContextState: CloudPlaybackContextState
     private let analytics: VoiceAnalytics?
@@ -224,6 +491,32 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// can be the same turn when a foreign notification arrives, and a drain identity alone cannot
     /// say whether this turn still owns the release.
     private var restoreHeldForPlayerDrain: (owner: CloudTurnToken, drainEpoch: Int)?
+
+    /// A turn's latency record, held because its `done` arrived while audio was outstanding and
+    /// not yet audible. A short reply's whole stream can end before the first buffer reaches the
+    /// player, and a record written at `done` then says `first_audible=absent` for audio that plays.
+    /// Written exactly once: when the first audible instant lands, or when playback settles with
+    /// nothing marked, or when the next turn starts (a flush, so a record is never left behind).
+    /// The argument is the instant taken, nil when none was.
+    private var heldLatencyRecord: ((Double?) -> Void)?
+    /// The drain this record waits on, bound when the turn schedules it. A stop for an EARLIER
+    /// drain (the interrupted turn's cancel, arriving after a follow-up's `done`) says nothing
+    /// about this turn's audio and must not write the record; any stop at or after this epoch
+    /// proves the output quiesced, the same monotonic rule the playback restore uses.
+    private var heldLatencyDrainEpoch: Int?
+
+    private func writeHeldLatencyRecord(firstAudible: Double?) {
+        guard let held = heldLatencyRecord else { return }
+        heldLatencyRecord = nil
+        heldLatencyDrainEpoch = nil
+        latencyPlaybackFailureStamp = nil
+        held(firstAudible)
+    }
+
+    /// Set while THIS sink's turn holds a latency record: stamps `playback_failed` /
+    /// `dropped_frames` onto that record when the player reports a failed answer. Bound when
+    /// the record is held, cleared when it settles any other way.
+    private var latencyPlaybackFailureStamp: ((Int) -> Void)?
     /// THIS sink's live playback hold. Acquired at the turn's admitted dispatch; ownership
     /// TRANSFERS atomically (begin-successor before end-predecessor) when a new turn is admitted,
     /// so a successor never runs hold-free between turns. Released at every terminal: error,
@@ -257,6 +550,9 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// turn that must await it — no shared table to reap, and no reap can discard it early.
     private let tokenLock = NSLock()
     private var capturedRetireEpochStorage: Int?
+    /// The grace playback hold THIS turn acquired at its admitted dispatch. Carried on the token so
+    /// a deferred release, which runs after the turn returned, still ends only its own hold.
+    var acquiredHold: GracePeriodSignal.PlaybackHoldToken?
     var capturedRetireEpoch: Int? {
         get { tokenLock.lock(); defer { tokenLock.unlock() }; return capturedRetireEpochStorage }
         set { tokenLock.lock(); capturedRetireEpochStorage = newValue; tokenLock.unlock() }
@@ -276,6 +572,35 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         func cancel() {
             lock.lock()
             cancelled = true
+            lock.unlock()
+        }
+
+        // MARK: - Effect admission after an interruption
+        //
+        // `cloud-assistant.md` → Interruption: once a successor has interrupted this turn, its
+        // late frames are REJECTED — "the client stops local output and clears buffered answer
+        // audio while retaining captured user input". Effects already executed are kept, but
+        // nothing NEW may run after the interrupt is SENT.
+        //
+        // Cancellation is NOT that moment. The successor sends the interrupt and then WAITS for
+        // this turn's terminal before cancelling it, so between the send and the terminal the
+        // interrupted turn is still live and would otherwise admit an action that had already
+        // arrived on its socket. The mark is therefore set at the SEND, and `executeAction`
+        // refuses on it — the same refusal path as an owner cancellation, so the turn is
+        // classified as an incomplete turn rather than a completed one.
+        private var effectsClosedStorage = false
+
+        /// No further effect of this turn may run: a successor has interrupted it.
+        var effectsClosed: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return effectsClosedStorage
+        }
+
+        /// Idempotent: the first interrupt of this turn closes it, later ones change nothing.
+        func closeEffects() {
+            lock.lock()
+            effectsClosedStorage = true
             lock.unlock()
         }
 
@@ -328,15 +653,17 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     return
                 }
                 ticket.continuation = continuation
-                acknowledgementTicket = ticket
-                lock.unlock()
-                // Arm the bound OUTSIDE the lock; the timer resumes through the same one-shot
-                // transition, so a terminal landing at the same instant cannot double-resume.
+                // Arm the bound under the lock, so its field write cannot race a settlement
+                // reading the ticket's fields (a TSan-reported race lived exactly here). The
+                // bound only sleeps and then re-enters the one-shot transition below, so a
+                // terminal landing at the same instant still cannot double-resume.
                 ticket.timer = Task { [weak self] in
                     try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
                     guard !Task.isCancelled else { return }
                     _ = self?.settleAcknowledgement(.failed)
                 }
+                acknowledgementTicket = ticket
+                lock.unlock()
             }
         }
 
@@ -344,6 +671,11 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         /// resumed with, or nil when another path already settled it.
         @discardableResult
         private func settleAcknowledgement(_ outcome: InterruptionResolution) -> InterruptionResolution? {
+            // Collect and CLEAR the ticket's fields under the lock: both sides touch them from
+            // different executors (the wait parks on the route's task, the terminal lands on
+            // main), and the unlocked tail was the other half of the TSan-reported race. The
+            // resume itself still happens outside the lock — resuming under a lock risks a
+            // deadlock if the resumed task re-enters synchronously.
             lock.lock()
             // FIRST settlement wins, and it is recorded even with nobody waiting, so a waiter that
             // parks later reads it immediately.
@@ -354,10 +686,11 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             resolution = outcome
             let ticket = acknowledgementTicket
             acknowledgementTicket = nil
-            lock.unlock()
             ticket?.timer?.cancel()
-            ticket?.continuation?.resume(returning: outcome)
+            let parkedContinuation = ticket?.continuation
             ticket?.continuation = nil
+            lock.unlock()
+            parkedContinuation?.resume(returning: outcome)
             return outcome
         }
 
@@ -395,6 +728,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         resultsPresenter: DiscoveryResultsPresenting? = nil,
         spokenTemplates: SpokenTemplateResolver = SpokenTemplateResolver(),
         operationResultConsumer: CloudOperationResultConsuming? = nil,
+        interruptionAcknowledgementTimeout: TimeInterval = CloudRouteSink.interruptionAcknowledgementTimeout,
         operationJournal: OperationJournal? = nil,
         // Last so a call site can always supply them after whatever other defaults it uses.
         conversationManager: CloudConversationManager = CloudConversationManager(),
@@ -409,6 +743,18 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // the last hold releases. Identity is bound at acquisition (live generation only); release
         // is per-token, so a stale terminal never clears another owner's hold. Optional so
         // direct-constructed sinks in tests opt in.
+        // SEEK CORRECTION (timeline-alignment.md § Action position conversion): an uncovered
+        // reference target seeks its estimate and is corrected after matching converges. The
+        // poll runs on this scheduler; production repeats on a timer, tests drive ticks.
+        seekCorrectionTickInterval: TimeInterval = 1.0,
+        seekCorrectionScheduler: ((TimeInterval, @escaping () -> Void) -> Any?)? = { interval, fire in
+            let timer = Timer(timeInterval: interval, repeats: true) { _ in fire() }
+            RunLoop.main.add(timer, forMode: .common)
+            return timer
+        },
+        seekCorrectionTickCanceller: ((Any?) -> Void)? = nil,
+        seekCorrectionNow: (() -> TimeInterval)? = nil,
+        seekCorrectionEpisodeId: (() -> String?)? = nil,
         onGracePlaybackHoldBegin: ((Int?) -> GracePeriodSignal.PlaybackHoldToken?)? = nil,
         onGracePlaybackHoldEnd: ((GracePeriodSignal.PlaybackHoldToken?) -> Void)? = nil,
         // Carries ADMITTED-WORK authority to the dispatch fence. A turn admitted before the
@@ -418,20 +764,31 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // live now — otherwise the granted claim is refused one step later. Retirement
         // (privacy/route) still refuses, because a retired turn is not admitted work. Absent by
         // default, so a direct-constructed sink keeps the live-origin-only fence.
-        admittedWorkAuthority: (() -> GracePeriodSignal.AdmittedWorkAuthority?)? = nil
+        admittedWorkAuthority: (() -> GracePeriodSignal.AdmittedWorkAuthority?)? = nil,
+        // Called ONCE per turn at the send boundary (the point after which a newer wake treats
+        // the turn as barge-in), so the grace signal records the dispatch for BOTH dispatch
+        // paths: the model-chosen cloud route and the escalation route.
+        dispatchAdmissionBoundary: ((String) -> Void)? = nil
     ) {
         self.onGracePlaybackHoldBegin = onGracePlaybackHoldBegin
         self.onGracePlaybackHoldEnd = onGracePlaybackHoldEnd
         self.admittedWorkAuthority = admittedWorkAuthority
+        self.dispatchAdmissionBoundary = dispatchAdmissionBoundary
         self.clientFactory = clientFactory
         self.isConfigured = isConfigured
         self.conversationManager = conversationManager
         self.conversationSelectionProvider = conversationSelectionProvider
         self.interruptionState = interruptionState
+        self.interruptionAcknowledgementTimeout = interruptionAcknowledgementTimeout
 
         self.playbackManager = playbackManager
         self.playbackSink = playbackSink
         self.fingerprintMapper = fingerprintMapper
+        self.seekCorrectionTickInterval = seekCorrectionTickInterval
+        self.seekCorrectionScheduler = seekCorrectionScheduler
+        self.seekCorrectionTickCanceller = seekCorrectionTickCanceller
+        self.seekCorrectionNow = seekCorrectionNow ?? { CACurrentMediaTime() }
+        self.seekCorrectionEpisodeId = seekCorrectionEpisodeId
         self.playbackPositionMs = playbackPositionMs
         self.episodeAvailable = episodeAvailable
         self.cloudPlaybackContextState = cloudPlaybackContextState
@@ -449,6 +806,20 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         let resolvedAudioPlayer = audioPlayer ?? CloudAudioPlayer()
         self.audioPlayer = resolvedAudioPlayer
         resolvedAudioPlayer.delegate = self
+        // Assigned last: the escaping closure captures `self`, which Swift forbids before
+        // every stored property is initialized.
+        seekEventObserver = NotificationCenter.default.addObserver(
+            forName: Constants.Notifications.playbackSeekPerformed,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let self,
+                  let target = note.userInfo?[Constants.Notifications.playbackSeekTargetSecondsKey] as? TimeInterval
+            else { return }
+            MainActor.assumeIsolated {
+                self.handlePlaybackSeekEvent(targetSeconds: target)
+            }
+        }
     }
 
     /// Renders a negotiated discovery result (result / no-match). Rendering
@@ -595,6 +966,9 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // once running on main, performs no further cross-queue hops. Retirement that lands before
         // the block runs is simply observed by the decision; retirement after publication settles
         // through the normal ownership path.
+        // CLOUD-BOUND, recorded before the admission decision: the dispatch is happening for this
+        // utterance either way, and the router's terminal will consult this to decide whether a
+        // locally-handled turn may drop its instants.
         guard let origin else { return .refused }
         let decideAndPublish: () -> CloudDispatchOwnership = {
             // TEST HOOK (review 5fa6e007): an explicit interleaving barrier INSIDE the coherent
@@ -648,13 +1022,14 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         preparedObserver: PreparedObserver? = nil,
         sourceTranscript: String? = nil,
         sourceLanguage: String? = nil,
+        latency: LatencyHandle = LatencyHandle(),
         ownership: CloudDispatchOwnership? = nil
     ) async -> CloudRouteResult {
         guard let utteranceId else {
             return await routeToCloudOwned(
                 request: request, tier: tier, context: context, origin: origin,
                 selection: selection, utteranceId: nil, preparedObserver: preparedObserver,
-                sourceTranscript: sourceTranscript, sourceLanguage: sourceLanguage
+                sourceTranscript: sourceTranscript, sourceLanguage: sourceLanguage, latency: latency
             )
         }
         let disposition: CloudDispatchOwnership = ownership ?? beginDispatch(utteranceId: utteranceId, origin: origin)
@@ -667,7 +1042,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             return await routeToCloudOwned(
                 request: request, tier: tier, context: context, origin: origin,
                 selection: selection, utteranceId: nil, preparedObserver: preparedObserver,
-                sourceTranscript: sourceTranscript, sourceLanguage: sourceLanguage
+                sourceTranscript: sourceTranscript, sourceLanguage: sourceLanguage, latency: latency
             )
         case let .owner(token):
             guard token.utteranceId == utteranceId else {
@@ -676,7 +1051,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             return await ownDispatch(
                 token: token, request: request, tier: tier, context: context, origin: origin,
                 selection: selection, utteranceId: utteranceId, preparedObserver: preparedObserver,
-                sourceTranscript: sourceTranscript, sourceLanguage: sourceLanguage
+                sourceTranscript: sourceTranscript, sourceLanguage: sourceLanguage, latency: latency
             )
         }
     }
@@ -714,7 +1089,8 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         utteranceId: String,
         preparedObserver: PreparedObserver?,
         sourceTranscript: String?,
-        sourceLanguage: String?
+        sourceLanguage: String?,
+        latency: LatencyHandle = LatencyHandle()
     ) async -> CloudRouteResult {
         guard let record = token.record else {
             return CloudRouteResult(response: .earcon(.error), outcome: .refused)
@@ -730,7 +1106,17 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             // The window closed (or the record was replaced) between admission and dispatch: this
             // caller owns no live turn. Settle EVERY admitted caller (itself included) with the
             // record's terminal result and release, so nothing is abandoned (reviewer be89233d).
-            let settlement = CloudRouteResult(response: .earcon(.error), outcome: .refused)
+            // THE HOP INTO THE SINK (design S0): the off-main `beginDispatch` decision and this
+            // main-actor hop can span a wake, whose detach is exactly the not-live case. A turn
+            // the fence refuses is stale work: SILENT — never the error earcon.
+            let staleAtDispatch: Bool = {
+                guard let origin, let authority = admittedWorkAuthority?() else { return false }
+                return authority.isStaleBySupersession(utteranceId, origin)
+            }()
+            let settlement = CloudRouteResult(
+                response: staleAtDispatch ? .silent : .earcon(.error),
+                outcome: .refused
+            )
             settle(record, with: settlement)
             return settlement
         }
@@ -738,7 +1124,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         let result = await routeToCloudOwned(
             request: request, tier: tier, context: context, origin: origin,
             selection: selection, utteranceId: utteranceId, preparedObserver: preparedObserver,
-            sourceTranscript: sourceTranscript, sourceLanguage: sourceLanguage
+            sourceTranscript: sourceTranscript, sourceLanguage: sourceLanguage, latency: latency
         )
         settle(record, with: result)
         return result
@@ -772,7 +1158,8 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         utteranceId: String?,
         preparedObserver: PreparedObserver?,
         sourceTranscript: String?,
-        sourceLanguage: String?
+        sourceLanguage: String?,
+        latency: LatencyHandle = LatencyHandle()
     ) async -> CloudRouteResult {
         // Recorded before any guard: what selected this turn is a property of the TURN, not of
         // whether the sink happens to be configured. Recording after the configured check made
@@ -823,8 +1210,45 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             preparedObserver?(prepared)
         }
 
-        MainActor.assumeIsolated { clientCreationCountForTesting += 1 }
-        let client = clientFactory()
+        // The client that opened early is the client this turn uses: a connection is only usable
+        // by the transport that holds it, so creating a second client here would discard the
+        // handshake the early open paid for and leave its socket orphaned.
+        let client: CloudRouteClient
+        // ONE CONNECTION, ONE TURN: the connection may only be consumed by the utterance it
+        // belongs to. A turn that arrives while another utterance owns it takes a fresh client
+        // instead of sending on a socket opened for a different command — and leaves that
+        // connection for its own turn, or for the server to close.
+        // ONE OWNER FOR THE UNCONSUMED CONNECTION: armed at
+        // adoption, disarmed when the producer starts (the transport owns the connection from
+        // there and reads `earlyConnection` off-main). Fires on EVERY sink exit in between —
+        // stale or live — so neither a fenced turn nor a genuine failure leaks the socket.
+        var connectionUnconsumed = false
+        defer {
+            if connectionUnconsumed {
+                client.discardEarlyConnection(reason: "turn ended before its connection was consumed")
+            }
+        }
+        if let earlyClient = earlyRouteClient, earlyRouteUtteranceId != nil, earlyRouteUtteranceId == utteranceId {
+            client = earlyClient
+            connectionUnconsumed = true
+            // The connection now belongs to this turn. The tag and owner go with it, so a
+            // predecessor settling later cannot claim or close what this turn is using.
+            earlyRouteClient = nil
+            earlyRouteTag = nil
+            earlyRouteUtteranceId = nil
+        } else {
+            if earlyRouteClient != nil {
+                FileLog.shared.addMessage(
+                    "[CloudRoute] early connection not taken — owned by \(earlyRouteUtteranceId ?? "none"), "
+                        + "not \(utteranceId ?? "-")"
+                )
+            }
+            MainActor.assumeIsolated { clientCreationCountForTesting += 1 }
+            client = clientFactory()
+            // A plain client holds no early connection, so the janitor is a no-op for it; arm it
+            // anyway so the flag's lifetime does not depend on which branch adopted.
+            connectionUnconsumed = true
+        }
         let routeContext = CloudRouteContext(from: context)
 
         // GRACE contract, acquisition at the ADMITTED dispatch: the window's expiry is held from
@@ -834,10 +1258,36 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // re-arm mid-flight.
         let admittedHoldOrigin = origin
         let admittedHold = onGracePlaybackHoldBegin?(admittedHoldOrigin)
+        // THE HOLD THIS TURN IS RESPONSIBLE FOR. A begin can be refused — the window is not live for
+        // this turn's captured generation — and then no transfer happens and the predecessor's token
+        // stays current. This turn still supersedes that predecessor and retires its output, so it
+        // INHERITS the hold: ownership must follow responsibility, or the live hold ends up with no
+        // owner at all (the predecessor's releases are ownership-gated and its drain record is
+        // overwritten by this turn's).
+        let turnHold = admittedHold ?? heldPlaybackToken
         if let admittedHold {
             let predecessor = heldPlaybackToken
             heldPlaybackToken = admittedHold
             onGracePlaybackHoldEnd?(predecessor)
+        }
+
+        let turnToken = CloudTurnToken()
+        // THE SETTLE — the ONE exit for every pre-commit fence refusal in this function
+        // (design: a single owner for an undispatched turn). Silent, never user feedback.
+        // Playback resumes ONLY when this turn owns the window (`activeTurn === turnToken`)
+        // and, when a stop was awaited, that stop is confirmed; the S1–S3 sites pass
+        // `owner: nil`, so they resume nothing — the predecessor restores its own pause. The
+        // hold releases identity-gated in every case.
+        func settle(owner: CloudTurnToken?, awaitedStopEpoch: Int?) -> CloudRouteResult {
+            if let owner, activeTurn === owner,
+               awaitedStopEpoch == nil || audioPlayer.confirmedStopEpoch() >= awaitedStopEpoch! {
+                restoreTransientAudioState(owning: turnHold)
+            }
+            if let acquired = heldPlaybackToken, acquired === turnHold {
+                heldPlaybackToken = nil
+                onGracePlaybackHoldEnd?(acquired)
+            }
+            return CloudRouteResult(response: .silent, outcome: .refused)
         }
 
         // INTERRUPT THE OPEN PRIOR SOCKET (cloud-assistant.md → Interruption, spec c5fe3416).
@@ -869,23 +1319,131 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // no interruption of its own.
         let isRetainedFollowUpSubmission = interruptedRequestIdForUtterance(utteranceId) != nil
         var interruptedRequestIdForThisTurn: String? = nil
+        // Named when an interruption was attempted against a predecessor that may already have been
+        // admitted and could not be told. Distinct from `interruptedRequestIdForThisTurn` because the
+        // two authorize opposite dispositions: one waits for an acknowledgement, the other submits
+        // nothing at all. Reading the request id from this variable rather than from the held
+        // follow-up is deliberate — the hold is already gone by the time the disposition is acted on.
+        var interruptUndeliveredForRequestId: String? = nil
+        // The predecessor's token, captured BEFORE the interrupt send (see the claim block).
+        var interruptedPriorToken: CloudTurnToken? = nil
         if !isRetainedFollowUpSubmission,
            let priorRequestId = activeResultSocket?.requestId,
-           (activeTurn.map { !$0.isCancelled }) ?? false,
-           interruptionState.claimInterruptEmission(forRequestId: priorRequestId) {
+           let priorOwner = activeResultSocketOwner,
+           !priorOwner.isCancelled,
+           // An ONSET barge-in already claimed this predecessor's emission (the claim slot is
+           // taken, so this turn's own claim attempt would fail). The contract obligations are
+           // NOT discharged: this turn must still run the hold/acknowledgement flow below —
+           // skipping it dispatched the utterance as an ordinary turn over a turn the server
+           // still holds. `interruptPriorTurn` detects the onset marker and awaits the real
+           // send report instead of re-sending the frame.
+           onsetInterruptedRequestId == priorRequestId
+               || interruptionState.claimInterruptEmission(forRequestId: priorRequestId) {
             interruptedRequestIdForThisTurn = priorRequestId
+            // CAPTURE BEFORE THE SEND, not after it. The send is async, so a terminal that lands
+            // while it is in flight ends the predecessor's route and clears the sink's active
+            // turn; reading `activeTurn` afterwards saw nil, skipped the acknowledgement wait,
+            // and dispatched this turn as an ordinary one. The token outlives its turn and the
+            // latch returns a resolution recorded while nobody waited, so this capture covers
+            // every interleaving. It is `activeResultSocketOwner` — the token the guard above
+            // just checked and the owner of the socket being interrupted — not `activeTurn`,
+            // which is set earlier and equals that owner only by an unwritten invariant.
+            interruptedPriorToken = priorOwner
             interruptionState.hold(
                 request: request,
                 utteranceId: utteranceId,
                 origin: origin,
+                latency: latency,
                 forRequestId: priorRequestId
             )
-            if await sendInterruptOnPriorSocket(forRequestId: priorRequestId) == .undelivered {
+        let interruptionResolution = await interruptPriorTurn(forRequestId: priorRequestId)
+            // FENCE AT THE SEND'S RETURN: the onset or interrupt send
+            // can span a wake. Before ANY branch below mutates shared state or returns user
+            // feedback, the fence is rechecked — non-reverting, so a retired turn is refused
+            // equally. The PREDECESSOR's interruption settles by its OWN identity, per the
+            // send's result: abandoned → nothing; undelivered → suppress; delivered → suppress
+            // the held follow-up NOW, and stop the predecessor's local output only if it still
+            // owns playback (spec ruling: the server was told the user interrupted, and
+            // the newer wake is itself an interruption).
+            if let origin,
+               admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
+                switch interruptionResolution {
+                case .abandoned:
+                    break
+                case .interruptSent(.undelivered), .interruptSent(.submitted):
+                    interruptionState.suppressHeldFollowUp(forRequestId: priorRequestId)
+                    if case .interruptSent(.submitted) = interruptionResolution,
+                       playbackOwner === interruptedPriorToken {
+                        // The DELIVERED interrupt told the server the user interrupted; stop the
+                        // predecessor's output. The cleanup is HOLD-ONLY and identity-gated
+                        // Releasing the hold CANNOT re-arm the current
+                        // window (the hold's generation must be live to matter), and the
+                        // transient audio state is NOT restored — this turn never touches the
+                        // podcast pause the PREDECESSOR's window owns.
+                        audioPlayer.cancel()
+                        // IMMEDIATE identity-gated hold-only end: the
+                        // hold ends HERE, never deferred — and the transient audio state is NOT
+                        // restored: the podcast pause belongs to the PREDECESSOR's window, and
+                        // this turn's cleanup must not reach across into it.
+                        if let acquired = heldPlaybackToken, acquired === turnHold {
+                            heldPlaybackToken = nil
+                            onGracePlaybackHoldEnd?(acquired)
+                        }
+                        return CloudRouteResult(response: .silent, outcome: .refused)
+                    }
+                }
+                FileLog.shared.addMessage(
+                    "[CloudRoute] dispatch dropped at the interrupt send's return (origin superseded by a newer wake) — \(utteranceId ?? "-")"
+                )
+                return settle(owner: nil, awaitedStopEpoch: nil)
+            }
+            switch interruptionResolution {
+            case .abandoned:
+                // THE PREDECESSOR NEVER AUTHENTICATED. Nothing of it was submitted, so the server
+                // is not generating an answer to talk over and holds no turn to settle. Its hold
+                // is released and the input it would have retained is dropped on the way out, so
+                // this utterance continues as an ORDINARY NEW TURN: it claims no interruption and
+                // carries no interruption report, because there is no settled history to correct.
                 interruptedRequestIdForThisTurn = nil
+            case .interruptSent(.undelivered):
+                // THE PREDECESSOR MAY HAVE BEEN ADMITTED and the interrupt could not reach it. The
+                // hold is already released (nothing is coming to settle it), which suppresses
+                // this utterance; the arm below ends the turn locally.
+                interruptedRequestIdForThisTurn = nil
+                interruptUndeliveredForRequestId = priorRequestId
+            case .interruptSent(.submitted):
+                break
             }
         }
 
-        if interruptedRequestIdForThisTurn != nil, let priorToken = activeTurn {
+        // THE INTERRUPTION DECIDED AGAINST WAITING, SO ONE THING HAPPENED, AND IT ENDS THE
+        // TURN HERE rather than falling through into this utterance's own dispatch:
+        //
+        //  - `interruptedRequestIdForThisTurn` is nil because the interrupt was undelivered and the
+        //    hold was released. No acknowledgement can arrive — there is no live registration to
+        //    receive a terminal on — so the utterance must END LOCALLY: nothing of it may be
+        //    submitted, because submitting it would assert a settlement that never happened.
+        //
+        // The abandonment arm does NOT land here: a turn that never authenticated has no settlement
+        // to wait for and no history to correct, so it is submitted as an ordinary new turn.
+        if let undeliveredPriorRequestId = interruptUndeliveredForRequestId {
+            FileLog.shared.addMessage(
+                "[VoicePipeline] interruption UNDELIVERABLE for turn \(undeliveredPriorRequestId) — "
+                + "the predecessor may have been admitted and cannot be told; utterance \(utteranceId) "
+                + "dropped, nothing submitted, local generic failure"
+            )
+            interruptionState.suppressHeldFollowUp(forRequestId: undeliveredPriorRequestId)
+            // Whatever this turn already acquired is retired here: admission happens before the
+            // interruption block, so the hold and playback ownership are already this turn's.
+            restoreTransientAudioState(owning: turnHold)
+            let lost = spokenTemplates.resolveForUserLocale("cloud_error_connection_lost")
+            return CloudRouteResult(
+                response: lost.isEmpty ? .earcon(.error) : .spoken(lost),
+                outcome: .failed(code: "connection_lost")
+            )
+        }
+
+        if interruptedRequestIdForThisTurn != nil, let priorToken = interruptedPriorToken {
             // KEEP THE INTERRUPTED TURN'S RECEIVE ALIVE UNTIL ITS TERMINAL (reviewer ff00457c
             // item 1), now that the interrupt has been SENT. The interrupt needs that turn's
             // terminal to resolve the hold, and the `cancel()` below would otherwise end its
@@ -911,7 +1469,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             let bargeInStopEpoch = audioPlayer.cancel()
 
             let resolution = await priorToken.awaitAcknowledgement(
-                timeout: Self.interruptionAcknowledgementTimeout
+                timeout: interruptionAcknowledgementTimeout
             )
             switch resolution {
             case .acknowledged:
@@ -937,6 +1495,11 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 // interruption; it is not settlement and it authorizes nothing, so nothing may
                 // be submitted for it — including this turn's own successor frame.
                 _ = await audioPlayer.awaitActualStop(after: bargeInStopEpoch, timeout: 0.25)
+                // This turn ENDS here, so the hold it took at admission must end with it — on the
+                // CONFIRMED stop, never before: releasing while output still plays would re-arm the
+                // window's allowance mid-flight. Returning without this left the window holding with
+                // no expiry timer, so the grace period could not end on its own.
+                releaseOwnHoldAfterStop(turnHold, stopEpoch: bargeInStopEpoch)
                 return CloudRouteResult(response: .silent, outcome: .refused)
             case .failed:
                 // Timeout or an undelivered send: no acknowledgement can ever arrive, so this
@@ -946,7 +1509,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 FileLog.shared.addMessage(
                     "[VoicePipeline] interruption NOT acknowledged for turn "
                     + "\(interruptedRequestIdForThisTurn ?? "nil") after "
-                    + "\(Self.interruptionAcknowledgementTimeout)s — held follow-up dropped, "
+                    + "\(interruptionAcknowledgementTimeout)s — held follow-up dropped, "
                     + "nothing submitted, local generic failure"
                 )
                 interruptionState.suppressHeldFollowUp(
@@ -954,18 +1517,35 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 )
                 interruptedRequestIdForThisTurn = nil
                 _ = await audioPlayer.awaitActualStop(after: bargeInStopEpoch, timeout: 0.25)
+                // This turn ENDS here, so the hold it took at admission must end with it — on the
+                // CONFIRMED stop, never before: releasing while output still plays would re-arm the
+                // window's allowance mid-flight. Returning without this left the window holding with
+                // no expiry timer, so the grace period could not end on its own.
+                releaseOwnHoldAfterStop(turnHold, stopEpoch: bargeInStopEpoch)
                 return CloudRouteResult(response: .silent, outcome: .refused)
             }
         }
 
+        // SUPERSESSION RECHECK AFTER THE ACKNOWLEDGEMENT WAIT — the wait above can span a
+        // wake, and EVERYTHING below strikes shared state first: cancelling the active turn,
+        // transferring ownership, pausing playback. A turn the wake fenced is stale work that
+        // has not dispatched; it must not cancel a successor that dispatched during the wait.
+        // The transport boundary below keeps covering wakes during the token lookup.
+        if let origin,
+           admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
+            FileLog.shared.addMessage(
+                "[CloudRoute] dispatch dropped after the acknowledgement wait (origin superseded by a newer wake) — \(utteranceId ?? "-")"
+            )
+            return settle(owner: nil, awaitedStopEpoch: nil)
+        }
         // Supersede any in-flight turn (double wake / barge-in) before touching
         // shared per-turn state. Only a turn that will actually run supersedes.
-        let turnToken = CloudTurnToken()
         let playbackPredecessor = playbackOwner
         activeTurn?.cancel()
         // Transfer happens AT ADMISSION, before the quiescence wait: a turn that supersedes US
         // while we wait must observe itself as the owner (review 14f66b72).
         activeTurn = turnToken
+        turnToken.acquiredHold = turnHold
         playbackOwner = turnToken
         // ATOMIC RETIRE + QUIESCENCE AT ADMISSION (reviews 9fc2603e / 14f66b72): the successor
         // retires the PLAYBACK predecessor's output HERE — before this turn can admit any audio
@@ -1046,25 +1626,66 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             guard activeTurn === turnToken, quiesced else {
                 // Ownership-safe disposition: never admit over a predecessor that is not
                 // confirmed quiescent, and never run as a superseded-while-waiting turn.
+                // Reported like every other terminal: a turn that never reached audio is the case
+                // the record exists for, so it must not be the one that goes unrecorded.
                 return CloudRouteResult(response: .silent, outcome: .earlyClose)
+            }
+            // SUPERSESSION RECHECK AFTER PLAYBACK QUIESCENCE — a wake alone leaves
+            // `activeTurn` unchanged, so the guard above passes a turn the wake fenced.
+            // Everything from here on mutates shared state (cancelling the pending seek
+            // correction, discarding a pending interruption report, publishing the result
+            // binding), so the fence is rechecked BEFORE any of it. The rollback touches only
+            // what this turn still owns: it passed the ownership guard, so it owns the pause
+            // and the hold.
+            if let origin,
+               admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
+                FileLog.shared.addMessage(
+                    "[CloudRoute] dispatch dropped after the playback quiescence wait (origin superseded by a newer wake) — \(utteranceId ?? "-")"
+                )
+                return settle(owner: turnToken, awaitedStopEpoch: retireEpoch)
             }
             // Success: the scoped rollback above must not fire on fall-through — B keeps the
             // active ownership, playback ownership, and admitted hold through its stream
             // (review 4fc59e2c).
             returnedEarly = false
         }
+        // THE SEND BOUNDARY LIVES IN THE TRANSPORT (voice-intents.md Executor step 1 +
+        // cloud-assistant.md barge-in). The waits above — the predecessor's acknowledgement, the
+        // playback quiescence — AND the token lookup that follows routeWithResultSocket can all
+        // span a newer wake. Marking the dispatch HERE would preserve an unsent turn: the producer
+        // task still awaits the token before it writes the authentication frame. So both the stale
+        // recheck and the dispatch mark are ordered at the client's authentication-send boundary
+        // (`onAuthenticationSend` below): after the token await, before the frame can leave. A turn
+        // refused there has provably submitted nothing; a turn that passes is marked dispatched in
+        // the same breath, so a later wake reaches it as barge-in.
+
+        // THE MODE IS DECIDED HERE, at the send, from what this turn actually continues.
+        //
+        // Preparation happens at the top of this function, before the supersede block above waits
+        // for a predecessor to quiesce: a conversation is only resumable once the server has
+        // acknowledged ONE of its turns, and that frame may arrive while this turn waits. Preparing
+        // the mode therefore decided on evidence that was stale by the time the turn went out. The
+        // identity (request id, conversation id) is still the prepared one — a retry must reuse it
+        // — but whether it is a `resume` is read now.
+        let sentConversation = conversationManager.dialed(
+            prepared: conversation,
+            selection: effectiveSelection,
+            origin: origin
+        )
         let turn = CloudTurnEnvelope.make(
             capabilities: CloudClientCapabilities.advertised(rendersStructuredResults: rendersStructuredResults),
             routeHint: routeHintProvider(),
-            conversation: conversation
+            conversation: sentConversation
         )
         // This turn's wire identity, used by the interruption state to bind an acknowledgement or a
         // refusal to the follow-up it resolves.
         let turnRequestId = turn.requestId
         // The conversation this turn carries, used to stamp an interruption report so the report
         // can be discarded if the user abandons that conversation.
-        let turnConversationId = conversation.conversationId
-        lastAdmittedConversationId = turnConversationId
+        let turnConversationId = sentConversation.conversationId
+        // Whether this turn ESTABLISHED the conversation rather than continuing one. A `resume`
+        // names a handle that was already acknowledged, so admission evidence adds nothing there.
+        let turnOpenedConversation = sentConversation.mode == CloudConversationManager.create
         // Every terminal exit finalizes this request's unresolved hold. Done/refusal already
         // resolve it; cancellation and truncated streams must discard it rather than strand B.
         defer {
@@ -1092,6 +1713,10 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // in a turn that issued no `play_quote` would seek to a previous turn's
         // captured position (task #12 PR review).
         preQuotePositionMs = nil
+        // A correction belongs to the action that opened it, never across turns: a newer voice
+        // turn supersedes any pending correction (timeline-alignment.md step 4). Without this,
+        // the new turn's own pause/resume around its answer would leave the old session alive.
+        cancelPendingSeekCorrection(reason: "superseded by a newer voice turn")
         // Action outcomes are INVOCATION-LOCAL to this turn: the aggregate fact
         // is built only from the actions this turn actually ran, and two
         // overlapping turns on one sink can never see each other's entries.
@@ -1129,14 +1754,22 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // would ask the server to correct turns it never settled. Detected here, at the wire
         // construction for this turn, using the conversation id this turn will actually carry.
         if let carriedConversationId = interruptionState.pendingReportConversationId,
-           carriedConversationId != conversation.conversationId {
+           carriedConversationId != turnConversationId {
             interruptionState.discardPendingReport()
             FileLog.shared.addMessage(
                 "[VoicePipeline] pending interruption report discarded — conversation changed "
-                + "from \(carriedConversationId) to \(conversation.conversationId)"
+                + "from \(carriedConversationId) to \(turnConversationId)"
             )
         }
         let pendingInterruptReport = interruptionState.takePendingReport()
+        let boundaryRefusal = BoundaryRefusalFlag()
+        // The transport's COMMITMENT flag: set only when the authentication-send gate allowed
+        // the frame. "Not committed" — not the error code — is what a fenced turn keys on (S7).
+        let transportCommitted = BoundaryRefusalFlag()
+        // The producer starts here: the transport owns the connection from this instant, so
+        // the sink's janitor disarms — `earlyConnection` is read off-main once
+        // the producer runs).
+        connectionUnconsumed = false
         let routed = client.routeWithResultSocket(
             request: request,
             context: routeContext,
@@ -1144,16 +1777,55 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             sourceTranscript: sourceTranscript,
             sourceLanguage: sourceLanguage,
             pendingInterruptReport: pendingInterruptReport,
+            // The send's own instant, reported by the transport once the authenticated frame is
+            // out — NOT inferred from the first reply frame, which would fold the server's
+            // admission into the client's share of the turn.
+            onRequestSent: { sentAt in latency.context?.requestSentAt = sentAt },
             // Confirm the report only once it actually left: a failed connection or token fetch
             // must not destroy a correction the user still owes the server.
             onReportAttached: { [weak self] requestId in
                 await MainActor.run { self?.interruptionState.confirmReportAttached(requestId: requestId) }
+            },
+            onAuthenticationSend: { [weak self] lifetime in
+                guard let self else { return false }
+                // ONE ORDERED TRANSITION, one main-actor hop: the stale recheck, the dispatch
+                // mark, and the transport's commitment to send. Wakes are processed on the main
+                // actor too, so nothing can land between the check and the mark; commitment
+                // (`authSendInvoked`) is set INSIDE this block, only when the send is allowed,
+                // so a socket whose authentication will be refused stays abandonment-eligible —
+                // a barge-in never interrupts a turn that is about to be refused.
+                return await MainActor.run {
+                    if let origin,
+                       self.admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
+                        boundaryRefusal.mark()
+                        // ONE SETTLER: the restore and hold release go
+                        // through the same ownership-gated settler as every other pre-commit
+                        // exit. Ownership is read while the tokens are still in place — settle
+                        // restores only what THIS turn owns; a successor that took playback
+                        // also took over the pause. The token clears run after.
+                        _ = settle(owner: turnToken, awaitedStopEpoch: nil)
+                        if self.activeTurn === turnToken { self.activeTurn = nil }
+                        if self.playbackOwner === turnToken { self.playbackOwner = nil }
+                        FileLog.shared.addMessage(
+                            "[CloudRoute] dispatch dropped at the authentication boundary (origin superseded by a newer wake) — \(utteranceId ?? "-")"
+                        )
+                        return false
+                    }
+                    // THE COMMITMENT FIRST, THE MARK SECOND — same hop. A lifetime that was
+                    // already abandoned (a barge-in won the boundary) must never have this turn
+                    // marked dispatched: nothing will go out for it. Once commitment succeeds,
+                    // the mark lands in the same breath, so a later wake reaches the turn as
+                    // barge-in, never as a re-fence.
+                    guard lifetime?.beginAuthenticationSend() ?? true else { return false }
+                    transportCommitted.mark()
+                    self.dispatchAdmissionBoundary?(utteranceId)
+                    return true
+                }
             }
         )
         // The turn's own result socket: sends bind to THIS registration, so a superseded turn's
         // late results can never ride a successor's socket.
-        activeResultSocket = routed.resultSocket
-        resultSendClient = client
+        activeResultBinding = ResultSocketBinding(socket: routed.resultSocket, owner: turnToken, client: client)
 
         // The consumer takes ownership of the turn socket here: the bounded never-consumed
         // cleanup no longer applies, however long this turn's awaited effect/result takes.
@@ -1181,7 +1853,18 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // task's cancellation), so no unstructured polling task exists to mask it.
         defer {
             routed.resultSocket.finishTurn()
-            currentOwnerCancelFlag = nil
+            // Identity-guarded: a successor that already published ITS cancel flag is never
+            // cleared by this turn's exit.
+            if currentOwnerCancelFlag === ownerCancelledFlag {
+                currentOwnerCancelFlag = nil
+            }
+            // A finished turn's socket must not stay named as the turn to interrupt: a barge-in
+            // reads the socket to learn WHICH turn it is interrupting, and a retired registration
+            // can neither deliver the interrupt nor acknowledge it. Identity-guarded, so a
+            // successor that already published its own socket is never cleared.
+            if activeResultBinding?.socket === routed.resultSocket {
+                activeResultBinding = nil
+            }
             // A turn that ENDS (any exit) leaves no predecessor behind: the retire-at-admission
             // must fire only when a successor actually SUPERSEDES a still-running turn, never
             // for a sequential turn that starts after the previous one fully returned.
@@ -1195,10 +1878,66 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         if ownerCancelledFlag.isSet || Task.isCancelled {
             activeResultSocket?.finishTurn()
         }
+        // A previous turn's record still held for its first audible instant is written now, as
+        // it stands: this turn is about to own the player, which clears that mark.
+        writeHeldLatencyRecord(firstAudible: nil)
+        // The turn's client-side latency record: created when the request goes out and emitted
+        // ONCE at the terminal, whether or not audio was ever heard.
+        let latencyRecord = CloudTurnLatencyRecord(
+            requestId: turnRequestId,
+            endOfSpeech: latency.context?.endOfSpeech,
+            endpointDecision: latency.context?.endpointDecisionAt,
+            followUpHeld: latency.context?.followUpHeld ?? false
+        )
+        // Local names the closure and the loop below share. Swift forbids a local function that
+        // captures a local declared before it, so the state lives in an explicit box.
+        let audioCountersAtStart = audioPlayer.audioCountersSnapshot
+        let latencyState = TurnLatencyState(record: latencyRecord, emitted: false, audioCounters: audioCountersAtStart)
+        // The player-failure stamp lives on the SINK (the delegate callback runs on the main
+        // queue, outside this scope). Bound NOW, not at `done`: a streamed answer exhausts
+        // the start budget about 1.25 s after its first frames, while the stream is still
+        // running — the callback then arrives before any record is held, and the failure
+        // must already be on the record the terminal will emit.
+        latencyPlaybackFailureStamp = { dropped in
+            latencyState.record.playbackFailed = true
+            latencyState.record.droppedFrames = dropped
+        }
+        let snapshotAudioCounters: () -> Void = {
+            latencyState.audioCountersAtLastTouch = self.audioPlayer.audioCountersSnapshot
+        }
+        // Snapshot the audible instant WHILE audio is still playing. Teardown clears the player's
+        // mark, so a terminal that cancels before emitting would otherwise lose it.
+        let noteAudioStillPlaying: () -> Void = {
+            snapshotAudioCounters()
+            guard latencyState.firstAudible == nil else { return }
+            latencyState.firstAudible = self.audioPlayer.firstAudibleHostSeconds
+        }
+        let emitLatencyRecord: (String) -> Void = { outcome in
+            guard !latencyState.emitted else { return }
+            latencyState.emitted = true
+            // This turn's record has settled: a late player-failure callback must not stamp
+            // the NEXT turn's record.
+            self.latencyPlaybackFailureStamp = nil
+            // The send instant is read at the TERMINAL, from the sink's own record, because the
+            // transport reports it asynchronously: binding it earlier would sometimes report the
+            // reply's arrival instead.
+            self.emitTurnLatencyRecord(
+                latencyState.record,
+                requestSent: latency.context?.requestSentAt,
+                outcome: outcome,
+                firstAudible: latencyState.firstAudible ?? self.audioPlayer.firstAudibleHostSeconds,
+                audioCountersAtStart: audioCountersAtStart,
+                audioCountersAtEnd: latencyState.audioCountersAtLastTouch
+            )
+        }
         var turnResult: CloudRouteOutcome?
         var turnResponse: VoiceResponse = .silent
+        var receivedAudio = false
         await withTaskCancellationHandler {
             turnLoop: for await event in routed.stream {
+                // Snapshot the audible instant at every event: the terminals below cancel the
+                // player, which clears its mark, before they write the record.
+                noteAudioStillPlaying()
                 // Superseded mid-stream: stop consuming so this turn cannot execute
                 // late actions or overwrite the new turn's state. The stream's own
                 // termination closes the transport. (`break turnLoop` — a bare
@@ -1212,17 +1951,65 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     // The server names the codec for this turn's binary frames;
                     // the player decodes at that rate rather than the hardware's.
                     audioPlayer.setNegotiatedCodec(codec)
+                    // A NEW TURN for the audio player too: its failed-start budget and any
+                    // terminal failure left by an earlier turn must not shadow this one.
+                    audioPlayer.beginTurn()
+                    // THE CONVERSATION BECAME REAL. `connected` is sent only after admission, so
+                    // this frame — not the send that preceded it — is the client's only evidence
+                    // that the server holds the conversation this turn named. Recorded where the
+                    // frame arrives: a create the server refused is never made the window's
+                    // conversation, and the next utterance opens a fresh one instead of resuming
+                    // a thread that never existed.
+                    // The STAMP follows the same rule. It lives on the interruption state and
+                    // decides whether a pending report is abandoned as belonging to a different
+                    // conversation; stamping it at send time told the next turn its conversation
+                    // had changed and threw the report away.
+                    lastAdmittedConversationId = turnConversationId
+                    conversationManager.acknowledge(conversationId: turnConversationId)
                 case let .audioFrame(frame):
                     // Owner cancellation gates buffered audio admission too: a frame drained
                     // after cancel must not reach the player.
                     if ownerCancelledFlag.isSet || Task.isCancelled { break turnLoop }
+                    // SAME RULE FOR OUTPUT AS FOR EFFECTS. The contract has the interrupted turn
+                    // clear buffered answer audio; a frame drained after the interrupt was sent
+                    // would `enqueue` and re-arm playback, so audio the user already took back
+                    // briefly resumes. Closed effects therefore stop DELIVERY too: once the
+                    // interrupt is out, nothing of this turn reaches the user except its
+                    // terminal, which is what releases the successor.
+                    //
+                    // `continue`, NOT `break`. A late `.audioFrame` is the NORMAL case: right
+                    // after the interrupt the server is still flushing audio it had already
+                    // produced. Breaking here would stop this turn reading the terminal that
+                    // releases the successor's held follow-up, so the successor would never get
+                    // its acknowledgement and the turn would end as earlyClose as if the
+                    // connection had failed. The frame is dropped and the loop keeps draining.
+                    if turnToken.effectsClosed { continue }
                     audioPlayer.enqueue(frame)
+                    receivedAudio = true
+                    noteAudioStillPlaying()
                 case let .action(tool, action, params, operationId, capabilityVersion):
                     // BUFFERED admission check: an event drained from the buffer after the owner
                     // was cancelled must not admit any later effect or a completed result. The
                     // handler's mark (or Task.isCancelled) stops consumption here; the turn is
                     // classified earlyClose below, never `completed`.
+                    //
+                    // `effectsClosed` covers the window the owner-cancel mark cannot: a successor
+                    // has SENT its interrupt but has not cancelled this turn yet (it is waiting on
+                    // this turn's terminal, which is why the receive is still alive). The
+                    // contract forbids a late frame of an interrupted turn from taking effect, so
+                    // an action drained here is refused rather than executed.
                     if ownerCancelledFlag.isSet || Task.isCancelled { break turnLoop }
+                    if turnToken.effectsClosed {
+                        // REFUSE the effect and KEEP CONSUMING. Breaking here would end this
+                        // turn's receive before its own terminal arrives — and that terminal is
+                        // exactly what the interrupting successor is parked on, so the successor
+                        // would never be released.
+                        FileLog.shared.addMessage(
+                            "[VoicePipeline] late action of interrupted turn \(turnRequestId) "
+                            + "rejected: the interrupt was already sent"
+                        )
+                        continue
+                    }
                     turnActionFacts.append(await executeAction(
                         tool: tool, action: action, params: params,
                         operationId: operationId, capabilityVersion: capabilityVersion
@@ -1234,8 +2021,14 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 case let .result(result):
                     // Structured results are rendered as they arrive; the turn still
                     // completes on `done` with the same restore/analytics behavior.
+                    //
+                    // OUTPUT, like audio: a result drained after this turn's interrupt was sent
+                    // must not be presented, or the user sees content from a question they took
+                    // back. `continue` rather than `break`: a result owes nothing downstream and
+                    // the terminal still has to arrive to release the successor.
+                    if turnToken.effectsClosed { continue }
                     presentDiscoveryResults(DiscoveryResultsViewModel(result: result))
-                case let .done(usage):
+                case let .done(usage, outcome):
                     // Buffered-`done` admission check: a cancelled owner must not report a
                     // completed result for an event drained after cancellation (mirrors the
                     // action guard above; earlyClose classification follows below).
@@ -1262,6 +2055,54 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                         requestId: turnRequestId,
                         conversationId: turnConversationId
                     )
+                    // INTERRUPTED `done` (`cloud-assistant.md` → event table and Interruption):
+                    // "discard output and release this turn's audio ownership without draining".
+                    // The user took this answer back, so playing its buffered tail out to the end
+                    // is exactly what must not happen. Shed it here — a cancel, not a finish — and
+                    // wait for the ACTUAL stop before releasing the window, on the same identity
+                    // rules as every other terminal. The turn is not a completion either.
+                    if outcome == .interrupted {
+                        analytics?.recordCloudAssistantTurn(
+                            outcome: "interrupted",
+                            inputTokens: usage.inputTokens,
+                            outputTokens: usage.outputTokens
+                        )
+                        // Counters BEFORE the stop wait: the stop itself is this turn's clear, and
+                        // a successor admitted during the wait would add its own. The audible
+                        // instant is already captured by the loop-top snapshot on every event.
+                        let stopEpoch = audioPlayer.cancel()
+                        snapshotAudioCounters()
+                        if await audioPlayer.awaitActualStop(after: stopEpoch) {
+                            // Revalidate after the suspension: a successor may own the window now.
+                            if activeTurn == nil || activeTurn === turnToken {
+                                restoreTransientAudioState(owning: turnHold)
+                            }
+                        } else {
+                            let stillOwner = activeTurn == nil || activeTurn === turnToken
+                            if stillOwner && restoreHeldForPlayerDrain == nil {
+                                restoreHeldForPlayerDrain = (owner: turnToken, drainEpoch: stopEpoch)
+                            }
+                        }
+                        // "Measure every turn" (`cloud-assistant.md` → Conversational latency): an
+                        // interrupted turn sent a request and may have been heard, so it contributes
+                        // its line like any other terminal. A missing line is indistinguishable from
+                        // a turn that never ran.
+                        emitLatencyRecord("interrupted")
+                        turnResult = .earlyClose
+                        turnResponse = .silent
+                        break turnLoop
+                    }
+                    // Audio received but not yet audible: hold the record for the mark (see
+                    // `heldLatencyRecord`). Anything else - no audio, or already marked - is final now.
+                    noteAudioStillPlaying()
+                    if receivedAudio, latencyState.firstAudible == nil, audioPlayer.hasOutstandingOutput {
+                        heldLatencyRecord = { mark in
+                            if latencyState.firstAudible == nil { latencyState.firstAudible = mark }
+                            emitLatencyRecord("done")
+                        }
+                    } else {
+                        emitLatencyRecord("done")
+                    }
                     analytics?.recordCloudAssistantTurn(
                         outcome: "done",
                         inputTokens: usage.inputTokens,
@@ -1277,12 +2118,13 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     // A coalesced request has no notification of its own. Bind the hold to the
                     // stop owner captured atomically with this request, not its superseded epoch.
                     let scheduledDrain = audioPlayer.finishWithStopBinding()
+                    if heldLatencyRecord != nil { heldLatencyDrainEpoch = scheduledDrain.stopEpoch }
                     if needsDeferral {
                         restoreHeldForPlayerDrain = (owner: turnToken, drainEpoch: scheduledDrain.stopEpoch)
                         // The hold was acquired at this turn's admitted dispatch; it RETAINS
                         // through done into the actual drain and releases at the real stop.
                     } else {
-                        restoreTransientAudioState()
+                        restoreTransientAudioState(owning: turnHold)
                     }
                     // BUFFERED playback after `done` (`cloud-assistant.md` → Interruption:
                     // "Buffered audio may still play after `done` closes the socket. Report that
@@ -1332,7 +2174,36 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     turnResult = .completed
                     turnResponse = .silent
                     break turnLoop
+                case .admittedOnRetry:
+                    // THE SERVER HOLDS THIS CONVERSATION even though this turn's answer went to a
+                    // dead socket (`cloud-assistant.md` → conversation mode). Admission is a fact
+                    // about the server, not about the socket that carried the reply, so the handle
+                    // becomes resumable here exactly as it does on `connected`. Without this the
+                    // next follow-up opened a fresh conversation and the user's thread restarted.
+                    //
+                    // The turn's OWN outcome is untouched: the loss is still reported below, because
+                    // the answer really was lost. Only a create can be admitted this way — a resume
+                    // was already acknowledged, and the transport only emits this for a frame this
+                    // client itself re-sent.
+                    if turnOpenedConversation {
+                        lastAdmittedConversationId = turnConversationId
+                        conversationManager.acknowledge(conversationId: turnConversationId)
+                    }
                 case let .error(_, code, _):
+                    // AN ENDED CONVERSATION IS NOT A BROKEN ONE: the server no longer holds this
+                    // id, so every later resume of it is refused the same way. Leave it here, at
+                    // the code that says so, and the next request opens a new conversation. No
+                    // other failure code may do this — a transport failure says nothing about the
+                    // server's conversation, and dropping the handle there would abandon a
+                    // conversation that is still alive.
+                    //
+                    // SCOPED TO THE ID THIS TURN SENT: a delayed turn of an earlier window can be
+                    // told its conversation ended after a newer window has opened its own.
+                    // Releasing everything here would drop the conversation the user is actually
+                    // in, and their next follow-up would silently start over.
+                    if code == "conversation_expired" {
+                        conversationManager.forget(conversationId: turnConversationId)
+                    }
                     // A terminal — refused or failed — settles the latch too: a waiter must not be
                     // left parked because the answer was an error rather than a `done`. It settles
                     // as `.refused`, so a successor DISCARDS the held follow-up instead of
@@ -1342,6 +2213,30 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     // Task.cancel) classifies as an incomplete turn via the owner-cancel path
                     // below — never as a connection failure it did not observe.
                     guard !turnToken.isCancelled && !Task.isCancelled else { break turnLoop }
+                    // A WAKE FENCED THIS TURN AND ITS CREDENTIAL RESOLVED TO NOTHING: the
+                    // transport reports `unauthorized` BEFORE the authentication-send gate can
+                    // run, so the fence is applied HERE. A stale turn drops SILENTLY — the
+                    // error earcon is exactly what a superseded turn must never play. A LIVE
+                    // turn keeps the genuine unauthorized below, untouched.
+                    if !transportCommitted.marked,
+                       let origin,
+                       admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
+                        // STALE AND NOT COMMITTED (design S7): the fence keys on "not committed",
+                        // not the error code — a wake during the token lookup surfaces as
+                        // `unauthorized`, but `connection_lost` and `invalid_request` reach this
+                        // loop just as uncommitted. A fenced turn drops SILENTLY; a live turn
+                        // keeps the genuine failure below, untouched.
+                        FileLog.shared.addMessage(
+                            "[CloudRoute] dispatch dropped: turn superseded before commitment (code=\(code)) — \(utteranceId ?? "-")"
+                        )
+                        // The turn still owns its pause here (a dispatched successor would
+                        // have cancelled the token above); the settler's ownership-gated
+                        // restore and hold release apply unchanged.
+                        let settled = settle(owner: turnToken, awaitedStopEpoch: nil)
+                        turnResponse = settled.response
+                        turnResult = .earlyClose
+                        break turnLoop
+                    }
                     // INTERRUPTION, REFUSAL-FIRST ORDERING (cloud-assistant.md → Interruption,
                     // spec c5fe3416): a refusal before any terminal acknowledgement DISCARDS the
                     // retained follow-up and retains the pending interruption report for a later
@@ -1356,12 +2251,13 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     // (identity-bound). On a timeout the confirmed stop notification itself
                     // releases via the deferral record — never an unconfirmed resume.
                     let stopEpoch = audioPlayer.cancel()
+                    snapshotAudioCounters()
                     if await audioPlayer.awaitActualStop(after: stopEpoch) {
                         // REVALIDATE after the suspension: a successor may have started while
                         // this turn was suspended on the stop wait. Release only if the captured
                         // turn is still this turn's own.
                         guard activeTurn == nil || activeTurn === turnToken else { break turnLoop }
-                        restoreTransientAudioState()
+                        restoreTransientAudioState(owning: turnHold)
                     } else {
                         // Defer to the confirmed stop — but ownership holds in BOTH branches: a
                         // successor B that started (or already finished) while A was suspended owns
@@ -1372,18 +2268,27 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                             restoreHeldForPlayerDrain = (owner: turnToken, drainEpoch: stopEpoch)
                         }
                     }
+                    emitLatencyRecord("error")
                     analytics?.recordCloudAssistantTurn(outcome: "error", inputTokens: nil, outputTokens: nil)
                     // THE REMOTE MESSAGE IS NEVER SPOKEN (cloud-assistant.md, spec 961fab07): the
                     // wire `message` is bounded OPERATOR DIAGNOSTICS — "never spoken or used to
                     // select client feedback". So `message` is deliberately NOT read here. What the
                     // user hears is resolved LOCALLY from the stable code: every code maps to its
                     // own `cloud_error_<code>` template in the user's own locale. A code with no
-                    // template in that locale (a Required code whose translation is missing is an
-                    // observable client GAP, not permission to substitute generic feedback) falls
-                    // back to the error earcon — never to English prose, and never to the remote
-                    // text. `limit_exceeded` (spec 27ced9b) is Required and names Auris and its
-                    // daily allowance; it is one of these templates, not a special case.
+                    // template in that locale (a Required code whose translation is missing is a
+                    // client GAP, not permission to substitute generic feedback) falls back to the
+                    // error earcon — never to English prose, and never to the remote text. The gap
+                    // is RECORDED below: calling it observable without a log line made the claim
+                    // false, since nothing distinguished a missing translation from a code that
+                    // was never meant to speak. `limit_exceeded` (spec 27ced9b) is Required and
+                    // names Auris and its daily allowance; it is one of these templates, not a
+                    // special case.
                     let spoken = spokenTemplates.resolveForUserLocale("cloud_error_\(code)")
+                    if spoken.isEmpty, Self.requiredTemplateCodes.contains(code) {
+                        FileLog.shared.addMessage(
+                            "[VoicePipeline] cloudErrorTemplateMissing code=\(code) utterance=\(utteranceId)"
+                        )
+                    }
                     turnResult = .failed(code: code)
                     turnResponse = spoken.isEmpty ? .earcon(.error) : .spoken(spoken)
                     break turnLoop
@@ -1399,6 +2304,41 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             ownerCancelledFlag.mark()
             turnSocket.finishTurn()
         }
+        // BOUNDARY REFUSAL, handled AFTER the stream has ended: the producer was fenced at the
+        // authentication-send boundary and committed nothing. Every fallback cleanup below
+        // touches shared audio or playback state a successor turn may already own — skipped
+        // entirely here. The turn-wide defer still runs, identity-guarded: it retires only
+        // THIS turn's socket, cancel flag, and binding.
+        if boundaryRefusal.marked {
+            // The gate refused: committed nothing, and the gate's own closure already restored
+            // what this turn owned. End silently with the refusal recorded.
+            interruptionState.recordRefusal(
+                forRequestId: turnRequestId,
+                retainingReport: .init(
+                    requestId: turnRequestId,
+                    playbackPositionMs: nil,
+                    conversationId: turnConversationId
+                )
+            )
+            turnToken.markAcknowledgement(.failed)
+            return CloudRouteResult(response: .silent, outcome: .earlyClose, fact: Self.aggregateActionFact(turnActionFacts))
+        }
+        // UNCOMMITTED AND FENCED, WITHOUT THE GATE'S REFUSAL: the stream
+        // ended eventlessly — abandoned before its bind, or the commitment lost to a winning
+        // abandonment before the fence was marked. The ONE settler applies: ownership-gated
+        // restore of the pause this turn still owns, identity-gated hold release, silent end.
+        if !transportCommitted.marked,
+           let origin,
+           admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
+            FileLog.shared.addMessage(
+                "[CloudRoute] dispatch dropped: stream ended uncommitted for a wake-superseded turn — \(utteranceId ?? "-")"
+            )
+            let settled = settle(owner: turnToken, awaitedStopEpoch: nil)
+            return CloudRouteResult(response: settled.response, outcome: .earlyClose, fact: Self.aggregateActionFact(turnActionFacts))
+        }
+        // The stream ended or the owner was cancelled: the early-close classification below
+        // cancels the player, so take the instant first.
+        noteAudioStillPlaying()
         if let turnResult {
             return CloudRouteResult(response: turnResponse, outcome: turnResult, fact: Self.aggregateActionFact(turnActionFacts))
         }
@@ -1420,11 +2360,13 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             // never an unconfirmed release.
             if activeTurn === turnToken {
                 let stopEpoch = audioPlayer.cancel()
+                snapshotAudioCounters()
                 if await audioPlayer.awaitActualStop(after: stopEpoch) {
                     guard activeTurn == nil || activeTurn === turnToken else {
-                        return CloudRouteResult(response: .silent, outcome: .earlyClose, fact: Self.aggregateActionFact(turnActionFacts))
+                        emitLatencyRecord("early_close")
+        return CloudRouteResult(response: .silent, outcome: .earlyClose, fact: Self.aggregateActionFact(turnActionFacts))
                     }
-                    restoreTransientAudioState()
+                    restoreTransientAudioState(owning: turnHold)
                 } else {
                     // Timeout: the stop notification owns the release via the deferral — same
                     // ownership rules as the error path (only if still owner, never overwrite a
@@ -1455,7 +2397,8 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 // No captured entry: nothing was retired for this turn (it owned no pending
                 // playback at supersession) — nothing to await.
             }
-            return CloudRouteResult(response: .silent, outcome: .earlyClose, fact: Self.aggregateActionFact(turnActionFacts))
+            emitLatencyRecord("early_close")
+        return CloudRouteResult(response: .silent, outcome: .earlyClose, fact: Self.aggregateActionFact(turnActionFacts))
         }
         // DEFECT 3 (reviewer 7fc40b74) + review 24f236de: stop THIS turn's OWNED output and
         // AWAIT the identity-bound stop completion BEFORE releasing the host playback and the
@@ -1464,12 +2407,13 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // notification releases via the deferral record. Successor-safe: the cancel touches only
         // audio this turn enqueued.
         let stopEpoch = audioPlayer.cancel()
+        snapshotAudioCounters()
         if await audioPlayer.awaitActualStop(after: stopEpoch) {
             // REVALIDATE after the suspension (review 5295572f): a successor B can start while
             // this turn was suspended on the stop wait; release ONLY the own token. A successor
             // still gets its own truncation release (the earlyClose return below stands).
             if activeTurn == nil || activeTurn === turnToken {
-                restoreTransientAudioState()
+                restoreTransientAudioState(owning: turnHold)
             }
         } else {
             let stillOwner = activeTurn == nil || activeTurn === turnToken
@@ -1479,16 +2423,90 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         }
         // The stream ended without `done`: the turn was truncated, which is not a
         // completion and must not restore the allowance as though the model answered.
+        emitLatencyRecord("early_close")
         return CloudRouteResult(response: .silent, outcome: .earlyClose, fact: Self.aggregateActionFact(turnActionFacts))
     }
 
-    private func restoreTransientAudioState() {
-        // Whatever playback hold this sink owns ends with the release of the audio state:
-        // error/supersede/no-pending/drain-stop all resume the window's interval exactly once.
-        // Per-token release: a stale terminal never clears another owner's hold.
-        if let held = heldPlaybackToken {
+    /// One turn's latency bookkeeping. A reference type because the request instant and the
+    /// emission guard are written and read across the turn's stream loop and its terminals.
+    private final class TurnLatencyState {
+        var record: CloudTurnLatencyRecord
+        var emitted: Bool
+        /// The player's first-audible instant, snapshotted the FIRST time this turn is seen to have
+        /// played audio.
+        ///
+        /// Read at the terminal it would sometimes be gone: `cancel()` and `finish()` are
+        /// turn-ending reasons, and the player clears its mark on both, so an error or early-close
+        /// terminal that cancels before emitting reported `first_audible=absent` for a turn the
+        /// user had already heard part of. Snapshotting while the audio is still playing keeps the
+        /// measurement independent of what the teardown does.
+        var firstAudible: MonotonicTime?
+        /// The player's counters as of the last moment THIS turn touched the player (a frame it
+        /// enqueued, or a cancel it issued), never read later. A terminal waits (bounded) for the
+        /// player to stop, and a successor can already be enqueuing on the same player during that
+        /// wait; reading the counters at emission would count the successor's audio as this turn's.
+        var audioCountersAtLastTouch: (framesEnqueued: Int, bufferClears: Int)
+        init(record: CloudTurnLatencyRecord, emitted: Bool, audioCounters: (framesEnqueued: Int, bufferClears: Int)) {
+            self.audioCountersAtLastTouch = audioCounters
+            self.record = record
+            self.emitted = emitted
+        }
+    }
+
+    /// Emits one turn's client-side latency line.
+    ///
+    /// A turn has ONE terminal, so this is called once per request; the caller guards it anyway
+    /// because two paths can classify the same turn and reporting it twice would describe two
+    /// requests. The line is written whether or not audio was ever heard: a turn that produced no
+    /// audio is the case worth measuring, and a missing line would be indistinguishable from a turn
+    /// that never ran.
+    private func emitTurnLatencyRecord(
+        _ record: CloudTurnLatencyRecord,
+        requestSent: Double?,
+        outcome: String,
+        firstAudible: Double?,
+        audioCountersAtStart: (framesEnqueued: Int, bufferClears: Int),
+        audioCountersAtEnd counters: (framesEnqueued: Int, bufferClears: Int)
+    ) {
+        let line = record.logLine(
+            requestSent: requestSent,
+            firstAudible: firstAudible,
+            outcome: outcome,
+            audioFrames: counters.framesEnqueued - audioCountersAtStart.framesEnqueued,
+            bufferClears: counters.bufferClears - audioCountersAtStart.bufferClears
+        )
+        FileLog.shared.addMessage("[VoicePipeline] cloudTurnLatency \(line)")
+    }
+
+    /// End the grace hold THIS turn took, at an exit that ends the turn locally.
+    ///
+    /// The release waits for the ACTUAL stop the caller's cancel requested: ending it while output
+    /// is still playing would re-arm the window's allowance mid-flight. If the stop is already
+    /// confirmed, end it now; otherwise the responsibility rides the stop confirmation
+    /// (`audioPlayerDidStop`) — never a timer, never an allowance renewal. Same rule as the
+    /// rolled-back admission path.
+    private func releaseOwnHoldAfterStop(
+        _ acquired: GracePeriodSignal.PlaybackHoldToken?, stopEpoch: Int
+    ) {
+        guard let acquired, heldPlaybackToken === acquired else { return }
+        if audioPlayer.confirmedStopEpoch() >= stopEpoch {
+            restoreTransientAudioState(owning: acquired)
+        } else {
+            pendingHoldRelease = (hold: acquired, epoch: stopEpoch)
+        }
+    }
+
+    /// Release the transient audio state a turn acquired.
+    ///
+    /// `owning` is the hold THE CALLING TURN took. Only that hold is ended: a predecessor that
+    /// finishes after its successor admitted must not end the successor's hold, or the window's
+    /// expiry re-arms while the successor's answer is still playing. Passing nil means the caller
+    /// holds nothing of its own (a drain confirmation acting for a recorded deferral), and then
+    /// nothing is ended here — the deferral path ends its own token explicitly.
+    private func restoreTransientAudioState(owning ownedHold: GracePeriodSignal.PlaybackHoldToken?) {
+        if let owned = ownedHold, heldPlaybackToken === owned {
             heldPlaybackToken = nil
-            onGracePlaybackHoldEnd?(held)
+            onGracePlaybackHoldEnd?(owned)
         }
         // Release only a hold we took, and only if it stopped playback the user
         // was already hearing. A hold that cannot be told apart from the user's
@@ -1496,10 +2514,21 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // user asked to stop.
         if didAutoPause && wasPlayingBeforeHold {
             _ = playbackSink.resume()
+            stampSeekCorrectionCapAnchor()
         }
         didAutoPause = false
         wasPlayingBeforeHold = false
         // Seek positions are intentionally not rolled back.
+    }
+
+    /// The answer hold's release re-anchors a pending correction's session cap: the cap
+    /// counts 120 s from the LATER of the seek and the release (timeline-alignment.md step
+    /// 3), because matching cannot converge while the sink pauses playback for the spoken
+    /// answer. Every site that ends that pause goes through `restoreTransientAudioState`,
+    /// which calls this once. A release before any session exists is simply ignored.
+    private func stampSeekCorrectionCapAnchor() {
+        guard pendingSeekCorrection != nil else { return }
+        pendingSeekCorrection?.capAnchorSeconds = seekCorrectionNow()
     }
 
     static func aggregateActionFact(_ facts: [SinkActionFact]) -> SinkActionFact? {
@@ -1677,7 +2706,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 // for the WRONG reason; the honest precondition runs first.
                 if let precondition = currentEpisodePrecondition { return precondition }
                 capturePreActionPosition(referenceMs: reference)
-                return seekToReference(reference)
+                return seekToReference(reference, allowsCorrection: true)
             default:
                 return .nonSuccess(.refused, reason: OperationReason.malformedSeekTarget)
             }
@@ -1692,7 +2721,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             }
             if let precondition = currentEpisodePrecondition { return precondition }
             capturePreActionPosition(referenceMs: referenceMs)
-            return seekToReference(referenceMs)
+            return seekToReference(referenceMs, allowsCorrection: false)
         case "stop_quote":
             // Restoring requires a position this client actually saved (a prior play_quote). No
             // saved position: a precondition of current state failed — refused, never a success.
@@ -1701,6 +2730,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             }
             if let precondition = currentEpisodePrecondition { return precondition }
             let seconds = Int((Double(restoreMs) / 1000.0).rounded())
+            cancelPendingSeekCorrection(reason: "superseded by another moving action")
             _ = playbackSink.seekTo(positionSeconds: seconds)
             return nil
         case "seek_relative":
@@ -1717,6 +2747,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             // this as `String?` rather than `Any?` makes the compiler reject the
             // next call site that passes the wrapper where a string is wanted.
             let direction = seekDirectionOf(delta: delta, declared: params["direction"]?.stringValue)
+            cancelPendingSeekCorrection(reason: "superseded by another moving action")
             _ = playbackSink.seekRelative(deltaSeconds: delta, direction: direction)
             return nil
         case "pause":
@@ -1787,7 +2818,12 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // The refusal discards the held follow-up and retains a report naming the INTERRUPTED turn.
         // The server applies the report to already-settled history, so it must name a turn the
         // server knows we interrupted — which is the interrupted turn, not the refused one.
-        let reportConversationId = lastAdmittedConversationId
+        // The stamp names the conversation the report describes — one the server ASKED for, i.e.
+        // one that already received `connected` — so it is left alone here. Writing THIS turn's
+        // conversation over it would point a report at a conversation the server never admitted,
+        // which is exactly the case this change exists to remove.
+        let reportConversationId = interruptionState.pendingReportConversationId
+            ?? lastAdmittedConversationId
         let discarded = interruptionState.recordRefusal(
             forRequestId: interruptedRequestId ?? requestId,
             retainingReport: CloudInterruptionState.PendingReport(
@@ -1832,19 +2868,80 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     var beforeUnsentHoldReleaseForTesting: ((String) async -> Void)?
     var afterUnsentHoldReleaseForTesting: ((String) -> Void)?
 
-    /// Send the `interrupt` frame on the prior turn's still-open socket, if there is one.
+    /// Decide what may be done with the predecessor, then do it.
     ///
-    /// Extracted so the eager path and the dispatch path share ONE implementation. Returns the
-    /// send report; `.undelivered` means no acknowledgement can ever arrive and the caller must
-    /// drop the hold rather than wait.
+    /// EXTRACTED so the eager path and the dispatch path share ONE implementation; both call this,
+    /// and it is the only place a predecessor's fate is decided.
+    ///
+    /// THE DECISION COMES FIRST, and it is one atomic transition on the predecessor's socket handle
+    /// (see `AppOperationResultSocket.abandonBeforeAuthentication`). Asking whether the predecessor
+    /// had authenticated and then acting on the answer would be two steps, and its producer can
+    /// invoke the authentication send between them — leaving the server holding a turn this client
+    /// believes it abandoned, or abandoning a turn the server is already answering.
+    ///
+    /// A predecessor that never authenticated has submitted NOTHING, so it is abandoned: its
+    /// registration is retired and its socket cancelled, and the caller submits its utterance as a
+    /// fresh turn. A predecessor whose send was already invoked may have been admitted, so it is
+    /// interrupted on its own still-open socket — and the abandonment deliberately does not close
+    /// that socket on the losing arm, because the interrupt has to travel on it.
     @discardableResult
-    private func sendInterruptOnPriorSocket(
+    private func interruptPriorTurn(
         forRequestId priorRequestId: String
-    ) async -> CloudRouteClient.AppOperationResultSendReport? {
+    ) async -> PriorTurnDisposition {
+        // EFFECTS CLOSE ON EVERY INTERRUPT ATTEMPT, delivered or not, and here is the ONE place
+        // every interrupt goes through. Closing at a caller left every path that caller did not
+        // know about uncovered — how this fix first shipped: it closed effects only in
+        // `routeToCloud`'s interrupt branch, so a real barge-in (service ->
+        // `emitEagerBargeInIfNeeded` -> `emitBargeIn` -> this function) sent its interrupt with
+        // effects still open.
+        //
+        // Above every branch below, because a predecessor that is ABANDONED took the turn away just
+        // as surely as one that is interrupted: nothing of it may still take effect either way.
+        //
+        // The moment is the attempt, not the successor's cancellation: a successor interrupts and
+        // then WAITS for this turn's terminal, so between the two the interrupted turn is still
+        // live and still receiving. Anything it executed BEFORE this point stands; the interrupt
+        // only forbids what comes after it.
+        // Close the turn that OWNS the socket being interrupted, never `activeTurn` by assumption:
+        // `activeTurn` moves at admission, but the socket moves only when the successor publishes
+        // its own after its quiescence wait. In between, `activeTurn` names a waiting successor
+        // that owns nothing being interrupted, and closing it would refuse that successor's own
+        // effects.
+        activeResultSocketOwner?.closeEffects()
+
         guard let priorSocket = activeResultSocket, let client = resultSendClient else {
             // No transport to interrupt: no acknowledgement can come, so nothing may stay held.
             interruptionState.releaseUnsentHold(forRequestId: priorRequestId)
-            return .undelivered
+            return .interruptSent(.undelivered)
+        }
+        // THE ABANDONMENT DECISION, before any send. True means this call closed the predecessor
+        // before its authentication send was invoked: nothing of it will ever reach the server.
+        guard !priorSocket.abandonBeforeAuthentication() else {
+            // NOT A TRANSPORT FAILURE, and not a refused interruption either: the utterance was not
+            // discarded, it simply has no interruption to carry. Drop the hold WITHOUT suppressing,
+            // so the retained input does not outlive the decision and can still be submitted as the
+            // fresh turn this disposition calls for.
+            interruptionState.dropHoldForAbandonedPredecessor(forRequestId: priorRequestId)
+            FileLog.shared.addMessage(
+                "[VoicePipeline] predecessor turn \(priorRequestId) abandoned before authentication "
+                + "— nothing of it was submitted; this utterance proceeds as a fresh turn"
+            )
+            return .abandoned
+        }
+        // An ONSET barge-in already sent this frame: nothing to re-send. The contract obligations
+        // that remain here are the ones that do not need the transport — effects closed above, the
+        // hold released by the turn's own terminal — so report the frame as submitted and let the
+        // caller park on the acknowledgement as usual. Keyed on the ONSET marker, NOT on the
+        // emission claim: this very path's own `claimInterruptEmission` also sets the claim, and
+        // reading the claim here would skip every ordinary interrupt's send.
+        if onsetInterruptedRequestId == priorRequestId {
+            onsetInterruptedRequestId = nil
+            // AWAIT the onset's send: while it is still pending the successor must not assume
+            // submission. An undelivered onset send is handled exactly like an undelivered send
+            // below — the frame never reached the server, so nothing stays claimed as sent.
+            let report = await onsetSendTask?.value ?? .undelivered
+            onsetSendTask = nil
+            return .interruptSent(report)
         }
         // AWAITED, because delivery IS the interruption: a fire-and-forget send could be scheduled
         // after this turn retires the registration, which is how an interrupt becomes a silent
@@ -1860,7 +2957,76 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             interruptionState.releaseUnsentHold(forRequestId: priorRequestId)
             afterUnsentHoldReleaseForTesting?(priorRequestId)
         }
-        return report
+        return .interruptSent(report)
+    }
+
+    /// THE BARGE-IN AT ONSET. Called by the service when the segmenter reports genuine speech
+    /// onset (post-echo-filter) — before recognition, before routing (the contract's rule:
+    /// "genuine user speech interrupts output", `cloud-assistant.md` → Interruption).
+    /// The stop does not depend on how the utterance will be handled: the user talks, the answer
+    /// goes quiet NOW, and the reporting obligation is met for the playing turn:
+    ///
+    ///  - **Socket still open** → send `interrupt` on it (the Worker already handles the frame).
+    ///    The emission claim is taken here, so a later cloud-routed successor emits no SECOND
+    ///    frame; it still runs the hold/acknowledgement contract (see `emitBargeIn`).
+    ///  - **Socket already closed** (the usual short answer: `done` arrived while buffered audio
+    ///    was still playing) → keep the pending report via the buffered-playback record, so the
+    ///    next cloud turn's auth frame carries it. The report survives locally handled requests
+    ///    and is dropped on conversation abandonment by the existing report machinery.
+    ///
+    /// No-op when no cloud turn owns audible output: local answers are not this contract's
+    /// subject, and a silent sink must make the engine's onset callback free.
+    @MainActor
+    func stopOutputForSpeechOnset() {
+        guard let owner = playbackOwner, audioPlayer.hasOutstandingOutput else { return }
+        if let socket = activeResultSocket,
+           let ownerToken = activeResultSocketOwner, ownerToken === owner,
+           !socket.isTurnFinished {
+            // PATH 1 — the turn socket is still open. Close effects and send the frame now,
+            // mirroring `interruptPriorTurn`'s ordering: effects close at the ATTEMPT.
+            activeResultSocketOwner?.closeEffects()
+            if interruptionState.claimInterruptEmission(forRequestId: socket.requestId) {
+                onsetInterruptedRequestId = socket.requestId
+                if let client = resultSendClient {
+                    onsetSendTask = Task { @MainActor in
+                        let report = await client.sendInterrupt(
+                            requestId: socket.requestId,
+                            playbackPositionMs: nil,
+                            via: socket
+                        )
+                        if report == .undelivered {
+                            interruptionState.releaseUnsentHold(forRequestId: socket.requestId)
+                        }
+                        return report
+                    }
+                } else {
+                    onsetSendTask = Task<CloudRouteClient.AppOperationResultSendReport, Never> {
+                        .undelivered
+                    }
+                    interruptionState.releaseUnsentHold(forRequestId: socket.requestId)
+                }
+            }
+        } else if let buffered = interruptionState.takeBufferedPlayback(ifOwnedBy: owner) {
+            // PATH 2 — the turn settled (`done` with audio still playing) and its playback record
+            // is bound to the owner this sink still plays. Same creation the successor path uses.
+            interruptionState.recordPendingReport(
+                CloudInterruptionState.PendingReport(
+                    requestId: buffered.requestId,
+                    playbackPositionMs: buffered.playbackPositionMs,
+                    conversationId: buffered.conversationId
+                )
+            )
+            FileLog.shared.addMessage(
+                "[VoicePipeline] speech onset over buffered playback of turn \(buffered.requestId) "
+                + "— output stopped at onset, report queued for the next authentication frame"
+            )
+        }
+        // THE STOP ITSELF, on every audible path: the answer goes quiet at onset even when neither
+        // reporting branch applied (no live socket, no buffered record — e.g. audio draining from
+        // a turn whose report machinery has already been consumed). Retirement identity on the
+        // OWNER's token, the same transfer the successor path performs.
+        let retireEpoch = audioPlayer.cancel()
+        if owner.capturedRetireEpoch == nil { owner.capturedRetireEpoch = retireEpoch }
     }
 
     /// THE eager barge-IN STEP. Called by the service at INPUT admission, ahead of its serial
@@ -1888,6 +3054,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         sourceTranscript: String? = nil,
         sourceLanguage: String? = nil,
         translationKind: TranslationKind? = nil,
+        latency: LatencyHandle = LatencyHandle(),
         validatingEpoch: UInt64? = nil,
         isEpochStillCurrent: (@Sendable (UInt64) -> Bool)? = nil
     ) async -> String? {
@@ -1909,10 +3076,32 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // as a barge-in made the successor hand its execution to a bridge that would never submit
         // it, silently losing the turn.
         guard activeResultSocket?.requestId != utteranceId else { return nil }
-        guard let priorRequestId = activeResultSocket?.requestId,
-              (activeTurn.map { !$0.isCancelled }) ?? false,
-              interruptionState.claimInterruptEmission(forRequestId: priorRequestId) else {
+        // THE EAGER FENCE, ON THE SINK'S MAIN ACTOR: the service
+        // checked staleness before hopping here, but a wake between that check and this one
+        // leaves the capture epoch current while the fence is live. Recheck BEFORE the claim,
+        // the hold, or any audio stop: a fenced utterance retains nothing.
+        if let origin,
+           admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
+            FileLog.shared.addMessage(
+                "[VoicePipeline] eager barge-in dropped for a wake-superseded utterance — \(utteranceId ?? "-")"
+            )
             return nil
+        }
+        guard let priorRequestId = activeResultSocket?.requestId,
+              (activeResultSocketOwner.map { !$0.isCancelled }) ?? false else {
+            return nil
+        }
+        // An ONSET barge-in may already have claimed the emission for this predecessor (its stop
+        // ran while the user was still speaking, before recognition). The frame exists; what is
+        // missing is THIS utterance's hold and acknowledgement contract, which must still run —
+        // refusing here would submit the interrupting utterance as an ordinary turn while the
+        // server still holds the interrupted one. Same guards as the claim: once the turn is
+        // resolved (terminal or refusal) the whole interruption is over and this is not one.
+        let onsetAlreadyEmitted = interruptionState.interruptAlreadyEmitted(forRequestId: priorRequestId)
+        if !onsetAlreadyEmitted {
+            guard interruptionState.claimInterruptEmission(forRequestId: priorRequestId) else {
+                return nil
+            }
         }
         guard interruptionState.hold(
             request: request,
@@ -1922,6 +3111,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             sourceTranscript: sourceTranscript,
             sourceLanguage: sourceLanguage,
             translationKind: translationKind,
+            latency: latency,
             forRequestId: priorRequestId
         ) else {
             // A different turn is already holding a follow-up: the contract allows exactly one
@@ -1956,7 +3146,13 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // STOP local output immediately — before the send, and long before any wait. The contract
         // says the client stops output and clears buffered answer audio immediately on barge-in.
         _ = audioPlayer.cancel()
-        if await sendInterruptOnPriorSocket(forRequestId: priorRequestId) == .undelivered {
+        switch await interruptPriorTurn(forRequestId: priorRequestId) {
+        case .abandoned:
+            // Nothing of the predecessor was submitted, so there is nothing to interrupt and no
+            // history to correct. Returning nil says so: this utterance is not a follow-up held
+            // for an interruption, and the caller routes it as an ordinary new turn.
+            return nil
+        case .interruptSent(.undelivered):
             // The interruption already claimed this input. A matching done may have handed it
             // to the bridge while the send was suspended; otherwise failed-send cleanup discards
             // it. Neither disposition returns execution ownership to the queued input link.
@@ -1965,12 +3161,13 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 + "queued link \(utteranceId) retired; interruption settlement owns its disposition"
             )
             return priorRequestId
+        case .interruptSent(.submitted):
+            FileLog.shared.addMessage(
+                "[VoicePipeline] barge-in emitted eagerly for turn \(priorRequestId) from "
+                + "utterance \(utteranceId)"
+            )
+            return priorRequestId
         }
-        FileLog.shared.addMessage(
-            "[VoicePipeline] barge-in emitted eagerly for turn \(priorRequestId) from "
-            + "utterance \(utteranceId)"
-        )
-        return priorRequestId
     }
 
     /// Take the follow-up released by an interruption acknowledgement. Read-and-clear, so the
@@ -2093,7 +3290,17 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// Read-only test seam: the socket whose lifetime the current turn owns (nil between turns).
     var currentTurnResultSocketForTesting: AppOperationResultSocket? { activeResultSocket }
 
-    private var activeResultSocket: AppOperationResultSocket?
+    /// ONE fact, stored once: which turn owns which socket and client. A barge-in reads this to
+    /// learn what it is interrupting, so the three may never drift apart — they are set together
+    /// where the turn publishes its socket and cleared together, identity-guarded, when it ends.
+    private struct ResultSocketBinding {
+        let socket: AppOperationResultSocket
+        let owner: CloudTurnToken
+        let client: CloudRouteClient
+    }
+    private var activeResultBinding: ResultSocketBinding?
+    private var activeResultSocket: AppOperationResultSocket? { activeResultBinding?.socket }
+    private var activeResultSocketOwner: CloudTurnToken? { activeResultBinding?.owner }
     /// The follow-up released by an interruption acknowledgement, waiting to be submitted on its
     /// own socket. Read-and-clear by the submitter so it is submitted exactly once.
     @MainActor private(set) var pendingFollowUpSubmission: CloudInterruptionState.ReleasedFollowUp?
@@ -2103,7 +3310,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     private var operationJournal: OperationJournal?
 
     /// The client this turn routed on result sends ride the SAME client/socket.
-    private var resultSendClient: CloudRouteClient?
+    private var resultSendClient: CloudRouteClient? { activeResultBinding?.client }
 
     /// Capture the current playback position before a relative seek so that a
     /// subsequent "go back to where I was" restores the correct place. The
@@ -2133,6 +3340,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// Signed values are allowed: the duration-aware sink overload resolves a negative
     /// position as an offset back from the episode end, matching how the local path behaves.
     private func seekToSinkSeconds(_ seconds: Int64) {
+        cancelPendingSeekCorrection(reason: "superseded by another moving action")
         let durationSeconds = Int(playbackManager?.duration().rounded() ?? 0)
         _ = playbackSink.seekTo(positionSeconds: Int(seconds), episodeDurationSeconds: durationSeconds)
     }
@@ -2167,23 +3375,231 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         return nil
     }
 
-    private func seekToReference(_ referenceMs: Int64) -> OperationResult? {
+    private func seekToReference(_ referenceMs: Int64, allowsCorrection: Bool) -> OperationResult? {
         let referenceSeconds = Double(referenceMs) / 1000.0
-        // Reference time is not playback time. The two happen to coincide on an unmapped
-        // episode, but taking the fallback when the mapping is *missing* silently seeks to a
-        // position the server never asked for — on a mapped episode that is the wrong place,
-        // and nothing downstream can tell it apart from a correct seek. So an unavailable
-        // mapping is reported as unavailable rather than converted by assumption.
-        guard let playbackSeconds = fingerprintMapper.playbackTime(forReferenceTime: referenceSeconds) else {
+        // COVERAGE is asked of the bracketing anchors, not of the reverse map: the map
+        // extrapolates past its last anchor, so an ad-shifted target already seen would otherwise
+        // read as mapped and be sought at an assumed position — exactly the case the correction
+        // exists for. A mapping that cannot answer the bracketing question is
+        // treated as uncovered, so the seek estimates and corrects rather than silently trusting
+        // an unverifiable position.
+        let playbackSeconds = fingerprintMapper.isBracketedReference(referenceSeconds)
+            ? fingerprintMapper.playbackTime(forReferenceTime: referenceSeconds)
+            : nil
+        guard let playbackSeconds else {
+            // UNCOVERED TARGET: only a `seek_to` corrects (timeline-alignment.md § Action
+            // position conversion) — it seeks the ESTIMATE, the target plus the mapping's
+            // observed offset at the nearest covered point before it (the ads already seen),
+            // or the target as-is with no mapping, and corrects after matching converges
+            // there. The action is executed, not refused: the spoken answer does not wait for
+            // the corrections. A `play_quote` shares only the conversion path — an uncovered
+            // quote stays a refusal, with no position moved.
+            if allowsCorrection {
+                startSeekCorrection(targetReferenceMs: referenceMs, referenceSeconds: referenceSeconds)
+                return nil
+            }
             recordReferenceSeekUnavailable(referenceMs: referenceMs)
             return unavailableReferenceSeek
         }
         let seconds = Int(playbackSeconds.rounded())
+        // A MOVING action supersedes any correction a previous action had pending — but only
+        // here, where playback actually moves: a refused `play_quote` moved nothing and must
+        // not scrap an earlier action's session.
+        cancelPendingSeekCorrection(reason: "superseded by another moving action")
         // Negative positionSeconds is an offset back from the episode end.
         // Use the duration-aware overload so the sink resolves and bounds it.
         let durationSeconds = Int(playbackManager?.duration().rounded() ?? 0)
         _ = playbackSink.seekTo(positionSeconds: seconds, episodeDurationSeconds: durationSeconds)
         return nil
+    }
+
+    // MARK: Seek correction (timeline-alignment.md § Action position conversion)
+
+    /// Seeks to the estimate for an uncovered reference target and opens a correction session:
+    /// keep matching at the new spot; once the mapping converges, compare the matched reference
+    /// position with the target and seek by the difference if it is over 3 seconds — at most
+    /// twice. Any later playback change the sink did not command cancels the session.
+    private func startSeekCorrection(targetReferenceMs: Int64, referenceSeconds: Double) {
+        // The estimate seek MOVES playback, so it supersedes any correction a previous action
+        // in this turn had pending.
+        cancelPendingSeekCorrection(reason: "superseded by another moving action")
+        let offset = fingerprintMapper.observedOffsetSeconds(beforeReferenceTime: referenceSeconds) ?? 0
+        let rawEstimateSeconds = Int((referenceSeconds + offset).rounded())
+        let durationSeconds = Int(playbackManager?.duration().rounded() ?? 0)
+        // A negative reference target (an offset back from the end) or a negative estimate can
+        // land before the episode start; the duration-aware seekTo reinterprets a negative
+        // value as an offset back from the END, which would jump the listener near the end.
+        // Clamp to the start instead. A negative TARGET is unreachable, so
+        // there is no correction to open: the plain seek is the whole answer. A merely negative
+        // ESTIMATE (the target itself is positive) keeps its session — matching may still pull
+        // the correction toward it.
+        let estimateSeconds = max(rawEstimateSeconds, 0)
+        let sessionStart = seekCorrectionNow()
+        // The session is opened BEFORE the estimate seek issues: the real path posts the seek
+        // event synchronously from inside that call, while `ownSeekInFlight` is set.
+        if referenceSeconds >= 0 {
+            pendingSeekCorrection = PendingSeekCorrection(
+                targetReferenceMs: targetReferenceMs,
+                correctionsRemaining: 2,
+                expectedPlaybackSeconds: Double(estimateSeconds),
+                lastSeekLanding: Double(estimateSeconds),
+                capAnchorSeconds: sessionStart,
+                playingSeconds: 0,
+                lastTickAt: sessionStart,
+                episodeId: currentSeekCorrectionEpisodeId()
+            )
+        }
+        dispatchPrecondition(condition: .onQueue(.main))
+        ownSeekInFlight = true
+        _ = playbackSink.seekTo(positionSeconds: estimateSeconds, episodeDurationSeconds: durationSeconds)
+        ownSeekInFlight = false
+        if referenceSeconds < 0 { return }
+        scheduleNextCorrectionTick()
+        FileLog.shared.addMessage(
+            "[VoicePipeline] reference seek \(Int(referenceSeconds * 1000))ms uncovered — "
+            + "estimate \(estimateSeconds)s, corrections pending"
+        )
+    }
+
+    /// One correction poll. Runs on the production timer; tests drive it directly.
+    func pollSeekCorrection() {
+        guard var pending = pendingSeekCorrection else { return }
+        let now = seekCorrectionNow()
+        let nowSeconds = Double(playbackPositionMs()) / 1000.0
+        // The window measures PLAYING time, not wall-clock time: the sink holds episode
+        // playback paused for the rest of the turn's answer, and matching cannot converge
+        // while paused — so a paused interval must not spend the budget.
+        // An interval during which the head advanced counts in full; a paused one does not.
+        if nowSeconds > pending.expectedPlaybackSeconds {
+            pending.playingSeconds += now - pending.lastTickAt
+        }
+        pending.lastTickAt = now
+        // The window is measured on the session clock, never by counting ticks: a delayed
+        // timer must not stretch it.
+        if pending.playingSeconds >= seekCorrectionWindowSeconds {
+            cancelPendingSeekCorrection(reason: "correction window expired")
+            return
+        }
+        // While the answer hold is still ACTIVE the cap cannot run out: the cap counts from
+        // the hold's release, so the anchor keeps moving with the clock until then. Without
+        // this, one long answer (> 120 s) exhausts the session before playback resumes.
+        if didAutoPause && wasPlayingBeforeHold {
+            pending.capAnchorSeconds = now
+        }
+        // The playing-time window alone could leave a seek issued while the episode is paused
+        // polling forever: a paused head never spends the budget. A wall-clock cap on the
+        // session's total age ends it regardless.
+        if now - pending.capAnchorSeconds >= seekCorrectionSessionMaxSeconds {
+            cancelPendingSeekCorrection(reason: "correction session expired")
+            return
+        }
+        // An episode change cancels: a correction must never seek a different episode.
+        if pending.episodeId != currentSeekCorrectionEpisodeId() {
+            cancelPendingSeekCorrection(reason: "episode changed")
+            return
+        }
+        // A playback change the sink did not command is detected by EVENT, not by guessing
+        // from the head position: every user position change funnels through
+        // `PlaybackManager.seekTo`, which posts `playbackSeekPerformed` (see
+        // `handlePlaybackSeekEvent`). Ordinary playback — at any rate, however late a tick
+        // fires — never looks like a discontinuity here, so only `expectedPlaybackSeconds`
+        // tracking for the playing-time window remains.
+        pending.expectedPlaybackSeconds = nowSeconds
+        pendingSeekCorrection = pending
+        if let matched = fingerprintMapper.matchedReferenceTime(forPlaybackTime: nowSeconds) {
+
+            // POSITION RULE (plan step 2): the mapped target is `T = p + (target − r)`. Seek
+            // only when T lands MORE than 3 s before where this action's last seek landed
+            // (overshoot — we sought past it) or MORE than 3 s after the current head (still
+            // ahead — we stopped short). A T in between means playback reached the target on
+            // its own between the seek and convergence. No elapsed-time term: how long the
+            // convergence took says nothing about where the target is.
+            let mappedTarget = nowSeconds + Double(pending.targetReferenceMs) / 1000.0 - matched
+            let overshot = mappedTarget < pending.lastSeekLanding - 3
+            let stillAhead = mappedTarget > nowSeconds + 3
+            guard overshot || stillAhead else {
+                // Playback reached the target on its own between the seek and convergence.
+                cancelPendingSeekCorrection(reason: "target reached without correction")
+                return
+            }
+            guard pending.correctionsRemaining > 0 else {
+                // Two corrections used: stay where playback is.
+                cancelPendingSeekCorrection(reason: "corrections exhausted")
+                return
+            }
+            let rawDestination = Int(mappedTarget.rounded())
+            // Lower-bound clamp only: PlaybackManagerSink.seekTo bounds the result against
+            // the real episode duration, but a negative value there means an offset back
+            // from the END, so never hand it one.
+            let destination = max(rawDestination, 0)
+            let durationSeconds = Int(playbackManager?.duration().rounded() ?? 0)
+            // `ownSeekInFlight` covers exactly the call: the real path posts the seek event
+            // synchronously from inside it.
+            dispatchPrecondition(condition: .onQueue(.main))
+            ownSeekInFlight = true
+            _ = playbackSink.seekTo(positionSeconds: destination, episodeDurationSeconds: durationSeconds)
+            ownSeekInFlight = false
+            // The seek call may have led to a cancellation elsewhere (a user seek in the
+            // same instant): re-read the session, never write back through the stale copy,
+            // and never leave a timer running without a session.
+            guard var session = pendingSeekCorrection else { return }
+            session.correctionsRemaining -= 1
+            session.expectedPlaybackSeconds = Double(destination)
+            session.lastSeekLanding = Double(destination)
+            pendingSeekCorrection = session
+            return
+        }
+        // Not on matched content yet: keep matching at the new spot. The session's single
+        // repeating timer keeps firing; no new timer is created per poll.
+    }
+
+    private func currentSeekCorrectionEpisodeId() -> String? {
+        if let source = seekCorrectionEpisodeId { return source() }
+        return playbackManager?.currentEpisode?.uuid
+    }
+
+    /// Opens the session's ONE repeating tick timer. Called only when a correction session
+    /// starts; polls never reschedule.
+    private func scheduleNextCorrectionTick() {
+        guard let scheduler = seekCorrectionScheduler else { return }
+        stopCorrectionTickTimer()
+        correctionTickToken = scheduler(seekCorrectionTickInterval) { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in self.pollSeekCorrection() }
+        }
+    }
+
+    private func stopCorrectionTickTimer() {
+        if let canceller = seekCorrectionTickCanceller {
+            canceller(correctionTickToken)
+        } else if let timer = correctionTickToken as? Timer {
+            timer.invalidate()
+        }
+        correctionTickToken = nil
+    }
+
+    /// THE user-seek surface: every position change funnels through `PlaybackManager.seekTo`,
+    /// which posts `playbackSeekPerformed` synchronously on main — scrubber, skip buttons,
+    /// chapter jumps, remote commands (lock screen, CarPlay, Bluetooth), Watch, bookmarks,
+    /// shortcuts, and sync. Events arriving while the sink's own seek is in flight are its
+    /// own; every other event is a real user seek and cancels the pending correction.
+    private func handlePlaybackSeekEvent(targetSeconds: TimeInterval) {
+        guard pendingSeekCorrection != nil else { return }
+        if ownSeekInFlight { return }
+        cancelPendingSeekCorrection(reason: "superseded by a user seek")
+    }
+
+    deinit {
+        if let seekEventObserver {
+            NotificationCenter.default.removeObserver(seekEventObserver)
+        }
+    }
+
+    private func cancelPendingSeekCorrection(reason: String) {
+        guard pendingSeekCorrection != nil else { return }
+        pendingSeekCorrection = nil
+        stopCorrectionTickTimer()
+        FileLog.shared.addMessage("[VoicePipeline] seek correction ended: \(reason)")
     }
 }
 
@@ -2202,7 +3618,38 @@ extension CloudRouteSink {
         // frames arrive.
     }
 
+    func audioPlayerDidTakeFirstAudible(at instant: Double) {
+        writeHeldLatencyRecord(firstAudible: instant)
+    }
+
+    func audioPlayerDidFailPlayback(droppedFrameCount: Int) {
+        // The turn's buffered answer was dropped because the audio engine never started.
+        // The held latency record is stamped and written as it stands (no first audible —
+        // there was none), so a failed answer is countable from the records and the turn's
+        // playback state is never left waiting for audio that will not come. The hold
+        // release itself still rides `audioPlayerDidStop`, which fires when the drain
+        // quiesces after this drop.
+        FileLog.shared.addMessage(
+            "[VoicePipeline] cloud playback FAILED — audio engine never started, "
+            + "\(droppedFrameCount) frame(s) of the turn's answer discarded")
+        // STAMP the record for this turn whether or not one is held yet: the usual failure
+        // lands mid-stream, before `done` holds anything, and the terminal's emission must
+        // carry it. A held record is written EARLY here (the answer ends as a failure; it
+        // will never become audible), with the same once-only emit guard the terminal uses.
+        latencyPlaybackFailureStamp?(droppedFrameCount)
+        if let held = heldLatencyRecord {
+            heldLatencyRecord = nil
+            heldLatencyDrainEpoch = nil
+            held(nil)
+        }
+    }
+
     func audioPlayerDidStop(drainEpoch: Int) {
+        // Playback settled with nothing marked for a record still held: it is written as it
+        // stands (absent), exactly once - but only by the stop for ITS drain or a later one.
+        if let heldEpoch = heldLatencyDrainEpoch, drainEpoch >= heldEpoch {
+            writeHeldLatencyRecord(firstAudible: nil)
+        }
         // A rolled-back admission's hold releases exactly here: the stop it was waiting on
         // has confirmed (epoch identity, monotonic), so the output it covered is quiescent
         // and the window's allowance may be re-armed by THIS end — never earlier.
@@ -2216,9 +3663,10 @@ extension CloudRouteSink {
                 // transfer, so the confirmation must resume the inherited pause — exactly once,
                 // guarded by the same flags as every other restore.
                 onGracePlaybackHoldEnd?(pending.hold)
-                restoreTransientAudioState()
+                restoreTransientAudioState(owning: nil)
             }
         }
+
         // The player has drained its buffer and stopped output. This is when a
         // hold taken for the turn may be released, so the answer is not played
         // over the resumed episode, and the turn's held state stays consistent
@@ -2227,8 +3675,8 @@ extension CloudRouteSink {
         // OWNERSHIP: act only for the turn that DEFERRED. A successor that inherited the hold has
         // already taken it over (it keeps `didAutoPause`), so once ownership moves on, a
         // notification belonging to the earlier turn must not release the newer turn's hold. The
-        // inherited transfer itself is unchanged — a turn that owns the hold still restores it,
-        // whether it took the hold or inherited it.
+        // inherited transfer itself is unchanged — a turn restores the hold it is RESPONSIBLE for,
+        // which is the one it took, or the predecessor's when its own begin was refused.
         guard let deferred = restoreHeldForPlayerDrain else { return }
         // The notification must belong to the drain this turn is waiting on. A foreign drain's
         // notification is rejected on its own identity, and the record is LEFT intact so the turn
@@ -2252,6 +3700,24 @@ extension CloudRouteSink {
         // IS that moment — the turn has finished and its output quiesced — so a later successor
         // must not find a stale binding and report an interruption of audio nobody stopped.
         interruptionState.clearBufferedPlaybackOwner(ifOwnedBy: deferred.owner)
-        restoreTransientAudioState()
+        restoreTransientAudioState(owning: deferred.owner.acquiredHold)
+    }
+}
+
+
+/// Call-scoped flag the authentication-send gate sets when it refuses a turn: the producer
+/// returned without committing anything, so the sink must not run the turn's consumer side
+/// (bindings, cancel flags, audio cleanup) that a successor turn may already own.
+private final class BoundaryRefusalFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var refused = false
+
+    func mark() {
+        lock.lock(); refused = true; lock.unlock()
+    }
+
+    var marked: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return refused
     }
 }
