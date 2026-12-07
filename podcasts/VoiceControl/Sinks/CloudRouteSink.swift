@@ -3425,7 +3425,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         cancelPendingSeekCorrection(reason: "superseded by another moving action")
         let offset = fingerprintMapper.observedOffsetSeconds(beforeReferenceTime: referenceSeconds) ?? 0
         let rawEstimateSeconds = Int((referenceSeconds + offset).rounded())
-        let durationSeconds = Int(playbackManager?.duration().rounded() ?? 0)
+        let durationSeconds = Int(playbackManager?.duration.rounded() ?? 0)
         // A negative reference target (an offset back from the end) or a negative estimate can
         // land before the episode start; the duration-aware seekTo reinterprets a negative
         // value as an offset back from the END, which would jump the listener near the end.
@@ -3532,7 +3532,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             // the real episode duration, but a negative value there means an offset back
             // from the END, so never hand it one.
             let destination = max(rawDestination, 0)
-            let durationSeconds = Int(playbackManager?.duration().rounded() ?? 0)
+            let durationSeconds = Int(playbackManager?.duration.rounded() ?? 0)
             // `ownSeekInFlight` covers exactly the call: the real path posts the seek event
             // synchronously from inside it.
             dispatchPrecondition(condition: .onQueue(.main))
