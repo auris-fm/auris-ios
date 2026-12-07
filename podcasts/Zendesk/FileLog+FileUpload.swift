@@ -163,7 +163,7 @@ extension FileLog: @retroactive EventLoggingDelegate {
             return .refused
         }
 
-        guard let path = try await watchLogFileForUpload() else {
+        guard let path = try? await watchLogFileForUpload() else {
             return .noLogs
         }
         return .attempted(uuid: await uploadLog(atPath: path, timeout: timeout))
