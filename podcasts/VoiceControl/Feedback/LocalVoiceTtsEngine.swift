@@ -617,9 +617,11 @@ extension LocalVoiceTtsEngine {
         guard let modelManager else { return .failed }
         if modelManager.isSupertonicModelReady() { return .installed }
         let token = nextInstallToken()
-        // @MainActor deliberately: the running model manager is MainActor-isolated,
-        // so the flight body runs on main and the cancellation reaches it.
-        let task = Task { @MainActor [modelManager] in
+        // Cancellation reaches the loop because it runs in THIS flight task:
+        // a delete cancels the flight, and the loop's downloadExclusive byte
+        // stream inherits that cancellation. Not because of any main-thread
+        // isolation — TtsModelManager is not MainActor-isolated.
+        let task = Task { [modelManager] in
             await modelManager.downloadSupertonicRelease(token: token)
         }
         let flight = InstallFlight(id: UUID(), token: token, task: task)
