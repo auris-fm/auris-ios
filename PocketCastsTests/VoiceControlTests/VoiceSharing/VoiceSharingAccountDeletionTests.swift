@@ -533,8 +533,8 @@ final class VoiceSharingDeletionCallbackCompositionTests: XCTestCase {
     private func exerciseDeletion(success: Bool, dropCompletion: Bool) async throws {
         try skipWithoutKeychainEntitlement()
         // Real SignOutHelper also cleans account data. This focused test host must have none to lose.
-        guard DataManager.sharedManager.allPaidPodcasts().isEmpty,
-              DataManager.sharedManager.allUserEpisodesUploaded().isEmpty else {
+        guard DataManager.shared.allPaidPodcasts().isEmpty,
+              DataManager.shared.allUserEpisodesUploaded().isEmpty else {
             XCTFail("the separate test host must have no paid podcasts or uploaded cloud episodes")
             return
         }

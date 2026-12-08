@@ -106,7 +106,7 @@ enum FingerprintConstants {
     /// How many candidates to ask the matcher for. The rule ranks the top 6.
     static let aurisMaxResults: Int = 6
 
-    /// Distance ahead of `PlaybackManager.currentTime()` within which the streaming
+    /// Distance ahead of `PlaybackManager.currentTime` within which the streaming
     /// fingerprint loop runs at full speed. Beyond this lead, the loop still
     /// processes every chunk (so coverage still grows to EOF), but it sleeps
     /// `outsideLookaheadSleepSeconds` between chunks to bound peak CPU usage.

@@ -106,7 +106,7 @@ PYSECRETS
 
 assert_real_credentials() {
   local f=podcasts/Credentials/LocalApiCredentials.swift
-  local json="$HOME/.configure/pocketcasts-ios/secrets/pocket_casts_credentials.json"
+  local json="$BETA_SECRETS_DIR/pocket_casts_credentials.json"
   if [[ -f "$f" ]]; then
     # One rule with the JSON source: blanks are fine, an unreplaced %{…}
     # placeholder is the stub shape the build phase must never ship, and a
@@ -132,6 +132,20 @@ assert_real_credentials() {
   echo "missing $f (or $json): a beta archive needs a credentials file to shape-check, not an absent one"
   return 1
 }
+
+# Where the beta's secrets live: derived from the ONE definition the builds use,
+# the SECRETS_DIR line in PocketCasts.base.xcconfig. No override exists: the
+# preflight checks the file at exactly the directory the archive reads, so a
+# second path cannot drift back in. The remainder after $(HOME) resolves against
+# this run's HOME, exactly as the build resolves it. A line the script cannot
+# parse is a stopped pipeline, not a quiet fall-back to bare $HOME.
+remainder="$(sed -nE 's/^SECRETS_DIR = \$\(HOME\)(.*)$/\1/p' config/PocketCasts.base.xcconfig)"
+if [[ -z "$remainder" ]]; then
+  echo "cannot read the secrets directory: SECRETS_DIR in config/PocketCasts.base.xcconfig is not the expected 'SECRETS_DIR = \$(HOME)/...' line" >&2
+  exit 1
+fi
+BETA_SECRETS_DIR="$HOME$remainder"
+export BETA_SECRETS_DIR
 
 prepare_inputs() {
   if [[ ! -d ThirdParty/llama-cpp-build/ios-device/lfm ]]; then

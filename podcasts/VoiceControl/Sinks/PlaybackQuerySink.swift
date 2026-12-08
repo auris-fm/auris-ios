@@ -15,20 +15,20 @@ class PlaybackQuerySink: VoicePlaybackQuerySink {
     }
 
     func position() -> VoiceResponse {
-        let time = playbackManager.currentTime()
+        let time = playbackManager.currentTime
         let minutes = Int(time) / 60
         let seconds = Int(time) % 60
         return .spoken(templates.resolve("position.current", minutes, seconds))
     }
 
     func timeRemaining() -> VoiceResponse {
-        let remaining = playbackManager.duration() - playbackManager.currentTime()
+        let remaining = playbackManager.duration - playbackManager.currentTime
         let minutes = Int(remaining) / 60
         return .spoken(templates.resolve("position.remaining", minutes))
     }
 
     func episodeDuration() -> VoiceResponse {
-        let duration = playbackManager.duration()
+        let duration = playbackManager.duration
         let minutes = Int(duration) / 60
         return .spoken(templates.resolve("position.duration", minutes))
     }

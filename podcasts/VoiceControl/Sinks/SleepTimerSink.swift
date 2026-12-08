@@ -36,7 +36,7 @@ class SleepTimerSink: VoiceSleepSink {
     }
 
     func query() -> VoiceResponse {
-        if playbackManager.sleepTimerActive() {
+        if playbackManager.isSleepTimerActive {
             let remaining = Int(playbackManager.sleepTimeRemaining / 60)
             if remaining > 0 {
                 return .spoken(templates.resolve("sleep.query_remaining", remaining))
