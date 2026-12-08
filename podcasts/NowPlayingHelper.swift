@@ -4,8 +4,8 @@ import UIKit
 import PocketCastsDataModel
 import PocketCastsUtils
 
-class NowPlayingHelper {
-    class func updateNowPlayingInfo(for episode: BaseEpisode, currentChapters: Chapters, duration: TimeInterval, upTo: TimeInterval, playbackRate: Double?) {
+enum NowPlayingHelper {
+    static func updateNowPlayingInfo(for episode: BaseEpisode, currentChapters: Chapters, duration: TimeInterval, upTo: TimeInterval, playbackRate: Double?) {
         guard let currNowPlaying = MPNowPlayingInfoCenter.default().nowPlayingInfo else {
             setAllNowPlayingInfo(for: episode, currentChapters: currentChapters, duration: duration, upTo: upTo, playbackRate: playbackRate)
             return
@@ -24,7 +24,7 @@ class NowPlayingHelper {
         }
     }
 
-    class func setAllNowPlayingInfo(for episode: BaseEpisode, currentChapters: Chapters, duration: TimeInterval, upTo: TimeInterval, playbackRate: Double?) {
+    static func setAllNowPlayingInfo(for episode: BaseEpisode, currentChapters: Chapters, duration: TimeInterval, upTo: TimeInterval, playbackRate: Double?) {
         let playingInfo = nowPlayingInfo(for: episode, currentChapters: currentChapters)
         var nowPlayingInfoWithProgress = NowPlayingHelper.addUpToInformationToNowPlaying(playingInfo, duration: duration, upTo: upTo, playbackRate: playbackRate)
 
@@ -38,7 +38,7 @@ class NowPlayingHelper {
         let size = ImageManager.sizeFor(imageSize: .page)
         // Only a USER episode has artwork that can be resolved without the network: a user
         // episode with no image of its own falls back to the bundled/derived default, and
-        // `imageForEpisode` returns nil for it when nothing is cached. A podcast episode's
+        // `image(for:size:)` returns nil for it when nothing is cached. A podcast episode's
         // artwork is an HTTP fetch, and the lock-screen artwork is decorative — the downloaded
         // feed artwork arrives through `.episodeEmbeddedArtworkLoaded`, which re-runs this
         // path. Publishing the placeholder now keeps a launch with nothing to play offline.
@@ -52,7 +52,7 @@ class NowPlayingHelper {
             return
         }
 
-        ImageManager.sharedManager.imageForEpisode(episode, size: .page) { image in
+        ImageManager.shared.image(for: episode, size: .page) { image in
             let imageToUse = image ?? UIImage(named: "noartwork-page")!
 
             let artwork = MPMediaItemArtwork(boundsSize: CGSize(width: size, height: size), requestHandler: { _ -> UIImage in
@@ -64,7 +64,7 @@ class NowPlayingHelper {
         }
     }
 
-    private class func publishColorArtwork(color: UIColor, size: CGFloat, into nowPlayingInfo: [String: AnyObject]) {
+    private static func publishColorArtwork(color: UIColor, size: CGFloat, into nowPlayingInfo: [String: AnyObject]) {
         var nowPlayingInfo = nowPlayingInfo
         let imageToUse = UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { context in
             color.setFill()
@@ -80,7 +80,7 @@ class NowPlayingHelper {
     /// colour default is rendered locally. Never a network fetch — nobody is playing yet.
     /// The first real playback publishes through `setAllNowPlayingInfo`, whose artwork
     /// resolution replaces this.
-    class func publishRestoredNowPlayingInfo(for episode: BaseEpisode?) {
+    static func publishRestoredNowPlayingInfo(for episode: BaseEpisode?) {
         guard let episode else {
             clearNowPlayingInfo()
             return
@@ -94,7 +94,7 @@ class NowPlayingHelper {
         publish(info, artwork: artwork ?? bundledPlaceholderArtwork(size: size))
     }
 
-    private class func colourArtwork(color: UIColor, size: CGFloat) -> MPMediaItemArtwork {
+    private static func colourArtwork(color: UIColor, size: CGFloat) -> MPMediaItemArtwork {
         let imageToUse = UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { context in
             color.setFill()
             context.fill(CGRect(x: 0, y: 0, width: size, height: size))
@@ -102,23 +102,23 @@ class NowPlayingHelper {
         return MPMediaItemArtwork(boundsSize: CGSize(width: size, height: size), requestHandler: { _ in imageToUse })
     }
 
-    private class func bundledPlaceholderArtwork(size: CGFloat) -> MPMediaItemArtwork {
+    private static func bundledPlaceholderArtwork(size: CGFloat) -> MPMediaItemArtwork {
         let imageToUse = UIImage(named: "noartwork-page")!
         return MPMediaItemArtwork(boundsSize: CGSize(width: size, height: size), requestHandler: { _ in imageToUse })
     }
 
-    private class func publish(_ info: [String: AnyObject], artwork: MPMediaItemArtwork) {
+    private static func publish(_ info: [String: AnyObject], artwork: MPMediaItemArtwork) {
         var nowPlayingInfo = info
         nowPlayingInfo[MPMediaItemPropertyArtwork] = artwork
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
     }
 
-    class func clearNowPlayingInfo() {
+    static func clearNowPlayingInfo() {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
-    private class func titleForNowPlayingInfo(episode: BaseEpisode, currentChapters: Chapters) -> String {
-        if !currentChapters.title.isEmpty, Settings.publishChapterTitlesEnabled() {
+    private static func titleForNowPlayingInfo(episode: BaseEpisode, currentChapters: Chapters) -> String {
+        if !currentChapters.title.isEmpty, Settings.publishChapterTitlesEnabled {
             return currentChapters.title
         }
 
@@ -130,11 +130,11 @@ class NowPlayingHelper {
         return episode.displayableTitle()
     }
 
-    private class func nowPlayingInfo(for episode: BaseEpisode, currentChapters: Chapters) -> [String: AnyObject] {
+    private static func nowPlayingInfo(for episode: BaseEpisode, currentChapters: Chapters) -> [String: AnyObject] {
         var nowPlayingInfo = [String: AnyObject]()
 
         nowPlayingInfo[MPMediaItemPropertyMediaType] = NSNumber(value: MPMediaType.podcast.rawValue)
-        let nowPlayingMediaType = PlaybackManager.shared.isCurrentEpisodeVideo() ? MPNowPlayingInfoMediaType.video.rawValue : MPNowPlayingInfoMediaType.audio.rawValue
+        let nowPlayingMediaType = PlaybackManager.shared.isCurrentEpisodeVideo ? MPNowPlayingInfoMediaType.video.rawValue : MPNowPlayingInfoMediaType.audio.rawValue
         nowPlayingInfo[MPNowPlayingInfoPropertyMediaType] = NSNumber(value: nowPlayingMediaType)
         nowPlayingInfo[MPMediaItemPropertyAlbumTrackCount] = NSNumber(value: 1)
         nowPlayingInfo[MPMediaItemPropertyAlbumTrackNumber] = NSNumber(value: 1)
@@ -161,7 +161,7 @@ class NowPlayingHelper {
 
             // we purposely show the date here instead, but as with the above there's a car stereo bug we need to work around as well where we don't show the word "Wednesday" in the artist field
             // because on some car stereos that have embedded image databases, this comes up with a really grotesque image (more info: https://github.com/shiftyjelly/pocketcasts-ios/issues/3874)
-            let publishedDate = DateFormatHelper.sharedHelper.tinyLocalizedFormat(episode.publishedDate).replacingOccurrences(of: "Wednesday", with: "Wed", options: .caseInsensitive)
+            let publishedDate = DateFormatHelper.shared.tinyLocalizedFormat(episode.publishedDate).replacingOccurrences(of: "Wednesday", with: "Wed", options: .caseInsensitive)
             nowPlayingInfo[MPMediaItemPropertyAlbumTitle] = publishedDate as NSString
 
             nowPlayingInfo[MPMediaItemPropertyPodcastTitle] = safeCharacterPodcastTitle as NSString
@@ -181,7 +181,7 @@ class NowPlayingHelper {
         return nowPlayingInfo
     }
 
-    private class func addUpToInformationToNowPlaying(_ nowPlaying: [String: AnyObject], duration: TimeInterval, upTo: TimeInterval, playbackRate: Double?) -> [String: AnyObject] {
+    private static func addUpToInformationToNowPlaying(_ nowPlaying: [String: AnyObject], duration: TimeInterval, upTo: TimeInterval, playbackRate: Double?) -> [String: AnyObject] {
         var nowPlayingClone = nowPlaying
 
         nowPlayingClone[MPMediaItemPropertyPlaybackDuration] = NSNumber(value: duration)
