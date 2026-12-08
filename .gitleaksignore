@@ -1,0 +1,5 @@
+# The pinned SHA-256 checksum of the a8c-secrets release asset in
+# .buildkite/commands/install-secrets.sh (commit ca80475523) is a published
+# checksum of a download, not a credential. The current file no longer carries
+# it in that form, so the finding only exists in history.
+ca8047552314376aa0ac4283988b0259b98cf683:.buildkite/commands/install-secrets.sh:generic-api-key:12

@@ -35,7 +35,7 @@ final class FingerprintEpisodeFixture {
         // container `AVAudioFile` writes the fixture audio into.
         episode.contentType = "audio/wav"
 
-        audioURL = URL(fileURLWithPath: DownloadManager.shared.pathForEpisode(episode))
+        audioURL = URL(fileURLWithPath: DownloadManager.shared.path(for: episode))
         referenceURL = URL(
             fileURLWithPath: (audioURL.path as NSString).deletingPathExtension + ".ref.fp.json"
         )
@@ -88,16 +88,16 @@ final class CurrentEpisodeOverride {
     private let previousDataManager: DataManager
 
     init(episode: BaseEpisode) {
-        previousDataManager = DataManager.sharedManager
+        previousDataManager = DataManager.shared
 
         let stub = NowPlayingStubDataManager(dbQueue: previousDataManager.dbQueue)
         stub.nowPlaying = episode
-        DataManager.sharedManager = stub
+        DataManager.shared = stub
         PlaybackManager.shared.queue.loadPersistedQueue()
     }
 
     func restore() {
-        DataManager.sharedManager = previousDataManager
+        DataManager.shared = previousDataManager
         PlaybackManager.shared.queue.loadPersistedQueue()
     }
 }

@@ -1,3 +1,5 @@
+import AVFoundation
+import os
 import XCTest
 import PocketCastsUtils
 @testable import podcasts

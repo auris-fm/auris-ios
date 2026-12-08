@@ -23,16 +23,6 @@ APP_STORE_METADATA_LIMITS = {
   'keywords.txt' => { max_size: 100, budget: 95 }
 }.freeze
 
-# Whether `before_all`'s secret decryption must be skipped.
-#
-# `configure_apply` decrypts upstream Pocket Casts' secrets with Automattic's
-# key, which the auris lanes do not have and do not need: they take their
-# credentials from the local file the beta command's preflight shape-checks.
-# Running it there only fails, so the auris lanes skip it.
-def skip_secret_decryption?
-  ENV.fetch('FASTLANE_LANE_NAME', '').start_with?('auris_')
-end
-
 # Use this to ensure all env vars a lane requires are set.
 #
 # The best place to call this is at the start of a lane, to fail early.
