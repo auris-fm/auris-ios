@@ -102,6 +102,7 @@ final class BackendReadyRetryTests: XCTestCase {
             engine.start()
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
+        XCTAssertEqual(backend.ensureReadyCalls, 2, "failed preload must be retried, not cached")
 
         var transcripts: [String] = []
         engine.onRoutingInput = { transcripts.append($0.routerTranscript); return true }
