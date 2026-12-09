@@ -231,11 +231,14 @@ final class BoundedCaptureRestartTests: XCTestCase {
             err.write(Data((line + "\n").utf8))
         }
 
+        nonisolated(unsafe) static var poolProbeOutstanding = false
+
         static func reset() {
             lock.lock(); defer { lock.unlock() }
             lastMarker = "start"
             beganAt = Date()
             mainQueueProbeOutstanding = false
+            poolProbeOutstanding = false
         }
 
         static func marker(_ m: String) {
@@ -277,10 +280,22 @@ final class BoundedCaptureRestartTests: XCTestCase {
                     StallCapture.mainQueueProbeOutstanding = false
                 }
             }
+            // Pool probe: a Task.detached job runs on the global cooperative
+            // executor. If this one is still outstanding across two reports,
+            // the pool has no free thread — pool starvation proven. Main can
+            // stay alive (probeMissed=false) the whole time.
+            let previousPoolOutstanding: Bool = StallCapture.lock.withLock {
+                let was = StallCapture.poolProbeOutstanding
+                StallCapture.poolProbeOutstanding = true
+                return was
+            }
+            Task.detached {
+                StallCapture.lock.withLock { StallCapture.poolProbeOutstanding = false }
+            }
             let (marker, elapsed) = StallCapture.lock.withLock {
                 (StallCapture.lastMarker, Date().timeIntervalSince(StallCapture.beganAt))
             }
-            StallCapture.emit("STALL-REPORT elapsed=\(Int(elapsed))s stage=\(marker) probeMissed=\(previousOutstanding)")
+            StallCapture.emit("STALL-REPORT elapsed=\(Int(elapsed))s stage=\(marker) probeMissed=\(previousOutstanding) poolProbeMissed=\(previousPoolOutstanding) pid=\(getpid()) cpus=\(ProcessInfo.processInfo.activeProcessorCount)")
         }
     }
 
@@ -295,8 +310,21 @@ final class BoundedCaptureRestartTests: XCTestCase {
     @MainActor
     private func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) async {
         let deadline = Date().addingTimeInterval(timeout)
+        var lastTickReport = Date()
+        var tickCount = 0
         while !condition(), Date() < deadline {
             try? await Task.sleep(for: .milliseconds(10))
+            tickCount += 1
+            // Stall discriminator: if the sleep continuation stops being
+            // scheduled (cooperative-pool starvation), ticks go silent while
+            // the watchdog's dispatch-based reports keep flowing. If ticks
+            // flow but the condition never flips, the awaited signal was
+            // genuinely missed. One emit per second, not per tick.
+            if Date().timeIntervalSince(lastTickReport) >= 1 {
+                lastTickReport = Date()
+                StallCapture.emit("STALL-TICK ticks=\(tickCount) condition=\(condition())")
+                tickCount = 0
+            }
         }
     }
 }

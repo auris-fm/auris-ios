@@ -673,6 +673,41 @@ XCODEBUILD_PID=$!
 ) &
 WATCHDOG_PID=$!
 
+(
+  # Host-side stall sampler. The test bundle's own diagnostics (STALL-REPORT,
+  # stderr through the test log) name a host pid once a test runs past 30 s;
+  # the simulator app is a host process, so `sample(1)` from the agent can take
+  # the full thread picture that xcodebuild's own spindumps miss ("No
+  # samples"). One sample per host pid, kept as an artifact.
+  set +e
+  while kill -0 "$XCODEBUILD_PID" 2>/dev/null; do
+    line=$(grep -E "STALL-REPORT elapsed=([3-9][0-9]|[1-9][0-9]{2,})s" "$LOG_DIR/test.log" 2>/dev/null | tail -1)
+    if [ -n "$line" ]; then
+      pid=$(printf '%s\n' "$line" | sed -E 's/.*pid=([0-9]+).*/\1/')
+      # Either outcome marks the pid done: a missing .log with a .failed.log
+      # means the sample failed, and retrying would just overwrite the
+      # evidence and spam the step log.
+      if [ -n "$pid" ] && [ "$pid" != "$line" ] \
+         && [ ! -f "$LOG_DIR/stall-sample-${pid}.log" ] \
+         && [ ! -f "$LOG_DIR/stall-sample-${pid}.failed.log" ]; then
+        echo "stall sampler: sampling host pid $pid" >&2
+        /usr/bin/sample "$pid" 5 -file "$LOG_DIR/stall-sample-${pid}.log" > "$LOG_DIR/stall-sample-${pid}.failed.log" 2>&1
+        rc=$?
+        if [ "$rc" -eq 0 ]; then
+          rm -f "$LOG_DIR/stall-sample-${pid}.failed.log"
+        else
+          # A failed sample must not look like "no stall": keep its stderr
+          # AND its exit status as an artifact (the glob uploads *.log).
+          echo "sample exit status: $rc" >> "$LOG_DIR/stall-sample-${pid}.failed.log"
+          echo "stall sampler: sample of pid $pid FAILED (see stall-sample-${pid}.failed.log)" >&2
+        fi
+      fi
+    fi
+    sleep 5
+  done
+) &
+SAMPLER_PID=$!
+
 # The live log gets test results, not the whole run. Two thousand tests each print
 # a start line and a result line, and this agent streams its log in chunks over a
 # link that drops them; a run has been lost to upload retries alone. Filtering here
@@ -693,6 +728,8 @@ TEST_STATUS=$?
 # tail and grep behind.
 pkill -P "$TAIL_PID" 2>/dev/null
 kill "$TAIL_PID" 2>/dev/null
+pkill -P "$SAMPLER_PID" 2>/dev/null
+kill "$SAMPLER_PID" 2>/dev/null
 # The watchdog exits on its own once xcodebuild is gone. Waiting for it here
 # rather than killing it is what makes its verdict readable: killing it first
 # would report the kill as the watchdog's status and hide a real timeout.
