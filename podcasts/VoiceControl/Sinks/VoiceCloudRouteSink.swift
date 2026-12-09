@@ -49,6 +49,7 @@ protocol VoiceCloudRouteSink {
         origin: Int?,
         selection: CloudConversationSelection?,
         utteranceId: String?,
+        captureEpoch: UInt64?,
         preparedObserver: CloudRouteSink.PreparedObserver?,
         sourceTranscript: String?,
         sourceLanguage: String?,
@@ -61,5 +62,8 @@ protocol VoiceCloudRouteSink {
     /// effects; a duplicate, a settled replay, a stale caller and a caller whose origin is not
     /// live all receive a non-owner disposition. The token is passed back to `routeToCloud`, so
     /// the same admission decides both wire and effect ownership (reviewer b2c09394).
+    /// - Parameter captureEpoch: the capture epoch this utterance's speech ran under, when the
+    ///   caller knows it. FIRST REPORT WINS: an utterance completing from a capture whose
+    ///   interrupted turn already rendered its own error is discarded silently, never submitted.
     func beginDispatch(utteranceId: String?, origin: Int?) -> CloudDispatchOwnership
 }

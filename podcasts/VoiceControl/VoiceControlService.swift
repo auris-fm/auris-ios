@@ -288,6 +288,15 @@ class VoiceControlService: ObservableObject {
     private let transcriptLock = NSLock()
     private var transcriptSerialTask: Task<Void, Never>?
     private var transcriptEpoch: UInt64 = 0
+    /// The per-speech identity itself is owned by the ASR engine (see
+    /// `VoiceAsrEngine.speechEpochOfSpeechInFlight`): the counter is minted at every speech
+    /// segment start, the barge-in raise carries the in-flight value to the sink, and each
+    /// utterance is stamped with the value its own segment ran under (carried on
+    /// `IntentRoutingInput.speechEpoch`). One identity per speech, shared by the sink's
+    /// parity window and the stamped intents, is what recognises a straggler of a
+    /// supersession without ever matching a different speech - a listening-session
+    /// counter would match the NEXT speech in the same session
+    /// (cloud-assistant.md, Interruption).
     private var isStopping = false
 
     // Command debounce: skip intents of the same type within 2 seconds
@@ -634,7 +643,7 @@ class VoiceControlService: ObservableObject {
     /// listening check that `enqueueRoutingInput`'s capture phase performs. Production and the
     /// test control call THIS operation, so the control cannot drift from the structure it
     /// exercises. The grace reads happen BEFORE the lock (lock-order safety, review 4d474d80).
-    func captureRoutingOrigin(utteranceId: String) -> (admitted: Int?, retired: Bool, generation: Int, listening: Bool)? {
+    func captureRoutingOrigin(utteranceId: String, speechEpoch: UInt64?) -> (admitted: Int?, retired: Bool, generation: Int, speechEpoch: UInt64?, listening: Bool)? {
         let admittedOrigin = gracePeriodSignal.admittedOriginForTurn(utteranceId: utteranceId)
         let retiredTurn = gracePeriodSignal.isRetiredTurn(utteranceId)
         let liveGeneration = gracePeriodSignal.currentGeneration()
@@ -645,7 +654,11 @@ class VoiceControlService: ObservableObject {
         transcriptLock.lock()
         defer { transcriptLock.unlock() }
         guard isListening else { return nil }
-        return (admittedOrigin, retiredTurn, liveGeneration, true)
+        // The per-speech identity comes FROM THE INPUT, stamped by the engine at the
+        // utterance's emission: the value its speech segment started under. A late result
+        // (speech N's text arriving after onset N+1) still carries N; an utterance with no
+        // speech segment carries nil and can never claim a failure's straggler window.
+        return (admittedOrigin, retiredTurn, liveGeneration, speechEpoch, true)
     }
 
     /// TEST-only: barrier between the grace reads and lock acquisition. Nil in production.
@@ -667,7 +680,7 @@ class VoiceControlService: ObservableObject {
             // shared capture operation performs the reads before the lock — still at the
             // callback, never after the queue wait — and the lock then guards only the
             // listening check, epoch and chain.
-            let capture = self.captureRoutingOrigin(utteranceId: input.utteranceId)
+            let capture = self.captureRoutingOrigin(utteranceId: input.utteranceId, speechEpoch: input.speechEpoch)
             // TEST-ONLY (review ece440bc): fires AFTER the capture returns and BEFORE the
             // nil-capture guard — the exact stop/restart window the guard owns. A control parks
             // the enqueue here and restarts the service, so the guard's refusal is exercised
@@ -683,6 +696,7 @@ class VoiceControlService: ObservableObject {
             let admittedOrigin = capture.admitted
             let retiredTurn = capture.retired
             let liveGeneration = capture.generation
+            let capturedSpeechEpoch = capture.speechEpoch
             self.transcriptLock.lock()
             // Drop late ASR callbacks that arrive after (or during) stop. (A stop after the
             // capture is still caught here: the capture only snapshots origin state, it does not
@@ -874,6 +888,7 @@ class VoiceControlService: ObservableObject {
                     captureContext: captureContext,
                     origin: capturedOrigin,
                     selection: capturedSelection,
+                    speechEpoch: capturedSpeechEpoch,
                     preparedObserver: preparedObserver,
                     parsedIntentObserver: parsedObserver
                 )
@@ -950,9 +965,22 @@ class VoiceControlService: ObservableObject {
         // cloud answer stops it immediately — before recognition, before routing, whatever the
         // utterance later turns out to be. The audio-thread callback hops to main (a real hop:
         // the sink is main-actor) where the sink decides whether anything is audible.
-        asrEngine.onGenuineSpeechOnset = { [weak self] in
+        asrEngine.onGenuineSpeechOnset = { [weak self] onsetSpeechEpoch in
             DispatchQueue.main.async {
-                self?.cloudRouteSink?.stopOutputForSpeechOnset()
+                guard let self else { return }
+                // The per-speech identity of the speech IN PROGRESS: bumped on every genuine
+                // onset, so a false onset and later speech in the SAME session are different
+                // captures. The sink records it against the turn this onset interrupted, and
+                // the utterance this speech becomes carries the same value, so the sink can
+                // identify a straggler of that supersession if the interrupted turn reports
+                // its own failure.
+                // The identity is the engine's: the segment whose start raised this onset
+                // already minted its epoch, and the utterance that segment emits will carry
+                // the same value - so the sink's straggler check and the stamped intents
+                // key on ONE identity per speech, with no matching on the service side.
+                self.cloudRouteSink?.stopOutputForSpeechOnset(
+                    captureEpoch: onsetSpeechEpoch
+                )
             }
         }
         asrEngine.onWakeWordDetected = { [weak self] in
@@ -1308,6 +1336,7 @@ class VoiceControlService: ObservableObject {
         captureContext: VoiceSharingCollector.CaptureContext? = nil,
         origin: Int? = nil,
         selection: CloudConversationSelection? = nil,
+        speechEpoch: UInt64? = nil,
         preparedObserver: CloudRouteSink.PreparedObserver? = nil,
         parsedIntentObserver: ParsedIntentObserver? = nil
     ) async -> InputTerminalOutcome {
@@ -1335,6 +1364,12 @@ class VoiceControlService: ObservableObject {
         let transcript = input.routerTranscript
 
         let capturedOrigin = origin
+        // The per-speech identity this utterance's speech ran under: the identity the sink uses
+        // to recognise a straggler of a supersession whose failure already rendered. The value
+        // comes from the INPUT, stamped by the engine at the utterance's emission - the value
+        // its segment started under. Nil when the utterance had no speech segment (a wake-word
+        // or locally initiated turn): nothing to match, and it can never claim a window.
+        let inputCaptureEpoch: UInt64? = speechEpoch
         // The INPUT's own provenance, falling back to the parameter. The parameter exists for the
         // serial-callback path, which captures before queuing; but a caller that stamps the input
         // which is where the gate decision actually lands — had its provenance SILENTLY
@@ -1409,8 +1444,17 @@ class VoiceControlService: ObservableObject {
                     // happens to be current now.
                     generation: capturedOrigin,
                     selection: capturedSelection,
+                    captureEpoch: inputCaptureEpoch,
                     latency: input.latency
                 )
+            }
+
+            // The per-speech identity travels with EVERY cloud intent, including one the
+            // router already stamped (the reconstruction above only runs when generation is
+            // unset, and a follow-up window stamp skips it).
+            if var route = intent as? CloudRouteIntent, route.captureEpoch == nil {
+                route.captureEpoch = inputCaptureEpoch
+                intent = route
             }
 
             // Debounce: skip if same intent type was executed within the debounce window
@@ -1651,6 +1695,7 @@ class VoiceControlService: ObservableObject {
                         // escalated turn was classified by live window state rather than by what
                         // selected it — the exact defect the caller-level control exists to catch.
                         selection: capturedSelection,
+                        captureEpoch: inputCaptureEpoch,
                         // The SAME turn's latency context. An escalated turn is still the turn the
                         // user spoke, so its end-of-speech instant must reach the cloud request;
                         // defaulting it here measured the escalation path as if the user had never

@@ -45,7 +45,7 @@ final class LockOrderControls: XCTestCase {
         }
 
         let captureThread = Thread {
-            _ = service.captureRoutingOrigin(utteranceId: "utterance-parked-handoff")
+            _ = service.captureRoutingOrigin(utteranceId: "utterance-parked-handoff", speechEpoch: nil)
         }
         captureThread.start()
 
