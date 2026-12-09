@@ -76,6 +76,10 @@ class VoiceControlAssembly {
         // (error earcons, local speech) supply the renderer; nil in production — the real
         // renderer is built unchanged.
         audioFeedbackRenderer injectedAudioFeedbackRenderer: AudioFeedbackRenderer? = nil,
+        // Test-only injection: the engine's latest-started speech epoch, read at the sink's
+        // render-time window arming (parity window). A control supplies its own counter so
+        // identities are deterministic; nil in production - the engine's own slot.
+        speechEpochOfSpeechInFlight injectedSpeechEpochOfSpeechInFlight: (() -> UInt64)? = nil,
         playbackSink injectedPlaybackSink: VoicePlaybackSink? = nil,
         graceTimeout injectedGraceTimeout: TimeInterval? = nil,
         cloudConfig injectedCloudConfig: CloudConfig? = nil,
@@ -467,7 +471,7 @@ class VoiceControlAssembly {
                 // not at the claim: a claimed-but-refused turn must stay fenced as stale work,
                 // while a dispatched turn must never be discarded by a later wake.
                 dispatchAdmissionBoundary: { gracePeriodSignal.markTurnDispatched(utteranceId: $0) },
-                speechEpochOfSpeechInFlight: { asrEngine.speechEpochOfSpeechInFlight }
+                speechEpochOfSpeechInFlight: injectedSpeechEpochOfSpeechInFlight ?? { asrEngine.speechEpochOfSpeechInFlight }
             ),
             playbackContextProvider: playbackContextProvider,
             gracePeriodSignal: gracePeriodSignal,

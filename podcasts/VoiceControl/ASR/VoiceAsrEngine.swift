@@ -622,11 +622,6 @@ class VoiceAsrEngine {
         return speechEpochOfSpeechInFlightValue
     }
 
-    /// Test seam: mints the next segment identity exactly as `onSpeechStarted` does, so a
-    /// control can drive deterministic identities through the production path (and the sink's
-    /// injected render-time read sees them).
-    func beginSpeechSegmentForTesting() { beginSpeechSegment() }
-
     private func beginSpeechSegment() {
         speechEpochLock.lock()
         speechEpochCounter &+= 1

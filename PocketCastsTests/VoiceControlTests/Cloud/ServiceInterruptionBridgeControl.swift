@@ -224,6 +224,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
             },
             audioPlayer: self.pendingAudioPlayer,
             audioFeedbackRenderer: self.pendingFeedbackRenderer,
+            speechEpochOfSpeechInFlight: { [weak self] in self?.speechEpochCounter ?? 0 },
             playbackSink: UnusedPlaybackSink(),
             cloudConfig: CloudConfig(defaults: UserDefaults(suiteName: self.defaultsSuite)!),
             asrBackend: { FakeAsrBackend() },
@@ -299,6 +300,14 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     /// the turn is genuinely IN FLIGHT with audible output, and only then let the terminal
     /// through.
     private var firstTurnReceivePark: (latch: HoldLatch, afterFrames: Int)?
+
+    /// The test-owned latest-started speech counter: advanced at each simulated speech start,
+    /// injected as the sink's render-time read (the assembly's `injectedSpeechEpochOfSpeechInFlight`).
+    private var speechEpochCounter: UInt64 = 0
+    private func nextSpeechEpoch() -> UInt64 {
+        speechEpochCounter += 1
+        return speechEpochCounter
+    }
 
     private func buildService(fixture: @escaping () -> String, audio: [Data]? = nil, player: CloudAudioPlayer? = nil, feedbackRenderer: AudioFeedbackRenderer? = nil) -> VoiceControlService? {
         nextTurnAudio = audio
@@ -1216,7 +1225,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         XCTAssertTrue(bound, "premise: done with buffered audio binds the ownership; frames=\(self.allFrames())")
 
         // 2. THE ONSET through the engine's real hook: output stops, report recorded.
-        await MainActor.run { self.asr?.beginSpeechSegmentForTesting(); self.asr?.onGenuineSpeechOnset?(self.asr?.speechEpochOfSpeechInFlight ?? 0) }
+        await MainActor.run { self.asr?.onGenuineSpeechOnset?(self.nextSpeechEpoch()) }
         let stopped = await waitUntil(timeout: 5) { await MainActor.run { self.probe.cancelCount >= 1 } }
         XCTAssertTrue(stopped, "the onset stop must reach the player")
         let owes = await MainActor.run { sink.interruptionStateForTesting.hasPendingReport }
@@ -1266,7 +1275,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         // Fired BEFORE the successor exists, and the stop plus the queued report are asserted
         // first, so the final assertion cannot be satisfied by the ordinary successor path.
         let cancelsBefore = probe.cancelCount
-        await MainActor.run { self.asr?.beginSpeechSegmentForTesting(); self.asr?.onGenuineSpeechOnset?(self.asr?.speechEpochOfSpeechInFlight ?? 0) }
+        await MainActor.run { self.asr?.onGenuineSpeechOnset?(self.nextSpeechEpoch()) }
         let liveStopped = await waitUntil(timeout: 5) {
             await MainActor.run { self.probe.cancelCount > cancelsBefore }
         }
@@ -1329,7 +1338,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         // 2. THE FALSE ONSET: no utterance follows it. The interrupt rides the live socket and
         // the sink arms its straggler window with THIS speech's per-speech epoch.
         let cancelsBefore = probe.cancelCount
-        await MainActor.run { self.asr?.beginSpeechSegmentForTesting(); self.asr?.onGenuineSpeechOnset?(self.asr?.speechEpochOfSpeechInFlight ?? 0) }
+        await MainActor.run { self.asr?.onGenuineSpeechOnset?(self.nextSpeechEpoch()) }
         let stopped = await waitUntil(timeout: 5) {
             await MainActor.run { self.probe.cancelCount > cancelsBefore }
         }
@@ -1346,7 +1355,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         // 4. THE RECOGNITION-LATENCY ORDERING: a SECOND onset fires, and only THEN speech 1's
         // utterance arrives carrying speech 1's identity (stamped at ITS segment's emission).
         // It must be DISCARDED silently, and speech 2's utterance must SUBMIT.
-        await MainActor.run { self.asr?.beginSpeechSegmentForTesting(); self.asr?.onGenuineSpeechOnset?(self.asr?.speechEpochOfSpeechInFlight ?? 0) }
+        await MainActor.run { self.asr?.onGenuineSpeechOnset?(self.nextSpeechEpoch()) }
         speak(service, "late text of the first speech", "u-late", selection: .followUp, speechEpoch: 1)
         let lateSettled = await waitForTerminal("u-late")
         XCTAssertTrue(lateSettled, "premise: the late utterance settles")
@@ -1399,7 +1408,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
 
         // The failing onset: the interrupt leaves, the error renders, the window arms.
         let cancelsBefore = probe.cancelCount
-        await MainActor.run { self.asr?.beginSpeechSegmentForTesting(); self.asr?.onGenuineSpeechOnset?(self.asr?.speechEpochOfSpeechInFlight ?? 0) }
+        await MainActor.run { self.asr?.onGenuineSpeechOnset?(self.nextSpeechEpoch()) }
         let stopped = await waitUntil(timeout: 5) {
             await MainActor.run { self.probe.cancelCount > cancelsBefore }
         }
@@ -1409,8 +1418,8 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         XCTAssertTrue(terminal, "premise: the interrupted turn reaches its terminal")
 
         // TWO FALSE ONSETS: speech starts twice and neither segment emits an utterance.
-        await MainActor.run { self.asr?.beginSpeechSegmentForTesting(); self.asr?.onGenuineSpeechOnset?(self.asr?.speechEpochOfSpeechInFlight ?? 0) }
-        await MainActor.run { self.asr?.beginSpeechSegmentForTesting(); self.asr?.onGenuineSpeechOnset?(self.asr?.speechEpochOfSpeechInFlight ?? 0) }
+        await MainActor.run { self.asr?.onGenuineSpeechOnset?(self.nextSpeechEpoch()) }
+        await MainActor.run { self.asr?.onGenuineSpeechOnset?(self.nextSpeechEpoch()) }
 
         // The REAL new speech: its own identity, stamped at its own emission.
         speak(service, "a genuinely new question", "u-real", selection: .followUp, speechEpoch: 3)
@@ -1455,7 +1464,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         XCTAssertTrue(live, "premise: a live registered socket AND audible output; frames=\(self.allFrames())")
 
         let cancelsBefore = probe.cancelCount
-        await MainActor.run { self.asr?.beginSpeechSegmentForTesting(); self.asr?.onGenuineSpeechOnset?(self.asr?.speechEpochOfSpeechInFlight ?? 0) }
+        await MainActor.run { self.asr?.onGenuineSpeechOnset?(self.nextSpeechEpoch()) }
         let stopped = await waitUntil(timeout: 5) {
             await MainActor.run { self.probe.cancelCount > cancelsBefore }
         }
@@ -1512,7 +1521,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         // The failing onset: the interrupt leaves, the error renders, the window arms with the
         // newest speech in flight at render.
         let cancelsBefore = probe.cancelCount
-        await MainActor.run { self.asr?.beginSpeechSegmentForTesting(); self.asr?.onGenuineSpeechOnset?(self.asr?.speechEpochOfSpeechInFlight ?? 0) }
+        await MainActor.run { self.asr?.onGenuineSpeechOnset?(self.nextSpeechEpoch()) }
         let stopped = await waitUntil(timeout: 5) {
             await MainActor.run { self.probe.cancelCount > cancelsBefore }
         }
