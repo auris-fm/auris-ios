@@ -2389,13 +2389,15 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     // the exchange was stored, so the report was already dropped above and has
                     // nothing to correct. This runs BEFORE the acknowledgement settles, so a
                     // successor waking on the refusal finds the retained report in place.
+                    // Only a GENUINE refusal retains a report for a later explicit user request
+                    // (spec 27daea3d): `invalid_request` for the interrupt. Every other code -
+                    // including a lost transport - drops the pending report above and retains
+                    // nothing, because the client cannot tell whether the exchange was stored.
                     recordInterruptionRefusal(
                         requestId: turnRequestId,
                         interruptedRequestId: interruptedRequestIdForThisTurn,
                         code: code,
-                        retainingReport: !interruptionState.errorAlreadyReported(
-                            forRequestId: interruptedRequestIdForThisTurn ?? turnRequestId
-                        )
+                        retainingReport: code == "invalid_request"
                     )
                     // A terminal — refused or failed — settles the latch too: a waiter must not be
                     // left parked because the answer was an error rather than a `done`. It settles

@@ -359,7 +359,13 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
     func testRefusalFirstDiscardsAndSubmitsNothing() async {
         let state = CloudInterruptionState()
         let gate = Gate()
-        let sink = makeSink(state: state, gate: gate) { self.refusalFixture }
+        // The prior turn's stream PARKS on its first receive until the interrupt has left, so
+        // the `invalid_request` refusal is served by a transport that is genuinely in flight -
+        // the refusal the contract describes, not a transport death.
+        let refusalPark = HoldLatch()
+        let sink = makeSink(state: state, gate: gate, firstReceiveOnly: refusalPark) {
+            self.refusalFixture
+        }
 
         // PRIOR TURN, GENUINELY IN FLIGHT: its socket is open and its token is live while the
         // successor starts. This is the only configuration in which the sink's interruption path
@@ -394,6 +400,11 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
         // reading it later would inspect the wrong socket and an interrupt on the real one would
         // look absent (that mistake briefly made this control fail on green code).
         let priorTask = capturedTask
+
+        // THE REFUSAL ARRIVES while the prior transport is genuinely in flight: release the
+        // park so the stream serves the `invalid_request` frame into the prior turn's live
+        // error branch BEFORE the successor's acknowledgement wait resolves.
+        refusalPark.release()
 
         let result = await sink.routeToCloud(
             request: "what about the second one",
@@ -545,6 +556,77 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
             firstResult.response, .silent,
             "a code-specific error terminal renders as that code requires, even when a "
             + "successor holds a follow-up")
+    }
+
+    /// A LOST TRANSPORT (cloud-assistant.md, spec 27daea3d): a transport lost while the
+    /// interrupted turn awaits its terminal is handled like the `internal_error` case - the
+    /// discard's local generic failure is the one report, and the pending interruption report is
+    /// DROPPED, because the client cannot tell whether the exchange was stored.
+    func testATransportLossTerminalDropsTheReportAndTheDiscardReports() async {
+        let state = CloudInterruptionState()
+        let gate = Gate()
+        let sink = makeSink(state: state, gate: gate) {
+            self.capturedTransportTasks.isEmpty
+                ? """
+                event: error
+                data: {"code":"connection_lost","message":""}
+
+                """
+                : self.doneFixture
+        }
+        let first = Task {
+            await sink.routeToCloud(
+                request: "first wake", tier: .free, context: self.sampleContext(),
+                origin: Self.origin, selection: .followUp, utteranceId: "u-first"
+            )
+        }
+        let appeared = await waitUntil(timeout: 5) {
+            await MainActor.run {
+                sink.activeResultSocketForTesting?.boundIdentity != nil
+            }
+        }
+        XCTAssertTrue(appeared, "premise: the predecessor's transport must be REGISTERED")
+        let predecessorRequestId = await MainActor.run {
+            sink.activeResultSocketForTesting?.requestId
+        }
+        let second = Task { () -> CloudRouteResult in
+            await sink.routeToCloud(
+                request: "second wake", tier: .free, context: self.sampleContext(),
+                origin: Self.origin, selection: .followUp, utteranceId: "u-second"
+            )
+        }
+        let interruptSent = await waitUntil(timeout: 5) { self.firstSocketSentInterrupt }
+        XCTAssertTrue(interruptSent, "premise: the successor's interrupt left on the predecessor's socket")
+        gate.release()
+        let secondResult = await second.value
+
+        XCTAssertEqual(secondResult.outcome, .refused, "the transport loss refuses the interruption")
+        // THE DISCARD IS THE ONE REPORT (the carve-out the spec ruling pins).
+        XCTAssertEqual(
+            secondResult.response, .earcon(.error),
+            "a lost transport is like internal_error: the discard's generic failure is the one "
+            + "report")
+        XCTAssertNil(state.heldFollowUpForTesting, "the held follow-up must be discarded")
+        let released = await MainActor.run { sink.takeReleasedInterruptionFollowUp() }
+        XCTAssertNil(released, "nothing may be submitted for the discarded utterance")
+        let successorAuthenticated = (capturedTransportTasks.last?.sentTextFrames ?? [])
+            .contains { $0.contains("\"authenticate\"") }
+        XCTAssertFalse(successorAuthenticated, "the discard submits nothing")
+        let firstResult = await first.value
+        XCTAssertEqual(
+            firstResult.outcome, .failed(code: "connection_lost"),
+            "premise: the interrupted turn ends with the transport loss")
+        XCTAssertEqual(
+            firstResult.response, .silent,
+            "the interrupted turn renders nothing - the discard was the one report")
+        // THE REPORT IS DROPPED, like after any error terminal: the client cannot tell whether
+        // the exchange was stored.
+        XCTAssertFalse(
+            state.hasPendingReport,
+            "a transport loss drops the pending interruption report")
+        XCTAssertTrue(
+            state.errorAlreadyReported(forRequestId: predecessorRequestId ?? ""),
+            "the discard's report is recorded for the interrupt")
     }
 
     // MARK: - The successor must not overtake the acknowledgement (reviewer ff00457c item 1)
