@@ -1149,6 +1149,24 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         waiters.forEach { $0.resume(returning: settlement) }
     }
 
+    /// The response for a turn whose held utterance was DISCARDED (refusal or acknowledgement
+    /// expiry): the bare error earcon - the local generic failure the contract reports and the
+    /// listener is owed (cloud-assistant.md, Interruption; matches Android). A turn a newer wake
+    /// fenced during the acknowledgement wait is stale work: it drops SILENTLY, because the error
+    /// earcon is exactly what a superseded turn must never play - the newer wake owns the user's
+    /// ear now.
+    private func discardedFollowUpResponse(utteranceId: String?, origin: Int?) -> VoiceResponse {
+        if let origin,
+           let utteranceId,
+           admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
+            FileLog.shared.addMessage(
+                "[CloudRoute] held follow-up discarded for a superseded turn - silent: \(utteranceId ?? "-")"
+            )
+            return .silent
+        }
+        return .earcon(.error)
+    }
+
     private func routeToCloudOwned(
         request: String,
         tier: CloudTier,
@@ -1505,7 +1523,13 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 // failure" (cloud-assistant.md, Interruption) - the bare error earcon, like every
                 // other local generic failure and like Android. A refusal is a server answer the
                 // listener never otherwise hears about, so silence would read as a dead app.
-                return CloudRouteResult(response: .earcon(.error), outcome: .refused)
+                // UNLESS this turn itself was superseded while it waited: a newer wake fenced it
+                // during the acknowledgement wait, and a stale turn drops SILENTLY - the error
+                // earcon is exactly what a superseded turn must never play.
+                return CloudRouteResult(
+                    response: discardedFollowUpResponse(utteranceId: utteranceId, origin: origin),
+                    outcome: .refused
+                )
             case .failed:
                 // Timeout or an undelivered send: no acknowledgement can ever arrive, so this
                 // must END locally. It must not be promoted to an ordinary turn — the user's
@@ -1529,8 +1553,12 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 releaseOwnHoldAfterStop(turnHold, stopEpoch: bargeInStopEpoch)
                 // Same reporting duty on the expiry path: timeout or an undelivered send, the held
                 // utterance is discarded and the listener hears the error earcon - not silence
-                // (cloud-assistant.md, Interruption; matches Android).
-                return CloudRouteResult(response: .earcon(.error), outcome: .refused)
+                // (cloud-assistant.md, Interruption; matches Android). A turn a newer wake fenced
+                // during the wait drops silently, as above.
+                return CloudRouteResult(
+                    response: discardedFollowUpResponse(utteranceId: utteranceId, origin: origin),
+                    outcome: .refused
+                )
             }
         }
 
@@ -2278,6 +2306,9 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     }
                     emitLatencyRecord("error")
                     analytics?.recordCloudAssistantTurn(outcome: "error", inputTokens: nil, outputTokens: nil)
+                    // Whether a SUCCESSOR interrupted this very turn: the effects mark is set at
+                    // the interrupt SEND, so it is already true here even though the ownership
+                    // cancel waits for the successor's acknowledgement wait.
                     // THE REMOTE MESSAGE IS NEVER SPOKEN (cloud-assistant.md, spec 961fab07): the
                     // wire `message` is bounded OPERATOR DIAGNOSTICS — "never spoken or used to
                     // select client feedback". So `message` is deliberately NOT read here. What the
@@ -2291,14 +2322,22 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     // was never meant to speak. `limit_exceeded` (spec 27ced9b) is Required and
                     // names Auris and its daily allowance; it is one of these templates, not a
                     // special case.
-                    let spoken = spokenTemplates.resolveForUserLocale("cloud_error_\(code)")
-                    if spoken.isEmpty, Self.requiredTemplateCodes.contains(code) {
+                    let spoken = turnToken.effectsClosed
+                        ? nil
+                        : spokenTemplates.resolveForUserLocale("cloud_error_\(code)")
+                    if let spoken, spoken.isEmpty, Self.requiredTemplateCodes.contains(code) {
                         FileLog.shared.addMessage(
                             "[VoicePipeline] cloudErrorTemplateMissing code=\(code) utterance=\(utteranceId)"
                         )
                     }
                     turnResult = .failed(code: code)
-                    turnResponse = spoken.isEmpty ? .earcon(.error) : .spoken(spoken)
+                    // The interrupted turn's own error terminal renders NOTHING: the successor's
+                    // discard of the held utterance is the ONE failure the listener hears for this
+                    // supersession. A spoken error here (the turn's own code template) would play a
+                    // second failure on top of the successor's earcon for one discard.
+                    turnResponse = turnToken.effectsClosed
+                        ? .silent
+                        : (spoken!.isEmpty ? .earcon(.error) : .spoken(spoken!))
                     break turnLoop
                 }
             }

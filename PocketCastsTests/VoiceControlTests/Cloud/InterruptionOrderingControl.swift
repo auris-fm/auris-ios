@@ -112,6 +112,7 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
         gate: Gate? = nil,
         firstReceiveOnly: HoldLatch? = nil,
         acknowledgementTimeout: TimeInterval? = nil,
+        staleBySupersession: (() -> Bool)? = nil,
         fixture: @escaping () -> String
     ) -> CloudRouteSink {
         let cloudConfig = CloudConfig(defaults: defaults)
@@ -146,7 +147,15 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
                 manager.registerLiveOrigin(Self.origin)
                 return manager
             }(),
-            interruptionState: state
+            interruptionState: state,
+            admittedWorkAuthority: staleBySupersession.map { stale -> () -> GracePeriodSignal.AdmittedWorkAuthority? in
+                let authority = GracePeriodSignal.AdmittedWorkAuthority(
+                    isAdmittedWork: { _, _ in true },
+                    hasAdmittedWork: { _ in true },
+                    isStaleBySupersession: { _, _ in stale() }
+                )
+                return { authority }
+            }
         )
     }
 
@@ -765,7 +774,13 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
             "an expired interruption submits nothing: the held utterance is suppressed"
         )
         gate.release()
-        _ = await first.value
+        let firstResult = await first.value
+        // EXACTLY ONE failure across the pair: the predecessor was superseded, so it renders
+        // nothing - no second error sound on top of the successor's earcon.
+        XCTAssertEqual(
+            firstResult.response, .silent,
+            "the superseded predecessor renders nothing; no second failure sound"
+        )
     }
     /// THE INTERRUPTED TURN DIES WITH AN ERROR TERMINAL: the predecessor's own stream settles its
     /// acknowledgement as `.refused`, so the successor DISCARDS the held utterance. That discard
@@ -826,7 +841,80 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
             successorAuthenticated,
             "the discard submits nothing: the held utterance is suppressed"
         )
-        _ = await first.value
+        let firstResult = await first.value
+        // EXACTLY ONE failure across the pair: the predecessor was superseded mid-turn, so its
+        // own error terminal renders NOTHING - the pair owes the listener one report, not two.
+        XCTAssertEqual(
+            firstResult.response, .silent,
+            "the superseded predecessor renders nothing; no second failure sound"
+        )
+    }
+
+    /// A THIRD WAKE FENCES THE SUCCESSOR DURING ITS ACKNOWLEDGEMENT WAIT: by the time the wait
+    /// resolves (here, the injected bound expiring), the successor is stale work - and a stale
+    /// turn drops SILENTLY. The error earcon is exactly what a superseded turn must never play
+    /// (the newer wake owns the user's ear); the held utterance is still never submitted.
+    func testASuccessorSupersededDuringItsAckWaitDropsSilentlyWhenItExpires() async {
+        let state = CloudInterruptionState()
+        let gate = Gate()
+        var superseded = false
+        let sink = makeSink(
+            state: state,
+            gate: gate,
+            acknowledgementTimeout: 1.0,
+            staleBySupersession: { superseded }
+        ) { self.doneFixture }
+
+        let first = Task {
+            await sink.routeToCloud(
+                request: "first wake", tier: .free, context: self.sampleContext(),
+                origin: Self.origin, selection: .followUp, utteranceId: "u-first"
+            )
+        }
+        let appeared = await waitUntil(timeout: 5) {
+            await MainActor.run {
+                sink.activeResultSocketForTesting?.boundIdentity != nil
+            }
+        }
+        XCTAssertTrue(appeared, "premise: the predecessor's transport must be REGISTERED")
+
+        let second = Task { () -> CloudRouteResult in
+            await sink.routeToCloud(
+                request: "second wake", tier: .free, context: self.sampleContext(),
+                origin: Self.origin, selection: .followUp, utteranceId: "u-second"
+            )
+        }
+        // The fence lands DURING the wait: once the interrupt has left, a third wake supersedes
+        // this successor. The gate is never released, so the acknowledgement expires.
+        let interruptSent = await waitUntil(timeout: 5) { self.firstSocketSentInterrupt }
+        XCTAssertTrue(interruptSent, "premise: the successor's interrupt left on the predecessor's socket")
+        superseded = true
+
+        let secondResult = await second.value
+        XCTAssertEqual(
+            secondResult.outcome, .refused,
+            "the expiry still ends the turn locally refused"
+        )
+        XCTAssertEqual(
+            secondResult.response, .silent,
+            "a SUPERSEDED successor drops silently: no error earcon, the newer wake owns the ear"
+        )
+        XCTAssertEqual(
+            capturedTransportTasks.count, 2,
+            "premise: exactly two turns opened transports, so `.last` is the successor's own socket"
+        )
+        let successorAuthenticated = (capturedTransportTasks.last?.sentTextFrames ?? [])
+            .contains { $0.contains("\"authenticate\"") }
+        XCTAssertFalse(
+            successorAuthenticated,
+            "the superseded discard submits nothing"
+        )
+        gate.release()
+        let firstResult = await first.value
+        XCTAssertEqual(
+            firstResult.response, .silent,
+            "the predecessor renders nothing either: silence across the pair"
+        )
     }
 
     /// `event:`/`data:` fixture with an `internal_error` terminal.
