@@ -780,7 +780,9 @@ class VoiceAsrEngine {
         var task: Task<Result<Void, Error>, Never>?
     }
 
-    private let backendReadyBox = BackendReadyTaskBox()
+    /// The cache entry is the box itself, so the failure path can clear by
+    /// identity (`===`) even though the task value only exists after creation.
+    private var backendReadyBox: BackendReadyTaskBox?
     private let backendReadyLock = NSLock()
 
     /// Kick off SenseVoice/Canary download+init before capture starts so the
@@ -789,21 +791,28 @@ class VoiceAsrEngine {
     /// `start` (gate restart) re-attempts `ensureReady` instead of reusing
     /// the failure forever.
     ///
-    /// Concurrency note: `preloadBackend`'s check-then-set is not atomic — two
-    /// concurrent calls can both spawn `ensureReady` (last writer wins the
-    /// cache; the identity guard still prevents stale clears). Backends must
-    /// therefore tolerate concurrent `ensureReady` calls ( SenseVoice/Canary/
-    /// Whisper all do: the call is idempotent per instance).
+    /// Concurrency note: the check, create, and register all happen under one
+    /// hold of `backendReadyLock`, so concurrent calls cannot both spawn
+    /// `ensureReady`, and the preload task cannot complete before it is
+    /// registered — its failure path's clear takes the same lock, so it waits
+    /// until registration has happened. (Before this ordering, a preload that
+    /// completed in the window between task creation and registration had its
+    /// clear refused by the stale identity guard, leaving the failure cached
+    /// until process restart — the voice backend could never recover without
+    /// a relaunch.) Backends must still tolerate concurrent `ensureReady`
+    /// calls ( SenseVoice/Canary/Whisper do: the call is idempotent per
+    /// instance), because a retry after a failure spawns a new task while an
+    /// in-flight attempt may still be running.
     func preloadBackend() {
-        backendReadyLock.lock()
-        let existing = backendReadyBox.task
-        backendReadyLock.unlock()
-        guard existing == nil else { return }
         let box = BackendReadyTaskBox()
+        backendReadyLock.lock()
+        defer { backendReadyLock.unlock() }
+        guard backendReadyBox == nil else { return }
+        backendReadyBox = box
         // Intentional box→task→box cycle: the strong capture keeps `box` alive
         // until the task completes so the failure path can always clear the
         // cache; the cycle frees itself when the task returns.
-        let task = Task { [backend, self] in
+        box.task = Task { [backend, self, box] in
             let result = await backend.ensureReady()
             switch result {
             case .success:
@@ -814,17 +823,13 @@ class VoiceAsrEngine {
             }
             return result
         }
-        box.task = task
-        backendReadyLock.lock()
-        backendReadyBox.task = task
-        backendReadyLock.unlock()
     }
 
     private func clearBackendReadyTask(_ box: BackendReadyTaskBox) {
         backendReadyLock.lock()
         defer { backendReadyLock.unlock() }
-        guard let cached = backendReadyBox.task, box.task != nil, cached == box.task else { return }
-        backendReadyBox.task = nil
+        guard backendReadyBox === box else { return }
+        backendReadyBox = nil
     }
 
     /// Current classifier availability, so a caller can refuse listening instead of presenting
@@ -1450,7 +1455,7 @@ class VoiceAsrEngine {
         }
         let ready: Result<Void, Error>
         backendReadyLock.lock()
-        let cachedReadyTask = backendReadyBox.task
+        let cachedReadyTask = backendReadyBox?.task
         backendReadyLock.unlock()
         if let cachedReadyTask {
             let waitStarted = Date()

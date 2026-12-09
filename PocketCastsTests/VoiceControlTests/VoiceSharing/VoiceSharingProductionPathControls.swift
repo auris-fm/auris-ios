@@ -51,7 +51,7 @@ final class VoiceSharingProductionPathControls: XCTestCase {
                             grace: GracePeriodSignal = GracePeriodSignal(),
                             mode: ListeningMode = .wakeWord) -> VoiceAsrEngine {
         let engine = VoiceAsrEngine(
-            capture: NativeAudioCapture(),
+            capture: SucceedingCapture(),
             segmenter: NativeVadSegmenter(silenceTimeoutMs: 60),
             backend: backend,
             signalFilter: SignalFilter(),

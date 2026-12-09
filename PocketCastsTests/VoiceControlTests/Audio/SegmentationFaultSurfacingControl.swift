@@ -45,7 +45,7 @@ final class SegmentationFaultSurfacingControl: XCTestCase {
 
     private func makeEngine(segmenter: NativeVadSegmenter, capture: AudioCaptureSource? = nil) -> VoiceAsrEngine {
         VoiceAsrEngine(
-            capture: capture ?? NativeAudioCapture(),
+            capture: capture ?? SucceedingCapture(),
             segmenter: segmenter,
             backend: StubAsrBackendForControl(),
             signalFilter: SignalFilter(),

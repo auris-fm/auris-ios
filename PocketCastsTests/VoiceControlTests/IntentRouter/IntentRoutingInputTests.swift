@@ -425,7 +425,7 @@ final class IntentRoutingInputTests: XCTestCase {
         let grace = GracePeriodSignal()
         grace.onCommandRecognized()
         let engine = VoiceAsrEngine(
-            capture: NativeAudioCapture(),
+            capture: SucceedingCapture(),
             segmenter: NativeVadSegmenter(),
             backend: backend,
             signalFilter: SignalFilter(),
