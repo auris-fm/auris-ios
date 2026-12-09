@@ -121,10 +121,8 @@ final class BoundedCaptureRestartTests: XCTestCase {
 
         // Death 1 grants the restart; the route returns and the restart runs.
         session.inputs = []
-        StallCapture.marker("route-loss-posted")
         postRouteChange(reason: .categoryChange)
         await waitUntil(timeout: 5) { !service.isListening }
-        StallCapture.marker("stopped-after-route-loss")
         session.inputs = [port(.bluetoothHFP, uid: "bt-mic")]
         postRouteChange(reason: .categoryChange)
         await waitUntil(timeout: 5) { service.isListening }
@@ -222,14 +220,12 @@ final class BoundedCaptureRestartTests: XCTestCase {
         static let lock = NSLock()
         nonisolated(unsafe) static var lastMarker = "none"
         nonisolated(unsafe) static var beganAt = Date()
-        nonisolated(unsafe) static var mainQueueAlive = true
         nonisolated(unsafe) static var mainQueueProbeOutstanding = false
 
         static func reset() {
             lock.lock(); defer { lock.unlock() }
             lastMarker = "start"
             beganAt = Date()
-            mainQueueAlive = true
             mainQueueProbeOutstanding = false
         }
 
@@ -246,20 +242,22 @@ final class BoundedCaptureRestartTests: XCTestCase {
 
         private func schedule() {
             queue.asyncAfter(deadline: .now() + 5) { [weak self] in
-                guard let self, !self.cancelled else { return }
+                guard let self else { return }
+                let stop = StallCapture.lock.withLock { self.cancelled }
+                guard !stop else { return }
                 self.tick()
                 self.schedule()
             }
         }
 
         func stop() {
-            cancelled = true
+            StallCapture.lock.withLock { self.cancelled = true }
         }
 
         private func tick() {
-            let probeDone = DispatchQueue(label: "stall-probe")
-            var arrived = false
-            // The previous probe's arrival state: set async on main, checked next tick.
+            // Previous probe's arrival state: set async on main, checked next
+            // tick. A probe left outstanding across two reports means the main
+            // queue is not executing blocks — the main thread is blocked.
             let previousOutstanding: Bool = StallCapture.lock.withLock {
                 let wasOutstanding = StallCapture.mainQueueProbeOutstanding
                 StallCapture.mainQueueProbeOutstanding = true
@@ -267,22 +265,13 @@ final class BoundedCaptureRestartTests: XCTestCase {
             }
             DispatchQueue.main.async {
                 StallCapture.lock.withLock {
-                    StallCapture.mainQueueAlive = true
                     StallCapture.mainQueueProbeOutstanding = false
                 }
-                arrived = true
             }
-            _ = arrived
-            probeDone.asyncAfter(deadline: .now() + 0.2) {
-                let (marker, elapsed) = StallCapture.lock.withLock {
-                    (StallCapture.lastMarker, Date().timeIntervalSince(StallCapture.beganAt))
-                }
-                let mainAlive: Bool = StallCapture.lock.withLock {
-                    if !StallCapture.mainQueueProbeOutstanding { StallCapture.mainQueueAlive = true }
-                    return StallCapture.mainQueueAlive
-                }
-                print("STALL-REPORT elapsed=\(Int(elapsed))s stage=\(marker) mainQueueAlive=\(mainAlive) probeMissed=\(previousOutstanding)")
+            let (marker, elapsed) = StallCapture.lock.withLock {
+                (StallCapture.lastMarker, Date().timeIntervalSince(StallCapture.beganAt))
             }
+            print("STALL-REPORT elapsed=\(Int(elapsed))s stage=\(marker) probeMissed=\(previousOutstanding)")
         }
     }
 
@@ -477,10 +466,8 @@ extension BoundedCaptureRestartTests {
         // so its death grants a restart — the route returning brings capture
         // back instead of leaving it withheld.
         session.inputs = []
-        StallCapture.marker("route-loss-posted")
         postRouteChange(reason: .categoryChange)
         await waitUntil(timeout: 5) { !service.isListening }
-        StallCapture.marker("stopped-after-route-loss")
         session.inputs = [port(.bluetoothHFP, uid: "bt-mic")]
         postRouteChange(reason: .categoryChange)
         await waitUntil(timeout: 5) { service.isListening }
@@ -513,10 +500,8 @@ extension BoundedCaptureRestartTests {
 
         // Fresh run dies autonomously → the granted restart runs.
         session.inputs = []
-        StallCapture.marker("route-loss-posted")
         postRouteChange(reason: .categoryChange)
         await waitUntil(timeout: 5) { !service.isListening }
-        StallCapture.marker("stopped-after-route-loss")
         session.inputs = [port(.bluetoothHFP, uid: "bt-mic")]
         postRouteChange(reason: .categoryChange)
         await waitUntil(timeout: 5) { service.isListening }
@@ -542,10 +527,8 @@ extension BoundedCaptureRestartTests {
         // And a fresh early death still grants a restart: the unplug spent
         // nothing.
         session.inputs = []
-        StallCapture.marker("route-loss-posted")
         postRouteChange(reason: .categoryChange)
         await waitUntil(timeout: 5) { !service.isListening }
-        StallCapture.marker("stopped-after-route-loss")
         session.inputs = [port(.bluetoothHFP, uid: "bt-mic")]
         postRouteChange(reason: .categoryChange)
         await waitUntil(timeout: 5) { service.isListening }
