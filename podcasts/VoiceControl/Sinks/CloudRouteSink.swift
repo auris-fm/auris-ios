@@ -341,10 +341,11 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// The capture epoch of the speech that triggered the onset, recorded so a later utterance
     /// from the same capture can be identified (see `stragglerCaptureEpoch`).
     @MainActor private var onsetCaptureEpoch: UInt64?
-    /// The engine's LATEST STARTED speech epoch, updated on every onset regardless of whether
-    /// anything was audible: the parity window keys on the newest speech in flight at render,
-    /// not only the one that interrupted playback.
-    @MainActor private var latestStartedSpeechEpoch: UInt64?
+    /// The engine's latest-started speech epoch, read DIRECTLY at render (constructor-
+    /// injected): the parity window keys on the newest speech in flight at the render instant,
+    /// so a speech that started just before the render is included even if its onset callback
+    /// (echo-gated, main-queue hopped) has not reached the sink yet.
+    @MainActor private let speechEpochOfSpeechInFlight: (() -> UInt64)?
 
     /// The capture epoch of a supersession whose interrupted turn ALREADY rendered its own error
     /// while its speech was still in progress (first report wins). The next utterance completing
@@ -782,12 +783,20 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // Called ONCE per turn at the send boundary (the point after which a newer wake treats
         // the turn as barge-in), so the grace signal records the dispatch for BOTH dispatch
         // paths: the model-chosen cloud route and the escalation route.
-        dispatchAdmissionBoundary: ((String) -> Void)? = nil
+        dispatchAdmissionBoundary: ((String) -> Void)? = nil,
+        // PARITY WINDOW (Android parity, reviewer 797ea3dd): the engine's latest-started
+        // speech epoch, read DIRECTLY at render - not a copy fed by onset callbacks, whose
+        // echo gate and main-queue hop can leave a just-started speech out of a fed copy. The
+        // straggler window keys on this value at the moment the interrupted turn renders its
+        // error. Default nil, so a direct-constructed sink without an engine keeps the
+        // onset-fed fallback.
+        speechEpochOfSpeechInFlight: (() -> UInt64)? = nil
     ) {
         self.onGracePlaybackHoldBegin = onGracePlaybackHoldBegin
         self.onGracePlaybackHoldEnd = onGracePlaybackHoldEnd
         self.admittedWorkAuthority = admittedWorkAuthority
         self.dispatchAdmissionBoundary = dispatchAdmissionBoundary
+        self.speechEpochOfSpeechInFlight = speechEpochOfSpeechInFlight
         self.clientFactory = clientFactory
         self.isConfigured = isConfigured
         self.conversationManager = conversationManager
@@ -2378,8 +2387,8 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                         // supersession, not to a fresh question.
                         if !wasEverHeld,
                            onsetInterruptedRequestId == turnRequestId,
-                           let latestStartedSpeechEpoch {
-                            stragglerCaptureEpoch = latestStartedSpeechEpoch
+                           let armedEpoch = speechEpochOfSpeechInFlight?() {
+                            stragglerCaptureEpoch = armedEpoch
                         }
                     }
                     // ANY ERROR TERMINAL drops the pending interruption report: an error terminal
@@ -3182,9 +3191,6 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     ///   turn this onset interrupts, so an utterance that later completes from the same capture
     ///   can be identified if the interrupted turn reports its own failure (first report wins).
     func stopOutputForSpeechOnset(captureEpoch: UInt64? = nil) {
-        if let captureEpoch {
-            latestStartedSpeechEpoch = max(latestStartedSpeechEpoch ?? 0, captureEpoch)
-        }
         guard let owner = playbackOwner, audioPlayer.hasOutstandingOutput else { return }
         if let socket = activeResultSocket,
            let ownerToken = activeResultSocketOwner, ownerToken === owner,

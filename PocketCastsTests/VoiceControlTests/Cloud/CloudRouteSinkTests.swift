@@ -2418,7 +2418,17 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         fatalError("expected an owner disposition")
     }
 
-    private func makeSinkWithConsumer(_ consumer: CloudOperationResultConsuming = RecordingResultConsumer(), conversationManager: CloudConversationManager? = nil, operationJournal: OperationJournal? = nil, audioPayloads: [Data] = [], episodeAvailable: (() -> Bool)? = nil, playbackManager: PlaybackManager? = nil, seekCorrectionScheduler: ((TimeInterval, @escaping () -> Void) -> Any?)? = nil, seekCorrectionTickCanceller: ((Any?) -> Void)? = nil, seekCorrectionNow: (() -> TimeInterval)? = nil, seekCorrectionEpisodeId: (() -> String?)? = nil, audioPlayer: CloudAudioPlayer? = nil) -> CloudRouteSink {
+    /// A tiny thread-safe stand-in for the engine's latest-started speech slot.
+    final class EpochBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var valueStorage: UInt64 = 0
+        var value: UInt64 {
+            get { lock.lock(); defer { lock.unlock() }; return valueStorage }
+            set { lock.lock(); valueStorage = newValue; lock.unlock() }
+        }
+    }
+
+    private func makeSinkWithConsumer(_ consumer: CloudOperationResultConsuming = RecordingResultConsumer(), conversationManager: CloudConversationManager? = nil, operationJournal: OperationJournal? = nil, audioPayloads: [Data] = [], episodeAvailable: (() -> Bool)? = nil, playbackManager: PlaybackManager? = nil, seekCorrectionScheduler: ((TimeInterval, @escaping () -> Void) -> Any?)? = nil, seekCorrectionTickCanceller: ((Any?) -> Void)? = nil, seekCorrectionNow: (() -> TimeInterval)? = nil, seekCorrectionEpisodeId: (() -> String?)? = nil, audioPlayer: CloudAudioPlayer? = nil, speechEpochOfSpeechInFlight: (() -> UInt64)? = nil) -> CloudRouteSink {
         let cloudConfig = CloudConfig(defaults: defaults)
         let producerHold = pendingProducerHold
         pendingProducerHold = nil
@@ -2478,7 +2488,8 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             seekCorrectionScheduler: seekCorrectionScheduler,
             seekCorrectionTickCanceller: seekCorrectionTickCanceller,
             seekCorrectionNow: seekCorrectionNow,
-            seekCorrectionEpisodeId: seekCorrectionEpisodeId
+            seekCorrectionEpisodeId: seekCorrectionEpisodeId,
+            speechEpochOfSpeechInFlight: speechEpochOfSpeechInFlight
         )
     }
 
@@ -4071,10 +4082,12 @@ func testOwnerTaskCancelDuringIdentifiedOperationEffectOnceAndRecoveryByRecordSt
         let latch = HoldLatch()
         pendingDeclaredPark = latch
         pendingDeclaredParkAfterFrames = 9
+        let onsetEngineEpochBox = EpochBox()
         let sink = makeSinkWithConsumer(
             RecordingResultConsumer(),
             audioPayloads: (0..<8).map { _ in Data(repeating: 0x10, count: 4_800) },
-            audioPlayer: hookedPlayer
+            audioPlayer: hookedPlayer,
+            speechEpochOfSpeechInFlight: { onsetEngineEpochBox.value }
         )
         let prior = Task {
             await sink.routeToCloud(
@@ -4096,6 +4109,9 @@ func testOwnerTaskCancelDuringIdentifiedOperationEffectOnceAndRecoveryByRecordSt
         // THE ONSET - no utterance follows it before the terminal. The epoch travels with the
         // onset, so the utterance later completing from THIS capture is identifiable.
         let onsetCaptureEpoch: UInt64 = 42
+        // The sink reads the ENGINE's latest-started epoch at render (production injects the
+        // engine's slot); the box stands in for it and is set to the onset's epoch.
+        onsetEngineEpochBox.value = onsetCaptureEpoch
         await sink.stopOutputForSpeechOnset(captureEpoch: onsetCaptureEpoch)
 
         func sentFrames() -> [[String: Any]] {

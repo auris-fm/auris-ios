@@ -409,6 +409,10 @@ class VoiceControlAssembly {
             statsQuerySink: StatsQuerySink(dataManager: .shared),
             cloudRouteSink: CloudRouteSink(
                 clientFactory: acceptanceClientFactoryForBuild(injectedClientFactory),
+                // PARITY WINDOW (Android parity): the straggler window reads the engine's
+                // latest-started speech epoch DIRECTLY at render, so a speech that started
+                // just before the render is in the armed value even if its onset callback
+                // (echo-gated, main-queue hopped) has not reached the sink yet.
                 // Grace contract: expiry holds while the answer is actually draining/playing and
                 // resumes exactly once at the real stop — identity-bound to the turn's window.
                 isConfigured: { !(injectedCloudConfig ?? CloudConfig.shared).baseUrl.isEmpty },
@@ -462,7 +466,8 @@ class VoiceControlAssembly {
                 // The dispatch is recorded where it is actually ADMITTED (the sink's boundary),
                 // not at the claim: a claimed-but-refused turn must stay fenced as stale work,
                 // while a dispatched turn must never be discarded by a later wake.
-                dispatchAdmissionBoundary: { gracePeriodSignal.markTurnDispatched(utteranceId: $0) }
+                dispatchAdmissionBoundary: { gracePeriodSignal.markTurnDispatched(utteranceId: $0) },
+                speechEpochOfSpeechInFlight: { asrEngine.speechEpochOfSpeechInFlight }
             ),
             playbackContextProvider: playbackContextProvider,
             gracePeriodSignal: gracePeriodSignal,
