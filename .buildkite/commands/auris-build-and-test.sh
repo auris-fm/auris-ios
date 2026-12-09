@@ -676,15 +676,22 @@ WATCHDOG_PID=$!
     line=$(grep -E "STALL-REPORT elapsed=([3-9][0-9]|[1-9][0-9]{2,})s" "$LOG_DIR/test.log" 2>/dev/null | tail -1)
     if [ -n "$line" ]; then
       pid=$(printf '%s\n' "$line" | sed -E 's/.*pid=([0-9]+).*/\1/')
-      if [ -n "$pid" ] && [ "$pid" != "$line" ] && [ ! -f "$LOG_DIR/stall-sample-${pid}.log" ]; then
+      # Either outcome marks the pid done: a missing .log with a .failed.log
+      # means the sample failed, and retrying would just overwrite the
+      # evidence and spam the step log.
+      if [ -n "$pid" ] && [ "$pid" != "$line" ] \
+         && [ ! -f "$LOG_DIR/stall-sample-${pid}.log" ] \
+         && [ ! -f "$LOG_DIR/stall-sample-${pid}.failed.log" ]; then
         echo "stall sampler: sampling host pid $pid" >&2
-        if ! /usr/bin/sample "$pid" 5 -file "$LOG_DIR/stall-sample-${pid}.log" > "$LOG_DIR/stall-sample-${pid}.failed" 2>&1; then
-          # A failed sample must not look like "no stall": keep its stderr
-          # and exit status as a .failed artifact next to where the .log
-          # would have been.
-          echo "stall sampler: sample of pid $pid FAILED (see stall-sample-${pid}.failed)" >&2
+        /usr/bin/sample "$pid" 5 -file "$LOG_DIR/stall-sample-${pid}.log" > "$LOG_DIR/stall-sample-${pid}.failed.log" 2>&1
+        rc=$?
+        if [ "$rc" -eq 0 ]; then
+          rm -f "$LOG_DIR/stall-sample-${pid}.failed.log"
         else
-          rm -f "$LOG_DIR/stall-sample-${pid}.failed"
+          # A failed sample must not look like "no stall": keep its stderr
+          # AND its exit status as an artifact (the glob uploads *.log).
+          echo "sample exit status: $rc" >> "$LOG_DIR/stall-sample-${pid}.failed.log"
+          echo "stall sampler: sample of pid $pid FAILED (see stall-sample-${pid}.failed.log)" >&2
         fi
       fi
     fi
