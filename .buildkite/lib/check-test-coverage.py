@@ -173,6 +173,10 @@ EXPECTED_SKIPS = {
         # always carry a refresh token; TokenHelperAuthFencingRetryTests covers
         # the same flow against auris's seams.
         "TokenHelperRetryTests",
+        # Measurement probe that starts real AVAudioEngine output; the
+        # simulator's audio service can abort the runner mid-RPC
+        # (_ReportRPCTimeout). Run it on a device via -only-testing.
+        "TapTimestampMappingProbe",
     },
     "PocketCastsUtilsTests": set(),
     "PocketCastsDataModelTests": {
