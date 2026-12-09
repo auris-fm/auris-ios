@@ -34,8 +34,9 @@ make_on_main_repo() { # $1 = repo dir
     cd "$d"
     git config user.email t@t; git config user.name t
     git config commit.gpgsign false
-    mkdir -p .buildkite/commands
+    mkdir -p .buildkite/commands config
     cp "$CMD" .buildkite/commands/
+    cp "$ROOT/config/PocketCasts.base.xcconfig" config/
     git add -A >/dev/null 2>&1
     git commit --quiet -m base
     git branch -M main
@@ -96,8 +97,9 @@ provenance_case() { # $1 = on-main|off-main ; $2 = expect-pass|expect-refuse
     cd "$TMP/prov"
     git config user.email t@t; git config user.name t
     git config commit.gpgsign false
-    mkdir -p .buildkite/commands ThirdParty/llama-cpp-build/ios-device/lfm
+    mkdir -p .buildkite/commands config ThirdParty/llama-cpp-build/ios-device/lfm
     cp "$CMD" .buildkite/commands/
+    cp "$ROOT/config/PocketCasts.base.xcconfig" config/
     git add -A >/dev/null 2>&1
     git commit --quiet -m base
     git branch -M main
@@ -168,13 +170,17 @@ make_upload_repo() {
   # ON MAIN, like a real upload job: otherwise the provenance refusal fires
   # first and every gate case below would pass for the wrong reason.
   make_on_main_repo "$TMP/up"
-  mkdir -p "$TMP/up/ThirdParty/llama-cpp-build/ios-device/lfm" "$TMP/up/bin" "$TMP/up/podcasts/Credentials"
+  mkdir -p "$TMP/up/ThirdParty/llama-cpp-build/ios-device/lfm" "$TMP/up/bin" "$TMP/up/podcasts/Credentials" "$TMP/up/config"
   cp "$ROOT/.ruby-version" "$ROOT/.xcode-version" "$TMP/up/"
+  cp "$ROOT/config/PocketCasts.base.xcconfig" "$TMP/up/config/"
   mkdir -p "$TMP/up/fastlane/lib"
   cp "$ROOT/fastlane/Fastfile" "$TMP/up/fastlane/Fastfile"
   cp "$ROOT/fastlane/lib/helpers.rb" "$TMP/up/fastlane/lib/helpers.rb"
+  cp "$ROOT/podcasts/Credentials/ApiCredentials.tpl" "$TMP/up/podcasts/Credentials/ApiCredentials.tpl"
   sed 's/%{[^}]*}/real-value/g' "$ROOT/podcasts/Credentials/ApiCredentials.tpl" > "$TMP/up/podcasts/Credentials/LocalApiCredentials.swift"
-  printf '#!/bin/sh\necho "$@" >> "%s/lanes.txt"\nexit 0\n' "$TMP/up" > "$TMP/up/bin/bundle"
+  # The stub also records the secrets-dir env the script derived, so a case can
+  # assert the run resolved the same directory the preflight vetted.
+  printf '#!/bin/sh\necho "$@" >> "%s/lanes.txt"\necho "${BETA_SECRETS_DIR:-unset}" > "%s/secrets_dir.txt"\nexit 0\n' "$TMP/up" "$TMP/up" > "$TMP/up/bin/bundle"
   printf '#!/bin/sh\nif [ "$1" = "-version" ]; then echo "Xcode %s"; exit 0; fi\nexit 0\n' "$(sed -E 's/^~> ?//' "$ROOT/.xcode-version")" > "$TMP/up/bin/xcodebuild"
   printf '#!/bin/sh\necho "ruby %s"\n' "$(cat "$ROOT/.ruby-version")" > "$TMP/up/bin/ruby"
   chmod +x "$TMP/up/bin/"*
@@ -212,57 +218,62 @@ run_upload APP_STORE_CONNECT_API_KEY_KEY=
 [[ "$(lanes_run)" != *"auris_beta_build"* ]] || fail "archived despite a missing key (lanes: $(lanes_run))"
 report "a missing key fails closed before archiving"
 
-# 7. A beta run with no configure key must not fail. Upstream's `before_all`
-#    decrypts Pocket Casts' secrets with Automattic's key, which we do not
-#    have and do not need: the auris lanes take credentials from the local
-#    file the preflight already shape-checked.
-#
-#    This case drives the REAL Fastfile and the REAL helper together — what
-#    is pinned is their joint decision, so a broken helper cannot hide behind
-#    a stub. fastlane sets FASTLANE_LANE_NAME just before it runs `before_all`;
-#    the stub bundle does the same, loads `fastlane/lib/helpers.rb`, defines
-#    only what `before_all` calls but fastlane would otherwise provide
-#    (`configure_apply`, `setup_ci`, `Dotenv`, the env-file path constant),
-#    and evaluates the Fastfile's own `before_all` block. `configure_apply`
-#    prints a marker, so a run that decrypts is visible in the output.
+# 9. One definition of the secrets directory, resolved the way the build
+#    resolves it. The script derives the directory from the xcconfig's
+#    SECRETS_DIR line against THIS run's HOME — no override exists — and the
+#    preflight shape-checks the JSON at exactly that path (no local Swift
+#    credentials here, so the JSON route is the one exercised). A temporary
+#    HOME proves the chain follows $(HOME), not a hard-coded path.
 make_upload_repo
-cat > "$TMP/up/bin/bundle" <<STUB
-#!/bin/sh
-echo "\$@" >> "$TMP/up/lanes.txt"
-case "\$*" in
-  *auris_*) ;;
-  *) exit 0 ;;
-esac
-exec "$(command -v ruby)" -e '
-  def configure_apply; puts "CONFIGURE_APPLY_RAN"; end
-  def setup_ci; end
-  module Dotenv; def self.load(*) = nil; end
-  USER_ENV_FILE_PATH = "/dev/null"
-  ENV["FASTLANE_LANE_NAME"] = "auris_beta_build"
-  load ARGV[1]
-  eval(File.read(ARGV[0])[/before_all do\n(.*?)\nend/m, 1])
-' "$TMP/up/fastlane/Fastfile" "$TMP/up/fastlane/lib/helpers.rb"
-STUB
-chmod +x "$TMP/up/bin/bundle"
-run_upload
-[[ "$status" == 0 ]] || fail "beta run failed with no configure key (got: $out)"
+rm "$TMP/up/podcasts/Credentials/LocalApiCredentials.swift"
+mkdir -p "$TMP/auris-home/.configure/pocketcasts-ios/secrets"
+python3 - "$TMP/auris-home/.configure/pocketcasts-ios/secrets/pocket_casts_credentials.json" "$ROOT/podcasts/Credentials/ApiCredentials.tpl" <<'PYJSON'
+import json, re, sys
+keys = sorted(re.findall(r'%\{([A-Za-z0-9_]+)\}', open(sys.argv[2]).read()))
+json.dump({k: 'real-value' for k in keys}, open(sys.argv[1], 'w'))
+PYJSON
+echo '{"fake": "plist"}' > "$TMP/auris-home/.configure/pocketcasts-ios/secrets/GoogleService-Info.plist"
+rm -f "$TMP/up/lanes.txt"
+out=$(env -i PATH="$TMP/up/bin:/usr/bin:/bin" HOME="$TMP/auris-home" \
+  BUILDKITE_BUILD_NUMBER=4242 \
+  APP_STORE_CONNECT_API_KEY_KEY_ID=k \
+  APP_STORE_CONNECT_API_KEY_ISSUER_ID=i \
+  APP_STORE_CONNECT_API_KEY_KEY=secret \
+  bash -c "cd '$TMP/up/.buildkite/commands' && ./auris-beta-upload.sh" 2>&1)
+status=$?
+[[ "$status" == 0 ]] || fail "run with a custom HOME failed (got: $out)"
 [[ "$(lanes_run)" == *"auris_beta_build"* ]] || fail "archive did not run (lanes: $(lanes_run))"
-[[ "$out" != *"CONFIGURE_APPLY_RAN"* ]] || fail "the beta run decrypted upstream secrets (got: $out)"
-report "an auris lane runs with no configure key: before_all skips the decryption"
+[[ "$(cat "$TMP/up/secrets_dir.txt")" == "$TMP/auris-home/.configure/pocketcasts-ios/secrets" ]] || fail "the run did not resolve the secrets dir from the xcconfig against HOME (got: $(cat "$TMP/up/secrets_dir.txt"))"
+report "the preflight and the archive read the same secrets dir, resolved from the xcconfig against HOME"
 
-# 8. The lane-name rule in the real helper, read directly: every `auris_`
-#    lane skips the decryption, and every other lane — including an unset
-#    lane name — still decrypts (upstream's own lanes need it).
+# 10. The same resolution is what the preflight refuses on: with the resolved
+#     directory EMPTY (no JSON, no local credentials) the refusal must name
+#     THAT path — a preflight reading a different file than the build is how
+#     the beta would break at archive time instead.
 make_upload_repo
-helper_verdict() { # $1 = lane name (may be empty)
-  env -i PATH="/usr/bin:/bin:/opt/homebrew/bin" FASTLANE_LANE_NAME="$1" \
-    ruby -e 'load ARGV[0]; print skip_secret_decryption?' "$TMP/up/fastlane/lib/helpers.rb"
-}
-[[ "$(helper_verdict auris_beta_build)" == "true" ]] || fail "auris_beta_build would decrypt"
-[[ "$(helper_verdict auris_beta_upload)" == "true" ]] || fail "auris_beta_upload would decrypt"
-[[ "$(helper_verdict test)" == "false" ]] || fail "upstream lane 'test' would skip the decryption"
-[[ "$(helper_verdict '')" == "false" ]] || fail "no lane name would skip the decryption"
-report "only auris_ lanes skip the decryption; every other lane still decrypts"
+rm "$TMP/up/podcasts/Credentials/LocalApiCredentials.swift"
+mkdir -p "$TMP/empty-home/.configure/pocketcasts-ios/secrets"
+out=$(env -i PATH="$TMP/up/bin:/usr/bin:/bin" HOME="$TMP/empty-home" \
+  BUILDKITE_BUILD_NUMBER=4242 \
+  APP_STORE_CONNECT_API_KEY_KEY_ID=k \
+  APP_STORE_CONNECT_API_KEY_ISSUER_ID=i \
+  APP_STORE_CONNECT_API_KEY_KEY=secret \
+  bash -c "cd '$TMP/up/.buildkite/commands' && ./auris-beta-upload.sh" 2>&1)
+status=$?
+[[ "$status" != 0 ]] || fail "a run with an empty secrets dir succeeded"
+[[ "$out" == *"$TMP/empty-home/.configure/pocketcasts-ios/secrets/pocket_casts_credentials.json"* ]] || fail "the refusal did not name the secrets dir the build reads (got: $out)"
+[[ "$(lanes_run)" != *"auris_beta_build"* ]] || fail "archived despite unvettable credentials (lanes: $(lanes_run))"
+report "the preflight refuses at the same path the archive would read"
+
+# 10b. A SECRETS_DIR line the script cannot parse stops the run with a message
+#      naming the xcconfig, instead of quietly resolving against bare $HOME.
+make_upload_repo
+sed -i '' 's|^SECRETS_DIR = .*|SECRETS_DIR = something-else|' "$TMP/up/config/PocketCasts.base.xcconfig"
+run_upload
+[[ "$status" != 0 ]] || fail "an unparseable SECRETS_DIR line succeeded"
+[[ "$out" == *"SECRETS_DIR in config/PocketCasts.base.xcconfig"* ]] || fail "the unparseable-line refusal did not name the xcconfig (got: $out)"
+[[ "$(lanes_run)" != *"auris_beta_build"* ]] || fail "archived despite an unparseable secrets line (lanes: $(lanes_run))"
+report "an unparseable SECRETS_DIR line stops the run and names the xcconfig"
 
 # ---------------------------------------------------------------------------
 # Environment parity with the sibling build-and-test step. Each case removes
@@ -275,8 +286,9 @@ report "only auris_ lanes skip the decryption; every other lane still decrypts"
 make_env_repo() {
   # ON MAIN, so these cases test the environment rather than provenance.
   make_on_main_repo "$TMP/env"
-  mkdir -p "$TMP/env/bin" "$TMP/env/podcasts/Credentials"
+  mkdir -p "$TMP/env/bin" "$TMP/env/podcasts/Credentials" "$TMP/env/config"
   cp "$ROOT/.ruby-version" "$ROOT/.xcode-version" "$TMP/env/"
+  cp "$ROOT/config/PocketCasts.base.xcconfig" "$TMP/env/config/"
   cp "$ROOT/podcasts/Credentials/ApiCredentials.tpl" "$TMP/env/podcasts/Credentials/"
   sed 's/%{[^}]*}/real-value/g' "$ROOT/podcasts/Credentials/ApiCredentials.tpl" > "$TMP/env/podcasts/Credentials/LocalApiCredentials.swift"
   # bundle: records the invocation, and `bundle check` reports missing gems.
@@ -524,7 +536,7 @@ report "archives internal secrets whose keys hold empty values"
 #      name the key. Mutant: checking only the keys that happen to be present.
 make_env_repo
 rm -f "$TMP/env/podcasts/Credentials/LocalApiCredentials.swift"
-write_secrets real-value zendesk_url
+write_secrets real-value sentry_dsn
 run_env
 [[ "$status" != 0 ]] || fail "accepted internal secrets missing a template key"
 [[ "$out" == *"$(cat "$TMP/.configure/pocketcasts-ios/secrets/pocket_casts_credentials.json.missing")"* ]] \
@@ -550,7 +562,7 @@ rm -f "$TMP/env/podcasts/Credentials/LocalApiCredentials.swift"
 write_secrets
 python3 - "$TMP/.configure/pocketcasts-ios/secrets/pocket_casts_credentials.json" <<'PYJSON'
 import json,sys
-d=json.load(open(sys.argv[1])); d['sentry_dsn']=None; d['zendesk_url']=False
+d=json.load(open(sys.argv[1])); d["encrypted_log_key"]=None; d["dotcom_secret"]=False
 json.dump(d, open(sys.argv[1],'w'))
 PYJSON
 run_env

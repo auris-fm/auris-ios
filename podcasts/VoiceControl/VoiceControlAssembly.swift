@@ -1,4 +1,5 @@
 import AVFoundation
+import UIKit
 import Combine
 import Network
 import PocketCastsDataModel
@@ -403,9 +404,9 @@ class VoiceControlAssembly {
             sleepSink: SleepTimerSink(playbackManager: playbackManager),
             chapterSink: ChapterSink(playbackManager: playbackManager),
             bookmarkSink: BookmarkSink(playbackManager: playbackManager),
-            queueSink: QueueSink(playbackManager: playbackManager, dataManager: .sharedManager),
+            queueSink: QueueSink(playbackManager: playbackManager, dataManager: .shared),
             playbackQuerySink: PlaybackQuerySink(playbackManager: playbackManager),
-            statsQuerySink: StatsQuerySink(dataManager: .sharedManager),
+            statsQuerySink: StatsQuerySink(dataManager: .shared),
             cloudRouteSink: CloudRouteSink(
                 clientFactory: acceptanceClientFactoryForBuild(injectedClientFactory),
                 // Grace contract: expiry holds while the answer is actually draining/playing and
@@ -416,7 +417,7 @@ class VoiceControlAssembly {
                 playbackSink: playbackSink,
                 fingerprintMapper: FingerprintTimingManager.shared,
                 playbackPositionMs: {
-                    Int64((playbackManager.currentTime() * 1000).rounded())
+                    Int64((playbackManager.currentTime * 1000).rounded())
                 },
                 cloudPlaybackContextState: cloudPlaybackContextState,
                 analytics: voiceAnalytics,

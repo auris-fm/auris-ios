@@ -12,7 +12,7 @@ class BookmarkSink: VoiceBookmarkSink {
         }
         playbackManager.bookmarkManager.add(
             to: episode,
-            at: playbackManager.currentTime(),
+            at: playbackManager.currentTime,
             title: title ?? L10n.bookmarkDefaultTitle,
             source: .voiceCommands
         )
@@ -72,7 +72,7 @@ class BookmarkSink: VoiceBookmarkSink {
     }
 
     func queryNearby() -> VoiceResponse {
-        let currentTime = playbackManager.currentTime()
+        let currentTime = playbackManager.currentTime
         let nearby = playbackManager.bookmarkManager.allBookmarks()
             .filter { abs($0.time - currentTime) < 60 }
         if nearby.isEmpty {
