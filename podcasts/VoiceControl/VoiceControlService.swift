@@ -288,6 +288,14 @@ class VoiceControlService: ObservableObject {
     private let transcriptLock = NSLock()
     private var transcriptSerialTask: Task<Void, Never>?
     private var transcriptEpoch: UInt64 = 0
+    /// Per-speech identity: bumped on EVERY genuine speech onset, so each speech - even several
+    /// within one listening session - is its own capture. The onset hands the current value to
+    /// the sink, and the utterance this speech becomes is stamped with it, which is how the sink
+    /// recognises a straggler of a supersession without ever matching a different speech: a
+    /// session counter would match the NEXT speech in the same session (reviewer blocker).
+    /// Guarded by `transcriptLock` like the session counter, so the serial-callback path can
+    /// capture it off main.
+    private var speechEpoch: UInt64 = 0
     private var isStopping = false
 
     // Command debounce: skip intents of the same type within 2 seconds
@@ -952,11 +960,18 @@ class VoiceControlService: ObservableObject {
         // the sink is main-actor) where the sink decides whether anything is audible.
         asrEngine.onGenuineSpeechOnset = { [weak self] in
             DispatchQueue.main.async {
-                // The epoch of the speech IN PROGRESS: the sink records it against the turn
-                // this onset interrupted, so an utterance that later completes from the same
-                // capture can be identified if the interrupted turn reports its own failure.
-                self?.cloudRouteSink?.stopOutputForSpeechOnset(
-                    captureEpoch: self?.transcriptEpoch
+                guard let self else { return }
+                // The per-speech identity of the speech IN PROGRESS: bumped on every genuine
+                // onset, so a false onset and later speech in the SAME session are different
+                // captures. The sink records it against the turn this onset interrupted, and
+                // the utterance this speech becomes carries the same value, so the sink can
+                // identify a straggler of that supersession if the interrupted turn reports
+                // its own failure.
+                self.transcriptLock.lock()
+                self.speechEpoch &+= 1
+                self.transcriptLock.unlock()
+                self.cloudRouteSink?.stopOutputForSpeechOnset(
+                    captureEpoch: self.speechEpoch
                 )
             }
         }
@@ -1340,9 +1355,14 @@ class VoiceControlService: ObservableObject {
         let transcript = input.routerTranscript
 
         let capturedOrigin = origin
-        // The capture epoch this utterance's speech ran under: the identity the sink uses to
-        // recognise a straggler of a supersession whose failure already rendered.
-        let inputCaptureEpoch = transcriptEpoch
+        // The per-speech identity this utterance's speech ran under: the identity the sink uses
+        // to recognise a straggler of a supersession whose failure already rendered. Zero means
+        // no genuine onset preceded this utterance (a wake-word turn), so there is nothing to
+        // match and the field stays nil.
+        transcriptLock.lock()
+        let speechEpochNow = speechEpoch
+        transcriptLock.unlock()
+        let inputCaptureEpoch: UInt64? = speechEpochNow == 0 ? nil : speechEpochNow
         // The INPUT's own provenance, falling back to the parameter. The parameter exists for the
         // serial-callback path, which captures before queuing; but a caller that stamps the input
         // which is where the gate decision actually lands — had its provenance SILENTLY
@@ -1420,6 +1440,14 @@ class VoiceControlService: ObservableObject {
                     captureEpoch: inputCaptureEpoch,
                     latency: input.latency
                 )
+            }
+
+            // The per-speech identity travels with EVERY cloud intent, including one the
+            // router already stamped (the reconstruction above only runs when generation is
+            // unset, and a follow-up window stamp skips it).
+            if var route = intent as? CloudRouteIntent, route.captureEpoch == nil {
+                route.captureEpoch = inputCaptureEpoch
+                intent = route
             }
 
             // Debounce: skip if same intent type was executed within the debounce window
@@ -1660,6 +1688,7 @@ class VoiceControlService: ObservableObject {
                         // escalated turn was classified by live window state rather than by what
                         // selected it — the exact defect the caller-level control exists to catch.
                         selection: capturedSelection,
+                        captureEpoch: inputCaptureEpoch,
                         // The SAME turn's latency context. An escalated turn is still the turn the
                         // user spoke, so its end-of-speech instant must reach the cloud request;
                         // defaulting it here measured the escalation path as if the user had never

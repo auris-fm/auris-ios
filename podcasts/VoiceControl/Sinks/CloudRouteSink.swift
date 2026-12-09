@@ -1391,17 +1391,23 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         var interruptUndeliveredForRequestId: String? = nil
         // The predecessor's token, captured BEFORE the interrupt send (see the claim block).
         var interruptedPriorToken: CloudTurnToken? = nil
+        // FIRST REPORT WINS, with IDENTITY: this second discard check fires only for an
+        // utterance of the SAME speech that triggered the onset - its capture epoch must equal
+        // the straggler window armed when the interrupted turn's error rendered, and the socket
+        // must still be that turn's. Without the identity any utterance dispatched while the
+        // reported turn's socket is still bound would be dropped, including a genuinely fresh
+        // question (reviewer blocker).
         if !isRetainedFollowUpSubmission,
            let priorRequestId = activeResultSocket?.requestId,
+           let armedStragglerEpoch = stragglerCaptureEpoch,
+           onsetInterruptedRequestId == priorRequestId,
+           captureEpoch == armedStragglerEpoch,
            interruptionState.errorAlreadyReported(forRequestId: priorRequestId) {
-            // The interrupted turn already rendered its own failure (first report wins); this
-            // utterance arrives too late to be part of that supersession and must not become an
-            // ordinary turn over it.
             FileLog.shared.addMessage(
                 "[VoicePipeline] utterance \(utteranceId ?? "-") discarded silently - the "
                 + "interrupted turn \(priorRequestId) already reported its own error"
             )
-            interruptionState.suppressHeldFollowUp(forRequestId: priorRequestId)
+            stragglerCaptureEpoch = nil
             return CloudRouteResult(response: .silent, outcome: .refused)
         }
         if !isRetainedFollowUpSubmission,
@@ -2342,11 +2348,16 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     // even when a successor holds: its code-specific line is the informative
                     // failure, and the successor's discard then stays silent, having found the
                     // failure already reported.
-                    // `connection_lost` is client-authored transport loss, not a server error
-                    // terminal: it predates this rule and keeps the old pin - silent when a
-                    // successor holds, reported by the successor's discard.
+                    // Codes whose report, when a successor holds, is the successor's DISCARD
+                    // (not this turn's): `internal_error` is one of the two canonical failures -
+                    // the discard's generic failure is the report - `connection_lost` is
+                    // client-authored transport loss and predates this rule, and a REFUSAL
+                    // (`invalid_request` for the interrupt) reports through the discard's earcon
+                    // too: the retained utterance is discarded and the local generic failure is
+                    // the one report (cloud-assistant.md, Interruption).
                     let heldSilence = wasEverHeld
-                        && (code == "internal_error" || code == "connection_lost")
+                        && (code == "internal_error" || code == "connection_lost"
+                            || code == "invalid_request")
                     if !alreadyReported && !heldSilence {
                         interruptionState.markErrorReported(forRequestId: turnRequestId)
                         // The speech that triggered the onset is still in progress (no utterance
