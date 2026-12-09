@@ -178,6 +178,13 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
         """
     }
 
+    /// Whether the FIRST captured transport has actually sent its interrupt frame. Read through
+    /// the captured task, not the rebindable `capturedTask`, so a later turn's registration cannot
+    /// move the observation.
+    private var firstSocketSentInterrupt: Bool {
+        capturedTransportTasks.first?.sentInterrupt ?? false
+    }
+
     /// Poll a main-actor condition. Returns whether it became true, so a control can fail on the
     /// premise instead of hanging.
     @discardableResult
@@ -653,13 +660,21 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
                 origin: Self.origin, selection: .followUp, utteranceId: "u-second"
             )
         }
-        // SETTLE, then count. The supersede is the cloud interruption contract in its plainest
-        // form (voice-control-core.md grace: a new wake starts a fresh conversation; the earlier
-        // sent turn is superseded under cloud-assistant.md > Interruption): the successor ends the
-        // live predecessor by ONE `interrupt` on its still-open socket, then WAITS, bounded, for
-        // that turn's terminal. The frames can only be counted once both routes have fully
-        // drained — awaiting them (not with a sleep) is the settle point; the frame WAS present
-        // in every run and an early read raced it.
+        // WAIT FOR THE CLAIM TO LEAVE THE WIRE, then release. The supersede is the cloud
+        // interruption contract in its plainest form (voice-control-core.md grace: a new wake
+        // starts a fresh conversation; the earlier sent turn is superseded under
+        // cloud-assistant.md > Interruption): the successor ends the live predecessor by ONE
+        // `interrupt` on its still-open socket, then WAITS, bounded, for that turn's terminal.
+        // The gate must not open before the interrupt frame has actually left: if the
+        // predecessor's `done` were served first, the claim would refuse and NO frame would be
+        // sent — exactly the flake this control was written to remove. The settle point is the
+        // OBSERVED interrupt, not the drain; the frame-count assertions below then run over fully
+        // drained routes.
+        let interruptSent = await waitUntil(timeout: 5) { self.firstSocketSentInterrupt }
+        XCTAssertTrue(
+            interruptSent,
+            "premise: the successor's interrupt left on the predecessor's socket before release"
+        )
         gate.release()
         _ = await first.value
         let secondResult = await second.value
