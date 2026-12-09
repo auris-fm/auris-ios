@@ -341,6 +341,10 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// The capture epoch of the speech that triggered the onset, recorded so a later utterance
     /// from the same capture can be identified (see `stragglerCaptureEpoch`).
     @MainActor private var onsetCaptureEpoch: UInt64?
+    /// The engine's LATEST STARTED speech epoch, updated on every onset regardless of whether
+    /// anything was audible: the parity window keys on the newest speech in flight at render,
+    /// not only the one that interrupted playback.
+    @MainActor private var latestStartedSpeechEpoch: UInt64?
 
     /// The capture epoch of a supersession whose interrupted turn ALREADY rendered its own error
     /// while its speech was still in progress (first report wins). The next utterance completing
@@ -1043,16 +1047,22 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 sourceTranscript: sourceTranscript, sourceLanguage: sourceLanguage, latency: latency
             )
         }
-        // FIRST REPORT WINS: an utterance completing from the same capture whose interrupted turn
-        // already rendered its own error is a straggler - discarded silently, never submitted.
-        // Consuming the epoch closes the window: later speech is a fresh question.
-        if let captureEpoch, stragglerCaptureEpoch == captureEpoch {
-            stragglerCaptureEpoch = nil
-            FileLog.shared.addMessage(
-                "[VoicePipeline] utterance \(utteranceId) discarded silently - its capture's "
-                + "interrupted turn already reported its own error (first report wins)"
-            )
-            return CloudRouteResult(response: .silent, outcome: .refused)
+        // FIRST REPORT WINS, PARITY RULE: every utterance whose speech started no later than
+        // the newest speech in flight when the interrupted turn rendered its error is a
+        // straggler - discarded silently, never submitted. The window stays OPEN across
+        // discards: one speech can shed several utterances, and closing on the first would
+        // submit its second. The first utterance of LATER speech closes the window - that is
+        // a fresh question. A turn with no epoch (no speech segment) submits.
+        if let captureEpoch, let armedEpoch = stragglerCaptureEpoch {
+            if captureEpoch > armedEpoch {
+                stragglerCaptureEpoch = nil
+            } else {
+                FileLog.shared.addMessage(
+                    "[VoicePipeline] utterance \(utteranceId) discarded silently - its capture's "
+                    + "interrupted turn already reported its own error (first report wins)"
+                )
+                return CloudRouteResult(response: .silent, outcome: .refused)
+            }
         }
         let disposition: CloudDispatchOwnership = ownership ?? beginDispatch(utteranceId: utteranceId, origin: origin)
         switch disposition {
@@ -1391,24 +1401,27 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         var interruptUndeliveredForRequestId: String? = nil
         // The predecessor's token, captured BEFORE the interrupt send (see the claim block).
         var interruptedPriorToken: CloudTurnToken? = nil
-        // FIRST REPORT WINS, with IDENTITY: this second discard check fires only for an
-        // utterance of the SAME speech that triggered the onset - its capture epoch must equal
-        // the straggler window armed when the interrupted turn's error rendered, and the socket
-        // must still be that turn's. Without the identity any utterance dispatched while the
-        // reported turn's socket is still bound would be dropped, including a genuinely fresh
-        // question (reviewer blocker).
+        // FIRST REPORT WINS, PARITY RULE: every utterance whose speech started no later than
+        // the newest speech in flight when the interrupted turn rendered its error is a
+        // straggler of that reported supersession - discarded silently, never submitted. The
+        // window stays OPEN across discards (one speech can shed several utterances); the
+        // first utterance of LATER speech closes it - that is a fresh question. A turn with no
+        // epoch (no speech segment) submits.
         if !isRetainedFollowUpSubmission,
            let priorRequestId = activeResultSocket?.requestId,
            let armedStragglerEpoch = stragglerCaptureEpoch,
            onsetInterruptedRequestId == priorRequestId,
-           captureEpoch == armedStragglerEpoch,
+           let captureEpoch,
            interruptionState.errorAlreadyReported(forRequestId: priorRequestId) {
-            FileLog.shared.addMessage(
-                "[VoicePipeline] utterance \(utteranceId ?? "-") discarded silently - the "
-                + "interrupted turn \(priorRequestId) already reported its own error"
-            )
-            stragglerCaptureEpoch = nil
-            return CloudRouteResult(response: .silent, outcome: .refused)
+            if captureEpoch > armedStragglerEpoch {
+                stragglerCaptureEpoch = nil
+            } else {
+                FileLog.shared.addMessage(
+                    "[VoicePipeline] utterance \(utteranceId ?? "-") discarded silently - the "
+                    + "interrupted turn \(priorRequestId) already reported its own error"
+                )
+                return CloudRouteResult(response: .silent, outcome: .refused)
+            }
         }
         if !isRetainedFollowUpSubmission,
            let priorRequestId = activeResultSocket?.requestId,
@@ -2365,8 +2378,8 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                         // supersession, not to a fresh question.
                         if !wasEverHeld,
                            onsetInterruptedRequestId == turnRequestId,
-                           let onsetCaptureEpoch {
-                            stragglerCaptureEpoch = onsetCaptureEpoch
+                           let latestStartedSpeechEpoch {
+                            stragglerCaptureEpoch = latestStartedSpeechEpoch
                         }
                     }
                     // ANY ERROR TERMINAL drops the pending interruption report: an error terminal
@@ -3169,6 +3182,9 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     ///   turn this onset interrupts, so an utterance that later completes from the same capture
     ///   can be identified if the interrupted turn reports its own failure (first report wins).
     func stopOutputForSpeechOnset(captureEpoch: UInt64? = nil) {
+        if let captureEpoch {
+            latestStartedSpeechEpoch = max(latestStartedSpeechEpoch ?? 0, captureEpoch)
+        }
         guard let owner = playbackOwner, audioPlayer.hasOutstandingOutput else { return }
         if let socket = activeResultSocket,
            let ownerToken = activeResultSocketOwner, ownerToken === owner,

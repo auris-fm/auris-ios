@@ -1473,4 +1473,75 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
             + "frames=\(self.allFrames())")
     }
 
+    /// PARITY RULE (spec 469f272a, Android parity): the window is armed with the engine's
+    /// LATEST STARTED epoch at render, discards every utterance with an epoch at or below it,
+    /// and stays OPEN across discards - one speech can shed several utterances, and closing on
+    /// the first would submit its second. The first utterance of LATER speech closes the
+    /// window and submits; a no-epoch turn submits.
+    func testTheWindowDiscardsEveryUtteranceAtOrBelowTheArmedEpochAndSubmitsLaterSpeech() async throws {
+        probe = CloudAudioPlayerProbe()
+        playerControls = CloudAudioPlayerControls()
+        let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true }, observer: probe, controls: playerControls)
+        let audio = (0..<8).map { _ in Data(repeating: 0x10, count: 4_800) }
+        let park = HoldLatch()
+        let service = try await readyService(
+            fixture: {
+                """
+                event: connected
+                data: {"codec":"pcm_s16le@24k"}
+
+                event: error
+                data: {"code":"internal_error","message":""}
+
+                """
+            }, audio: audio, player: hookedPlayer,
+            receivePark: (latch: park, afterFrames: 9))
+        firstTurnLatch.release()
+        let sink = service.executorForTesting.cloudRouteSinkForTesting
+
+        speak(service, "first question", "u-false")
+        let live = await waitUntil(timeout: 15) {
+            await MainActor.run {
+                sink.activeResultSocketForTesting?.boundIdentity != nil
+                    && self.probe.lastBuffered > 0
+            }
+        }
+        XCTAssertTrue(live, "premise: a live registered socket AND audible output; frames=\(self.allFrames())")
+
+        // The failing onset: the interrupt leaves, the error renders, the window arms with the
+        // newest speech in flight at render.
+        let cancelsBefore = probe.cancelCount
+        await MainActor.run { self.asr?.onGenuineSpeechOnset?(1) }
+        let stopped = await waitUntil(timeout: 5) {
+            await MainActor.run { self.probe.cancelCount > cancelsBefore }
+        }
+        XCTAssertTrue(stopped, "the onset stops the audible answer")
+        park.release()
+        let terminal = await waitForTerminal("u-false")
+        XCTAssertTrue(terminal, "premise: the interrupted turn reaches its terminal")
+
+        // Speech 2 starts AFTER the render: the window is armed with 1, so 2 is later speech.
+        // First, an utterance of speech 1 sheds a SECOND utterance: discarded again, because
+        // the window stayed open.
+        speak(service, "second utterance of the first speech", "u-strag2", selection: .followUp, speechEpoch: 1)
+        let second = await waitForTerminal("u-strag2")
+        XCTAssertTrue(second, "premise: the second straggler settles")
+        XCTAssertTrue(
+            authFrames(for: "u-strag2").isEmpty,
+            "the window stays open across discards: speech 1's second utterance is a "
+            + "straggler too, never submitted; frames=\(self.allFrames())")
+        // An utterance of EARLIER-recognised speech (below the armed epoch): also discarded.
+        speak(service, "late text of the first speech", "u-older", selection: .followUp, speechEpoch: 1)
+        let older = await waitForTerminal("u-older")
+        XCTAssertTrue(older, "premise: the older-epoch utterance settles")
+        XCTAssertTrue(
+            authFrames(for: "u-older").isEmpty,
+            "an utterance at or below the armed epoch is discarded; frames=\(self.allFrames())")
+        // The first utterance of LATER speech: closes the window and submits.
+        speak(service, "a genuinely new question", "u-new", selection: .followUp, speechEpoch: 2)
+        let submitted = await waitUntil(timeout: 15) { !self.authFrames(for: "u-new").isEmpty }
+        XCTAssertTrue(submitted, "later speech closes the window and submits; frames=\(self.allFrames())")
+    }
+
 }
