@@ -126,9 +126,9 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
                     }
                 )
                 self.capturedTask = built.task
-                transportTasksLock.lock()
-                capturedTransportTasksStorage.append(built.task)
-                transportTasksLock.unlock()
+                self.transportTasksLock.lock()
+                self.capturedTransportTasksStorage.append(built.task)
+                self.transportTasksLock.unlock()
                 return built.client
             },
             isConfigured: { !cloudConfig.baseUrl.isEmpty },
