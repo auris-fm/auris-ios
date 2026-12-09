@@ -1,8 +1,18 @@
 import UIKit
 
+@testable import PocketCastsDataModel
+
 @objc(TestingAppDelegate)
 final class TestingAppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        // TEST HOST SETUP: install an EMPTY store before anything can construct an app
+        // singleton. The simulator container carries whatever a manual app launch left behind
+        // (subscribed podcasts, a persisted play queue); restoring it would make suites that
+        // touch `PlaybackManager.shared` inherit a real episode, whose now-playing artwork
+        // resolution reaches the real network mid-suite. An empty store also gives every suite
+        // a deterministic starting library (pinned by `TestHostLaunchControls`).
+        DataManager.shared = DataManager.newTestDataManager()
+
         // Uses a private API to ensure that `configurationForConnecting` is called thus
         // using TestingSceneDelegate when running unit tests.
         for sceneSession in application.openSessions {

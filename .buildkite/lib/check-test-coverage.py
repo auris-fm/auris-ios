@@ -177,7 +177,8 @@ EXPECTED_SKIPS = {
         # inside the shared simulator test process. When the simulator audio
         # server stalls, AudioToolboxCore aborts the whole runner on the audio
         # RPC timeout (seen as a SIGABRT runner abort), failing every in-flight
-        # test. Run them on a device.
+        # test. Run them on a device: PocketCastsTests/DeviceTests.xctestplan
+        # (scripts/run-device-tests.sh).
         "ExplicitScheduleOriginProbe",
         "SampleTimeOriginProbe",
         "TapTimestampMappingProbe",
@@ -185,7 +186,7 @@ EXPECTED_SKIPS = {
         # anchors advance in HOST time, so they need real-time playback (their
         # comments say offline rendering measurably misses it). Real-time output
         # hardware aborts the simulator runner on audio-server stalls like the
-        # probes above; run them on a device.
+        # probes above; run them on a device (DeviceTests.xctestplan).
         "FeederEffectsEndToEndTests/testInstalledTapOnAnEffectsChainDeliversAdvancesAndRotates()",
         "FeederEffectsEndToEndTests/testScheduledMarkerIsFoundOnANonSilentCarrier()",
         "HandoffAdmissionOrderTests/testInstallRemoveInstallCycleResolvesDeliversAndRotatesMonotonically()",
