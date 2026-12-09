@@ -678,7 +678,14 @@ WATCHDOG_PID=$!
       pid=$(printf '%s\n' "$line" | sed -E 's/.*pid=([0-9]+).*/\1/')
       if [ -n "$pid" ] && [ "$pid" != "$line" ] && [ ! -f "$LOG_DIR/stall-sample-${pid}.log" ]; then
         echo "stall sampler: sampling host pid $pid" >&2
-        /usr/bin/sample "$pid" 5 -file "$LOG_DIR/stall-sample-${pid}.log" >/dev/null 2>&1
+        if ! /usr/bin/sample "$pid" 5 -file "$LOG_DIR/stall-sample-${pid}.log" > "$LOG_DIR/stall-sample-${pid}.failed" 2>&1; then
+          # A failed sample must not look like "no stall": keep its stderr
+          # and exit status as a .failed artifact next to where the .log
+          # would have been.
+          echo "stall sampler: sample of pid $pid FAILED (see stall-sample-${pid}.failed)" >&2
+        else
+          rm -f "$LOG_DIR/stall-sample-${pid}.failed"
+        fi
       fi
     fi
     sleep 5
