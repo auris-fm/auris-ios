@@ -175,10 +175,9 @@ EXPECTED_SKIPS = {
         "TokenHelperRetryTests",
         # Measurement probes that start a REAL AVAudioEngine on output hardware
         # inside the shared simulator test process. When the simulator audio
-        # server stalls, AudioToolboxCore aborts the whole runner on the RPC
-        # timeout (_ReportRPCTimeout -> SIGABRT; crash reports
-        # podcasts-2026-12-09-120918.ips and podcasts-2026-12-09-133111.ips),
-        # failing every in-flight test. Run them on a device.
+        # server stalls, AudioToolboxCore aborts the whole runner on the audio
+        # RPC timeout (seen as a SIGABRT runner abort), failing every in-flight
+        # test. Run them on a device.
         "ExplicitScheduleOriginProbe",
         "SampleTimeOriginProbe",
         "TapTimestampMappingProbe",

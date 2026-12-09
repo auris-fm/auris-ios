@@ -285,6 +285,9 @@ final class CloudProducerInterleavingControls: XCTestCase {
             try engine.enableManualRenderingMode(.offline, format: pcm, maximumFrameCount: 4_096)
             engine.prepare()
             try engine.start()
+            // Pins the conversion itself: the harness must never touch the
+            // real audio server, which is what manual rendering guarantees.
+            XCTAssertTrue(engine.isInManualRenderingMode, "harness engine must render offline, not through the audio server")
             node.play()
             graph_key.harnessEngine = (engine, node)
         }
