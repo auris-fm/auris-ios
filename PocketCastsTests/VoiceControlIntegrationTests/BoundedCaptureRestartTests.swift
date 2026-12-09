@@ -156,6 +156,17 @@ final class BoundedCaptureRestartTests: XCTestCase {
     /// capture comes back when the route returns.
     @MainActor
     func test_userDisable_thenDeathWithinBudget_doesNotWithhold() async {
+        // CI-side stall diagnostics: the allowance spindumps come back "No
+        // samples", so this test reports from inside instead. It marks each
+        // stage, and a background watchdog reports every 5 s: the last stage
+        // reached, elapsed time, and whether the MAIN QUEUE still executes
+        // blocks — distinguishing a blocked main thread from a stalled await.
+        // Test-side only; removed once the hang is diagnosed.
+        StallCapture.reset()
+        StallCapture.marker("start")
+        let stallCapture = StallCapture()
+        stallCapture.start()
+        defer { stallCapture.stop() }
         let session = FakeAudioSessionControlling()
         session.outputs = [port(.bluetoothA2DP, uid: "bt-out")]
         session.inputs = []
@@ -166,8 +177,10 @@ final class BoundedCaptureRestartTests: XCTestCase {
         // Built with the user's explicit off, the way a restored settings
         // choice arrives.
         let service = makeService(session, conditionMonitor: monitor)
+        StallCapture.marker("startIfAllowed")
         service.startIfAllowed()
         await waitUntil(timeout: 5) { service.isListening }
+        StallCapture.marker("listening-after-enable")
 
         // The user disables voice control through the same published condition
         // the settings toggle drives — capture stops.
@@ -177,6 +190,7 @@ final class BoundedCaptureRestartTests: XCTestCase {
             modelsReady: .allowed
         )
         await waitUntil(timeout: 5) { !service.isListening }
+        StallCapture.marker("stopped-after-disable")
 
         // Re-enabling is a genuine trigger that re-arms; capture runs again.
         monitor.setup = GateSetup(
@@ -186,17 +200,88 @@ final class BoundedCaptureRestartTests: XCTestCase {
         )
         await waitUntil(timeout: 5) { service.isListening }
         XCTAssertTrue(service.isListening, "re-enabling voice control runs capture again")
+        StallCapture.marker("listening-after-re-enable")
 
         // The route-loss death is a fresh run (not a restart run), so it
         // grants a restart: when the route returns, capture runs again — a
         // withhold would leave it off.
         session.inputs = []
+        StallCapture.marker("route-loss-posted")
         postRouteChange(reason: .categoryChange)
+        StallCapture.marker("route-change-delivered")
         await waitUntil(timeout: 5) { !service.isListening }
+        StallCapture.marker("stopped-after-route-loss")
         session.inputs = [port(.bluetoothHFP, uid: "bt-mic")]
         postRouteChange(reason: .categoryChange)
         await waitUntil(timeout: 5) { service.isListening }
         XCTAssertTrue(service.isListening, "a death after a user disable/re-enable cycle grants a restart, never withholds")
+    }
+
+    private final class StallCapture {
+        static let lock = NSLock()
+        nonisolated(unsafe) static var lastMarker = "none"
+        nonisolated(unsafe) static var beganAt = Date()
+        nonisolated(unsafe) static var mainQueueProbeOutstanding = false
+
+        /// stderr is unbuffered, so reports survive the execution-time
+        /// allowance's SIGKILL, which would lose block-buffered stdout.
+        nonisolated(unsafe) static let err = FileHandle.standardError
+
+        static func emit(_ line: String) {
+            err.write(Data((line + "\n").utf8))
+        }
+
+        static func reset() {
+            lock.lock(); defer { lock.unlock() }
+            lastMarker = "start"
+            beganAt = Date()
+            mainQueueProbeOutstanding = false
+        }
+
+        static func marker(_ m: String) {
+            lock.lock(); defer { lock.unlock() }
+            lastMarker = m
+            StallCapture.emit("STALL-MARKER \(m)")
+        }
+
+        private let queue = DispatchQueue(label: "stall-capture")
+        private var cancelled = false
+
+        func start() { schedule() }
+
+        private func schedule() {
+            queue.asyncAfter(deadline: .now() + 5) { [weak self] in
+                guard let self else { return }
+                let stop = StallCapture.lock.withLock { self.cancelled }
+                guard !stop else { return }
+                self.tick()
+                self.schedule()
+            }
+        }
+
+        func stop() {
+            StallCapture.lock.withLock { self.cancelled = true }
+        }
+
+        private func tick() {
+            // Previous probe's arrival state: set async on main, checked next
+            // tick. A probe left outstanding across two reports means the main
+            // queue is not executing blocks — the main thread is blocked.
+            let previousOutstanding: Bool = StallCapture.lock.withLock {
+                let wasOutstanding = StallCapture.mainQueueProbeOutstanding
+                StallCapture.mainQueueProbeOutstanding = true
+                return wasOutstanding
+            }
+            DispatchQueue.main.async {
+                StallCapture.lock.withLock {
+                    StallCapture.mainQueueProbeOutstanding = false
+                }
+            }
+            let (marker, elapsed) = StallCapture.lock.withLock {
+                (StallCapture.lastMarker, Date().timeIntervalSince(StallCapture.beganAt))
+            }
+            StallCapture.emit("STALL-REPORT elapsed=\(Int(elapsed))s stage=\(marker) probeMissed=\(previousOutstanding)")
+        }
     }
 
     private func postRouteChange(reason: AVAudioSession.RouteChangeReason) {
