@@ -750,6 +750,11 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
             "on acknowledgement expiry the successor ends locally refused, not wedged"
         )
         XCTAssertEqual(
+            secondResult.response, .earcon(.error),
+            "the discarded held utterance is REPORTED: the local generic failure — the error "
+            + "earcon, exactly once, no spoken line (cloud-assistant.md, Interruption)"
+        )
+        XCTAssertEqual(
             capturedTransportTasks.count, 2,
             "premise: exactly two turns opened transports, so `.last` is the successor's own socket"
         )
@@ -762,6 +767,77 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
         gate.release()
         _ = await first.value
     }
+    /// THE INTERRUPTED TURN DIES WITH AN ERROR TERMINAL: the predecessor's own stream settles its
+    /// acknowledgement as `.refused`, so the successor DISCARDS the held utterance. That discard
+    /// must be reported to the listener as the local generic failure — the bare error earcon —
+    /// never silence (cloud-assistant.md, Interruption: "discard the retained next utterance and
+    /// report local generic failure"). Android does this; iOS returned `.silent`.
+    func testAPredecessorErrorTerminalDiscardsTheHeldFollowUpWithTheErrorEarcon() async {
+        let state = CloudInterruptionState()
+        let gate = Gate()
+        // FIRST transport (the predecessor) streams an `internal_error` terminal; the SECOND (the
+        // successor) would stream `done` if its utterance were ever submitted — it must not be.
+        let sink = makeSink(state: state, gate: gate) {
+            self.capturedTransportTasks.isEmpty ? self.errorTerminalFixture : self.doneFixture
+        }
+
+        let first = Task {
+            await sink.routeToCloud(
+                request: "first wake", tier: .free, context: self.sampleContext(),
+                origin: Self.origin, selection: .followUp, utteranceId: "u-first"
+            )
+        }
+        let appeared = await waitUntil(timeout: 5) {
+            await MainActor.run {
+                sink.activeResultSocketForTesting?.boundIdentity != nil
+            }
+        }
+        XCTAssertTrue(appeared, "premise: the predecessor's transport must be REGISTERED")
+
+        let second = Task { () -> CloudRouteResult in
+            await sink.routeToCloud(
+                request: "second wake", tier: .free, context: self.sampleContext(),
+                origin: Self.origin, selection: .followUp, utteranceId: "u-second"
+            )
+        }
+        // The gate must not open before the interrupt has left: an early release would settle the
+        // predecessor before the claim and change which discard path this control measures.
+        let interruptSent = await waitUntil(timeout: 5) { self.firstSocketSentInterrupt }
+        XCTAssertTrue(interruptSent, "premise: the successor's interrupt left on the predecessor's socket")
+        gate.release()
+        let secondResult = await second.value
+
+        XCTAssertEqual(
+            secondResult.outcome, .refused,
+            "the predecessor's error terminal refuses the interruption: the successor discards"
+        )
+        XCTAssertEqual(
+            secondResult.response, .earcon(.error),
+            "the discarded held utterance is REPORTED: the local generic failure — the error "
+            + "earcon, exactly once, no spoken line"
+        )
+        XCTAssertEqual(
+            capturedTransportTasks.count, 2,
+            "premise: exactly two turns opened transports, so `.last` is the successor's own socket"
+        )
+        let successorAuthenticated = (capturedTransportTasks.last?.sentTextFrames ?? [])
+            .contains { $0.contains("\"authenticate\"") }
+        XCTAssertFalse(
+            successorAuthenticated,
+            "the discard submits nothing: the held utterance is suppressed"
+        )
+        _ = await first.value
+    }
+
+    /// `event:`/`data:` fixture with an `internal_error` terminal.
+    private var errorTerminalFixture: String {
+        """
+        event: error
+        data: {"code":"internal_error","message":""}
+
+        """
+    }
+
     /// A REAL BARGE-IN CLOSES THE INTERRUPTED TURN'S EFFECTS — through `emitBargeIn`.
     ///
     /// The behaviour fix ("an interrupted turn admits no new effects") has to hold on the path

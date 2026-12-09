@@ -1500,7 +1500,12 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 // window's allowance mid-flight. Returning without this left the window holding with
                 // no expiry timer, so the grace period could not end on its own.
                 releaseOwnHoldAfterStop(turnHold, stopEpoch: bargeInStopEpoch)
-                return CloudRouteResult(response: .silent, outcome: .refused)
+                // The held utterance is discarded here, and a discard is REPORTED, never silent: the
+                // contract says "discard the retained next utterance and report local generic
+                // failure" (cloud-assistant.md, Interruption) - the bare error earcon, like every
+                // other local generic failure and like Android. A refusal is a server answer the
+                // listener never otherwise hears about, so silence would read as a dead app.
+                return CloudRouteResult(response: .earcon(.error), outcome: .refused)
             case .failed:
                 // Timeout or an undelivered send: no acknowledgement can ever arrive, so this
                 // must END locally. It must not be promoted to an ordinary turn — the user's
@@ -1522,7 +1527,10 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 // window's allowance mid-flight. Returning without this left the window holding with
                 // no expiry timer, so the grace period could not end on its own.
                 releaseOwnHoldAfterStop(turnHold, stopEpoch: bargeInStopEpoch)
-                return CloudRouteResult(response: .silent, outcome: .refused)
+                // Same reporting duty on the expiry path: timeout or an undelivered send, the held
+                // utterance is discarded and the listener hears the error earcon - not silence
+                // (cloud-assistant.md, Interruption; matches Android).
+                return CloudRouteResult(response: .earcon(.error), outcome: .refused)
             }
         }
 
