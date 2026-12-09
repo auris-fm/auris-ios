@@ -193,7 +193,11 @@ EXPECTED_SKIPS = {
         "EpisodeTapLifecycleTests/testRepeatInstallWithoutRemoveStillDelivers()",
     },
     "PocketCastsUtilsTests": set(),
-    "PocketCastsDataModelTests": set(),
+    "PocketCastsDataModelTests": {
+        # A performance measurement rather than a correctness check, too slow
+        # for CI (upstream renamed it from testNewQueryPerformance()).
+        "AutoAddCandidatesDataManagerTests/testQueryPerformance()",
+    },
     "PocketCastsServerTests": set(),
 }
 
@@ -224,7 +228,8 @@ def check_plans(sources_root: Path) -> list:
     failures = []
 
     unit_skips = set()
-    for entries in plan_skips(sources_root / DEFAULT_PLAN).values():
+    unit_skips_by_target = plan_skips(sources_root / DEFAULT_PLAN)
+    for entries in unit_skips_by_target.values():
         unit_skips |= entries
     device_selected = set()
     for entries in plan_selections(sources_root / DEVICE_PLAN).values():
@@ -244,22 +249,40 @@ def check_plans(sources_root: Path) -> list:
             f"runner starts real output hardware again. Missing: {sorted(missing)}."
         )
 
-    for entry in sorted(unit_skips | device_selected):
-        failures.extend(resolve_entry(entry, sources_root))
+    for target in sorted(unit_skips_by_target):
+        root = sources_root_for_target(target, sources_root)
+        for entry in sorted(unit_skips_by_target[target]):
+            failures.extend(resolve_entry(entry, root))
+
+    device_targets = plan_selections(sources_root / DEVICE_PLAN)
+    for target in sorted(device_targets):
+        root = sources_root_for_target(target, sources_root)
+        for entry in sorted(device_targets[target]):
+            failures.extend(resolve_entry(entry, root))
     return failures
+
+
+def sources_root_for_target(target: str, sources_root: Path) -> Path:
+    """Each plan entry resolves against its own target's sources: the app test
+    target keeps its sources in PocketCastsTests/, the module targets theirs in
+    Modules/Tests/<TargetName>/."""
+    if target == "PocketCastsTests":
+        return sources_root / "PocketCastsTests"
+    return sources_root / "Modules" / "Tests" / target
 
 
 def resolve_entry(entry: str, sources_root: Path) -> list:
     """One plan entry must name a test class that exists, and, when it names a
-    method, one that exists inside that class."""
+    method, one that exists inside that class - in the class body or in an
+    extension on it, where tests are often parked."""
     parts = entry.split("/")
     class_name, method = parts[0], (parts[1].rstrip("()") if len(parts) > 1 else None)
-    class_pattern = re.compile(rf"\b(?:final )?class {re.escape(class_name)}\b")
+    decl_pattern = re.compile(rf"\b(?:final )?(?:class|extension) {re.escape(class_name)}\b")
     method_pattern = re.compile(rf"func {re.escape(method or '')}\s*\(")
 
     class_files = [
-        path for path in sorted((sources_root / "PocketCastsTests").rglob("*.swift"))
-        if class_pattern.search(path.read_text(errors="replace"))
+        path for path in sorted(sources_root.rglob("*.swift"))
+        if decl_pattern.search(path.read_text(errors="replace"))
     ]
     if not class_files:
         return [f"plan entry '{entry}' does not resolve: no class {class_name} in the test sources"]
@@ -268,11 +291,12 @@ def resolve_entry(entry: str, sources_root: Path) -> list:
 
     for path in class_files:
         body = path.read_text(errors="replace")
-        start = class_pattern.search(body).start()
-        next_class = re.search(r"\n(?:final )?class ", body[start + 1:])
-        scope = body[start:start + next_class.start() + 1] if next_class else body[start:]
-        if method_pattern.search(scope):
-            return []
+        for match in decl_pattern.finditer(body):
+            start = match.start()
+            next_decl = re.search(r"\n(?:final )?(?:class|extension) ", body[start + 1:])
+            scope = body[start:start + next_decl.start() + 1] if next_decl else body[start:]
+            if method_pattern.search(scope):
+                return []
     return [f"plan entry '{entry}' does not resolve: no func {method} in class {class_name}"]
 
 

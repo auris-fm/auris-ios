@@ -1,72 +1,71 @@
 {
-  "configurations": [
+  "configurations" : [
     {
-      "id": "1D72E1CC-98F4-4EA9-AA22-10C848A77156",
-      "name": "Configuration 1",
-      "options": {
-        "targetForVariableExpansion": {
-          "containerPath": "container:podcasts.xcodeproj",
-          "identifier": "BDBD53EB17019B2A0048C8C5",
-          "name": "podcasts"
+      "id" : "1D72E1CC-98F4-4EA9-AA22-10C848A77156",
+      "name" : "Configuration 1",
+      "options" : {
+        "targetForVariableExpansion" : {
+          "containerPath" : "container:podcasts.xcodeproj",
+          "identifier" : "BDBD53EB17019B2A0048C8C5",
+          "name" : "podcasts"
         }
       }
     }
   ],
-  "defaultOptions": {
-    "testTimeoutsEnabled": true
+  "defaultOptions" : {
+    "testTimeoutsEnabled" : true
   },
-  "testTargets": [
+  "testTargets" : [
     {
-      "skippedTests": [
+      "skippedTests" : [
         "ExplicitScheduleOriginProbe",
         "FeederEffectsEndToEndTests/testInstalledTapOnAnEffectsChainDeliversAdvancesAndRotates()",
         "FeederEffectsEndToEndTests/testScheduledMarkerIsFoundOnANonSilentCarrier()",
         "EpisodeTapLifecycleTests/testInstallRemoveInstallCycleResolvesDeliversAndRotatesMonotonically()",
         "EpisodeTapLifecycleTests/testRepeatInstallWithoutRemoveStillDelivers()",
         "IAPHelperTests",
-        "IAPHelperTests/testPurchase()",
+        "IAPHelperTests\/testPurchase()",
         "SampleTimeOriginProbe",
         "TapTimestampMappingProbe",
         "TokenHelperRetryTests"
       ],
-      "target": {
-        "containerPath": "container:podcasts.xcodeproj",
-        "identifier": "45ECEF7A27E910E300C65030",
-        "name": "PocketCastsTests"
+      "target" : {
+        "containerPath" : "container:podcasts.xcodeproj",
+        "identifier" : "45ECEF7A27E910E300C65030",
+        "name" : "PocketCastsTests"
       }
     },
     {
-      "skippedTests": [],
-      "target": {
-        "containerPath": "container:Modules",
-        "identifier": "PocketCastsDataModelTests",
-        "name": "PocketCastsDataModelTests"
+      "skippedTests" : [
+        "AutoAddCandidatesDataManagerTests\/testQueryPerformance()"
+      ],
+      "target" : {
+        "containerPath" : "container:Modules",
+        "identifier" : "PocketCastsDataModelTests",
+        "name" : "PocketCastsDataModelTests"
       }
     },
     {
-      "skippedTests": [],
-      "target": {
-        "containerPath": "container:Modules",
-        "identifier": "PocketCastsAnalyticsTests",
-        "name": "PocketCastsAnalyticsTests"
+      "target" : {
+        "containerPath" : "container:Modules",
+        "identifier" : "PocketCastsAnalyticsTests",
+        "name" : "PocketCastsAnalyticsTests"
       }
     },
     {
-      "skippedTests": [],
-      "target": {
-        "containerPath": "container:Modules",
-        "identifier": "PocketCastsServerTests",
-        "name": "PocketCastsServerTests"
+      "target" : {
+        "containerPath" : "container:Modules",
+        "identifier" : "PocketCastsServerTests",
+        "name" : "PocketCastsServerTests"
       }
     },
     {
-      "skippedTests": [],
-      "target": {
-        "containerPath": "container:Modules",
-        "identifier": "PocketCastsUtilsTests",
-        "name": "PocketCastsUtilsTests"
+      "target" : {
+        "containerPath" : "container:Modules",
+        "identifier" : "PocketCastsUtilsTests",
+        "name" : "PocketCastsUtilsTests"
       }
     }
   ],
-  "version": 1
+  "version" : 1
 }
