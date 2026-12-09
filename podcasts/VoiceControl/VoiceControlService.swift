@@ -642,7 +642,7 @@ class VoiceControlService: ObservableObject {
     /// listening check that `enqueueRoutingInput`'s capture phase performs. Production and the
     /// test control call THIS operation, so the control cannot drift from the structure it
     /// exercises. The grace reads happen BEFORE the lock (lock-order safety, review 4d474d80).
-    func captureRoutingOrigin(utteranceId: String) -> (admitted: Int?, retired: Bool, generation: Int, listening: Bool)? {
+    func captureRoutingOrigin(utteranceId: String) -> (admitted: Int?, retired: Bool, generation: Int, speechEpoch: UInt64, listening: Bool)? {
         let admittedOrigin = gracePeriodSignal.admittedOriginForTurn(utteranceId: utteranceId)
         let retiredTurn = gracePeriodSignal.isRetiredTurn(utteranceId)
         let liveGeneration = gracePeriodSignal.currentGeneration()
@@ -653,7 +653,10 @@ class VoiceControlService: ObservableObject {
         transcriptLock.lock()
         defer { transcriptLock.unlock() }
         guard isListening else { return nil }
-        return (admittedOrigin, retiredTurn, liveGeneration, true)
+        // The per-speech identity, captured at the callback under the same lock: THIS is "when
+        // the utterance's speech ran", not when the utterance is later processed. Speech that
+        // starts while this utterance queues bumps the counter without touching this stamp.
+        return (admittedOrigin, retiredTurn, liveGeneration, speechEpoch, true)
     }
 
     /// TEST-only: barrier between the grace reads and lock acquisition. Nil in production.
@@ -691,6 +694,7 @@ class VoiceControlService: ObservableObject {
             let admittedOrigin = capture.admitted
             let retiredTurn = capture.retired
             let liveGeneration = capture.generation
+            let capturedSpeechEpoch = capture.speechEpoch
             self.transcriptLock.lock()
             // Drop late ASR callbacks that arrive after (or during) stop. (A stop after the
             // capture is still caught here: the capture only snapshots origin state, it does not
@@ -882,6 +886,7 @@ class VoiceControlService: ObservableObject {
                     captureContext: captureContext,
                     origin: capturedOrigin,
                     selection: capturedSelection,
+                    speechEpoch: capturedSpeechEpoch,
                     preparedObserver: preparedObserver,
                     parsedIntentObserver: parsedObserver
                 )
@@ -1328,6 +1333,7 @@ class VoiceControlService: ObservableObject {
         captureContext: VoiceSharingCollector.CaptureContext? = nil,
         origin: Int? = nil,
         selection: CloudConversationSelection? = nil,
+        speechEpoch: UInt64? = nil,
         preparedObserver: CloudRouteSink.PreparedObserver? = nil,
         parsedIntentObserver: ParsedIntentObserver? = nil
     ) async -> InputTerminalOutcome {
@@ -1359,10 +1365,10 @@ class VoiceControlService: ObservableObject {
         // to recognise a straggler of a supersession whose failure already rendered. Zero means
         // no genuine onset preceded this utterance (a wake-word turn), so there is nothing to
         // match and the field stays nil.
-        transcriptLock.lock()
-        let speechEpochNow = speechEpoch
-        transcriptLock.unlock()
-        let inputCaptureEpoch: UInt64? = speechEpochNow == 0 ? nil : speechEpochNow
+        // The epoch captured WITH the input at the callback - not a read at processing time,
+        // which would stamp the utterance with an identity belonging to LATER speech that
+        // started while this one queued (reviewer blocker).
+        let inputCaptureEpoch: UInt64? = speechEpoch
         // The INPUT's own provenance, falling back to the parameter. The parameter exists for the
         // serial-callback path, which captures before queuing; but a caller that stamps the input
         // which is where the gate decision actually lands — had its provenance SILENTLY

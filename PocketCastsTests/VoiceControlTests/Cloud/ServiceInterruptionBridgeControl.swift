@@ -1343,8 +1343,13 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         let priorTerminal = await waitForTerminal("u-false")
         XCTAssertTrue(priorTerminal, "premise: the interrupted turn reaches its terminal")
         // 4. NEW SPEECH, SAME SESSION: a second onset, then an utterance. Different speech, so a
-        // different capture epoch - it must submit normally.
+        // different capture epoch - it must submit normally. The onset hook hops to the main
+        // queue before it bumps the identity, so the hop is awaited before the utterance's
+        // capture, or the utterance would be stamped with the FIRST speech's epoch by race,
+        // not by design.
         await MainActor.run { self.asr?.onGenuineSpeechOnset?() }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        await MainActor.run { }
         speak(service, "a genuinely new question", "u-after", selection: .followUp)
         let submitted = await waitUntil(timeout: 15) { !self.authFrames(for: "u-after").isEmpty }
         XCTAssertTrue(
