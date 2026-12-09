@@ -699,7 +699,6 @@ def main() -> int:
 
     if args.check_plans:
         failures = check_plans(Path(__file__).resolve().parents[2])
-        
         if failures:
             print("Plan checks failed:")
             for failure in failures:
