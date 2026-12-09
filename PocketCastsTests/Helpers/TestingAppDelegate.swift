@@ -11,7 +11,12 @@ final class TestingAppDelegate: UIResponder, UIApplicationDelegate {
         // touch `PlaybackManager.shared` inherit a real episode, whose now-playing artwork
         // resolution reaches the real network mid-suite. An empty store also gives every suite
         // a deterministic starting library (pinned by `TestHostLaunchControls`).
-        DataManager.shared = DataManager.newTestDataManager()
+        // NOTE: the assignment below first runs `DataManager.shared`'s LAZY INITIALIZER, which
+        // opens the container's real database once; it is replaced immediately and never read
+        // for library state. The container DB is touched, but nothing is restored from it.
+        let store = DataManager.newTestDataManager()
+        TestHostLaunchControls.hostStore = store
+        DataManager.shared = store
 
         // Uses a private API to ensure that `configurationForConnecting` is called thus
         // using TestingSceneDelegate when running unit tests.
