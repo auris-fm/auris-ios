@@ -293,10 +293,6 @@ class VoiceControlService: ObservableObject {
     /// the sink, and the utterance this speech becomes is stamped with it, which is how the sink
     /// recognises a straggler of a supersession without ever matching a different speech: a
     /// session counter would match the NEXT speech in the same session (reviewer blocker).
-    /// Kept for the serial-callback path's capture semantics; the identity itself is owned by
-    /// the ASR engine, which stamps each utterance with the value its speech segment started
-    /// under - the service holds no identity state of its own.
-    private var speechEpoch: UInt64 = 0
     private var isStopping = false
 
     // Command debounce: skip intents of the same type within 2 seconds
@@ -965,7 +961,7 @@ class VoiceControlService: ObservableObject {
         // cloud answer stops it immediately — before recognition, before routing, whatever the
         // utterance later turns out to be. The audio-thread callback hops to main (a real hop:
         // the sink is main-actor) where the sink decides whether anything is audible.
-        asrEngine.onGenuineSpeechOnset = { [weak self] in
+        asrEngine.onGenuineSpeechOnset = { [weak self] onsetSpeechEpoch in
             DispatchQueue.main.async {
                 guard let self else { return }
                 // The per-speech identity of the speech IN PROGRESS: bumped on every genuine
@@ -979,7 +975,7 @@ class VoiceControlService: ObservableObject {
                 // the same value - so the sink's straggler check and the stamped intents
                 // key on ONE identity per speech, with no matching on the service side.
                 self.cloudRouteSink?.stopOutputForSpeechOnset(
-                    captureEpoch: self.asrEngine.speechEpochOfSpeechInFlight
+                    captureEpoch: onsetSpeechEpoch
                 )
             }
         }

@@ -474,7 +474,7 @@ class VoiceAsrEngine {
     private func raiseOnset(_ reason: String) {
         FileLog.shared.addMessage(
             "[VoicePipeline] speech onset passes the echo gate (\(reason)) — the answer stops")
-        onGenuineSpeechOnsetBox.call()
+        onGenuineSpeechOnsetBox.call(speechEpochOfSpeechInFlight)
     }
 
     /// Where the segment about to be examined begins within the retained reference.
@@ -598,7 +598,7 @@ class VoiceAsrEngine {
     /// the reader runs on the segmenter's thread — an unsynchronized cross-thread stored property
     /// is both a data race and an exclusivity conflict (measured: "Simultaneous accesses" fatal
     /// during a full-plan run).
-    private let onGenuineSpeechOnsetBox = CallbackBox()
+    private let onGenuineSpeechOnsetBox = CallbackBox<UInt64>()
 
     /// The per-speech identity, owned by the engine: the counter is bumped at every speech
     /// segment START (`onSpeechStarted`), and the segment's utterance carries the value its
@@ -608,18 +608,18 @@ class VoiceAsrEngine {
     /// and a result can arrive after the next segment started (recognition latency). The
     /// slot is OVERWRITTEN at every segment start, so an abandoned segment's identity cannot
     /// outlive its segment, and the utterance reads its value at emission, so a late result
-    /// still carries its own speech. The service reads this at the barge-in callback and
-    /// trusts the stamped inputs; it keeps no identity state of its own. Tests set the slot
-    /// directly to drive deterministic identities.
+    /// still carries its own speech. The service reads this at the barge-in raise (the value
+    /// travels on the callback) and trusts the stamped inputs; it keeps no identity state of
+    /// its own.
     private let speechEpochLock = NSLock()
     private var speechEpochCounter: UInt64 = 0
     private var speechEpochOfSpeechInFlightValue: UInt64 = 0
 
-    /// The identity of the speech segment in flight. Written at segment start on the capture
-    /// path, read at the barge-in callback and at utterance emission.
+    /// The identity of the speech segment in flight. Minted at segment start on the capture
+    /// path, read at the barge-in raise and at utterance emission; no external writer.
     var speechEpochOfSpeechInFlight: UInt64 {
-        get { speechEpochLock.lock(); defer { speechEpochLock.unlock() }; return speechEpochOfSpeechInFlightValue }
-        set { speechEpochLock.lock(); speechEpochOfSpeechInFlightValue = newValue; speechEpochLock.unlock() }
+        speechEpochLock.lock(); defer { speechEpochLock.unlock() }
+        return speechEpochOfSpeechInFlightValue
     }
 
     private func beginSpeechSegment() {
@@ -628,7 +628,9 @@ class VoiceAsrEngine {
         speechEpochOfSpeechInFlightValue = speechEpochCounter
         speechEpochLock.unlock()
     }
-    var onGenuineSpeechOnset: (() -> Void)? {
+    /// Carries the identity of the speech in flight: the engine passes the slot's value at
+    /// the raise, so the subscriber needs no setter into engine state.
+    var onGenuineSpeechOnset: ((UInt64) -> Void)? {
         get { onGenuineSpeechOnsetBox.get() }
         set { onGenuineSpeechOnsetBox.set(newValue) }
     }
@@ -1611,6 +1613,9 @@ class VoiceAsrEngine {
         latency: LatencyHandle = LatencyHandle(),
         speechEpoch: UInt64 = 0
     ) -> IntentRoutingInput {
+        // The engine's counter starts at 1 (minted at the first segment start); 0 means the
+        // utterance had no speech segment - no identity, not epoch 0.
+        let speechEpoch: UInt64? = speechEpoch == 0 ? nil : speechEpoch
         if let translateNote, translateNote.hasPrefix("translate=skip(backend)") {
             return IntentRoutingInput(
                 sourceTranscript: nil,
@@ -1830,10 +1835,10 @@ final class BoxedValue<T>: @unchecked Sendable {
     func get() -> T { lock.lock(); defer { lock.unlock() }; return value }
 }
 
-final class CallbackBox: @unchecked Sendable {
+final class CallbackBox<P>: @unchecked Sendable {
     private let lock = NSLock()
-    private var callback: (() -> Void)?
-    func set(_ c: (() -> Void)?) { lock.lock(); callback = c; lock.unlock() }
-    func get() -> (() -> Void)? { lock.lock(); defer { lock.unlock() }; return callback }
-    func call() { lock.lock(); let c = callback; lock.unlock(); c?() }
+    private var callback: ((P) -> Void)?
+    func set(_ c: ((P) -> Void)?) { lock.lock(); callback = c; lock.unlock() }
+    func get() -> ((P) -> Void)? { lock.lock(); defer { lock.unlock() }; return callback }
+    func call(_ p: P) { lock.lock(); let c = callback; lock.unlock(); c?(p) }
 }
