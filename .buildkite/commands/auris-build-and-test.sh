@@ -176,6 +176,14 @@ install_exit_trap
 # status, and the surrounding set +e/-e pair records it as before).
 run_bg() { "$@" & wait $!; }
 
+echo "--- :memo: Checking the test plans resolve"
+# Cheapest possible tripwire: every skip and selection in the two plans must
+# name a real class/method in the sources, and the device-only set must be
+# skipped in the simulator plan and selected in the device plan. A rename makes
+# an entry match nothing, which turns into real hardware in the simulator
+# runner; this fails the build instead (see check-test-coverage.py).
+run_bg python3 .buildkite/lib/check-test-coverage.py --check-plans
+
 echo "--- :llama: Building the pinned llama.cpp archives"
 # The whole pipeline runs in the background so a cancelling SIGTERM
 # interrupts wait and runs the trap at once; in the foreground the trap would
