@@ -15,11 +15,6 @@ final class BackendReadyRetryTests: XCTestCase {
             self.result = AsrResult(text: "pause", detectedLanguage: "en")
         }
 
-        /// Settled returns, not entries: a start is only safe once the failed
-        /// preload has RETURNED, so the cache-clear that follows in the same
-        /// task has had its ordering point.
-        private(set) var returns = 0
-
         var requiredModel: ModelSpec {
             ModelSpec(id: "flaky", files: [], targetDir: "flaky")
         }
@@ -30,7 +25,6 @@ final class BackendReadyRetryTests: XCTestCase {
 
         func ensureReady() async -> Result<Void, Error> {
             ensureReadyCalls += 1
-            defer { returns += 1 }
             if failuresRemaining > 0 {
                 failuresRemaining -= 1
                 return .failure(NSError(domain: "flaky", code: 1))
@@ -69,13 +63,19 @@ final class BackendReadyRetryTests: XCTestCase {
         await self.waitUntil { backend.ensureReadyCalls >= 1 }
 
         // Backend recovers; a later gate restart (stop → start) must re-attempt
-        // ensureReady. Wait for the failed preload to have RETURNED (not just
-        // entered) before restarting: only successes are cached, so the failed
-        // entry clears after the return, in the same task.
-        await self.waitUntil { backend.returns >= 1 }
-        engine.stop()
-        engine.start()
-        await self.waitUntil { backend.ensureReadyCalls >= 2 }
+        // ensureReady. A restart can land while the failed preload's cache
+        // entry has not cleared yet (only successes are cached; the failure
+        // clears asynchronously after the return, with file I/O in between),
+        // and such a restart is a no-op by design. So: bounded polling —
+        // restart until the retry is observed. The count can only settle at
+        // exactly 2: the recovered backend's success is cached, so no further
+        // spawn happens.
+        let retryDeadline = Date().addingTimeInterval(5)
+        while backend.ensureReadyCalls < 2 && Date() < retryDeadline {
+            engine.stop()
+            engine.start()
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
 
         XCTAssertEqual(backend.ensureReadyCalls, 2, "failed preload must be retried, not cached")
     }
@@ -95,10 +95,13 @@ final class BackendReadyRetryTests: XCTestCase {
         engine.listeningMode = .continuous
 
         engine.start()
-        await self.waitUntil { backend.returns >= 1 }
-        engine.stop()
-        engine.start()
-        await self.waitUntil { backend.ensureReadyCalls >= 2 }
+        await self.waitUntil { backend.ensureReadyCalls >= 1 }
+        let retryDeadline = Date().addingTimeInterval(5)
+        while backend.ensureReadyCalls < 2 && Date() < retryDeadline {
+            engine.stop()
+            engine.start()
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
 
         var transcripts: [String] = []
         engine.onRoutingInput = { transcripts.append($0.routerTranscript); return true }
