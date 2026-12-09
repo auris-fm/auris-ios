@@ -18,13 +18,13 @@
   "testTargets": [
     {
       "selectedTests": [
-        "PocketCastsTests/ExplicitScheduleOriginProbe",
-        "PocketCastsTests/SampleTimeOriginProbe",
-        "PocketCastsTests/TapTimestampMappingProbe",
+        "ExplicitScheduleOriginProbe",
+        "SampleTimeOriginProbe",
+        "TapTimestampMappingProbe",
         "FeederEffectsEndToEndTests/testInstalledTapOnAnEffectsChainDeliversAdvancesAndRotates()",
         "FeederEffectsEndToEndTests/testScheduledMarkerIsFoundOnANonSilentCarrier()",
-        "HandoffAdmissionOrderTests/testInstallRemoveInstallCycleResolvesDeliversAndRotatesMonotonically()",
-        "HandoffAdmissionOrderTests/testRepeatInstallWithoutRemoveStillDelivers()"
+        "EpisodeTapLifecycleTests/testInstallRemoveInstallCycleResolvesDeliversAndRotatesMonotonically()",
+        "EpisodeTapLifecycleTests/testRepeatInstallWithoutRemoveStillDelivers()"
       ],
       "target": {
         "containerPath": "container:podcasts.xcodeproj",
