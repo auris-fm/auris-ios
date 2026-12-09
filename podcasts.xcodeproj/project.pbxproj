@@ -2172,6 +2172,7 @@
 		3F26BBBE2F4FC23E0007119B /* Exceptions for "PocketCastsTests" folder in "PocketCastsTests" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				DeviceTests.xctestplan,
 				UnitTests.xctestplan,
 			);
 			target = 45ECEF7A27E910E300C65030 /* PocketCastsTests */;
