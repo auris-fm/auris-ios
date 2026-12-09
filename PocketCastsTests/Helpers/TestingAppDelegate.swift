@@ -15,8 +15,8 @@ final class TestingAppDelegate: UIResponder, UIApplicationDelegate {
         // opens the container's real database once; it is replaced immediately and never read
         // for library state. The container DB is touched, but nothing is restored from it.
         let store = DataManager.newTestDataManager()
-        TestHostLaunchControls.hostStore = store
         DataManager.shared = store
+        TestHostLaunchControls.launchSnapshot = TestHostLaunchControls.captureLaunchSnapshot(hostStore: store)
 
         // Uses a private API to ensure that `configurationForConnecting` is called thus
         // using TestingSceneDelegate when running unit tests.
