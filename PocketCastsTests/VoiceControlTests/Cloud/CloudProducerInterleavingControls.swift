@@ -279,6 +279,10 @@ final class CloudProducerInterleavingControls: XCTestCase {
                 commonFormat: .pcmFormatInt16, sampleRate: Self.rate, channels: 1, interleaved: true
             )!
             engine.connect(node, to: engine.mainMixerNode, format: pcm)
+            // Manual offline rendering: the harness graph renders without the
+            // audio server, so a simulator audio-server stall cannot abort the
+            // runner from here (see the _ReportRPCTimeout runner aborts).
+            try engine.enableManualRenderingMode(.offline, format: pcm, maximumFrameCount: 4_096)
             engine.prepare()
             try engine.start()
             node.play()
@@ -298,10 +302,12 @@ final class CloudProducerInterleavingControls: XCTestCase {
         node.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
 
         // Wait until the node has REALLY rendered (nearly) all of it, then read its own counter.
+        let output = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: 4_096)!
         let deadline = Date().addingTimeInterval(10.0)
         var position: Int?
         while Date() < deadline {
-            if let t = node.lastRenderTime, t.isSampleTimeValid,
+            if (try? engine.renderOffline(4_096, to: output)) == .success,
+               let t = node.lastRenderTime, t.isSampleTimeValid,
                let pt = node.playerTime(forNodeTime: t), pt.isSampleTimeValid,
                pt.sampleTime >= frames - 2 {
                 position = min(Int(pt.sampleTime), frames)

@@ -49,7 +49,7 @@ final class BackendReadyRetryTests: XCTestCase {
         let grace = GracePeriodSignal()
         grace.onCommandRecognized()
         let engine = VoiceAsrEngine(
-            capture: NativeAudioCapture(),
+            capture: SucceedingCapture(),
             segmenter: NativeVadSegmenter(),
             backend: backend,
             signalFilter: SignalFilter(),
@@ -75,7 +75,7 @@ final class BackendReadyRetryTests: XCTestCase {
         let grace = GracePeriodSignal()
         grace.onCommandRecognized()
         let engine = VoiceAsrEngine(
-            capture: NativeAudioCapture(),
+            capture: SucceedingCapture(),
             segmenter: NativeVadSegmenter(),
             backend: backend,
             signalFilter: SignalFilter(),
