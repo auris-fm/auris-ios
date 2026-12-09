@@ -458,6 +458,95 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
         _ = await prior.value
     }
 
+    /// THE OTHER ERROR TERMINALS (cloud-assistant.md, spec 77427663): when any error terminal
+    /// other than `internal_error` ends the interrupted turn, THAT error renders as its code
+    /// requires even though a successor holds a follow-up, the discard then stays silent (the
+    /// code's own line was the one report), and the pending interruption report is dropped - an
+    /// error terminal tells the client nothing about whether the exchange was stored, so the
+    /// report has nothing to correct. One failure for the interrupt, and it is the interrupted
+    /// turn's own.
+    func testABudgetExceededTerminalRendersItsOwnErrorAndTheDiscardIsSilent() async {
+        let state = CloudInterruptionState()
+        let gate = Gate()
+        // FIRST transport (the predecessor) streams a `budget_exceeded` terminal; the SECOND
+        // (the successor) would stream `done` if its utterance were ever submitted - it must
+        // not be.
+        let sink = makeSink(state: state, gate: gate) {
+            self.capturedTransportTasks.isEmpty
+                ? """
+                event: error
+                data: {"code":"budget_exceeded","message":""}
+
+                """
+                : self.doneFixture
+        }
+
+        let first = Task {
+            await sink.routeToCloud(
+                request: "first wake", tier: .free, context: self.sampleContext(),
+                origin: Self.origin, selection: .followUp, utteranceId: "u-first"
+            )
+        }
+        let appeared = await waitUntil(timeout: 5) {
+            await MainActor.run {
+                sink.activeResultSocketForTesting?.boundIdentity != nil
+            }
+        }
+        XCTAssertTrue(appeared, "premise: the predecessor's transport must be REGISTERED")
+        let predecessorRequestId = await MainActor.run {
+            sink.activeResultSocketForTesting?.requestId
+        }
+        let second = Task { () -> CloudRouteResult in
+            await sink.routeToCloud(
+                request: "second wake", tier: .free, context: self.sampleContext(),
+                origin: Self.origin, selection: .followUp, utteranceId: "u-second"
+            )
+        }
+        // The gate must not open before the interrupt has left: an early release would settle
+        // the predecessor before the claim and change which discard path this control measures.
+        let interruptSent = await waitUntil(timeout: 5) { self.firstSocketSentInterrupt }
+        XCTAssertTrue(interruptSent, "premise: the successor's interrupt left on the predecessor's socket")
+        gate.release()
+        let secondResult = await second.value
+
+        XCTAssertEqual(
+            secondResult.outcome, .refused,
+            "the predecessor's error terminal refuses the interruption: the successor discards"
+        )
+        // THE DISCARD STAYS SILENT: the predecessor's code-specific line was the one failure
+        // for this interrupt.
+        XCTAssertEqual(
+            secondResult.response, .silent,
+            "FIRST REPORT WINS: the discard renders nothing - a failure was already reported "
+            + "for this interrupt by the interrupted turn's own budget terminal"
+        )
+        XCTAssertNil(state.heldFollowUpForTesting, "the held follow-up must be discarded")
+        let released = await MainActor.run { sink.takeReleasedInterruptionFollowUp() }
+        XCTAssertNil(released, "nothing may be submitted for the discarded utterance")
+        XCTAssertTrue(
+            state.errorAlreadyReported(forRequestId: predecessorRequestId ?? ""),
+            "the bookkeeping must show the interrupt's failure as already reported")
+        XCTAssertFalse(
+            state.hasPendingReport,
+            "any error terminal drops the pending interruption report")
+        let successorAuthenticated = (capturedTransportTasks.last?.sentTextFrames ?? [])
+            .contains { $0.contains("\"authenticate\"") }
+        XCTAssertFalse(
+            successorAuthenticated,
+            "the discard submits nothing: the held utterance is suppressed"
+        )
+        let firstResult = await first.value
+        // THE PREDECESSOR'S OWN ERROR IS THE REPORT: it renders as its code requires, even
+        // with the successor's utterance held.
+        XCTAssertEqual(
+            firstResult.outcome, .failed(code: "budget_exceeded"),
+            "premise: the interrupted turn ends with its budget terminal")
+        XCTAssertNotEqual(
+            firstResult.response, .silent,
+            "a code-specific error terminal renders as that code requires, even when a "
+            + "successor holds a follow-up")
+    }
+
     // MARK: - The successor must not overtake the acknowledgement (reviewer ff00457c item 1)
 
     /// THE ORDERING THAT WAS BROKEN: turn B must send ZERO authenticate frames while turn A is

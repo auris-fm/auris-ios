@@ -4120,6 +4120,14 @@ func testOwnerTaskCancelDuringIdentifiedOperationEffectOnceAndRecoveryByRecordSt
             "premise: the interrupted turn ends with its genuine failure")
         XCTAssertNotEqual(priorResult.response, .silent,
             "premise: the interrupted turn's own error RENDERS (first report wins)")
+        // ANY ERROR TERMINAL drops the pending interruption report (cloud-assistant.md, spec
+        // 77427663): an error terminal says nothing about whether the exchange was stored.
+        let pendingReportAfterTerminal = await MainActor.run {
+            sink.interruptionStateForTesting.hasPendingReport
+        }
+        XCTAssertFalse(
+            pendingReportAfterTerminal,
+            "the error terminal must drop the pending interruption report")
 
         // A FRESH COMPLETING FIXTURE for the straggler's transport: if it submitted, it would
         // authenticate against this stream.

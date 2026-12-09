@@ -1181,7 +1181,11 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// fenced during the acknowledgement wait is stale work: it drops SILENTLY, because the error
     /// earcon is exactly what a superseded turn must never play - the newer wake owns the user's
     /// ear now.
-    private func discardedFollowUpResponse(utteranceId: String?, origin: Int?) -> VoiceResponse {
+    private func discardedFollowUpResponse(
+        utteranceId: String?,
+        origin: Int?,
+        forInterrupt interruptedRequestId: String?
+    ) -> VoiceResponse {
         if let origin,
            let utteranceId,
            admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
@@ -1189,6 +1193,21 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 "[CloudRoute] held follow-up discarded for a superseded turn - silent: \(utteranceId)"
             )
             return .silent
+        }
+        // FIRST REPORT WINS: once a failure has been reported for this interrupt (the
+        // interrupted turn's own error terminal already rendered), any later failure for it
+        // renders nothing. This discard IS the report when none has rendered yet, so it marks
+        // the interrupt here - that marking is what makes a later failure for the same
+        // interrupt render nothing.
+        if let interruptedRequestId {
+            if interruptionState.errorAlreadyReported(forRequestId: interruptedRequestId) {
+                FileLog.shared.addMessage(
+                    "[CloudRoute] held follow-up discarded for turn \(interruptedRequestId) - "
+                    + "silent: a failure was already reported for this interrupt"
+                )
+                return .silent
+            }
+            interruptionState.markErrorReported(forRequestId: interruptedRequestId)
         }
         return .earcon(.error)
     }
@@ -1546,6 +1565,9 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 interruptionState.suppressHeldFollowUp(
                     forRequestId: interruptedRequestIdForThisTurn ?? ""
                 )
+                // Capture the interrupted id BEFORE clearing it: the discard response's
+                // first-report-wins check keys on it.
+                let refusedInterruptRequestId = interruptedRequestIdForThisTurn
                 interruptedRequestIdForThisTurn = nil
                 // END LOCALLY (reviewer c38ff4ba item 2). Clearing the id and falling through
                 // made THIS turn continue into its own dispatch, authenticating the very
@@ -1567,7 +1589,10 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 // during the acknowledgement wait, and a stale turn drops SILENTLY - the error
                 // earcon is exactly what a superseded turn must never play.
                 return CloudRouteResult(
-                    response: discardedFollowUpResponse(utteranceId: utteranceId, origin: origin),
+                    response: discardedFollowUpResponse(
+                        utteranceId: utteranceId, origin: origin,
+                        forInterrupt: refusedInterruptRequestId
+                    ),
                     outcome: .refused
                 )
             case .failed:
@@ -1596,7 +1621,10 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 // (cloud-assistant.md, Interruption; matches Android). A turn a newer wake fenced
                 // during the wait drops silently, as above.
                 return CloudRouteResult(
-                    response: discardedFollowUpResponse(utteranceId: utteranceId, origin: origin),
+                    response: discardedFollowUpResponse(
+                        utteranceId: utteranceId, origin: origin,
+                        forInterrupt: interruptedRequestIdForThisTurn
+                    ),
                     outcome: .refused
                 )
             }
@@ -2280,6 +2308,84 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     if code == "conversation_expired" {
                         conversationManager.forget(conversationId: turnConversationId)
                     }
+                    // FIRST REPORT WINS bookkeeping BEFORE the acknowledgement settles: the
+                    // successor's discard wakes on the mark below, so the report must already be
+                    // visible to it, or the discard would render a second failure.
+                    let wasEverHeld = interruptionState.wasEverHeldByASuccessor(
+                        forRequestId: turnRequestId
+                    )
+                    // THE REMOTE MESSAGE IS NEVER SPOKEN (cloud-assistant.md, spec 961fab07): the
+                    // wire `message` is bounded OPERATOR DIAGNOSTICS — "never spoken or used to
+                    // select client feedback". So `message` is deliberately NOT read here. What the
+                    // user hears is resolved LOCALLY from the stable code: every code maps to its
+                    // own `cloud_error_<code>` template in the user's own locale. A code with no
+                    // template in that locale (a Required code whose translation is missing is a
+                    // client GAP, not permission to substitute generic feedback) falls back to the
+                    // error earcon — never to English prose, and never to the remote text. The gap
+                    // is RECORDED below: calling it observable without a log line made the claim
+                    // false, since nothing distinguished a missing translation from a code that
+                    // was never meant to speak. `limit_exceeded` (spec 27ced9b) is Required and
+                    // names Auris and its daily allowance; it is one of these templates, not a
+                    // special case.
+                    let spokenTemplatesResolved = spokenTemplates.resolveForUserLocale(
+                        "cloud_error_\(code)"
+                    )
+                    // FIRST REPORT WINS: a failure already reported for this interrupt (a
+                    // refusal whose discard rendered first) renders nothing here.
+                    let alreadyReported = interruptionState.errorAlreadyReported(
+                        forRequestId: turnRequestId
+                    )
+                    // THE TWO CANONICAL FAILURES (cloud-assistant.md): an `internal_error`
+                    // terminal with a successor-held follow-up renders NOTHING - the successor's
+                    // discard of the held utterance is the one report (it marks the interrupt
+                    // when it renders). ANY OTHER error terminal renders as that code requires
+                    // even when a successor holds: its code-specific line is the informative
+                    // failure, and the successor's discard then stays silent, having found the
+                    // failure already reported.
+                    // `connection_lost` is client-authored transport loss, not a server error
+                    // terminal: it predates this rule and keeps the old pin - silent when a
+                    // successor holds, reported by the successor's discard.
+                    let heldSilence = wasEverHeld
+                        && (code == "internal_error" || code == "connection_lost")
+                    if !alreadyReported && !heldSilence {
+                        interruptionState.markErrorReported(forRequestId: turnRequestId)
+                        // The speech that triggered the onset is still in progress (no utterance
+                        // held): it completes AFTER this report, and it belongs to this
+                        // supersession, not to a fresh question.
+                        if !wasEverHeld,
+                           onsetInterruptedRequestId == turnRequestId,
+                           let onsetCaptureEpoch {
+                            stragglerCaptureEpoch = onsetCaptureEpoch
+                        }
+                    }
+                    // ANY ERROR TERMINAL drops the pending interruption report: an error terminal
+                    // tells the client nothing about whether the interrupted exchange was stored,
+                    // so the report would have nothing to correct.
+                    if interruptionState.hasPendingReport {
+                        interruptionState.discardPendingReport()
+                        FileLog.shared.addMessage(
+                            "[VoicePipeline] pending interruption report dropped - turn "
+                            + "\(turnRequestId) ended with error code \(code)"
+                        )
+                    }
+                    // INTERRUPTION, REFUSAL-FIRST ORDERING (cloud-assistant.md → Interruption,
+                    // spec c5fe3416): a refusal before any terminal acknowledgement DISCARDS the
+                    // retained follow-up and retains the pending interruption report for a later
+                    // explicit user request. Never treat refusal as settlement, and never submit
+                    // the held utterance — so this is the one path that drops it. A refusal IS
+                    // `invalid_request` for the interrupt; any other error terminal is NOT a
+                    // refusal and retains nothing - an error terminal says nothing about whether
+                    // the exchange was stored, so the report was already dropped above and has
+                    // nothing to correct. This runs BEFORE the acknowledgement settles, so a
+                    // successor waking on the refusal finds the retained report in place.
+                    recordInterruptionRefusal(
+                        requestId: turnRequestId,
+                        interruptedRequestId: interruptedRequestIdForThisTurn,
+                        code: code,
+                        retainingReport: !interruptionState.errorAlreadyReported(
+                            forRequestId: interruptedRequestIdForThisTurn ?? turnRequestId
+                        )
+                    )
                     // A terminal — refused or failed — settles the latch too: a waiter must not be
                     // left parked because the answer was an error rather than a `done`. It settles
                     // as `.refused`, so a successor DISCARDS the held follow-up instead of
@@ -2313,16 +2419,6 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                         turnResult = .earlyClose
                         break turnLoop
                     }
-                    // INTERRUPTION, REFUSAL-FIRST ORDERING (cloud-assistant.md → Interruption,
-                    // spec c5fe3416): a refusal before any terminal acknowledgement DISCARDS the
-                    // retained follow-up and retains the pending interruption report for a later
-                    // explicit user request. Never treat refusal as settlement, and never submit
-                    // the held utterance — so this is the one path that drops it.
-                    recordInterruptionRefusal(
-                        requestId: turnRequestId,
-                        interruptedRequestId: interruptedRequestIdForThisTurn,
-                        code: code
-                    )
                     // GRACE stop order: release waits for the ACTUAL stop this cancel requested
                     // (identity-bound). On a timeout the confirmed stop notification itself
                     // releases via the deferral record — never an unconfirmed resume.
@@ -2346,57 +2442,25 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     }
                     emitLatencyRecord("error")
                     analytics?.recordCloudAssistantTurn(outcome: "error", inputTokens: nil, outputTokens: nil)
-                    // Whether a SUCCESSOR owns this turn's failure report: it held a follow-up
-                    // waiting on this turn's terminal, so its discard (or submission) is the one
-                    // report. A false speech onset that never became an utterance holds nothing,
-                    // so the interrupted turn's own error still renders.
-                    let wasEverHeld = interruptionState.wasEverHeldByASuccessor(
-                        forRequestId: turnRequestId
-                    )
-                    // THE REMOTE MESSAGE IS NEVER SPOKEN (cloud-assistant.md, spec 961fab07): the
-                    // wire `message` is bounded OPERATOR DIAGNOSTICS — "never spoken or used to
-                    // select client feedback". So `message` is deliberately NOT read here. What the
-                    // user hears is resolved LOCALLY from the stable code: every code maps to its
-                    // own `cloud_error_<code>` template in the user's own locale. A code with no
-                    // template in that locale (a Required code whose translation is missing is a
-                    // client GAP, not permission to substitute generic feedback) falls back to the
-                    // error earcon — never to English prose, and never to the remote text. The gap
-                    // is RECORDED below: calling it observable without a log line made the claim
-                    // false, since nothing distinguished a missing translation from a code that
-                    // was never meant to speak. `limit_exceeded` (spec 27ced9b) is Required and
-                    // names Auris and its daily allowance; it is one of these templates, not a
-                    // special case.
-                    let spoken = wasEverHeld
+                    turnResult = .failed(code: code)
+                    // The RENDER decision uses the bookkeeping computed above, BEFORE the
+                    // acknowledgement settled: an already-reported failure renders nothing, an
+                    // `internal_error` with a successor-held follow-up renders nothing (the
+                    // successor's discard is the one report), and any other code renders as it
+                    // requires - even when a successor holds, because its code-specific line is
+                    // the informative failure the discard would only duplicate.
+                    let spoken = (alreadyReported || heldSilence)
                         ? nil
-                        : spokenTemplates.resolveForUserLocale("cloud_error_\(code)")
+                        : spokenTemplatesResolved
                     if let spoken, spoken.isEmpty, Self.requiredTemplateCodes.contains(code) {
                         FileLog.shared.addMessage(
                             "[VoicePipeline] cloudErrorTemplateMissing code=\(code) utterance=\(utteranceId)"
                         )
                     }
-                    turnResult = .failed(code: code)
-                    // The interrupted turn's own error terminal renders NOTHING: the successor's
-                    // discard of the held utterance is the ONE failure the listener hears for this
-                    // supersession. A spoken error here (the turn's own code template) would play a
-                    // second failure on top of the successor's earcon for one discard.
                     if let spoken {
                         turnResponse = spoken.isEmpty ? .earcon(.error) : .spoken(spoken)
                     } else {
                         turnResponse = .silent
-                    }
-                    // FIRST REPORT WINS: this turn spoke (or earconned) its own failure, so any
-                    // utterance that completes afterwards for this supersession is a straggler -
-                    // it must be discarded silently, never submitted, and no second interrupt
-                    // frame may go out for an answer the user already heard fail.
-                    if !wasEverHeld {
-                        interruptionState.markErrorReported(forRequestId: turnRequestId)
-                        // The speech that triggered the onset is still in progress: it completes
-                        // AFTER this report, and it belongs to this supersession, not to a fresh
-                        // question.
-                        if onsetInterruptedRequestId == turnRequestId,
-                           let onsetCaptureEpoch {
-                            stragglerCaptureEpoch = onsetCaptureEpoch
-                        }
                     }
                     break turnLoop
                 }
@@ -2920,7 +2984,8 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     private func recordInterruptionRefusal(
         requestId: String,
         interruptedRequestId: String?,
-        code: String
+        code: String,
+        retainingReport: Bool = true
     ) {
         // The refusal discards the held follow-up and retains a report naming the INTERRUPTED turn.
         // The server applies the report to already-settled history, so it must name a turn the
@@ -2933,15 +2998,18 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             ?? lastAdmittedConversationId
         let discarded = interruptionState.recordRefusal(
             forRequestId: interruptedRequestId ?? requestId,
-            retainingReport: CloudInterruptionState.PendingReport(
-                requestId: interruptedRequestId ?? requestId,
-                playbackPositionMs: nil,
-                // Refusals are recorded from the failing turn's own scope, which does not know the
-                // interrupted turn's conversation; the report is conversation-scoped, so the
-                // caller stamps it (a nil stamp simply cannot be discard-checked, which is the
-                // conservative outcome: the report is carried, never silently dropped).
-                conversationId: reportConversationId
-            )
+            retainingReport: retainingReport
+                ? CloudInterruptionState.PendingReport(
+                    requestId: interruptedRequestId ?? requestId,
+                    playbackPositionMs: nil,
+                    // Refusals are recorded from the failing turn's own scope, which does not
+                    // know the interrupted turn's conversation; the report is
+                    // conversation-scoped, so the caller stamps it (a nil stamp simply cannot
+                    // be discard-checked, which is the conservative outcome: the report is
+                    // carried, never silently dropped).
+                    conversationId: reportConversationId
+                )
+                : nil
         )
         if discarded {
             FileLog.shared.addMessage(
