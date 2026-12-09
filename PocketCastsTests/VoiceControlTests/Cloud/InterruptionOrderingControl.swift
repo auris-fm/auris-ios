@@ -607,7 +607,7 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
     /// sits between the interrupt send and `cancel()`. If the guard were written carelessly (for
     /// example "always wait for the prior turn's terminal"), an ordinary double wake would block on
     /// a turn nobody interrupted, regressing the commonest path.
-    func testDoubleWakeWithoutInterruptionStillSupersedesPromptly() async {
+    func testDoubleWakeWhilePriorTurnLiveInterruptsItOnceAndProceedsPromptly() async {
         let state = CloudInterruptionState()
         let gate = Gate()
         let sink = makeSink(state: state, gate: gate) { self.doneFixture }
@@ -649,14 +649,24 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
             "the successor must not sit on the interruption wait in the non-interrupted path; "
             + "elapsed \(elapsed)s"
         )
-        XCTAssertFalse(
-            (firstTask?.sentTextFrames ?? []).contains { $0.contains("\"interrupt\"") },
-            "a plain double wake must not emit an interrupt frame"
-        )
-
+        // SETTLE, then count. The supersede is the cloud interruption contract in its plainest
+        // form (voice-control-core.md grace: a new wake starts a fresh conversation; the earlier
+        // sent turn is superseded under cloud-assistant.md > Interruption): the successor ends the
+        // live predecessor by ONE `interrupt` on its still-open socket. That send is async and
+        // lands on the predecessor's transport while this test is already past its promptness
+        // check, so the frame can only be counted once the predecessor's route has fully drained —
+        // awaiting it here (not with a sleep) is the settle point. Measured on this contract in
+        // review: the frame WAS present in every run; an early read raced it (BK 497).
         gate.release()
         _ = await first.value
         _ = await second.value
+        let interruptFrames = (firstTask?.sentTextFrames ?? [])
+            .filter { $0.contains("\"interrupt\"") }
+        XCTAssertEqual(
+            interruptFrames.count, 1,
+            "a plain double wake supersedes the live predecessor with EXACTLY ONE interrupt frame; "
+            + "got \(interruptFrames.count)"
+        )
     }
     /// A REAL BARGE-IN CLOSES THE INTERRUPTED TURN'S EFFECTS — through `emitBargeIn`.
     ///
