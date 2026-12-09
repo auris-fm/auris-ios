@@ -734,6 +734,10 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
             secondResult.outcome, .refused,
             "on acknowledgement expiry the successor ends locally refused, not wedged"
         )
+        XCTAssertEqual(
+            capturedTransportTasks.count, 2,
+            "premise: exactly two turns opened transports, so `.last` is the successor's own socket"
+        )
         let successorAuthenticated = (capturedTransportTasks.last?.sentTextFrames ?? [])
             .contains { $0.contains("\"authenticate\"") }
         XCTAssertFalse(
