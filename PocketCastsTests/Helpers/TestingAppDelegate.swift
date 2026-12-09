@@ -16,6 +16,9 @@ final class TestingAppDelegate: UIResponder, UIApplicationDelegate {
         // for library state. The container DB is touched, but nothing is restored from it.
         let store = DataManager.newTestDataManager()
         DataManager.shared = store
+        // NOTE: the snapshot constructs `PlaybackManager.shared` here at HOST LAUNCH, where
+        // suites previously created it lazily on first use - a deliberate change in test-host
+        // init order; the full-suite run shows it benign.
         TestHostLaunchControls.launchSnapshot = TestHostLaunchControls.captureLaunchSnapshot(hostStore: store)
 
         // Uses a private API to ensure that `configurationForConnecting` is called thus
