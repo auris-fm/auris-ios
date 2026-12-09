@@ -18,8 +18,15 @@
   "testTargets" : [
     {
       "skippedTests" : [
+        "ExplicitScheduleOriginProbe",
+        "FeederEffectsEndToEndTests/testInstalledTapOnAnEffectsChainDeliversAdvancesAndRotates()",
+        "FeederEffectsEndToEndTests/testScheduledMarkerIsFoundOnANonSilentCarrier()",
+        "HandoffAdmissionOrderTests/testInstallRemoveInstallCycleResolvesDeliversAndRotatesMonotonically()",
+        "HandoffAdmissionOrderTests/testRepeatInstallWithoutRemoveStillDelivers()",
         "IAPHelperTests",
         "IAPHelperTests\/testPurchase()",
+        "SampleTimeOriginProbe",
+        "TapTimestampMappingProbe",
         "TokenHelperRetryTests"
       ],
       "target" : {

@@ -173,6 +173,23 @@ EXPECTED_SKIPS = {
         # always carry a refresh token; TokenHelperAuthFencingRetryTests covers
         # the same flow against auris's seams.
         "TokenHelperRetryTests",
+        # Measurement probes that start a REAL AVAudioEngine on output hardware
+        # inside the shared simulator test process. When the simulator audio
+        # server stalls, AudioToolboxCore aborts the whole runner on the audio
+        # RPC timeout (seen as a SIGABRT runner abort), failing every in-flight
+        # test. Run them on a device.
+        "ExplicitScheduleOriginProbe",
+        "SampleTimeOriginProbe",
+        "TapTimestampMappingProbe",
+        # These real-time tests schedule audio at a future host time and assert
+        # anchors advance in HOST time, so they need real-time playback (their
+        # comments say offline rendering measurably misses it). Real-time output
+        # hardware aborts the simulator runner on audio-server stalls like the
+        # probes above; run them on a device.
+        "FeederEffectsEndToEndTests/testInstalledTapOnAnEffectsChainDeliversAdvancesAndRotates()",
+        "FeederEffectsEndToEndTests/testScheduledMarkerIsFoundOnANonSilentCarrier()",
+        "HandoffAdmissionOrderTests/testInstallRemoveInstallCycleResolvesDeliversAndRotatesMonotonically()",
+        "HandoffAdmissionOrderTests/testRepeatInstallWithoutRemoveStillDelivers()",
     },
     "PocketCastsUtilsTests": set(),
     "PocketCastsDataModelTests": {
