@@ -208,6 +208,7 @@ final class BoundedCaptureRestartTests: XCTestCase {
         session.inputs = []
         StallCapture.marker("route-loss-posted")
         postRouteChange(reason: .categoryChange)
+        StallCapture.marker("route-change-delivered")
         await waitUntil(timeout: 5) { !service.isListening }
         StallCapture.marker("stopped-after-route-loss")
         session.inputs = [port(.bluetoothHFP, uid: "bt-mic")]
@@ -222,6 +223,14 @@ final class BoundedCaptureRestartTests: XCTestCase {
         nonisolated(unsafe) static var beganAt = Date()
         nonisolated(unsafe) static var mainQueueProbeOutstanding = false
 
+        /// stderr is unbuffered, so reports survive the execution-time
+        /// allowance's SIGKILL, which would lose block-buffered stdout.
+        nonisolated(unsafe) static let err = FileHandle.standardError
+
+        static func emit(_ line: String) {
+            err.write(Data((line + "\n").utf8))
+        }
+
         static func reset() {
             lock.lock(); defer { lock.unlock() }
             lastMarker = "start"
@@ -232,7 +241,7 @@ final class BoundedCaptureRestartTests: XCTestCase {
         static func marker(_ m: String) {
             lock.lock(); defer { lock.unlock() }
             lastMarker = m
-            print("STALL-MARKER \(m)")
+            StallCapture.emit("STALL-MARKER \(m)")
         }
 
         private let queue = DispatchQueue(label: "stall-capture")
@@ -271,7 +280,7 @@ final class BoundedCaptureRestartTests: XCTestCase {
             let (marker, elapsed) = StallCapture.lock.withLock {
                 (StallCapture.lastMarker, Date().timeIntervalSince(StallCapture.beganAt))
             }
-            print("STALL-REPORT elapsed=\(Int(elapsed))s stage=\(marker) probeMissed=\(previousOutstanding)")
+            StallCapture.emit("STALL-REPORT elapsed=\(Int(elapsed))s stage=\(marker) probeMissed=\(previousOutstanding)")
         }
     }
 
