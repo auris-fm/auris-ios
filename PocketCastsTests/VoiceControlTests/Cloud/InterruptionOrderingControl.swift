@@ -98,10 +98,20 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
     /// that, `activeResultSocket` and `activeTurn` are nil, the sink takes the "no transport to
     /// interrupt" branch, and a control that claims to exercise interruption ordering is
     /// exercising nothing — measured, then fixed, in this file.
+    private let transportTasksLock = NSLock()
+    private var capturedTransportTasksStorage: [StubWebSocketTask] = []
+    /// Transport tasks in factory order: index 0 is the first turn, index 1 the second.
+    /// Lock-guarded: the factory runs on the sink's routing tasks, the assertions on the test task.
+    private var capturedTransportTasks: [StubWebSocketTask] {
+        get { transportTasksLock.lock(); defer { transportTasksLock.unlock() }; return capturedTransportTasksStorage }
+        set { transportTasksLock.lock(); capturedTransportTasksStorage = newValue; transportTasksLock.unlock() }
+    }
+
     private func makeSink(
         state: CloudInterruptionState,
         gate: Gate? = nil,
         firstReceiveOnly: HoldLatch? = nil,
+        acknowledgementTimeout: TimeInterval? = nil,
         fixture: @escaping () -> String
     ) -> CloudRouteSink {
         let cloudConfig = CloudConfig(defaults: defaults)
@@ -116,6 +126,9 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
                     }
                 )
                 self.capturedTask = built.task
+                self.transportTasksLock.lock()
+                self.capturedTransportTasksStorage.append(built.task)
+                self.transportTasksLock.unlock()
                 return built.client
             },
             isConfigured: { !cloudConfig.baseUrl.isEmpty },
@@ -126,6 +139,8 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
             analytics: voiceAnalytics,
             rendersStructuredResults: false,
             routeHintProvider: { nil },
+            interruptionAcknowledgementTimeout: acknowledgementTimeout
+                ?? CloudRouteSink.interruptionAcknowledgementTimeout,
             conversationManager: {
                 let manager = CloudConversationManager()
                 manager.registerLiveOrigin(Self.origin)
@@ -161,6 +176,13 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
         data: {"code":"invalid_request","message":"interrupt does not reference the active turn"}
 
         """
+    }
+
+    /// Whether the FIRST captured transport has actually sent its interrupt frame. Read through
+    /// the captured task, not the rebindable `capturedTask`, so a later turn's registration cannot
+    /// move the observation.
+    private var firstSocketSentInterrupt: Bool {
+        capturedTransportTasks.first?.sentInterrupt ?? false
     }
 
     /// Poll a main-actor condition. Returns whether it became true, so a control can fail on the
@@ -597,17 +619,20 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
             "the same correction must not be re-sent on a later turn: \(secondFrames)"
         )
     }
-    // MARK: - Non-interrupted supersession must not regress
+    // MARK: - A plain double wake interrupts the live predecessor once; the successor waits, bounded, for its terminal
 
-    /// DOUBLE WAKE, NOT A BARGE-IN: a second turn starts while the first is still open, with NO
-    /// interruption state armed. The acknowledgement wait must be skipped entirely (nothing was
-    /// interrupted, so nothing is owed), and the successor must still reach the wire promptly.
+    /// DOUBLE WAKE: a second turn starts while the first is still open, with no interruption
+    /// state armed. Under the cloud interruption contract this supersedes the live predecessor
+    /// with EXACTLY ONE `interrupt` on its still-open socket — no more, no less. The successor
+    /// then WAITS, BOUNDED, for the interrupted turn's terminal before submitting (the
+    /// acknowledgement is the contract's settlement), and once the terminal arrives the
+    /// successor authenticates on its own socket.
     ///
     /// This control exists because the interruption fix changes the supersede ordering — the wait
     /// sits between the interrupt send and `cancel()`. If the guard were written carelessly (for
     /// example "always wait for the prior turn's terminal"), an ordinary double wake would block on
-    /// a turn nobody interrupted, regressing the commonest path.
-    func testDoubleWakeWithoutInterruptionStillSupersedesPromptly() async {
+    /// the turn it itself interrupted, regressing the commonest path.
+    func testDoubleWakeWhilePriorTurnLiveInterruptsItOnceAndProceedsPromptly() async {
         let state = CloudInterruptionState()
         let gate = Gate()
         let sink = makeSink(state: state, gate: gate) { self.doneFixture }
@@ -629,34 +654,113 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
         XCTAssertTrue(appeared, "premise: the first turn's transport must be REGISTERED")
         let firstTask = capturedTask
 
-        let started = Date()
-        let second = Task {
+        let second = Task { () -> CloudRouteResult in
             await sink.routeToCloud(
                 request: "second wake", tier: .free, context: self.sampleContext(),
                 origin: Self.origin, selection: .followUp, utteranceId: "u-second"
             )
         }
-        let reached = await waitUntil(timeout: 5) {
-            (self.capturedTask?.sentTextFrames ?? []).contains { $0.contains("\"authenticate\"") }
-        }
-        let elapsed = Date().timeIntervalSince(started)
+        // WAIT FOR THE CLAIM TO LEAVE THE WIRE, then release. The supersede is the cloud
+        // interruption contract in its plainest form (voice-control-core.md grace: a new wake
+        // starts a fresh conversation; the earlier sent turn is superseded under
+        // cloud-assistant.md > Interruption): the successor ends the live predecessor by ONE
+        // `interrupt` on its still-open socket, then WAITS, bounded, for that turn's terminal.
+        // The gate must not open before the interrupt frame has actually left: if the
+        // predecessor's `done` were served first, the claim would refuse and NO frame would be
+        // sent — exactly the flake this control was written to remove. The settle point is the
+        // OBSERVED interrupt, not the drain; the frame-count assertions below then run over fully
+        // drained routes.
+        let interruptSent = await waitUntil(timeout: 5) { self.firstSocketSentInterrupt }
         XCTAssertTrue(
-            reached,
-            "a double wake must not wait for the prior turn's terminal when nothing was interrupted"
+            interruptSent,
+            "premise: the successor's interrupt left on the predecessor's socket before release"
         )
-        XCTAssertLessThan(
-            elapsed, 3,
-            "the successor must not sit on the interruption wait in the non-interrupted path; "
-            + "elapsed \(elapsed)s"
-        )
-        XCTAssertFalse(
-            (firstTask?.sentTextFrames ?? []).contains { $0.contains("\"interrupt\"") },
-            "a plain double wake must not emit an interrupt frame"
-        )
-
         gate.release()
         _ = await first.value
-        _ = await second.value
+        let secondResult = await second.value
+
+        let interruptFrames = (firstTask?.sentTextFrames ?? [])
+            .filter { $0.contains("\"interrupt\"") }
+        XCTAssertEqual(
+            interruptFrames.count, 1,
+            "a plain double wake supersedes the live predecessor with EXACTLY ONE interrupt frame; "
+            + "got \(interruptFrames.count)"
+        )
+        // The successor's OWN transport submitted the turn: the captured tasks are in factory
+        // order, so with the count pinned to 2, index 1 is provably the second turn's —
+        // `.last` is the successor's socket, not the predecessor's.
+        XCTAssertEqual(capturedTransportTasks.count, 2, "premise: exactly two turns opened transports")
+        let successorTask = capturedTransportTasks.last
+        XCTAssertTrue(
+            (successorTask?.sentTextFrames ?? []).contains { $0.contains("\"authenticate\"") },
+            "after the interrupted turn's terminal settles the acknowledgement, the successor "
+            + "must submit on its own transport"
+        )
+        XCTAssertEqual(secondResult.outcome, .completed, "the second wake answers normally")
+    }
+
+    /// THE WEDGE GUARD: the successor's wait for the interrupted turn's terminal is BOUNDED. With
+    /// the predecessor's terminal withheld (its receive is gated and never released) and the
+    /// acknowledgement timeout injected SHORT, the successor's route still completes within that
+    /// bound — the dead predecessor cannot wedge the sink. On expiry the sink acts on the
+    /// contract: the held utterance is suppressed and the turn ends locally refused, so the
+    /// successor does NOT authenticate on this path (CloudRouteSink's `.failed` resolution branch
+    /// ends the turn without submitting).
+    func testSuccessorRouteCompletesWhenTheInterruptedTurnNeverTerminals() async {
+        let state = CloudInterruptionState()
+        let gate = Gate()
+        let sink = makeSink(state: state, gate: gate, acknowledgementTimeout: 1.0) { self.doneFixture }
+
+        let first = Task {
+            await sink.routeToCloud(
+                request: "first wake", tier: .free, context: self.sampleContext(),
+                origin: Self.origin, selection: .followUp, utteranceId: "u-first"
+            )
+        }
+        let appeared = await waitUntil(timeout: 5) {
+            await MainActor.run {
+                sink.activeResultSocketForTesting?.boundIdentity != nil
+            }
+        }
+        XCTAssertTrue(appeared, "premise: the first turn's transport must be REGISTERED")
+
+        let second = Task { () -> CloudRouteResult in
+            await sink.routeToCloud(
+                request: "second wake", tier: .free, context: self.sampleContext(),
+                origin: Self.origin, selection: .followUp, utteranceId: "u-second"
+            )
+        }
+        // The gate is NEVER released: the predecessor cannot terminal, so the acknowledgement can
+        // only resolve by the injected bound expiring.
+        let started = Date()
+        let secondResult = await second.value
+        let elapsed = Date().timeIntervalSince(started)
+        // 3 s sits well clear of BOTH bounds this control must separate: the injected 1 s
+        // acknowledgement timeout (route completes ~1 s) and the transport's own 5 s first-frame
+        // timeout (CloudRouteClient's firstFrameTimeout yields a `connection_lost` error terminal
+        // at 5 s, which settles the acknowledgement as refused) — an un-injected run fails here
+        // by two seconds, not by milliseconds.
+        XCTAssertLessThan(
+            elapsed, 3,
+            "the acknowledgement bound (1 s injected) must complete the successor's route; "
+            + "elapsed \(elapsed)s"
+        )
+        XCTAssertEqual(
+            secondResult.outcome, .refused,
+            "on acknowledgement expiry the successor ends locally refused, not wedged"
+        )
+        XCTAssertEqual(
+            capturedTransportTasks.count, 2,
+            "premise: exactly two turns opened transports, so `.last` is the successor's own socket"
+        )
+        let successorAuthenticated = (capturedTransportTasks.last?.sentTextFrames ?? [])
+            .contains { $0.contains("\"authenticate\"") }
+        XCTAssertFalse(
+            successorAuthenticated,
+            "an expired interruption submits nothing: the held utterance is suppressed"
+        )
+        gate.release()
+        _ = await first.value
     }
     /// A REAL BARGE-IN CLOSES THE INTERRUPTED TURN'S EFFECTS — through `emitBargeIn`.
     ///
