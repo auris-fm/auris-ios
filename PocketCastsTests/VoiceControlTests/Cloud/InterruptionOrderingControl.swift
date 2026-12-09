@@ -98,7 +98,14 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
     /// that, `activeResultSocket` and `activeTurn` are nil, the sink takes the "no transport to
     /// interrupt" branch, and a control that claims to exercise interruption ordering is
     /// exercising nothing — measured, then fixed, in this file.
-    private var capturedTransportTasks: [StubWebSocketTask] = []
+    private let transportTasksLock = NSLock()
+    private var capturedTransportTasksStorage: [StubWebSocketTask] = []
+    /// Transport tasks in factory order: index 0 is the first turn, index 1 the second.
+    /// Lock-guarded: the factory runs on the sink's routing tasks, the assertions on the test task.
+    private var capturedTransportTasks: [StubWebSocketTask] {
+        get { transportTasksLock.lock(); defer { transportTasksLock.unlock() }; return capturedTransportTasksStorage }
+        set { transportTasksLock.lock(); capturedTransportTasksStorage = newValue; transportTasksLock.unlock() }
+    }
 
     private func makeSink(
         state: CloudInterruptionState,
@@ -119,7 +126,9 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
                     }
                 )
                 self.capturedTask = built.task
-                self.capturedTransportTasks.append(built.task)
+                transportTasksLock.lock()
+                capturedTransportTasksStorage.append(built.task)
+                transportTasksLock.unlock()
                 return built.client
             },
             isConfigured: { !cloudConfig.baseUrl.isEmpty },
@@ -663,7 +672,9 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
             + "got \(interruptFrames.count)"
         )
         // The successor's OWN transport submitted the turn: the captured tasks are in factory
-        // order, so index 1 is the second turn's.
+        // order, so index 1 is the second turn's. Count FIRST: `.last` on a short list would
+        // silently point at the predecessor and pass vacuously or fail misleadingly.
+        XCTAssertEqual(capturedTransportTasks.count, 2, "premise: exactly two turns opened transports")
         let successorTask = capturedTransportTasks.last
         XCTAssertTrue(
             (successorTask?.sentTextFrames ?? []).contains { $0.contains("\"authenticate\"") },
@@ -709,8 +720,13 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
         let started = Date()
         let secondResult = await second.value
         let elapsed = Date().timeIntervalSince(started)
+        // 3 s sits well clear of BOTH bounds this control must separate: the injected 1 s
+        // acknowledgement timeout (route completes ~1 s) and the transport's own 5 s first-frame
+        // timeout (CloudRouteClient's firstFrameTimeout yields a `connection_lost` error terminal
+        // at 5 s, which settles the acknowledgement as refused) — an un-injected run fails here
+        // by two seconds, not by milliseconds.
         XCTAssertLessThan(
-            elapsed, 5,
+            elapsed, 3,
             "the acknowledgement bound (1 s injected) must complete the successor's route; "
             + "elapsed \(elapsed)s"
         )
