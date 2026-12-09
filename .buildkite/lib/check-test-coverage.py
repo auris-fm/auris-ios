@@ -175,7 +175,9 @@ EXPECTED_SKIPS = {
         "TokenHelperRetryTests",
         # Measurement probe that starts real AVAudioEngine output; the
         # simulator's audio service can abort the runner mid-RPC
-        # (_ReportRPCTimeout). Run it on a device via -only-testing.
+        # (_ReportRPCTimeout). To run it, remove the skip from
+        # UnitTests.xctestplan locally and select the class on a device —
+        # a plan skip applies even under -only-testing.
         "TapTimestampMappingProbe",
     },
     "PocketCastsUtilsTests": set(),
