@@ -672,8 +672,8 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
             + "got \(interruptFrames.count)"
         )
         // The successor's OWN transport submitted the turn: the captured tasks are in factory
-        // order, so index 1 is the second turn's. Count FIRST: `.last` on a short list would
-        // silently point at the predecessor and pass vacuously or fail misleadingly.
+        // order, so with the count pinned to 2, index 1 is provably the second turn's —
+        // `.last` is the successor's socket, not the predecessor's.
         XCTAssertEqual(capturedTransportTasks.count, 2, "premise: exactly two turns opened transports")
         let successorTask = capturedTransportTasks.last
         XCTAssertTrue(
