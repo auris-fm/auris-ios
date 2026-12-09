@@ -254,17 +254,20 @@ final class CloudProducerInterleavingControls: XCTestCase {
         return origin
     }
 
-    /// Render `frames` on a REAL node in REAL time and submit the node's own counter through the
-    /// production `submitRenderPosition` under the cloud producer's identity, exactly as the
-    /// producer's playFrame path would for a node that had rendered that much.
+    /// Render `frames` through the harness graph in MANUAL OFFLINE mode and submit the rendered
+    /// sample counter through the production `submitRenderPosition` under the cloud producer's
+    /// identity, exactly as the producer's playFrame path would for a node that had rendered that
+    /// much. No real time passes and the audio server is never touched: `renderOffline` pumps the
+    /// graph synchronously (see the harness setup below).
     ///
     /// Why a harness node: measured this session, the player's own engine cannot render under test
     /// (offline mode on a re-purposed real-time engine publishes no node times; burst feeds tear the
-    /// engine down before the node renders). A harness-owned engine+node DOES render in real time
-    /// (measured: counter advances at the full rate). The RENDERING is real — a real node, real
-    /// elapsed time, real sampleTime — and the case documents that only the identity pairing is
-    /// harness-controlled. The gap (the production path never yields a readable position in this
-    /// host) is reported to @spec, not hidden.
+    /// engine down before the node renders). A harness-owned engine+node DOES render offline
+    /// (measured: the counter advances per pumped frame). The sample counter is a real rendered
+    /// counter — a real node, real rendered sampleTime — but the rendering is manual/offline, and
+    /// the case documents that only the identity pairing is harness-controlled. The gap (the
+    /// production path never yields a readable position in this host) is reported to @spec, not
+    /// hidden.
     @MainActor
     @discardableResult
     private func submitRenderedPosition(
