@@ -1,4 +1,6 @@
+import AVFoundation
 import CryptoKit
+import UIKit
 import XCTest
 
 private final class LockedFlag: @unchecked Sendable {

@@ -2,6 +2,7 @@ import AVFoundation
 import Combine
 import Foundation
 import PocketCastsUtils
+import UIKit
 
 /// Holds the system and local TTS engines and picks one per call. Callers
 /// never choose: a `speak()` in a locally voiced language with the model
