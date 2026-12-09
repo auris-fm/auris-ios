@@ -1299,7 +1299,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     /// epoch the onset carried - and then NEW speech in the same listening session is a
     /// DIFFERENT capture: it must SUBMIT normally. The identity is per-speech, bumped on every
     /// genuine onset; a listening-session counter would stamp both speeches alike and wrongly
-    /// discard the new question (reviewer blocker).
+    /// discard the new question.
     func testASameSessionFalseOnsetErrorThenNewSpeechSubmits() async throws {
         probe = CloudAudioPlayerProbe()
         playerControls = CloudAudioPlayerControls()
@@ -1371,7 +1371,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
             "speech 2 is a fresh capture: it submits; frames=\(self.allFrames())")
     }
 
-    /// The abandoned-onset hole (reviewer a47965a6, spec's case): onsets and utterances are
+    /// The abandoned-onset hole (onsets and utterances are
     /// NOT one-to-one. Two FALSE onsets raise no utterance; the real speech after them must
     /// still submit, because an identity owned by the ENGINE is overwritten at every segment
     /// start - no abandoned entry can be matched to a later utterance by position.
@@ -1482,7 +1482,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
             + "frames=\(self.allFrames())")
     }
 
-    /// PARITY RULE (spec 469f272a, Android parity): the window is armed with the engine's
+    /// PARITY RULE (cloud-assistant.md, Interruption; same rule as Android): the window is armed with the engine's
     /// LATEST STARTED epoch at render, discards every utterance with an epoch at or below it,
     /// and stays OPEN across discards - one speech can shed several utterances, and closing on
     /// the first would submit its second. The first utterance of LATER speech closes the

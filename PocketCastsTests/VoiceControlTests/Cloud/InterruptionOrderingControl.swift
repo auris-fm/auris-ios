@@ -469,7 +469,7 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
         _ = await prior.value
     }
 
-    /// THE OTHER ERROR TERMINALS (cloud-assistant.md, spec 77427663): when any error terminal
+    /// THE OTHER ERROR TERMINALS (cloud-assistant.md, Interruption): when any error terminal
     /// other than `internal_error` ends the interrupted turn, THAT error renders as its code
     /// requires even though a successor holds a follow-up, the discard then stays silent (the
     /// code's own line was the one report), and the pending interruption report is dropped - an
@@ -558,7 +558,7 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
             + "successor holds a follow-up")
     }
 
-    /// A LOST TRANSPORT (cloud-assistant.md, spec 27daea3d): a transport lost while the
+    /// A LOST TRANSPORT (cloud-assistant.md, Interruption): a transport lost while the
     /// interrupted turn awaits its terminal is handled like the `internal_error` case - the
     /// discard's local generic failure is the one report, and the pending interruption report is
     /// DROPPED, because the client cannot tell whether the exchange was stored.

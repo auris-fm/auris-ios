@@ -288,11 +288,15 @@ class VoiceControlService: ObservableObject {
     private let transcriptLock = NSLock()
     private var transcriptSerialTask: Task<Void, Never>?
     private var transcriptEpoch: UInt64 = 0
-    /// Per-speech identity: bumped on EVERY genuine speech onset, so each speech - even several
-    /// within one listening session - is its own capture. The onset hands the current value to
-    /// the sink, and the utterance this speech becomes is stamped with it, which is how the sink
-    /// recognises a straggler of a supersession without ever matching a different speech: a
-    /// session counter would match the NEXT speech in the same session (reviewer blocker).
+    /// The per-speech identity itself is owned by the ASR engine (see
+    /// `VoiceAsrEngine.speechEpochOfSpeechInFlight`): the counter is minted at every speech
+    /// segment start, the barge-in raise carries the in-flight value to the sink, and each
+    /// utterance is stamped with the value its own segment ran under (carried on
+    /// `IntentRoutingInput.speechEpoch`). One identity per speech, shared by the sink's
+    /// parity window and the stamped intents, is what recognises a straggler of a
+    /// supersession without ever matching a different speech - a listening-session
+    /// counter would match the NEXT speech in the same session
+    /// (cloud-assistant.md, Interruption).
     private var isStopping = false
 
     // Command debounce: skip intents of the same type within 2 seconds
@@ -1361,12 +1365,10 @@ class VoiceControlService: ObservableObject {
 
         let capturedOrigin = origin
         // The per-speech identity this utterance's speech ran under: the identity the sink uses
-        // to recognise a straggler of a supersession whose failure already rendered. Zero means
-        // no genuine onset preceded this utterance (a wake-word turn), so there is nothing to
-        // match and the field stays nil.
-        // The epoch captured WITH the input at the callback - not a read at processing time,
-        // which would stamp the utterance with an identity belonging to LATER speech that
-        // started while this one queued (reviewer blocker).
+        // to recognise a straggler of a supersession whose failure already rendered. The value
+        // comes from the INPUT, stamped by the engine at the utterance's emission - the value
+        // its segment started under. Nil when the utterance had no speech segment (a wake-word
+        // or locally initiated turn): nothing to match, and it can never claim a window.
         let inputCaptureEpoch: UInt64? = speechEpoch
         // The INPUT's own provenance, falling back to the parameter. The parameter exists for the
         // serial-callback path, which captures before queuing; but a caller that stamps the input

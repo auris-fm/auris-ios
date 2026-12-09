@@ -784,7 +784,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // the turn as barge-in), so the grace signal records the dispatch for BOTH dispatch
         // paths: the model-chosen cloud route and the escalation route.
         dispatchAdmissionBoundary: ((String) -> Void)? = nil,
-        // PARITY WINDOW (Android parity, reviewer 797ea3dd): the engine's latest-started
+        // PARITY WINDOW (cloud-assistant.md, Interruption; same rule as Android): the engine's latest-started
         // speech epoch, read DIRECTLY at render - not a copy fed by onset callbacks, whose
         // echo gate and main-queue hop can leave a just-started speech out of a fed copy. The
         // straggler window keys on this value at the moment the interrupted turn renders its
@@ -2412,7 +2412,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     // nothing to correct. This runs BEFORE the acknowledgement settles, so a
                     // successor waking on the refusal finds the retained report in place.
                     // Only a GENUINE refusal retains a report for a later explicit user request
-                    // (spec 27daea3d): `invalid_request` for the interrupt. Every other code -
+                    // (cloud-assistant.md, Interruption): `invalid_request` for the interrupt. Every other code -
                     // including a lost transport - drops the pending report above and retains
                     // nothing, because the client cannot tell whether the exchange was stored.
                     recordInterruptionRefusal(
