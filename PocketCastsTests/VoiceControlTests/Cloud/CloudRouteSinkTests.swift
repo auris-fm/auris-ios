@@ -3968,6 +3968,86 @@ func testOwnerTaskCancelDuringIdentifiedOperationEffectOnceAndRecoveryByRecordSt
             "the successor's own transport carries no interrupt frame")
     }
 
+    /// ONSET INTERRUPT WITH NO UTTERANCE, THEN THE INTERRUPTED TURN'S OWN ERROR TERMINAL: the
+    /// onset never became an utterance, so NO successor holds a follow-up waiting on this turn's
+    /// terminal - nobody else owns the failure report, and the interrupted turn's own error
+    /// renders as it always did. Silencing it (as the discard rule does) would leave the user
+    /// with no sound at all for a genuinely failed turn.
+    @MainActor
+    func testSpeechOnsetWithNoUtteranceThenAnErrorTerminalStillRendersTheError() async throws {
+        let controls = CloudAudioPlayerControls()
+        let probe = CloudAudioPlayerProbe()
+        let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true }, observer: probe, controls: controls)
+        // Audio frames then an `internal_error` terminal, with the transport parked between
+        // them so the socket is OPEN with audible output when the onset lands.
+        self.pendingFixture = """
+        event: connected
+        data: {"codec":"pcm_s16le@24k"}
+
+        event: error
+        data: {"code":"internal_error","message":""}
+
+        """
+        let latch = HoldLatch()
+        pendingDeclaredPark = latch
+        pendingDeclaredParkAfterFrames = 9
+        let sink = makeSinkWithConsumer(
+            RecordingResultConsumer(),
+            audioPayloads: (0..<8).map { _ in Data(repeating: 0x10, count: 4_800) },
+            audioPlayer: hookedPlayer
+        )
+        let prior = Task {
+            await sink.routeToCloud(
+                request: "prior question", tier: .free, context: self.sampleContext(),
+                origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-onset")
+        }
+        var owned = false
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            let live = await MainActor.run {
+                sink.activeResultSocketForTesting?.boundIdentity != nil
+                    && probe.lastBuffered > 0
+            }
+            if live { owned = true; break }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertTrue(owned, "premise: a live registered socket AND audible output before the onset")
+
+        // THE ONSET - and no utterance ever follows it: no hold is taken against this turn.
+        await sink.stopOutputForSpeechOnset()
+
+        // The interrupt frame went out on the OPEN socket (the onset's own obligation).
+        func sentFrames() -> [[String: Any]] {
+            (capturedTask?.sentTextFrames ?? []).compactMap { text -> [String: Any]? in
+                guard let data = text.data(using: .utf8) else { return nil }
+                return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            }
+        }
+        var interruptFrame: [String: Any]?
+        let frameDeadline = Date().addingTimeInterval(5)
+        while Date() < frameDeadline && interruptFrame == nil {
+            interruptFrame = sentFrames().first { ($0["type"] as? String) == "interrupt" }
+            if interruptFrame == nil { try await Task.sleep(nanoseconds: 5_000_000) }
+        }
+        let frame = try XCTUnwrap(interruptFrame, "premise: the onset's interrupt frame must be sent")
+        XCTAssertEqual(frame["request_id"] as? String, "u-onset")
+
+        // The terminal lands on a turn NOBODY is waiting to discard for: its own error renders.
+        latch.release()
+        let priorResult = await prior.value
+        XCTAssertEqual(priorResult.outcome, .failed(code: "internal_error"),
+            "the turn ends with its genuine failure")
+        let spoken = SpokenTemplateResolver().resolveForUserLocale("cloud_error_internal_error")
+        let expected: VoiceResponse = spoken.isEmpty ? .earcon(.error) : .spoken(spoken)
+        XCTAssertEqual(priorResult.response, expected,
+            "with no successor holding a follow-up, the interrupted turn's own error renders")
+
+        // Nothing was discarded: there was never a held utterance.
+        let discarded = await MainActor.run { sink.takeReleasedInterruptionFollowUp() }
+        XCTAssertNil(discarded)
+    }
+
     /// (b) ONSET OVER BUFFERED PLAYBACK (socket already closed after `done`): no frame, the
     /// pending report is created at the onset, and the NEXT cloud turn's auth frame carries it.
     @MainActor

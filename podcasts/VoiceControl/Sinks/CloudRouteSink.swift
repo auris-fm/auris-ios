@@ -1160,7 +1160,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
            let utteranceId,
            admittedWorkAuthority?()?.isStaleBySupersession(utteranceId, origin) == true {
             FileLog.shared.addMessage(
-                "[CloudRoute] held follow-up discarded for a superseded turn - silent: \(utteranceId ?? "-")"
+                "[CloudRoute] held follow-up discarded for a superseded turn - silent: \(utteranceId)"
             )
             return .silent
         }
@@ -2306,9 +2306,13 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     }
                     emitLatencyRecord("error")
                     analytics?.recordCloudAssistantTurn(outcome: "error", inputTokens: nil, outputTokens: nil)
-                    // Whether a SUCCESSOR interrupted this very turn: the effects mark is set at
-                    // the interrupt SEND, so it is already true here even though the ownership
-                    // cancel waits for the successor's acknowledgement wait.
+                    // Whether a SUCCESSOR owns this turn's failure report: it held a follow-up
+                    // waiting on this turn's terminal, so its discard (or submission) is the one
+                    // report. A false speech onset that never became an utterance holds nothing,
+                    // so the interrupted turn's own error still renders.
+                    let wasEverHeld = interruptionState.wasEverHeldByASuccessor(
+                        forRequestId: turnRequestId
+                    )
                     // THE REMOTE MESSAGE IS NEVER SPOKEN (cloud-assistant.md, spec 961fab07): the
                     // wire `message` is bounded OPERATOR DIAGNOSTICS — "never spoken or used to
                     // select client feedback". So `message` is deliberately NOT read here. What the
@@ -2322,7 +2326,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     // was never meant to speak. `limit_exceeded` (spec 27ced9b) is Required and
                     // names Auris and its daily allowance; it is one of these templates, not a
                     // special case.
-                    let spoken = turnToken.effectsClosed
+                    let spoken = wasEverHeld
                         ? nil
                         : spokenTemplates.resolveForUserLocale("cloud_error_\(code)")
                     if let spoken, spoken.isEmpty, Self.requiredTemplateCodes.contains(code) {
@@ -2335,9 +2339,11 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     // discard of the held utterance is the ONE failure the listener hears for this
                     // supersession. A spoken error here (the turn's own code template) would play a
                     // second failure on top of the successor's earcon for one discard.
-                    turnResponse = turnToken.effectsClosed
-                        ? .silent
-                        : (spoken!.isEmpty ? .earcon(.error) : .spoken(spoken!))
+                    if let spoken {
+                        turnResponse = spoken.isEmpty ? .earcon(.error) : .spoken(spoken)
+                    } else {
+                        turnResponse = .silent
+                    }
                     break turnLoop
                 }
             }
