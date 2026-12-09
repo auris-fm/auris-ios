@@ -597,16 +597,18 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
             "the same correction must not be re-sent on a later turn: \(secondFrames)"
         )
     }
-    // MARK: - Non-interrupted supersession must not regress
+    // MARK: - A plain double wake interrupts the live predecessor once and still proceeds promptly
 
-    /// DOUBLE WAKE, NOT A BARGE-IN: a second turn starts while the first is still open, with NO
-    /// interruption state armed. The acknowledgement wait must be skipped entirely (nothing was
-    /// interrupted, so nothing is owed), and the successor must still reach the wire promptly.
+    /// DOUBLE WAKE: a second turn starts while the first is still open, with no interruption
+    /// state armed. Under the cloud interruption contract this supersedes the live predecessor
+    /// with EXACTLY ONE `interrupt` on its still-open socket — no more, no less — and the
+    /// successor must still reach the wire promptly rather than blocking on the predecessor's
+    /// terminal.
     ///
     /// This control exists because the interruption fix changes the supersede ordering — the wait
     /// sits between the interrupt send and `cancel()`. If the guard were written carelessly (for
     /// example "always wait for the prior turn's terminal"), an ordinary double wake would block on
-    /// a turn nobody interrupted, regressing the commonest path.
+    /// the turn it itself interrupted, regressing the commonest path.
     func testDoubleWakeWhilePriorTurnLiveInterruptsItOnceAndProceedsPromptly() async {
         let state = CloudInterruptionState()
         let gate = Gate()
@@ -642,11 +644,11 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
         let elapsed = Date().timeIntervalSince(started)
         XCTAssertTrue(
             reached,
-            "a double wake must not wait for the prior turn's terminal when nothing was interrupted"
+            "a double wake must not wait for the predecessor's terminal before reaching the wire"
         )
         XCTAssertLessThan(
             elapsed, 3,
-            "the successor must not sit on the interruption wait in the non-interrupted path; "
+            "the successor must not sit on the predecessor's terminal wait; "
             + "elapsed \(elapsed)s"
         )
         // SETTLE, then count. The supersede is the cloud interruption contract in its plainest
@@ -655,8 +657,7 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
         // live predecessor by ONE `interrupt` on its still-open socket. That send is async and
         // lands on the predecessor's transport while this test is already past its promptness
         // check, so the frame can only be counted once the predecessor's route has fully drained —
-        // awaiting it here (not with a sleep) is the settle point. Measured on this contract in
-        // review: the frame WAS present in every run; an early read raced it (BK 497).
+        // awaiting it here (not with a sleep) is the settle point.
         gate.release()
         _ = await first.value
         _ = await second.value
