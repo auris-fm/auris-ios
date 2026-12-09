@@ -19,6 +19,7 @@
 # Example:
 #   xcrun devicectl list devices
 #   scripts/run-device-tests.sh 00008101-001A2B3C4D5E0031
+# (equivalent to: make test_device DEVICE_UDID=00008101-001A2B3C4D5E0031)
 set -euo pipefail
 
 if [ $# -ne 1 ]; then
@@ -30,8 +31,6 @@ DEVICE_UDID="$1"
 
 cd "$(dirname "$0")/.."
 
-xcodebuild test \
-  -project podcasts.xcodeproj \
-  -scheme pocketcasts \
-  -testPlan DeviceTests \
-  -destination "platform=iOS,id=$DEVICE_UDID"
+# go through make: ensure_llama_ios builds the llama.cpp static libs a fresh
+# worktree lacks (a bare xcodebuild fails to link with "library 'lfm_runtime' not found").
+make test_device DEVICE_UDID="$DEVICE_UDID"

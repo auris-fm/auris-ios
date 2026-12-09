@@ -1,37 +1,37 @@
 {
-  "configurations" : [
+  "configurations": [
     {
-      "id" : "DEVICE-PLAN-0000-0000-0000-000000000000",
-      "name" : "Configuration 1",
-      "options" : {
-        "targetForVariableExpansion" : {
-          "containerPath" : "container:podcasts.xcodeproj",
-          "identifier" : "BDBD53EB17019B2A0048C8C5",
-          "name" : "podcasts"
+      "id": "57D79E5F-62D2-4329-A090-79D02450F272",
+      "name": "Configuration 1",
+      "options": {
+        "targetForVariableExpansion": {
+          "containerPath": "container:podcasts.xcodeproj",
+          "identifier": "BDBD53EB17019B2A0048C8C5",
+          "name": "podcasts"
         }
       }
     }
   ],
-  "defaultOptions" : {
-    "testTimeoutsEnabled" : true
+  "defaultOptions": {
+    "testTimeoutsEnabled": true
   },
-  "testTargets" : [
+  "testTargets": [
     {
-      "selectedTests" : [
-        "ExplicitScheduleOriginProbe",
-        "SampleTimeOriginProbe",
-        "TapTimestampMappingProbe",
+      "selectedTests": [
+        "PocketCastsTests/ExplicitScheduleOriginProbe",
+        "PocketCastsTests/SampleTimeOriginProbe",
+        "PocketCastsTests/TapTimestampMappingProbe",
         "FeederEffectsEndToEndTests/testInstalledTapOnAnEffectsChainDeliversAdvancesAndRotates()",
         "FeederEffectsEndToEndTests/testScheduledMarkerIsFoundOnANonSilentCarrier()",
         "HandoffAdmissionOrderTests/testInstallRemoveInstallCycleResolvesDeliversAndRotatesMonotonically()",
         "HandoffAdmissionOrderTests/testRepeatInstallWithoutRemoveStillDelivers()"
       ],
-      "target" : {
-        "containerPath" : "container:podcasts.xcodeproj",
-        "identifier" : "45ECEF7A27E910E300C65030",
-        "name" : "PocketCastsTests"
+      "target": {
+        "containerPath": "container:podcasts.xcodeproj",
+        "identifier": "45ECEF7A27E910E300C65030",
+        "name": "PocketCastsTests"
       }
     }
   ],
-  "version" : 1
+  "version": 1
 }
