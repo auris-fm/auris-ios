@@ -293,16 +293,10 @@ class VoiceControlService: ObservableObject {
     /// the sink, and the utterance this speech becomes is stamped with it, which is how the sink
     /// recognises a straggler of a supersession without ever matching a different speech: a
     /// session counter would match the NEXT speech in the same session (reviewer blocker).
-    /// Guarded by `transcriptLock` like the session counter, so the serial-callback path can
-    /// capture it off main.
+    /// Kept for the serial-callback path's capture semantics; the identity itself is owned by
+    /// the ASR engine, which stamps each utterance with the value its speech segment started
+    /// under - the service holds no identity state of its own.
     private var speechEpoch: UInt64 = 0
-    /// The epochs of the speeches STARTED but not yet matched to an utterance, in start order.
-    /// Each genuine onset appends; the utterance whose callback dequeues the head carries it.
-    /// The queue is what ties a LATE recognition result to the speech that produced it: speech
-    /// N's result may arrive after onset N+1 (recognition latency), and it must still carry N -
-    /// a snapshot taken at capture or processing time would stamp it with N+1 (reviewer
-    /// blocker). Guarded by `transcriptLock`.
-    private var pendingSpeechEpochs: [UInt64] = []
     private var isStopping = false
 
     // Command debounce: skip intents of the same type within 2 seconds
@@ -649,7 +643,7 @@ class VoiceControlService: ObservableObject {
     /// listening check that `enqueueRoutingInput`'s capture phase performs. Production and the
     /// test control call THIS operation, so the control cannot drift from the structure it
     /// exercises. The grace reads happen BEFORE the lock (lock-order safety, review 4d474d80).
-    func captureRoutingOrigin(utteranceId: String) -> (admitted: Int?, retired: Bool, generation: Int, speechEpoch: UInt64, listening: Bool)? {
+    func captureRoutingOrigin(utteranceId: String, speechEpoch: UInt64?) -> (admitted: Int?, retired: Bool, generation: Int, speechEpoch: UInt64?, listening: Bool)? {
         let admittedOrigin = gracePeriodSignal.admittedOriginForTurn(utteranceId: utteranceId)
         let retiredTurn = gracePeriodSignal.isRetiredTurn(utteranceId)
         let liveGeneration = gracePeriodSignal.currentGeneration()
@@ -660,10 +654,11 @@ class VoiceControlService: ObservableObject {
         transcriptLock.lock()
         defer { transcriptLock.unlock() }
         guard isListening else { return nil }
-        // The per-speech identity, captured at the callback under the same lock: the OLDEST
-        // speech started but not yet matched to an utterance. A late recognition result (speech
-        // N's text arriving after onset N+1) still carries N, because N+1 was appended behind it.
-        return (admittedOrigin, retiredTurn, liveGeneration, pendingSpeechEpochs.first ?? 0, true)
+        // The per-speech identity comes FROM THE INPUT, stamped by the engine at the
+        // utterance's emission: the value its speech segment started under. A late result
+        // (speech N's text arriving after onset N+1) still carries N; an utterance with no
+        // speech segment carries nil and can never claim a failure's straggler window.
+        return (admittedOrigin, retiredTurn, liveGeneration, speechEpoch, true)
     }
 
     /// TEST-only: barrier between the grace reads and lock acquisition. Nil in production.
@@ -685,7 +680,7 @@ class VoiceControlService: ObservableObject {
             // shared capture operation performs the reads before the lock — still at the
             // callback, never after the queue wait — and the lock then guards only the
             // listening check, epoch and chain.
-            let capture = self.captureRoutingOrigin(utteranceId: input.utteranceId)
+            let capture = self.captureRoutingOrigin(utteranceId: input.utteranceId, speechEpoch: input.speechEpoch)
             // TEST-ONLY (review ece440bc): fires AFTER the capture returns and BEFORE the
             // nil-capture guard — the exact stop/restart window the guard owns. A control parks
             // the enqueue here and restarts the service, so the guard's refusal is exercised
@@ -899,9 +894,6 @@ class VoiceControlService: ObservableObject {
                 )
             }
             self.transcriptSerialTask = task
-            // This utterance is matched to the OLDEST started-but-unmatched speech: dequeue it,
-            // so a later utterance is stamped with its OWN speech's identity.
-            if !pendingSpeechEpochs.isEmpty { pendingSpeechEpochs.removeFirst() }
             self.transcriptLock.unlock()
             return true
     }
@@ -982,13 +974,12 @@ class VoiceControlService: ObservableObject {
                 // the utterance this speech becomes carries the same value, so the sink can
                 // identify a straggler of that supersession if the interrupted turn reports
                 // its own failure.
-                self.transcriptLock.lock()
-                self.speechEpoch &+= 1
-                self.pendingSpeechEpochs.append(self.speechEpoch)
-                let onsetEpoch = self.speechEpoch
-                self.transcriptLock.unlock()
+                // The identity is the engine's: the segment whose start raised this onset
+                // already minted its epoch, and the utterance that segment emits will carry
+                // the same value - so the sink's straggler check and the stamped intents
+                // key on ONE identity per speech, with no matching on the service side.
                 self.cloudRouteSink?.stopOutputForSpeechOnset(
-                    captureEpoch: onsetEpoch
+                    captureEpoch: self.asrEngine.speechEpochOfSpeechInFlight
                 )
             }
         }

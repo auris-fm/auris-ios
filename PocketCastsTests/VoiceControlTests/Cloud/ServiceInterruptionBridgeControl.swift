@@ -354,7 +354,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     /// callback is the same seam `ColdAsrEligibilityProductionTests` uses, and it is the seam the
     /// engine actually calls.
     @discardableResult
-    private func speak(_ service: VoiceControlService, _ transcript: String, _ utteranceId: String, selection: CloudConversationSelection? = .wakeWord) -> Bool {
+    private func speak(_ service: VoiceControlService, _ transcript: String, _ utteranceId: String, selection: CloudConversationSelection? = .wakeWord, speechEpoch: UInt64? = nil) -> Bool {
         // A wake-word turn opens a NEW grace window (and with it a new conversation origin); a
         // follow-up must stay INSIDE the live window or the manager correctly opens a new
         // conversation for it, and the abandonment rule then discards any pending report as a
@@ -365,7 +365,8 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         let input = IntentRoutingInput.english(
             transcript: transcript,
             selection: selection,
-            utteranceId: utteranceId
+            utteranceId: utteranceId,
+            speechEpoch: speechEpoch
         )
         guard let routing = asr?.onRoutingInput else {
             XCTFail("the service must install onRoutingInput; without it no turn can be admitted")
@@ -1328,7 +1329,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         // 2. THE FALSE ONSET: no utterance follows it. The interrupt rides the live socket and
         // the sink arms its straggler window with THIS speech's per-speech epoch.
         let cancelsBefore = probe.cancelCount
-        await MainActor.run { self.asr?.onGenuineSpeechOnset?() }
+        await MainActor.run { self.asr?.speechEpochOfSpeechInFlight = 1; self.asr?.onGenuineSpeechOnset?() }
         let stopped = await waitUntil(timeout: 5) {
             await MainActor.run { self.probe.cancelCount > cancelsBefore }
         }
@@ -1343,13 +1344,10 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         let priorTerminal = await waitForTerminal("u-false")
         XCTAssertTrue(priorTerminal, "premise: the interrupted turn reaches its terminal")
         // 4. THE RECOGNITION-LATENCY ORDERING: a SECOND onset fires, and only THEN speech 1's
-        // utterance arrives. The utterance must carry the FIRST speech's identity - snapshot at
-        // its segment's onset, not at capture or processing - so it is DISCARDED silently, and
-        // speech 2's utterance (a genuinely new capture) must SUBMIT.
-        await MainActor.run { self.asr?.onGenuineSpeechOnset?() }
-        try await Task.sleep(nanoseconds: 200_000_000)
-        await MainActor.run { }
-        speak(service, "late text of the first speech", "u-late", selection: .followUp)
+        // utterance arrives carrying speech 1's identity (stamped at ITS segment's emission).
+        // It must be DISCARDED silently, and speech 2's utterance must SUBMIT.
+        await MainActor.run { self.asr?.speechEpochOfSpeechInFlight = 2; self.asr?.onGenuineSpeechOnset?() }
+        speak(service, "late text of the first speech", "u-late", selection: .followUp, speechEpoch: 1)
         let lateSettled = await waitForTerminal("u-late")
         XCTAssertTrue(lateSettled, "premise: the late utterance settles")
         let lateAuths = authFrames(for: "u-late")
@@ -1357,11 +1355,122 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
             lateAuths.isEmpty,
             "speech 1's late utterance belongs to the reported supersession: discarded "
             + "silently, never submitted; frames=\(self.allFrames())")
-        speak(service, "a genuinely new question", "u-after", selection: .followUp)
+        speak(service, "a genuinely new question", "u-after", selection: .followUp, speechEpoch: 2)
         let submitted = await waitUntil(timeout: 15) { !self.authFrames(for: "u-after").isEmpty }
         XCTAssertTrue(
             submitted,
             "speech 2 is a fresh capture: it submits; frames=\(self.allFrames())")
+    }
+
+    /// The abandoned-onset hole (reviewer a47965a6, spec's case): onsets and utterances are
+    /// NOT one-to-one. Two FALSE onsets raise no utterance; the real speech after them must
+    /// still submit, because an identity owned by the ENGINE is overwritten at every segment
+    /// start - no abandoned entry can be matched to a later utterance by position.
+    func testTwoFalseOnsetsThenNewSpeechSubmits() async throws {
+        probe = CloudAudioPlayerProbe()
+        playerControls = CloudAudioPlayerControls()
+        let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true }, observer: probe, controls: playerControls)
+        let audio = (0..<8).map { _ in Data(repeating: 0x10, count: 4_800) }
+        let park = HoldLatch()
+        let service = try await readyService(
+            fixture: {
+                """
+                event: connected
+                data: {"codec":"pcm_s16le@24k"}
+
+                event: error
+                data: {"code":"internal_error","message":""}
+
+                """
+            }, audio: audio, player: hookedPlayer,
+            receivePark: (latch: park, afterFrames: 9))
+        firstTurnLatch.release()
+        let sink = service.executorForTesting.cloudRouteSinkForTesting
+
+        speak(service, "first question", "u-false")
+        let live = await waitUntil(timeout: 15) {
+            await MainActor.run {
+                sink.activeResultSocketForTesting?.boundIdentity != nil
+                    && self.probe.lastBuffered > 0
+            }
+        }
+        XCTAssertTrue(live, "premise: a live registered socket AND audible output; frames=\(self.allFrames())")
+
+        // The failing onset: the interrupt leaves, the error renders, the window arms.
+        let cancelsBefore = probe.cancelCount
+        await MainActor.run { self.asr?.speechEpochOfSpeechInFlight = 1; self.asr?.onGenuineSpeechOnset?() }
+        let stopped = await waitUntil(timeout: 5) {
+            await MainActor.run { self.probe.cancelCount > cancelsBefore }
+        }
+        XCTAssertTrue(stopped, "the onset stops the audible answer")
+        park.release()
+        let terminal = await waitForTerminal("u-false")
+        XCTAssertTrue(terminal, "premise: the interrupted turn reaches its terminal")
+
+        // TWO FALSE ONSETS: speech starts twice and neither segment emits an utterance.
+        await MainActor.run { self.asr?.speechEpochOfSpeechInFlight = 2; self.asr?.onGenuineSpeechOnset?() }
+        await MainActor.run { self.asr?.speechEpochOfSpeechInFlight = 3; self.asr?.onGenuineSpeechOnset?() }
+
+        // The REAL new speech: its own identity, stamped at its own emission.
+        speak(service, "a genuinely new question", "u-real", selection: .followUp, speechEpoch: 3)
+        let submitted = await waitUntil(timeout: 15) { !self.authFrames(for: "u-real").isEmpty }
+        XCTAssertTrue(
+            submitted,
+            "a false onset's identity cannot be matched to a later utterance by position: "
+            + "the real speech submits; frames=\(self.allFrames())")
+    }
+
+    /// An utterance with NO onset between onset N and its arrival (spec's second case): no
+    /// speech segment, no identity - it can never claim the failure's straggler window.
+    func testAnUtteranceWithNoOnsetSubmits() async throws {
+        probe = CloudAudioPlayerProbe()
+        playerControls = CloudAudioPlayerControls()
+        let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true }, observer: probe, controls: playerControls)
+        let audio = (0..<8).map { _ in Data(repeating: 0x10, count: 4_800) }
+        let park = HoldLatch()
+        let service = try await readyService(
+            fixture: {
+                """
+                event: connected
+                data: {"codec":"pcm_s16le@24k"}
+
+                event: error
+                data: {"code":"internal_error","message":""}
+
+                """
+            }, audio: audio, player: hookedPlayer,
+            receivePark: (latch: park, afterFrames: 9))
+        firstTurnLatch.release()
+        let sink = service.executorForTesting.cloudRouteSinkForTesting
+
+        speak(service, "first question", "u-false")
+        let live = await waitUntil(timeout: 15) {
+            await MainActor.run {
+                sink.activeResultSocketForTesting?.boundIdentity != nil
+                    && self.probe.lastBuffered > 0
+            }
+        }
+        XCTAssertTrue(live, "premise: a live registered socket AND audible output; frames=\(self.allFrames())")
+
+        let cancelsBefore = probe.cancelCount
+        await MainActor.run { self.asr?.speechEpochOfSpeechInFlight = 1; self.asr?.onGenuineSpeechOnset?() }
+        let stopped = await waitUntil(timeout: 5) {
+            await MainActor.run { self.probe.cancelCount > cancelsBefore }
+        }
+        XCTAssertTrue(stopped, "the onset stops the audible answer")
+        park.release()
+        let terminal = await waitForTerminal("u-false")
+        XCTAssertTrue(terminal, "premise: the interrupted turn reaches its terminal")
+
+        // The utterance arrives with NO onset behind it: nil identity.
+        speak(service, "a locally spoken question", "u-no-onset", selection: .followUp)
+        let submitted = await waitUntil(timeout: 15) { !self.authFrames(for: "u-no-onset").isEmpty }
+        XCTAssertTrue(
+            submitted,
+            "an utterance with no speech segment carries no identity and submits; "
+            + "frames=\(self.allFrames())")
     }
 
 }

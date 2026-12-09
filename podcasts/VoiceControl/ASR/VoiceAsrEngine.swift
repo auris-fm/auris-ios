@@ -599,6 +599,35 @@ class VoiceAsrEngine {
     /// is both a data race and an exclusivity conflict (measured: "Simultaneous accesses" fatal
     /// during a full-plan run).
     private let onGenuineSpeechOnsetBox = CallbackBox()
+
+    /// The per-speech identity, owned by the engine: the counter is bumped at every speech
+    /// segment START (`onSpeechStarted`), and the segment's utterance carries the value its
+    /// segment ran under. Binding the stamp to the segment is what makes the identity exact
+    /// where a FIFO matched by count cannot be: onsets and recognition results are not
+    /// one-to-one - a segment can end with no utterance (an echo blip the segmenter drops),
+    /// and a result can arrive after the next segment started (recognition latency). The
+    /// slot is OVERWRITTEN at every segment start, so an abandoned segment's identity cannot
+    /// outlive its segment, and the utterance reads its value at emission, so a late result
+    /// still carries its own speech. The service reads this at the barge-in callback and
+    /// trusts the stamped inputs; it keeps no identity state of its own. Tests set the slot
+    /// directly to drive deterministic identities.
+    private let speechEpochLock = NSLock()
+    private var speechEpochCounter: UInt64 = 0
+    private var speechEpochOfSpeechInFlightValue: UInt64 = 0
+
+    /// The identity of the speech segment in flight. Written at segment start on the capture
+    /// path, read at the barge-in callback and at utterance emission.
+    var speechEpochOfSpeechInFlight: UInt64 {
+        get { speechEpochLock.lock(); defer { speechEpochLock.unlock() }; return speechEpochOfSpeechInFlightValue }
+        set { speechEpochLock.lock(); speechEpochOfSpeechInFlightValue = newValue; speechEpochLock.unlock() }
+    }
+
+    private func beginSpeechSegment() {
+        speechEpochLock.lock()
+        speechEpochCounter &+= 1
+        speechEpochOfSpeechInFlightValue = speechEpochCounter
+        speechEpochLock.unlock()
+    }
     var onGenuineSpeechOnset: (() -> Void)? {
         get { onGenuineSpeechOnsetBox.get() }
         set { onGenuineSpeechOnsetBox.set(newValue) }
@@ -903,6 +932,10 @@ class VoiceAsrEngine {
             }
             let frozen = self.contributionCollector?.currentCaptureContext()
             self.contributionCollector?.segmentationEnded(frozen)
+            // Read the identity NOW, at emission, before the task is launched: a later
+            // segment's start overwrites the slot, and this utterance must carry its own
+            // segment's value, not whatever is in flight when the task runs.
+            let utteranceSpeechEpoch = self.speechEpochOfSpeechInFlight
             Task { [weak self] in
                 guard let self else { return }
                 // Re-check when the task actually runs: a stop can land between enqueue and
@@ -920,7 +953,8 @@ class VoiceAsrEngine {
                     speechEndedAt: speechEndedAt,
                     // Travels WITH the utterance, captured before this task was launched: a later
                     // utterance's open cannot overwrite it, because it is not read from a slot.
-                    earlyConnectionTag: earlyConnectionTag
+                    earlyConnectionTag: earlyConnectionTag,
+                    speechEpoch: utteranceSpeechEpoch
                 )
             }
         }
@@ -930,6 +964,10 @@ class VoiceAsrEngine {
             // state the speech actually began under. Wake-word mode without grace requires the wake
             // word; anything else (grace window active, continuous mode) does not.
             guard let self else { return }
+            // The segment's identity is minted FIRST: every onset this segment raises - the
+            // gated one below, or a later residual-gate one - reports this value, and the
+            // utterance this segment emits carries it.
+            self.beginSpeechSegment()
             // THE BARGE-IN SIGNAL FIRST: an onset the collector never sees (nil collector) is
             // still genuine speech over a playing answer, so delivery cannot sit behind the
             // collector's early return. But it is GATED against captured speaker echo — the
@@ -1179,7 +1217,7 @@ class VoiceAsrEngine {
     /// sites attribute their observations to. Test-visible so a control can report against the same capture.
     private(set) var lastUtteranceContextForTesting: VoiceSharingCollector.CaptureContext?
 
-    func processUtterance(_ utterance: [Float], capturedAt: MonotonicTime? = nil, frozenContext: VoiceSharingCollector.CaptureContext? = nil, earlyWakeResult: WakeWordResult? = nil, speechEndedAt: MonotonicTime? = nil, earlyConnectionTag: String? = nil) async {
+    func processUtterance(_ utterance: [Float], capturedAt: MonotonicTime? = nil, frozenContext: VoiceSharingCollector.CaptureContext? = nil, earlyWakeResult: WakeWordResult? = nil, speechEndedAt: MonotonicTime? = nil, earlyConnectionTag: String? = nil, speechEpoch: UInt64 = 0) async {
         // The early result ARRIVED with this utterance, so it cannot belong to another by
         // construction. Every exit below simply stops using it.
         let earlyResult = earlyWakeResult
@@ -1553,7 +1591,8 @@ class VoiceAsrEngine {
             translateNote: translateNote,
             selection: selection,
             utteranceId: utteranceId,
-            latency: LatencyHandle(latencyContext)
+            latency: LatencyHandle(latencyContext),
+            speechEpoch: speechEpoch
         )
         if onRoutingInputWithContext?(routingInput, utteranceContext) ?? false {
             admissionHandedToRouting = true
@@ -1569,7 +1608,8 @@ class VoiceAsrEngine {
         translateNote: String?,
         selection: CloudConversationSelection? = nil,
         utteranceId: String,
-        latency: LatencyHandle = LatencyHandle()
+        latency: LatencyHandle = LatencyHandle(),
+        speechEpoch: UInt64 = 0
     ) -> IntentRoutingInput {
         if let translateNote, translateNote.hasPrefix("translate=skip(backend)") {
             return IntentRoutingInput(
@@ -1579,7 +1619,8 @@ class VoiceAsrEngine {
                 translationKind: .backend,
                 selection: selection,
                 utteranceId: utteranceId,
-                latency: latency
+                latency: latency,
+                speechEpoch: speechEpoch
             )
         }
         if let translateNote,
@@ -1592,7 +1633,8 @@ class VoiceAsrEngine {
                 translationKind: .platform,
                 selection: selection,
                 utteranceId: utteranceId,
-                latency: latency
+                latency: latency,
+                speechEpoch: speechEpoch
             )
         }
         // NO FABRICATED language: an unknown LID stays nil on the input (and is omitted on the
@@ -1602,7 +1644,8 @@ class VoiceAsrEngine {
             language: source.detectedLanguage,
             selection: selection,
             utteranceId: utteranceId,
-            latency: latency
+            latency: latency,
+            speechEpoch: speechEpoch
         )
     }
 
