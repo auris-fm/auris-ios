@@ -953,6 +953,80 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
             "the superseded predecessor renders nothing; no second failure sound"
         )
     }
+    /// THE ACKNOWLEDGEMENT EXPIRY IS ITSELF THE REPORT: when the interrupted turn's terminal
+    /// never arrives and the bound expires, the discard's error earcon is the one report for
+    /// this interrupt. An error terminal arriving AFTER the expiry (a `budget_exceeded` the
+    /// predecessor streams late) must therefore render NOTHING - otherwise the user hears two
+    /// failure sounds for one interrupt (cloud-assistant.md, Interruption).
+    func testAnErrorTerminalArrivingAfterTheAcknowledgementExpiryRendersNothing() async {
+        let state = CloudInterruptionState()
+        let gate = Gate()
+        // FIRST transport (the predecessor) streams a `budget_exceeded` terminal - but only once
+        // the gate opens, which here happens AFTER the acknowledgement bound has expired. The
+        // SECOND (the successor) would stream `done` if its utterance were ever submitted.
+        let sink = makeSink(state: state, gate: gate, acknowledgementTimeout: 1.0) {
+            self.capturedTransportTasks.isEmpty
+                ? """
+                event: error
+                data: {"code":"budget_exceeded","message":""}
+
+                """
+                : self.doneFixture
+        }
+
+        let first = Task {
+            await sink.routeToCloud(
+                request: "first wake", tier: .free, context: self.sampleContext(),
+                origin: Self.origin, selection: .followUp, utteranceId: "u-first"
+            )
+        }
+        let appeared = await waitUntil(timeout: 5) {
+            await MainActor.run {
+                sink.activeResultSocketForTesting?.boundIdentity != nil
+            }
+        }
+        XCTAssertTrue(appeared, "premise: the predecessor's transport must be REGISTERED")
+        let predecessorRequestId = await MainActor.run {
+            sink.activeResultSocketForTesting?.requestId
+        }
+
+        let second = Task { () -> CloudRouteResult in
+            await sink.routeToCloud(
+                request: "second wake", tier: .free, context: self.sampleContext(),
+                origin: Self.origin, selection: .followUp, utteranceId: "u-second"
+            )
+        }
+        // The gate stays closed through the bound: the acknowledgement can only resolve by
+        // expiring, so the expiry discard happens while the predecessor's stream is still held.
+        let secondResult = await second.value
+        XCTAssertEqual(
+            secondResult.outcome, .refused,
+            "premise: the expired acknowledgement ends the successor locally refused"
+        )
+        XCTAssertEqual(
+            secondResult.response, .earcon(.error),
+            "premise: the expiry discard IS the report - the error earcon"
+        )
+
+        // NOW the predecessor's late terminal arrives.
+        gate.release()
+        let firstResult = await first.value
+        XCTAssertEqual(
+            firstResult.outcome, .failed(code: "budget_exceeded"),
+            "premise: the interrupted turn ends with its late budget terminal"
+        )
+        XCTAssertEqual(
+            firstResult.response, .silent,
+            "EXACTLY ONE FAILURE: the expiry discard's earcon already reported this interrupt, "
+            + "so the late error terminal renders nothing"
+        )
+        XCTAssertTrue(
+            state.errorAlreadyReported(forRequestId: predecessorRequestId ?? ""),
+            "the expiry discard must mark the interrupt as reported, or the late terminal "
+            + "renders a second failure"
+        )
+    }
+
     /// THE INTERRUPTED TURN DIES WITH AN ERROR TERMINAL: the predecessor's own stream settles its
     /// acknowledgement as `.refused`, so the successor DISCARDS the held utterance. That discard
     /// must be reported to the listener as the local generic failure — the bare error earcon —

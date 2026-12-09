@@ -338,9 +338,6 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// onset send and `emitBargeIn`'s decision; the state's own resolution clears the underlying
     /// emission claim, after which this must not re-authorize anything.
     @MainActor private var onsetInterruptedRequestId: String?
-    /// The capture epoch of the speech that triggered the onset, recorded so a later utterance
-    /// from the same capture can be identified (see `stragglerCaptureEpoch`).
-    @MainActor private var onsetCaptureEpoch: UInt64?
     /// The engine's latest-started speech epoch, read DIRECTLY at render (constructor-
     /// injected): the parity window keys on the newest speech in flight at the render instant,
     /// so a speech that started just before the render is included even if its onset callback
@@ -1070,6 +1067,13 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     "[VoicePipeline] utterance \(utteranceId) discarded silently - its capture's "
                     + "interrupted turn already reported its own error (first report wins)"
                 )
+                // The caller may already hold an ADMITTED dispatch for this utterance (its
+                // ownership token predates the routing). Settle its record here: the discard
+                // ends the utterance, so its record must not sit unsettled in the live map
+                // until the window changes.
+                if case let .owner(token) = ownership, let record = token.record {
+                    settle(record, with: CloudRouteResult(response: .silent, outcome: .refused))
+                }
                 return CloudRouteResult(response: .silent, outcome: .refused)
             }
         }
@@ -1637,6 +1641,11 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 interruptionState.suppressHeldFollowUp(
                     forRequestId: interruptedRequestIdForThisTurn ?? ""
                 )
+                // Capture the interrupted id BEFORE clearing it: the discard response's
+                // first-report-wins check keys on it, exactly like the refusal branch above.
+                // Otherwise a non-canonical error terminal arriving after the expiry renders
+                // its own template too - two failure sounds for one interrupt.
+                let expiredInterruptRequestId = interruptedRequestIdForThisTurn
                 interruptedRequestIdForThisTurn = nil
                 _ = await audioPlayer.awaitActualStop(after: bargeInStopEpoch, timeout: 0.25)
                 // This turn ENDS here, so the hold it took at admission must end with it — on the
@@ -1651,7 +1660,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 return CloudRouteResult(
                     response: discardedFollowUpResponse(
                         utteranceId: utteranceId, origin: origin,
-                        forInterrupt: interruptedRequestIdForThisTurn
+                        forInterrupt: expiredInterruptRequestId
                     ),
                     outcome: .refused
                 )
@@ -3200,7 +3209,6 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             activeResultSocketOwner?.closeEffects()
             if interruptionState.claimInterruptEmission(forRequestId: socket.requestId) {
                 onsetInterruptedRequestId = socket.requestId
-                onsetCaptureEpoch = captureEpoch
                 if let client = resultSendClient {
                     onsetSendTask = Task { @MainActor in
                         let report = await client.sendInterrupt(
