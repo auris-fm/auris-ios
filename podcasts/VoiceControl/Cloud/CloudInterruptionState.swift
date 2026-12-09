@@ -160,6 +160,22 @@ final class CloudInterruptionState: @unchecked Sendable {
         return everHeldForRequestIds.contains(requestId)
     }
 
+    /// Request ids of interrupted turns whose OWN error terminal already rendered (no successor
+    /// held the report, so the turn spoke for itself). FIRST REPORT WINS: a later utterance for
+    /// that supersession is discarded silently and never submitted, and no second interrupt
+    /// frame is sent for an answer the user has already heard fail.
+    private var errorReportedRequestIds: Set<String> = []
+
+    func markErrorReported(forRequestId requestId: String) {
+        lock.lock(); defer { lock.unlock() }
+        errorReportedRequestIds.insert(requestId)
+    }
+
+    func errorAlreadyReported(forRequestId requestId: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return errorReportedRequestIds.contains(requestId)
+    }
+
     /// Hold `request` as the follow-up for the interrupted turn `interruptedRequestId`.
     ///
     /// A second hold for the SAME interrupted turn replaces the first (the user may speak again

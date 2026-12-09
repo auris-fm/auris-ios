@@ -4048,6 +4048,137 @@ func testOwnerTaskCancelDuringIdentifiedOperationEffectOnceAndRecoveryByRecordSt
         XCTAssertNil(discarded)
     }
 
+    /// FIRST REPORT WINS: an onset interrupt with no utterance, the interrupted turn's error
+    /// terminal renders (its own report), and an utterance that completes AFTERWARDS for that
+    /// supersession is discarded silently - never submitted, and no second interrupt frame goes
+    /// out for an answer the user has already heard fail.
+    @MainActor
+    func testAnUtteranceCompletingAfterTheInterruptedTurnsErrorIsDiscardedSilently() async throws {
+        let controls = CloudAudioPlayerControls()
+        let probe = CloudAudioPlayerProbe()
+        let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true }, observer: probe, controls: controls)
+        // Audio frames then the interrupted turn's own `internal_error` terminal, parked between
+        // them so the socket is OPEN with audible output when the onset lands.
+        self.pendingFixture = """
+        event: connected
+        data: {"codec":"pcm_s16le@24k"}
+
+        event: error
+        data: {"code":"internal_error","message":""}
+
+        """
+        let latch = HoldLatch()
+        pendingDeclaredPark = latch
+        pendingDeclaredParkAfterFrames = 9
+        let sink = makeSinkWithConsumer(
+            RecordingResultConsumer(),
+            audioPayloads: (0..<8).map { _ in Data(repeating: 0x10, count: 4_800) },
+            audioPlayer: hookedPlayer
+        )
+        let prior = Task {
+            await sink.routeToCloud(
+                request: "prior question", tier: .free, context: self.sampleContext(),
+                origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-onset")
+        }
+        var owned = false
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            let live = await MainActor.run {
+                sink.activeResultSocketForTesting?.boundIdentity != nil
+                    && probe.lastBuffered > 0
+            }
+            if live { owned = true; break }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertTrue(owned, "premise: a live registered socket AND audible output before the onset")
+
+        // THE ONSET - no utterance follows it before the terminal. The epoch travels with the
+        // onset, so the utterance later completing from THIS capture is identifiable.
+        let onsetCaptureEpoch: UInt64 = 42
+        await sink.stopOutputForSpeechOnset(captureEpoch: onsetCaptureEpoch)
+
+        func sentFrames() -> [[String: Any]] {
+            (capturedTask?.sentTextFrames ?? []).compactMap { text -> [String: Any]? in
+                guard let data = text.data(using: .utf8) else { return nil }
+                return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            }
+        }
+        var interruptFrame: [String: Any]?
+        let frameDeadline = Date().addingTimeInterval(5)
+        while Date() < frameDeadline && interruptFrame == nil {
+            interruptFrame = sentFrames().first { ($0["type"] as? String) == "interrupt" }
+            if interruptFrame == nil { try await Task.sleep(nanoseconds: 5_000_000) }
+        }
+        let frame = try XCTUnwrap(interruptFrame, "premise: the onset's interrupt frame must be sent")
+        XCTAssertEqual(frame["request_id"] as? String, "u-onset")
+
+        // THE TERMINAL: the interrupted turn renders its own error (first report).
+        latch.release()
+        let priorResult = await prior.value
+        XCTAssertEqual(priorResult.outcome, .failed(code: "internal_error"),
+            "premise: the interrupted turn ends with its genuine failure")
+        XCTAssertNotEqual(priorResult.response, .silent,
+            "premise: the interrupted turn's own error RENDERS (first report wins)")
+
+        // A FRESH COMPLETING FIXTURE for the straggler's transport: if it submitted, it would
+        // authenticate against this stream.
+        self.pendingFixture = """
+        event: connected
+        data: {"codec":"pcm_s16le@24k"}
+
+        event: done
+        data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+        """
+        // The straggler dispatches with the ONSET's capture epoch: the same speech, completing
+        // after the report.
+        let straggler = Task {
+            await sink.routeToCloud(
+                request: "too late", tier: .free, context: self.sampleContext(),
+                origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-late",
+                captureEpoch: onsetCaptureEpoch)
+        }
+        let stragglerResult = await straggler.value
+        XCTAssertEqual(
+            stragglerResult.outcome, .refused,
+            "a straggler for a supersession whose failure already rendered is discarded")
+        XCTAssertEqual(
+            stragglerResult.response, .silent,
+            "FIRST REPORT WINS: the straggler is discarded silently, no second failure sound")
+        let auths = sentFrames().filter {
+            ($0["type"] as? String) == "authenticate" && ($0["request_id"] as? String) == "u-late"
+        }
+        XCTAssertTrue(
+            auths.isEmpty,
+            "the straggler must never be submitted")
+        let interrupts = sentFrames().filter { ($0["type"] as? String) == "interrupt" }
+        XCTAssertEqual(
+            interrupts.count, 1,
+            "no second interrupt frame for an answer the user already heard fail")
+        let discarded = await MainActor.run { sink.takeReleasedInterruptionFollowUp() }
+        XCTAssertNil(discarded)
+
+        // REVERSE: speech that starts AFTER the terminal is a fresh question - a new capture
+        // epoch - and must submit normally.
+        let fresh = Task {
+            await sink.routeToCloud(
+                request: "a genuinely new question", tier: .free, context: self.sampleContext(),
+                origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-fresh",
+                captureEpoch: onsetCaptureEpoch + 1)
+        }
+        let freshResult = await fresh.value
+        XCTAssertEqual(
+            freshResult.outcome, .completed,
+            "speech after the terminal is a fresh question: it submits normally")
+        let freshAuths = sentFrames().filter {
+            ($0["type"] as? String) == "authenticate" && ($0["request_id"] as? String) == "u-fresh"
+        }
+        XCTAssertEqual(
+            freshAuths.count, 1,
+            "the fresh question authenticates exactly once")
+    }
+
     /// (b) ONSET OVER BUFFERED PLAYBACK (socket already closed after `done`): no frame, the
     /// pending report is created at the onset, and the NEXT cloud turn's auth frame carries it.
     @MainActor

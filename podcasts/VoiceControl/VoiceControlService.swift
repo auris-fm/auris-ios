@@ -952,7 +952,12 @@ class VoiceControlService: ObservableObject {
         // the sink is main-actor) where the sink decides whether anything is audible.
         asrEngine.onGenuineSpeechOnset = { [weak self] in
             DispatchQueue.main.async {
-                self?.cloudRouteSink?.stopOutputForSpeechOnset()
+                // The epoch of the speech IN PROGRESS: the sink records it against the turn
+                // this onset interrupted, so an utterance that later completes from the same
+                // capture can be identified if the interrupted turn reports its own failure.
+                self?.cloudRouteSink?.stopOutputForSpeechOnset(
+                    captureEpoch: self?.transcriptEpoch
+                )
             }
         }
         asrEngine.onWakeWordDetected = { [weak self] in
@@ -1335,6 +1340,9 @@ class VoiceControlService: ObservableObject {
         let transcript = input.routerTranscript
 
         let capturedOrigin = origin
+        // The capture epoch this utterance's speech ran under: the identity the sink uses to
+        // recognise a straggler of a supersession whose failure already rendered.
+        let inputCaptureEpoch = transcriptEpoch
         // The INPUT's own provenance, falling back to the parameter. The parameter exists for the
         // serial-callback path, which captures before queuing; but a caller that stamps the input
         // which is where the gate decision actually lands — had its provenance SILENTLY
@@ -1409,6 +1417,7 @@ class VoiceControlService: ObservableObject {
                     // happens to be current now.
                     generation: capturedOrigin,
                     selection: capturedSelection,
+                    captureEpoch: inputCaptureEpoch,
                     latency: input.latency
                 )
             }
