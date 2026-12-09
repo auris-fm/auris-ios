@@ -296,6 +296,13 @@ class VoiceControlService: ObservableObject {
     /// Guarded by `transcriptLock` like the session counter, so the serial-callback path can
     /// capture it off main.
     private var speechEpoch: UInt64 = 0
+    /// The epochs of the speeches STARTED but not yet matched to an utterance, in start order.
+    /// Each genuine onset appends; the utterance whose callback dequeues the head carries it.
+    /// The queue is what ties a LATE recognition result to the speech that produced it: speech
+    /// N's result may arrive after onset N+1 (recognition latency), and it must still carry N -
+    /// a snapshot taken at capture or processing time would stamp it with N+1 (reviewer
+    /// blocker). Guarded by `transcriptLock`.
+    private var pendingSpeechEpochs: [UInt64] = []
     private var isStopping = false
 
     // Command debounce: skip intents of the same type within 2 seconds
@@ -653,10 +660,10 @@ class VoiceControlService: ObservableObject {
         transcriptLock.lock()
         defer { transcriptLock.unlock() }
         guard isListening else { return nil }
-        // The per-speech identity, captured at the callback under the same lock: THIS is "when
-        // the utterance's speech ran", not when the utterance is later processed. Speech that
-        // starts while this utterance queues bumps the counter without touching this stamp.
-        return (admittedOrigin, retiredTurn, liveGeneration, speechEpoch, true)
+        // The per-speech identity, captured at the callback under the same lock: the OLDEST
+        // speech started but not yet matched to an utterance. A late recognition result (speech
+        // N's text arriving after onset N+1) still carries N, because N+1 was appended behind it.
+        return (admittedOrigin, retiredTurn, liveGeneration, pendingSpeechEpochs.first ?? 0, true)
     }
 
     /// TEST-only: barrier between the grace reads and lock acquisition. Nil in production.
@@ -892,6 +899,9 @@ class VoiceControlService: ObservableObject {
                 )
             }
             self.transcriptSerialTask = task
+            // This utterance is matched to the OLDEST started-but-unmatched speech: dequeue it,
+            // so a later utterance is stamped with its OWN speech's identity.
+            if !pendingSpeechEpochs.isEmpty { pendingSpeechEpochs.removeFirst() }
             self.transcriptLock.unlock()
             return true
     }
@@ -974,9 +984,11 @@ class VoiceControlService: ObservableObject {
                 // its own failure.
                 self.transcriptLock.lock()
                 self.speechEpoch &+= 1
+                self.pendingSpeechEpochs.append(self.speechEpoch)
+                let onsetEpoch = self.speechEpoch
                 self.transcriptLock.unlock()
                 self.cloudRouteSink?.stopOutputForSpeechOnset(
-                    captureEpoch: self.speechEpoch
+                    captureEpoch: onsetEpoch
                 )
             }
         }

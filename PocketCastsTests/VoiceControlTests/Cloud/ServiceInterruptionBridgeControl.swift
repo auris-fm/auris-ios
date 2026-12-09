@@ -1342,20 +1342,26 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         park.release()
         let priorTerminal = await waitForTerminal("u-false")
         XCTAssertTrue(priorTerminal, "premise: the interrupted turn reaches its terminal")
-        // 4. NEW SPEECH, SAME SESSION: a second onset, then an utterance. Different speech, so a
-        // different capture epoch - it must submit normally. The onset hook hops to the main
-        // queue before it bumps the identity, so the hop is awaited before the utterance's
-        // capture, or the utterance would be stamped with the FIRST speech's epoch by race,
-        // not by design.
+        // 4. THE RECOGNITION-LATENCY ORDERING: a SECOND onset fires, and only THEN speech 1's
+        // utterance arrives. The utterance must carry the FIRST speech's identity - snapshot at
+        // its segment's onset, not at capture or processing - so it is DISCARDED silently, and
+        // speech 2's utterance (a genuinely new capture) must SUBMIT.
         await MainActor.run { self.asr?.onGenuineSpeechOnset?() }
         try await Task.sleep(nanoseconds: 200_000_000)
         await MainActor.run { }
+        speak(service, "late text of the first speech", "u-late", selection: .followUp)
+        let lateSettled = await waitForTerminal("u-late")
+        XCTAssertTrue(lateSettled, "premise: the late utterance settles")
+        let lateAuths = authFrames(for: "u-late")
+        XCTAssertTrue(
+            lateAuths.isEmpty,
+            "speech 1's late utterance belongs to the reported supersession: discarded "
+            + "silently, never submitted; frames=\(self.allFrames())")
         speak(service, "a genuinely new question", "u-after", selection: .followUp)
         let submitted = await waitUntil(timeout: 15) { !self.authFrames(for: "u-after").isEmpty }
         XCTAssertTrue(
             submitted,
-            "new speech in the same session is a fresh capture: it submits; "
-            + "frames=\(self.allFrames())")
+            "speech 2 is a fresh capture: it submits; frames=\(self.allFrames())")
     }
 
 }
