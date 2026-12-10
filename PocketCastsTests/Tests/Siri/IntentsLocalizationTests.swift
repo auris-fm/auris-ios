@@ -2,8 +2,8 @@ import XCTest
 
 /// ITMS-90626 regression guard: every custom intent in the intent definition
 /// must have its localized title AND description present in every locale the
-/// app ships. Apple rejects deliveries when a locale is named in the intent
-/// definition's localization set without these strings.
+/// app ships. Apple rejects deliveries when a locale ships in the bundle
+/// without these strings.
 final class IntentsLocalizationTests: XCTestCase {
     func testEveryShippedLocaleLocalizesEveryCustomIntentTitleAndDescription() throws {
         let main = Bundle.main
@@ -14,12 +14,22 @@ final class IntentsLocalizationTests: XCTestCase {
 
         var requiredKeys: Set<String> = []
         var intentNames: [String] = []
+        var unkeyed: [String] = []
         for intent in intents {
             guard let name = intent["INIntentName"] as? String else { continue }
             intentNames.append(name)
-            if let titleID = intent["INIntentTitleID"] as? String { requiredKeys.insert(titleID) }
-            if let descID = intent["INIntentDescriptionID"] as? String { requiredKeys.insert(descID) }
+            if let titleID = intent["INIntentTitleID"] as? String, !titleID.isEmpty {
+                requiredKeys.insert(titleID)
+            } else {
+                unkeyed.append("\(name): title")
+            }
+            if let descID = intent["INIntentDescriptionID"] as? String, !descID.isEmpty {
+                requiredKeys.insert(descID)
+            } else {
+                unkeyed.append("\(name): description")
+            }
         }
+        XCTAssertTrue(unkeyed.isEmpty, "intents without localization keys cannot be checked per locale:\n" + unkeyed.joined(separator: "\n"))
         try XCTUnwrap(!intentNames.isEmpty, "no custom intents found in the intent definition")
         try XCTUnwrap(!requiredKeys.isEmpty, "no localized title/description keys found in the intent definition")
 
