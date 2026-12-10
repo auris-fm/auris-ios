@@ -5,7 +5,7 @@ import XCTest
 /// app ships. Apple rejects deliveries when a locale ships in the bundle
 /// without these strings.
 final class IntentsLocalizationTests: XCTestCase {
-    func testEveryShippedLocaleLocalizesEveryCustomIntentTitleAndDescription() throws {
+    func testEveryShippedLocaleLocalizesEveryIntentStringWithMatchingPlaceholders() throws {
         let main = Bundle.main
         let defURL = try XCTUnwrap(main.url(forResource: "Intents", withExtension: "intentdefinition"))
         let data = try Data(contentsOf: defURL)
