@@ -63,6 +63,10 @@ class VoiceControlAssembly {
     /// the renderer, which are main-actor types.
     @MainActor
     func buildVoiceControlService(
+        // Test-only injection: the local TTS engine. nil in production — the real
+        // AVSpeechTtsEngine is built unchanged (its warmUp reaches the system speech
+        // service synchronously on a cooperative-pool worker; tests must never do that).
+        ttsEngine injectedTtsEngine: (any TtsEngineProtocol)? = nil,
         audioSession: AudioSessionControlling = RealAudioSession(),
         sessionReactivator: (() throws -> Void)? = nil,
         lifecycleSink: MicLifecycleLogSink? = nil,
@@ -487,7 +491,7 @@ class VoiceControlAssembly {
         // the user had said it.
         earconPlayer.emittedPCMReference = echoReference
         earconPlayer.handoff = echoHandoff
-        let ttsEngine = AVSpeechTtsEngine()
+        let ttsEngine = injectedTtsEngine ?? AVSpeechTtsEngine()
         let audioRenderer = injectedAudioFeedbackRenderer
             ?? AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: ttsEngine)
 

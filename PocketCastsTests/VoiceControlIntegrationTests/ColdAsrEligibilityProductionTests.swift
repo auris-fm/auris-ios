@@ -144,6 +144,7 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
         // dispatch seam the sink owns. Invocation scoped, so an overlapping turn cannot fill it.
         let preparedRequestIds = LockedBox<[String]>([])
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: makeSession(),
             conditionMonitor: conditionMonitor,
             capture: SucceedingCapture(),
@@ -713,6 +714,7 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
         let inference = FakeLfmInference()
 
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: makeSession(),
             conditionMonitor: conditionMonitor,
             capture: SucceedingCapture(),
@@ -785,6 +787,7 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
         let conditionMonitor = makeConditionMonitor()
         let inference = FakeLfmInference()
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: makeSession(),
             conditionMonitor: conditionMonitor,
             capture: SucceedingCapture(),
