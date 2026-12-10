@@ -2,12 +2,10 @@ import XCTest
 @testable import podcasts
 
 /// Verifies the assembly honours the injected TTS engine (warm-up lands on the
-/// stub, exactly once, with the device language). This is not a completeness
-/// guard: it cannot catch a new test that forgets to inject and silently builds
-/// the real `AVSpeechTtsEngine` — that is left to review (a CI check on
-/// `buildVoiceControlService(` calls without `ttsEngine:` would be the real
-/// guard if we want one). Background: the real engine's `warmUp` reaches the
-/// system speech service synchronously on a cooperative-pool worker, and a
+/// stub, exactly once, with the device language). `ttsEngine` is a REQUIRED
+/// parameter of `buildVoiceControlService` — the compiler, not a grep, stops a
+/// caller from forgetting it. Background: the real engine's `warmUp` reaches
+/// the system speech service synchronously on a cooperative-pool worker, and a
 /// suite that builds services repeatedly saturates the pool (10/10 workers
 /// blocked in `stall-sample-83958.log`).
 @MainActor
