@@ -33,6 +33,21 @@ final class IntentsLocalizationTests: XCTestCase {
         try XCTUnwrap(!intentNames.isEmpty, "no custom intents found in the intent definition")
         try XCTUnwrap(!requiredKeys.isEmpty, "no localized title/description keys found in the intent definition")
 
+        // The development region is the source of truth for the full key set
+        // and for which placeholders each value may use.
+        let enPath = main.path(forResource: "en", ofType: "lproj").map {
+            ($0 as NSString).appendingPathComponent("Intents.strings")
+        }
+        let english = try XCTUnwrap(enPath.flatMap { NSDictionary(contentsOfFile: $0) as? [String: String] },
+                                    "en.lproj/Intents.strings missing or unparseable")
+        func placeholders(of value: String) -> [String] {
+            guard let regex = try? NSRegularExpression(pattern: "\\$\\{([^}]+)\\}") else { return [] }
+            let ns = value as NSString
+            return regex.matches(in: value, range: NSRange(location: 0, length: ns.length))
+                .filter { $0.range(at: 1).location != NSNotFound }
+                .map { ns.substring(with: $0.range(at: 1)) }
+        }
+
         let shipped = try XCTUnwrap(main.localizations, "host app reports no localizations")
         try XCTUnwrap(!shipped.isEmpty)
 
@@ -59,6 +74,20 @@ final class IntentsLocalizationTests: XCTestCase {
             }
             for key in requiredKeys.sorted() where dict[key] == nil || dict[key]?.isEmpty == true {
                 failures.append("\(locale): missing value for key \(key)")
+            }
+            // Full key parity with the development region: a locale that
+            // ships must localize every key, not just the intent titles and
+            // descriptions.
+            for key in english.keys.sorted() where dict[key] == nil {
+                failures.append("\(locale): missing key \(key) (present in en)")
+            }
+            // Placeholders must match en exactly: Siri cannot fill a
+            // placeholder that is not a parameter of the response.
+            for (key, enValue) in english.sorted(by: { $0.key < $1.key }) {
+                guard let value = dict[key] else { continue }
+                if placeholders(of: value).sorted() != placeholders(of: enValue).sorted() {
+                    failures.append("\(locale): key \(key) placeholders \(placeholders(of: value).sorted()) do not match en \(placeholders(of: enValue).sorted())")
+                }
             }
         }
 
