@@ -30,8 +30,8 @@ final class IntentsLocalizationTests: XCTestCase {
             }
         }
         XCTAssertTrue(unkeyed.isEmpty, "intents without localization keys cannot be checked per locale:\n" + unkeyed.joined(separator: "\n"))
-        try XCTUnwrap(!intentNames.isEmpty, "no custom intents found in the intent definition")
-        try XCTUnwrap(!requiredKeys.isEmpty, "no localized title/description keys found in the intent definition")
+        XCTAssertFalse(intentNames.isEmpty, "no custom intents found in the intent definition")
+        XCTAssertFalse(requiredKeys.isEmpty, "no localized title/description keys found in the intent definition")
 
         // The development region is the source of truth for the full key set
         // and for which placeholders each value may use.
@@ -49,7 +49,7 @@ final class IntentsLocalizationTests: XCTestCase {
         }
 
         let shipped = try XCTUnwrap(main.localizations, "host app reports no localizations")
-        try XCTUnwrap(!shipped.isEmpty)
+        XCTAssertFalse(shipped.isEmpty, "host app reports no localizations")
 
         var failures: [String] = []
         for locale in shipped {
