@@ -673,33 +673,77 @@ XCODEBUILD_PID=$!
 ) &
 WATCHDOG_PID=$!
 
+sample_host_pid() {
+  # $1 = pid, $2 = artifact label
+  local pid="$1" label="$2" rc
+  if [ -f "$LOG_DIR/stall-sample-${label}.log" ] \
+     || [ -f "$LOG_DIR/stall-sample-${label}.failed.log" ]; then
+    return 0
+  fi
+  echo "stall sampler: sampling host pid $pid ($label)" >&2
+  /usr/bin/sample "$pid" 5 -file "$LOG_DIR/stall-sample-${label}.log" > "$LOG_DIR/stall-sample-${label}.failed.log" 2>&1
+  rc=$?
+  if [ "$rc" -eq 0 ]; then
+    rm -f "$LOG_DIR/stall-sample-${label}.failed.log"
+  else
+    # A failed sample must not look like "no stall": keep its stderr
+    # AND its exit status as an artifact (the glob uploads *.log).
+    echo "sample exit status: $rc" >> "$LOG_DIR/stall-sample-${label}.failed.log"
+    echo "stall sampler: sample of pid $pid FAILED (see stall-sample-${label}.failed.log)" >&2
+  fi
+}
+
 (
-  # Host-side stall sampler. The test bundle's own diagnostics (STALL-REPORT,
-  # stderr through the test log) name a host pid once a test runs past 30 s;
-  # the simulator app is a host process, so `sample(1)` from the agent can take
-  # the full thread picture that xcodebuild's own spindumps miss ("No
-  # samples"). One sample per host pid, kept as an artifact.
+  # Host-side stall sampler, two triggers. The simulator app is a host
+  # process, so `sample(1)` from the agent can take the full thread picture
+  # that xcodebuild's own spindumps miss ("No samples"). One sample per
+  # pid/label, kept as an artifact.
+  #
+  # Trigger 1 — kit-reported stalls: the test bundle's own diagnostics
+  # (STALL-REPORT, stderr through the test log) name a host pid once a test
+  # runs past 30 s.
+  #
+  # Trigger 2 — silent hosts: 563 showed hosts that freeze in classes with NO
+  # kit (no STALL-REPORT ever). If test.log stops growing for
+  # SILENCE_SAMPLE_AFTER seconds while the test phase is running, sample the
+  # live CI-sim host process directly. A healthy run always has test output
+  # well inside that window; benchmark/model tests that legitimately run
+  # quiet for longer are still sampled at most once per pid, and the sample
+  # itself is read-only evidence.
   set +e
+  SILENCE_SAMPLE_AFTER=120
+  last_log_size=-1
+  silence_started=""
+  silent_pid=""
   while kill -0 "$XCODEBUILD_PID" 2>/dev/null; do
     line=$(grep -E "STALL-REPORT elapsed=([3-9][0-9]|[1-9][0-9]{2,})s" "$LOG_DIR/test.log" 2>/dev/null | tail -1)
     if [ -n "$line" ]; then
       pid=$(printf '%s\n' "$line" | sed -E 's/.*pid=([0-9]+).*/\1/')
-      # Either outcome marks the pid done: a missing .log with a .failed.log
-      # means the sample failed, and retrying would just overwrite the
-      # evidence and spam the step log.
-      if [ -n "$pid" ] && [ "$pid" != "$line" ] \
-         && [ ! -f "$LOG_DIR/stall-sample-${pid}.log" ] \
-         && [ ! -f "$LOG_DIR/stall-sample-${pid}.failed.log" ]; then
-        echo "stall sampler: sampling host pid $pid" >&2
-        /usr/bin/sample "$pid" 5 -file "$LOG_DIR/stall-sample-${pid}.log" > "$LOG_DIR/stall-sample-${pid}.failed.log" 2>&1
-        rc=$?
-        if [ "$rc" -eq 0 ]; then
-          rm -f "$LOG_DIR/stall-sample-${pid}.failed.log"
-        else
-          # A failed sample must not look like "no stall": keep its stderr
-          # AND its exit status as an artifact (the glob uploads *.log).
-          echo "sample exit status: $rc" >> "$LOG_DIR/stall-sample-${pid}.failed.log"
-          echo "stall sampler: sample of pid $pid FAILED (see stall-sample-${pid}.failed.log)" >&2
+      if [ -n "$pid" ] && [ "$pid" != "$line" ]; then
+        sample_host_pid "$pid" "$pid"
+      fi
+    fi
+
+    # Silence trigger
+    if [ -f "$LOG_DIR/test.log" ]; then
+      size=$(wc -c < "$LOG_DIR/test.log" 2>/dev/null | tr -d ' ')
+      now=$(date +%s)
+      if [ "$size" != "$last_log_size" ]; then
+        last_log_size="$size"
+        silence_started=""
+        silent_pid=""
+      elif [ -z "$silence_started" ]; then
+        silence_started="$now"
+      else
+        if [ $((now - silence_started)) -ge "$SILENCE_SAMPLE_AFTER" ]; then
+          # The CI-sim test host: the podcasts app process inside the
+          # destination simulator. Sample it at most once per pid.
+          host_pid=$(pgrep -f "CoreSimulator/Devices/$SIMULATOR_ID/.*podcasts\.app/podcasts( |$)" | head -1)
+          if [ -n "$host_pid" ] && [ "$host_pid" != "$silent_pid" ]; then
+            echo "stall sampler: test.log silent for $SILENCE_SAMPLE_AFTER s — sampling host pid $host_pid" >&2
+            sample_host_pid "$host_pid" "silent-${host_pid}"
+            silent_pid="$host_pid"
+          fi
         fi
       fi
     fi
