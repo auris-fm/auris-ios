@@ -65,6 +65,7 @@ step_result() {
   echo "step-verdict self-test exit: $VERDICT_SELFTEST_STATUS"
   echo "beta-upload self-test exit: $BETA_UPLOAD_SELFTEST_STATUS"
   echo "startup-race retry self-test exit: $RETRY_SELFTEST_STATUS"
+  echo "strict voice-resolution plan exit: $STRICT_VOICE_RESOLUTION_STATUS"
   # The verdict is decided in one place, tests_verdict above: a red xcodebuild
   # passes only beside a guard 10. No gate on the raw status exists outside it,
   # so a known-only run cannot exit red here however the lines are ordered.
@@ -82,6 +83,7 @@ step_result() {
   [ "$VERDICT_SELFTEST_STATUS" -eq 0 ] || { echo "the step verdict did not prove it trusts the guard"; exit "$VERDICT_SELFTEST_STATUS"; }
   [ "$BETA_UPLOAD_SELFTEST_STATUS" -eq 0 ] || { echo "the beta-upload step did not prove it refuses a misconfigured agent"; exit "$BETA_UPLOAD_SELFTEST_STATUS"; }
   [ "$RETRY_SELFTEST_STATUS" -eq 0 ] || { echo "the startup-race retry did not prove it resets and retries once"; exit "$RETRY_SELFTEST_STATUS"; }
+  [ "$STRICT_VOICE_RESOLUTION_STATUS" -eq 0 ] || { echo "the strict voice-resolution plan failed: voice lookup still reaches the cooperative pool"; exit "$STRICT_VOICE_RESOLUTION_STATUS"; }
   [ "$TESTS_VERDICT" -eq 0 ] || exit "$TESTS_VERDICT"
   [ "$IB_CLEANUP_STATUS" -eq 0 ] || { echo "this build's Interface Builder processes could not all be stopped"; exit "$IB_CLEANUP_STATUS"; }
   echo "Build and full plan passed."

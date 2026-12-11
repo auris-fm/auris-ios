@@ -28,7 +28,7 @@
         "SampleTimeOriginProbe",
         "TapTimestampMappingProbe",
         "TokenHelperRetryTests",
-        "VoiceResolvePoolStarvationReproTests/test_poolSaturatedByBlockedVoiceLookups_startPathStillFinishes()"
+        "VoiceResolvePoolStarvationReproTests/test_poolSaturatedByBlockedVoiceLookups_ordinaryAsyncWorkStillRuns()"
       ],
       "target" : {
         "containerPath" : "container:podcasts.xcodeproj",

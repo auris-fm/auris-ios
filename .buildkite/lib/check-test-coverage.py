@@ -191,6 +191,12 @@ EXPECTED_SKIPS = {
         "FeederEffectsEndToEndTests/testScheduledMarkerIsFoundOnANonSilentCarrier()",
         "EpisodeTapLifecycleTests/testInstallRemoveInstallCycleResolvesDeliversAndRotatesMonotonically()",
         "EpisodeTapLifecycleTests/testRepeatInstallWithoutRemoveStillDelivers()",
+        # Skipped here because it is RED by design on the default pool: the local
+        # cooperative pool grows past its nominal width under blocking, so the
+        # starvation it reproduces needs LIBDISPATCH_COOPERATIVE_POOL_STRICT=1.
+        # It runs in PocketCastsTests/VoiceResolveStarvationStrict.xctestplan (its
+        # own CI step), where the strict env var is set for that plan only.
+        "VoiceResolvePoolStarvationReproTests/test_poolSaturatedByBlockedVoiceLookups_ordinaryAsyncWorkStillRuns()",
     },
     "PocketCastsUtilsTests": set(),
     "PocketCastsDataModelTests": {

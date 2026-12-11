@@ -30,7 +30,7 @@
         "name" : "PocketCastsTests"
       },
       "selectedTests" : [
-        "VoiceResolvePoolStarvationReproTests\/test_poolSaturatedByBlockedVoiceLookups_startPathStillFinishes()"
+        "VoiceResolvePoolStarvationReproTests\/test_poolSaturatedByBlockedVoiceLookups_ordinaryAsyncWorkStillRuns()"
       ]
     }
   ],

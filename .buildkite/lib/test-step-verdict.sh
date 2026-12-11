@@ -78,7 +78,7 @@ fi
 # be asserted. Arguments: name, want-exit, TEST_STATUS, COVERAGE_STATUS,
 # SELFTEST_STATUS, IB_CLEANUP_STATUS, words that must appear in the output.
 result_case() {
-  local name="$1" want="$2" test_status="$3" coverage_status="$4" selftest_status="$5" ib_status="$6" want_said="${7:-}" retry_status="${8:-0}"
+  local name="$1" want="$2" test_status="$3" coverage_status="$4" selftest_status="$5" ib_status="$6" want_said="${7:-}" retry_status="${8:-0}" strict_status="${9:-0}"
   local out rc
   out="$(bash -euo pipefail -c "
     source '$HERE/step-verdict.sh'
@@ -87,6 +87,7 @@ result_case() {
     IB_SELFTEST_STATUS=0 CANCEL_SELFTEST_STATUS=0 GRANTS_SELFTEST_STATUS=0 \
     FILTER_SELFTEST_STATUS=0 VERDICT_SELFTEST_STATUS=0 BETA_UPLOAD_SELFTEST_STATUS=0 \
     RETRY_SELFTEST_STATUS=$retry_status IB_CLEANUP_STATUS=$ib_status \
+    STRICT_VOICE_RESOLUTION_STATUS=$strict_status \
     step_result
   " 2>&1)"
   rc=$?
@@ -110,6 +111,7 @@ result_case "a red xcodebuild with no failures stays red, with the reason said" 
 result_case "an unexpected failure exits non-zero from the real block" 1 65 1 0 0 "rejected"
 result_case "a failed self-test exits non-zero, with its message" 1 0 0 1 0 "did not prove" 0
 result_case "a failed retry self-test exits non-zero, with its message" 1 0 0 0 0 "resets and retries once" 1
+result_case "a failed strict voice-resolution plan exits non-zero, with its message" 1 0 0 0 0 "voice lookup still reaches the cooperative pool" 0 1
 result_case "Interface Builder survivors exit non-zero, with their message" 1 0 0 0 1 "could not all be stopped"
 result_case "a fully green run announces itself" 0 0 0 0 0 "Build and full plan passed"
 

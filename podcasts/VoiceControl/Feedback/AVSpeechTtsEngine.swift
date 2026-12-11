@@ -17,11 +17,12 @@ protocol SpeechSynthesizing: AnyObject {
     func engineWillPrepareUtterance(text: String) async
     func engineWillClaimSilenceExpiry() async
 
-    /// Resolves a voice for `language`. `AVSpeechSynthesisVoice(language:)` talks to
-    /// the system speech service and is synchronous, so it must not run on the main
-    /// actor: the first resolution in a process pays the service's cold-start cost
-    /// and would freeze the caller. Implementations resolve away from main.
-    func resolveVoice(for language: String) async -> AVSpeechSynthesisVoice?
+    /// Resolves a voice for `language`. SYNCHRONOUS: the system call reaches the
+    /// speech service and blocks until it answers — measured at 42 ms cold versus
+    /// 0.1 ms warm, and able to block indefinitely when that service is
+    /// unresponsive (the CI stall family, BK 537/558/563/578). The synthesizer
+    /// does no thread placement; the ENGINE decides where the call runs.
+    func lookUpVoice(language: String) -> AVSpeechSynthesisVoice?
 }
 
 extension SpeechSynthesizing {
@@ -37,15 +38,9 @@ final class SystemSpeechSynthesizer: AVSpeechSynthesizer, SpeechSynthesizing {
     /// can block indefinitely when that service is unresponsive — measured at 42 ms
     /// cold versus 0.1 ms warm. On the main actor that is a frozen app, not a slow
     /// one, and `warmUp` runs during service construction at launch.
-    nonisolated func resolveVoice(for language: String) async -> AVSpeechSynthesisVoice? {
-        await Task.detached(priority: .userInitiated) {
-            // Resolving reaches the system speech service synchronously. On the main
-            // queue that freezes the caller for as long as the service takes, and this
-            // runs on the launch path through `warmUp`. True of the code, not a test hook.
-            dispatchPrecondition(condition: .notOnQueue(.main))
-            return AVSpeechSynthesisVoice(language: language)
-                ?? AVSpeechSynthesisVoice(language: "en-US")
-        }.value
+    func lookUpVoice(language: String) -> AVSpeechSynthesisVoice? {
+        AVSpeechSynthesisVoice(language: language)
+            ?? AVSpeechSynthesisVoice(language: "en-US")
     }
 }
 
@@ -84,6 +79,20 @@ extension Task: SilenceTimerToken {}
 /// deadlock.
 @MainActor
 class AVSpeechTtsEngine: NSObject, TtsEngineProtocol {
+    /// Where the blocking system lookup runs. Commit-carried placement, unchanged
+    /// from main: a user-initiated detached task, i.e. the cooperative pool. RED as
+    /// placed: every in-flight lookup parks one cooperative worker, and enough
+    /// warm-up lookups hold the whole pool (see
+    /// `VoiceResolvePoolStarvationReproTests`; BK 578's sample shows all 10 held).
+    nonisolated static func resolvedVoice(synthesizer: SpeechSynthesizing, language: String) async -> AVSpeechSynthesisVoice? {
+        await Task.detached(priority: .userInitiated) {
+            // The lookup reaches the system speech service synchronously. On the
+            // main queue that freezes the caller for as long as the service takes.
+            dispatchPrecondition(condition: .notOnQueue(.main))
+            return synthesizer.lookUpVoice(language: language)
+        }.value
+    }
+
     private let synthesizer: SpeechSynthesizing
     private let scheduler: SilenceScheduling
     /// How long `speak` waits for the synthesizer to go silent — no start, no
@@ -116,7 +125,7 @@ class AVSpeechTtsEngine: NSObject, TtsEngineProtocol {
 
     func warmUp(language: String) async {
         let generation = startGeneration
-        let voice = await synthesizer.resolveVoice(for: language)
+        let voice = await Self.resolvedVoice(synthesizer: synthesizer, language: language)
         // A real start or a release may have happened while the lookup was outstanding.
         // Warming then would enqueue behind — or after — the speech it was meant to
         // precede, so it enqueues nothing instead.
@@ -165,7 +174,7 @@ class AVSpeechTtsEngine: NSObject, TtsEngineProtocol {
             // the lookup takes, even after release — and it may never return.
             let resolver = synthesizer
             Task { @MainActor [weak self] in
-                let voice = await resolver.resolveVoice(for: language)
+                let voice = await Self.resolvedVoice(synthesizer: resolver, language: language)
                 guard let self else { return }
                 // The wait may have ended while the lookup was outstanding: cancel,
                 // release, a later start, or the silence window. Enqueue nothing then.

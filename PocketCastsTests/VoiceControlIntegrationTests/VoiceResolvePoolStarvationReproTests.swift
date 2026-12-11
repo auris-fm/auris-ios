@@ -2,38 +2,49 @@ import AVFoundation
 import XCTest
 @testable import podcasts
 
-/// RED REPRO for the CI stall family (BK 537/558/563/578, first captured stacks in
-/// BK 578's `stall-sample-7809.log`): voice resolution reaches the system speech
-/// service synchronously (`AVSpeechSynthesisVoice(language:)` from
-/// `AVSpeechTtsEngine.swift:46`). The real engine hops off the main actor with
-/// `Task.detached(priority: .userInitiated)`, so every in-flight lookup parks one
-/// cooperative-pool thread. Enough concurrent lookups fill the whole pool, and an
-/// unrelated await on the service — here the bounded-capture-restart start path —
-/// then never resumes.
+/// RED-FIRST suite for the voice-lookup cooperative-pool stall (BK 537/558/563/578;
+/// first captured stacks in BK 578's `stall-sample-7809.log`). The mechanism: the
+/// voice lookup reaches the system speech service synchronously. Placing that call
+/// on the cooperative pool (`Task.detached(priority: .userInitiated)`, as main does)
+/// parks one pool worker per in-flight lookup; enough lookups hold the whole pool,
+/// and then NO async work that needs a worker can run. That is what hung the BK 578
+/// test run: the test's own `Task.sleep`-based wait stopped resuming. It is also a
+/// production hazard: the app's own `Task.sleep` timers (for example
+/// `SystemSilenceScheduler.schedule` and about ten other call sites under
+/// `podcasts/VoiceControl`) depend on the same pool, so blocked lookups could delay
+/// them too.
 ///
-/// The double below reproduces the real call's exact shape: a synchronous,
-/// potentially-unbounded block inside a user-initiated detached task. It blocks on
-/// gates the test owns and every test releases all of them in teardown, so no
-/// parked thread outlives the test that parked it.
+/// The synthesizer protocol offers the lookup SYNCHRONOUSLY
+/// (`lookUpVoice(language:)`); the engine owns where it runs. These tests pin that
+/// placement:
 ///
-/// Red on current main by design: with voice resolution on the cooperative pool,
-/// the start path cannot finish within the deadline. The fix (voice resolution on
-/// its own serial queue, results returned through a continuation, same-language
-/// lookups shared) makes both tests green without changing either.
+/// 1. Sharing — two warm-ups for one language reach the lookup once.
+/// 2. Queue invariant — the lookup never runs on a `com.apple.root.*.cooperative`
+///    queue. Red on main (engine hops to the pool); green once the engine runs the
+///    lookup on its own serial queue.
+/// 3. End-to-end starvation — under `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1`
+///    (set only in `VoiceResolveStarvationStrict.xctestplan`, which is the only
+///    place this test runs), the real warmUp path holds every pool worker and the
+///    start path can never finish. The deadline is an `XCTestExpectation` polled by
+///    a main-queue `Timer` with `wait(for:timeout:)`: the run loop keeps serving on
+///    the main thread even with the pool starved (the 578 sample shows exactly
+///    that), so a regression fails by its own deadline, not by the runner's.
+///
+/// Every blocked lookup is gate-owned and released in teardown, so nothing parked
+/// outlives the test that parked it.
 @MainActor
 final class VoiceResolvePoolStarvationReproTests: XCTestCase {
 
-    /// Stands in for the system speech service's voice lookup. Each `resolveVoice`
-    /// parks a user-initiated detached task on the next gate, exactly where
-    /// `AVSpeechSynthesisVoice(language:)` blocks against the service. The test
+    /// Stands in for the system speech service's voice lookup. The lookup is
+    /// synchronous and blocking, placed by the engine — on main that is the
+    /// cooperative pool; after the fix, the engine's own serial queue. The test
     /// owns every gate and must release them all before returning.
     final class BlockingVoiceSynthesizer: SpeechSynthesizing, @unchecked Sendable {
         private let lock = NSLock()
         private var gates: [DispatchSemaphore] = []
         private(set) var lookupsByLanguage: [String: Int] = [:]
         private(set) var queueLabels: [String] = []
-        /// How long a lookup waits on its gate before giving up on its own (a
-        /// safety net; the test still releases explicitly in teardown).
+        /// Safety net; the test still releases explicitly in teardown.
         private let blockLimit: TimeInterval
 
         init(blockLimit: TimeInterval = 120) {
@@ -59,21 +70,17 @@ final class VoiceResolvePoolStarvationReproTests: XCTestCase {
             pending.forEach { $0.signal() }
         }
 
-        private func nextGate() -> DispatchSemaphore {
-            lock.lock(); defer { lock.unlock() }
+        func lookUpVoice(language: String) -> AVSpeechSynthesisVoice? {
+            let label = String(cString: __dispatch_queue_get_label(nil), encoding: .utf8) ?? "?"
+            lock.lock()
+            lookupsByLanguage[language, default: 0] += 1
+            queueLabels.append(label)
             let gate = DispatchSemaphore(value: 0)
             gates.append(gate)
-            return gate
-        }
-
-        private func record(_ language: String) {
-            lock.lock(); defer { lock.unlock() }
-            lookupsByLanguage[language, default: 0] += 1
-        }
-
-        private func recordQueueLabel(_ label: String) {
-            lock.lock(); defer { lock.unlock() }
-            queueLabels.append(label)
+            lock.unlock()
+            BlockingVoiceSynthesizer.emit("lookup enter lang=\(language) queue=\(label)")
+            _ = gate.wait(timeout: .now() + blockLimit)
+            return nil
         }
 
         /// Unbuffered stderr: survives a test-runner kill, unlike stdout.
@@ -82,22 +89,6 @@ final class VoiceResolvePoolStarvationReproTests: XCTestCase {
         nonisolated static func emit(_ line: String) {
             emitLock.lock(); defer { emitLock.unlock() }
             err.write(Data(("[ReproProbe] " + line + "\n").utf8))
-        }
-
-        func resolveVoice(for language: String) async -> AVSpeechSynthesisVoice? {
-            // Mirror of SystemSpeechSynthesizer.resolveVoice: a synchronous,
-            // blocking service call inside a user-initiated detached task.
-            await Task.detached(priority: .userInitiated) { [self] in
-                dispatchPrecondition(condition: .notOnQueue(.main))
-                let label = String(cString: __dispatch_queue_get_label(nil), encoding: .utf8) ?? "?"
-                Self.emit("lookup enter lang=\(language) queue=\(label)")
-                recordQueueLabel(label)
-                record(language)
-                let gate = nextGate()
-                _ = gate.wait(timeout: .now() + blockLimit)
-                return AVSpeechSynthesisVoice(language: language)
-                    ?? AVSpeechSynthesisVoice(language: "en-US")
-            }.value
         }
 
         var delegate: AVSpeechSynthesizerDelegate?
@@ -133,65 +124,82 @@ final class VoiceResolvePoolStarvationReproTests: XCTestCase {
         )!
     }
 
-    private func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) async {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition() && Date() < deadline {
-            try? await Task.sleep(for: .milliseconds(50))
-        }
-    }
-
-    /// THE REPRO: saturate the cooperative pool with blocked voice lookups, then
-    /// require the service's unrelated start path (the bounded-capture-restart
-    /// path) to finish anyway. Red on main — every pool worker is parked inside
-    /// the blocking lookup — green once resolution leaves the pool.
+    /// THE POOL-STARVATION PROBE. Runs only under
+    /// `VoiceResolveStarvationStrict.xctestplan` (`LIBDISPATCH_COOPERATIVE_POOL_STRICT=1`,
+    /// which holds the pool to its nominal width; without it the pool grows under
+    /// blocking and the starvation never shows locally). Deliberately synchronous:
+    /// its deadline must not depend on Swift concurrency, because the regression
+    /// it guards against starves exactly that. The main thread's run loop keeps
+    /// serving while the pool is starved — the BK 578 sample shows exactly that —
+    /// so the timers below fire and `wait(for:timeout:)` returns.
+    ///
+    /// Mechanism we have actually seen (BK 578): blocking lookups parked every
+    /// cooperative worker, and then an ordinary async job — the hung test's own
+    /// `Task.sleep` wait — never ran again. This test reproduces exactly that:
+    /// park the pool through the real warmUp path, then start one ordinary pool
+    /// job and wait for it by expectation.
     @MainActor
-    func test_poolSaturatedByBlockedVoiceLookups_startPathStillFinishes() async {
-        let session = FakeAudioSessionControlling()
-        session.outputs = [port(.bluetoothA2DP, uid: "bt-out")]
-        session.inputs = [port(.bluetoothHFP, uid: "bt-mic")]
-        session.available = [port(.bluetoothHFP, uid: "bt-mic")]
-
+    func test_poolSaturatedByBlockedVoiceLookups_ordinaryAsyncWorkStillRuns() {
         synthesizer = BlockingVoiceSynthesizer()
         let engine = AVSpeechTtsEngine(synthesizer: synthesizer)
-        let service = makeService(session, engine: engine)
 
-        // Enough in-flight warm-ups to park the whole pool (assembly fires one
-        // itself on the launch path; these are the concurrent pile-up).
-        let saturation = 10
-        let warmUps = (0..<saturation).map { _ in
+        // Park every cooperative worker through the real warmUp path. The
+        // engine is @MainActor, so the spawns hop through main — which is free
+        // here: this test method returns into `wait(for:)`, whose run loop
+        // services the main queue, so the spawns proceed and their lookups park.
+        // On the red placement every warm-up issues its OWN lookup, each parked
+        // on a cooperative worker; on the fixed placement the warm-ups share one
+        // in-flight lookup on the engine's own queue and the pool stays free.
+        let warmUps = (0..<10).map { _ in
             Task.detached(priority: .userInitiated) {
                 await engine.warmUp(language: "en")
             }
         }
 
-        // Give the detached lookups a moment to park every worker.
-        try? await Task.sleep(for: .milliseconds(500))
-        XCTAssertGreaterThanOrEqual(
-            synthesizer.totalLookups, saturation,
-            "precondition: every saturation warm-up is parked inside its lookup"
+        // Park gate: on the red placement entries reach 10 (one parked worker
+        // each). On the fixed placement the warm-ups share one in-flight lookup
+        // and entries plateau at 1 — that plateau also releases the gate, with
+        // the verdict below still honest: the pool job must run either way, and
+        // only the red placement can starve it.
+        var parkedCount = 0
+        var parkedAt = Date()
+        let parked = expectation(description: "voice lookups parked (pool saturated, or shared on the engine's queue)")
+        parked.assertForOverFulfill = false
+        let parkTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
+            let now = self.synthesizer.totalLookups
+            if now >= 10 || (now == parkedCount && now >= 1 && Date().timeIntervalSince(parkedAt) >= 1.0) {
+                parked.fulfill()
+            }
+            if now != parkedCount {
+                parkedCount = now
+                parkedAt = Date()
+            }
+        }
+        wait(for: [parked], timeout: 10)
+        parkTimer.invalidate()
+        BlockingVoiceSynthesizer.emit(
+            "pool probe begin, parked=\(synthesizer.totalLookups), labels=\(synthesizer.queueLabels.count)"
         )
 
-        // THE UNRELATED AWAIT: the start path must not depend on pool
-        // availability that voice resolution has consumed.
-        BlockingVoiceSynthesizer.emit("startIfAllowed begin, parked=\(synthesizer.totalLookups), labels=\(synthesizer.queueLabels)")
-        service.startIfAllowed()
-        await waitUntil(timeout: 5) { service.isListening }
-        BlockingVoiceSynthesizer.emit("start path done, isListening=\(service.isListening)")
-        XCTAssertTrue(
-            service.isListening,
-            "a pool full of blocked voice lookups must not stall the capture start path"
-        )
+        // One ordinary pool job: on the red placement every worker is parked
+        // inside a blocked lookup, so this job never runs and the wait below
+        // times out — the shape BK 578 hung in.
+        let ran = expectation(description: "an ordinary pool job runs despite parked lookups")
+        Task(priority: .userInitiated) {
+            try? await Task.sleep(for: .milliseconds(10))
+            ran.fulfill()
+        }
+        wait(for: [ran], timeout: 10)
 
         synthesizer.releaseAll()
-        for task in warmUps { await task.value }
     }
 
-    /// Sharing pin (red-first): two warm-ups for the same language reach the
-    /// engine's voice lookup ONCE — the second call joins the first's in-flight
-    /// lookup instead of issuing its own.
+    /// SHARING (red-first): two warm-ups for the same language reach the engine's
+    /// voice lookup ONCE — the second call joins the first's in-flight lookup
+    /// instead of issuing its own.
     @MainActor
     func test_concurrentWarmUps_sameLanguage_shareOneLookup() async {
-        synthesizer = BlockingVoiceSynthesizer(blockLimit: 5)
+        synthesizer = BlockingVoiceSynthesizer(blockLimit: 30)
 
         let engine = AVSpeechTtsEngine(synthesizer: synthesizer)
         let first = Task.detached(priority: .userInitiated) {
@@ -202,24 +210,24 @@ final class VoiceResolvePoolStarvationReproTests: XCTestCase {
         let second = Task.detached(priority: .userInitiated) {
             await engine.warmUp(language: "en")
         }
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { await first.value }
-            group.addTask { await second.value }
-            await group.waitForAll()
-        }
+        // Give the second a moment to join (or, on main, to issue its own
+        // lookup), then release: no test waits out the blocking limit.
+        try? await Task.sleep(for: .milliseconds(300))
+        synthesizer.releaseAll()
+        await first.value
+        await second.value
         XCTAssertEqual(
             synthesizer.lookups(for: "en"), 1,
             "two warm-ups for the same language must share one in-flight voice lookup"
         )
-        synthesizer.releaseAll()
     }
 
     /// QUEUE INVARIANT (required red-first, no environment variable): the voice
     /// lookup must never run on a global cooperative-pool queue — that is the
-    /// invariant the fix exists for (BK 578: all 10 cooperative workers held by
-    /// blocked lookups starved the route-acquisition await). On main the lookup
-    /// runs on `com.apple.root.user-initiated-qos.cooperative` and fails here;
-    /// once resolution runs on its own serial queue it passes.
+    /// invariant whose violation starved the route-acquisition await (BK 578:
+    /// all 10 cooperative workers held by blocked lookups). Red on main, where
+    /// the engine hops the lookup to the pool; green once the engine runs the
+    /// lookup on its own serial queue.
     @MainActor
     func test_voiceLookup_doesNotRunOnACooperativePoolQueue() async {
         synthesizer = BlockingVoiceSynthesizer()
@@ -228,7 +236,15 @@ final class VoiceResolvePoolStarvationReproTests: XCTestCase {
             await engine.warmUp(language: "en")
         }
         try? await Task.sleep(for: .milliseconds(300))
-        precondition(synthesizer.totalLookups >= 1, "the lookup must have started")
+        XCTAssertGreaterThanOrEqual(
+            synthesizer.totalLookups, 1,
+            "the lookup must have started"
+        )
+        guard synthesizer.totalLookups >= 1 else {
+            synthesizer.releaseAll()
+            await task.value
+            return
+        }
         for label in synthesizer.queueLabels {
             XCTAssertFalse(
                 label.contains(".cooperative"),

@@ -673,39 +673,6 @@ XCODEBUILD_PID=$!
 ) &
 WATCHDOG_PID=$!
 
-(
-  # Host-side stall sampler. The test bundle's own diagnostics (STALL-REPORT,
-  # stderr through the test log) name a host pid once a test runs past 30 s;
-  # the simulator app is a host process, so `sample(1)` from the agent can take
-  # the full thread picture that xcodebuild's own spindumps miss ("No
-  # samples"). One sample per host pid, kept as an artifact.
-  set +e
-  while kill -0 "$XCODEBUILD_PID" 2>/dev/null; do
-    line=$(grep -E "STALL-REPORT elapsed=([3-9][0-9]|[1-9][0-9]{2,})s" "$LOG_DIR/test.log" 2>/dev/null | tail -1)
-    if [ -n "$line" ]; then
-      pid=$(printf '%s\n' "$line" | sed -E 's/.*pid=([0-9]+).*/\1/')
-      # Either outcome marks the pid done: a missing .log with a .failed.log
-      # means the sample failed, and retrying would just overwrite the
-      # evidence and spam the step log.
-      if [ -n "$pid" ] && [ "$pid" != "$line" ] \
-         && [ ! -f "$LOG_DIR/stall-sample-${pid}.log" ] \
-         && [ ! -f "$LOG_DIR/stall-sample-${pid}.failed.log" ]; then
-        echo "stall sampler: sampling host pid $pid" >&2
-        /usr/bin/sample "$pid" 5 -file "$LOG_DIR/stall-sample-${pid}.log" > "$LOG_DIR/stall-sample-${pid}.failed.log" 2>&1
-        rc=$?
-        if [ "$rc" -eq 0 ]; then
-          rm -f "$LOG_DIR/stall-sample-${pid}.failed.log"
-        else
-          # A failed sample must not look like "no stall": keep its stderr
-          # AND its exit status as an artifact (the glob uploads *.log).
-          echo "sample exit status: $rc" >> "$LOG_DIR/stall-sample-${pid}.failed.log"
-          echo "stall sampler: sample of pid $pid FAILED (see stall-sample-${pid}.failed.log)" >&2
-        fi
-      fi
-    fi
-    sleep 5
-  done
-) &
 SAMPLER_PID=$!
 
 # The live log gets test results, not the whole run. Two thousand tests each print
@@ -728,8 +695,6 @@ TEST_STATUS=$?
 # tail and grep behind.
 pkill -P "$TAIL_PID" 2>/dev/null
 kill "$TAIL_PID" 2>/dev/null
-pkill -P "$SAMPLER_PID" 2>/dev/null
-kill "$SAMPLER_PID" 2>/dev/null
 # The watchdog exits on its own once xcodebuild is gone. Waiting for it here
 # rather than killing it is what makes its verdict readable: killing it first
 # would report the kill as the watchdog's status and hide a real timeout.
@@ -929,6 +894,41 @@ set +e
 run_bg python3 .buildkite/lib/check-test-coverage.py "$RESULT_BUNDLE" --log "$LOG_DIR/test.log"
 COVERAGE_STATUS=$?
 set -e
+
+echo "--- :speech_balloon: Voice resolution must leave the cooperative pool (strict plan)"
+# UnitTests skips the end-to-end starvation repro by design: the local pool grows
+# past its nominal width under blocking, so the repro needs
+# LIBDISPATCH_COOPERATIVE_POOL_STRICT=1, which is set only in
+# VoiceResolveStarvationStrict.xctestplan and would starve every other test in
+# the plan. This step runs that plan against the products already built above, so
+# the starvation test does run in CI rather than only on a developer machine.
+# Synchronous: the plan holds one test with a 10 s deadline; a regression fails
+# by its own assertion, not by the runner being killed.
+set +e
+xcodebuild test-without-building -scmProvider system \
+  -project podcasts.xcodeproj \
+  -scheme pocketcasts \
+  -testPlan VoiceResolveStarvationStrict \
+  -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+  -derivedDataPath "$DERIVED" \
+  -clonedSourcePackagesDirPath "$DERIVED/SourcePackages" \
+  -disableAutomaticPackageResolution \
+  -resultBundlePath "$LOG_DIR/auris-strict-voice-resolution.xcresult" \
+  -parallel-testing-enabled NO \
+  -test-timeouts-enabled YES \
+  -default-test-execution-time-allowance 60 \
+  -maximum-test-execution-time-allowance 120 \
+  ARCHS=arm64 \
+  CODE_SIGN_STYLE=Automatic \
+  CODE_SIGN_IDENTITY="-" \
+  SKIP_LINT=1 \
+  > "$LOG_DIR/strict-voice-resolution.log" 2>&1
+STRICT_VOICE_RESOLUTION_STATUS=$?
+set -e
+if [ "$STRICT_VOICE_RESOLUTION_STATUS" -ne 0 ]; then
+  echo "strict voice-resolution plan failed; tail of its log:"
+  tail -40 "$LOG_DIR/strict-voice-resolution.log"
+fi
 
 if [ -d "$RESULT_BUNDLE" ]; then
   # Zipped for upload: an .xcresult is a directory, and the artifact glob would
