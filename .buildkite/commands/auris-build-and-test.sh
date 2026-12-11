@@ -14,6 +14,10 @@ REPO_ROOT="$PWD"
 # .ruby-version, so the toolchain is the repo's pin rather than the service's.
 export PATH="$HOME/.rbenv/shims:$PATH"
 
+# Absolute lib dir, captured before anything extracts these functions elsewhere:
+# run_test_phase sources the shared guards by this path, so an extracted copy
+# (the retry self-test) loads the same file without depending on $0.
+AURIS_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)"
 LOG_DIR="$REPO_ROOT/artifacts"
 mkdir -p "$LOG_DIR"
 
@@ -624,7 +628,7 @@ XCODEBUILD_PID=$!
 # Test watchdog + stall sampler live in lib/progress-guards.sh so the replay
 # stub runs the same code (see lib/test-silent-trigger-replay.sh).
 # shellcheck source=../lib/progress-guards.sh
-source "$(dirname "$0")/../lib/progress-guards.sh"
+source "$AURIS_LIB_DIR/progress-guards.sh"
 
 progress_watchdog_loop & WATCHDOG_PID=$!
 
