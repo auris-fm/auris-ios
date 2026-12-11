@@ -27,7 +27,10 @@
 #   FAULT_NO_KILL=1 — a stub writer keeps appending through the silence
 #     window and the watchdog's "did NOT kill" branch runs;
 #   FAULT_STUB_IMMUNE=1 — the stub xcodebuild traps SIGTERM, survives the
-#     kill, and the "stub survived the kill" branch runs.
+#     kill, and the "stub survived the kill" branch runs;
+#   FAULT_NO_WATCHDOG=1 — the watchdog loop never starts on a fully silent
+#     log: the exact condition suspected on 563. Its "did NOT kill" branch
+#     fires, so the check catches a silent run the watchdog never acts on.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # Per-run device id: pgrep matches argv, so a stub orphaned by a killed or
@@ -51,13 +54,6 @@ export LOG_DIR="$tmp"
   # ...then nothing, exactly like 563 lines 481 -> 482.
 } > "$LOG_DIR/test.log"
 
-# FAULT_NO_KILL=1: keep the log growing through the silence window AND past
-# the harness's 150 s cutoff (~170 s), so the watchdog's progress signal
-# never trips before the verdict is read — its "did NOT kill" branch runs.
-if [ "${FAULT_NO_KILL:-0}" = "1" ]; then
-  ( i=0; while [ $i -lt 34 ]; do echo "2026-12-10 15:49:0$i stub keeps writing"; i=$((i+1)); sleep 5; done ) >> "$LOG_DIR/test.log" 2>/dev/null &
-fi
-
 # Stub xcodebuild == any long-lived process; the watchdog kills THIS pid.
 # FAULT_STUB_IMMUNE=1: the stub traps SIGTERM so the kill is delivered but
 # the process survives — proving the alive check catches a failed kill.
@@ -79,6 +75,10 @@ HOST_PID=$!
 
 export TEST_PROGRESS_DEADLINE=60 TEST_START_DEADLINE=10 TEST_TOTAL_DEADLINE=180
 export SILENCE_SAMPLE_AFTER=12
+# FAULT_NO_KILL=1: leave the log silent and make the watchdog's tripwire
+# unreachable, so nothing ever acts — the "did NOT kill" branch must catch a
+# watchdog that fails on a SILENT run.
+[ "${FAULT_NO_KILL:-0}" = "1" ] && export TEST_PROGRESS_DEADLINE=9999
 
 # Stub sample(1): create the artifact and exit 0, like a real sample would.
 # An externally provided SAMPLE_BIN (fault injection: a delayed stub) wins —
@@ -136,8 +136,10 @@ grep -q "no test output for 60s" "$tmp/wd.out" && killed=1
 echo "=== watchdog ==="; cat "$tmp/wd.out"; echo "=== sampler ==="; cat "$tmp/sm.out"
 if [ "$sample_fired" -eq 1 ] && [ "$fired_before_kill" -eq 1 ]; then
   echo "REPLAY: sampler fired on silent host pid $HOST_PID (before kill): PASS"
-elif [ "$sample_fired" -eq 1 ]; then
+elif [ "$sample_fired" -eq 1 ] && [ "$kill_seen" -eq 1 ]; then
   echo "REPLAY: sampler fired only AFTER the kill landed: FAIL"; rc=1
+elif [ "$sample_fired" -eq 1 ]; then
+  echo "REPLAY: sampler fired (no kill to order against): FAIL"; rc=1
 else
   echo "REPLAY: sampler did NOT fire on the silent window: FAIL"; rc=1
 fi
