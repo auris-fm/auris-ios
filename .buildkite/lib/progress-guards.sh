@@ -1,15 +1,21 @@
 # Shared by .buildkite/commands/auris-build-and-test.sh (real run) and
 # .buildkite/lib/test-silent-trigger-replay.sh (replay of the 563 wedge).
 # Required env: LOG_DIR, XCODEBUILD_PID, SIMULATOR_ID.
-# Optional env: TEST_START_DEADLINE (900), TEST_PROGRESS_DEADLINE (300),
-#   TEST_TOTAL_DEADLINE (3600), SILENCE_SAMPLE_AFTER (120),
-#   SAMPLE_BIN (/usr/bin/sample), HOST_PGREP_PATTERN (CI-sim podcasts host).
+# Optional env, read ONCE when this file is sourced:
+#   BUILDKITE_AURIS_TEST_START_DEADLINE (900), BUILDKITE_AURIS_TEST_PROGRESS_DEADLINE (300),
+#   BUILDKITE_AURIS_TEST_TOTAL_DEADLINE (3600) — sourcing OVERWRITES the plain
+#   TEST_*_DEADLINE names from these, so a harness that sets plain TEST_* names
+#   must export them AFTER sourcing (test-silent-trigger-replay.sh does exactly that);
+#   TEST_TICK (10, the watchdog loop's cadence in seconds, shortened by tests);
+#   SILENCE_SAMPLE_AFTER (120), SAMPLE_BIN (/usr/bin/sample),
+#   HOST_PGREP_PATTERN (CI-sim podcasts host).
 # Both loops are silent until they act; each action is echoed to stderr so the
 # step log records it.
 
 TEST_START_DEADLINE="${BUILDKITE_AURIS_TEST_START_DEADLINE:-900}"
 TEST_PROGRESS_DEADLINE="${BUILDKITE_AURIS_TEST_PROGRESS_DEADLINE:-300}"
 TEST_TOTAL_DEADLINE="${BUILDKITE_AURIS_TEST_TOTAL_DEADLINE:-3600}"
+TEST_TICK="${TEST_TICK:-10}"
 SILENCE_SAMPLE_AFTER="${SILENCE_SAMPLE_AFTER:-120}"
 SAMPLE_BIN="${SAMPLE_BIN:-/usr/bin/sample}"
 HOST_PGREP_PATTERN="${HOST_PGREP_PATTERN:-CoreSimulator/Devices/$SIMULATOR_ID/.*podcasts\.app/podcasts( |$)}"
@@ -73,7 +79,7 @@ progress_watchdog_loop() {
         last_size=$size
         stalled=0
       else
-        stalled=$((stalled + 10))
+        stalled=$((stalled + TEST_TICK))
         if [ "$stalled" -ge "$TEST_PROGRESS_DEADLINE" ]; then
           echo "no test output for ${TEST_PROGRESS_DEADLINE}s: the runner stopped making progress." >&2
           # The last test to start without finishing is the one it stopped on.
@@ -84,8 +90,8 @@ progress_watchdog_loop() {
         fi
       fi
     fi
-    sleep 10
-    waited=$((waited + 10))
+    sleep "$TEST_TICK"
+    waited=$((waited + TEST_TICK))
   done
 }
 

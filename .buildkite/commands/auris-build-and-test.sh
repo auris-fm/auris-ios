@@ -793,6 +793,9 @@ echo "--- :mag: Checking the watchdog itself"
 # watchdog body from this script rather than a copy of it.
 set +e
 run_bg bash .buildkite/lib/test-watchdog.sh
+# The replay is the only test of the moved watchdog+sampler code on 563's
+# silent-log timing; it runs the same loops and takes ~50 s in parallel.
+run_bg bash .buildkite/lib/test-silent-trigger-replay.sh
 WATCHDOG_SELFTEST_STATUS=$?
 set -e
 

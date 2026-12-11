@@ -10,6 +10,9 @@
 #   silence 1074 s                   silence >=  SILENCE_SAMPLE_AFTER (12 s)
 #   watchdog progress deadline 300 s TEST_PROGRESS_DEADLINE=40 s
 #
+# It exports its plain TEST_* deadlines AFTER sourcing progress-guards.sh on
+# purpose: the lib bakes its defaults at source time and would overwrite them.
+#
 # Passes iff, on this timing:
 #   1. the watchdog kills the (stub) xcodebuild with the no-progress verdict
 #   2. the sampler samples the host pid before the kill lands
