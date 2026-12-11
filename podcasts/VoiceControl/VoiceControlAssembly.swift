@@ -59,10 +59,15 @@ class VoiceControlAssembly {
         }
     }
 
-    /// Main-actor isolated because it constructs and warms the TTS engine and
-    /// the renderer, which are main-actor types.
+    /// Main-actor isolated because it warms the caller-supplied TTS engine and
+    /// builds the renderer, which are main-actor types. The caller chooses the
+    /// engine; this method only warms it.
     @MainActor
     func buildVoiceControlService(
+        // The local TTS engine, required so no caller can forget it: the real
+        // engine's warmUp reaches the system speech service synchronously on a
+        // cooperative-pool worker (BK 558's stall), and tests must pass a stub.
+        ttsEngine injectedTtsEngine: any TtsEngineProtocol,
         audioSession: AudioSessionControlling = RealAudioSession(),
         sessionReactivator: (() throws -> Void)? = nil,
         lifecycleSink: MicLifecycleLogSink? = nil,
@@ -487,16 +492,15 @@ class VoiceControlAssembly {
         // the user had said it.
         earconPlayer.emittedPCMReference = echoReference
         earconPlayer.handoff = echoHandoff
-        let ttsEngine = AVSpeechTtsEngine()
         let audioRenderer = injectedAudioFeedbackRenderer
-            ?? AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: ttsEngine)
+            ?? AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: injectedTtsEngine)
 
         // Pre-warm TTS engine so first speak has no init penalty.
         // Language matches the device locale (same as ASR pipeline).
         let language = Locale.current.language.languageCode?.identifier ?? "en"
         // Warmed off the launch path: resolving a voice reaches the system speech
         // service, so awaiting it here would hold up service construction.
-        Task { @MainActor in await ttsEngine.warmUp(language: language) }
+        Task { @MainActor in await injectedTtsEngine.warmUp(language: language) }
 
         let service = VoiceControlService(
             conditionMonitor: conditionMonitor,
