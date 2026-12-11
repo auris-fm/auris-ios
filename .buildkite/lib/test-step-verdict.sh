@@ -114,7 +114,7 @@ result_case "an unexpected failure exits non-zero from the real block" 1 65 1 0 
 result_case "a failed self-test exits non-zero, with its message" 1 0 0 1 0 "did not prove" 0
 result_case "a failed retry self-test exits non-zero, with its message" 1 0 0 0 0 "resets and retries once" 1
 result_case "a failed strict voice-resolution plan exits non-zero, with its message" 1 0 0 0 0 "voice lookup still reaches the cooperative pool" 0 1
-result_case "a strict plan whose runner never connected is infrastructure, not the regression" 1 0 0 0 0 "test runner never connected" 0 1 0
+result_case "a strict plan whose runner never started a test is infrastructure, not the regression" 1 0 0 0 0 "test runner never started a test" 0 1 0
 result_case "a strict plan failure with a started runner is still the regression" 1 0 0 0 0 "voice lookup still reaches the cooperative pool" 0 1 1
 result_case "Interface Builder survivors exit non-zero, with their message" 1 0 0 0 1 "could not all be stopped"
 result_case "a fully green run announces itself" 0 0 0 0 0 "Build and full plan passed"

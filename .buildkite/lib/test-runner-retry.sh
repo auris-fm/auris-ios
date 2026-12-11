@@ -31,14 +31,8 @@ extract_fn() {
 
 # The retry call site, verbatim: the first attempt, the signature gate, the
 # reset, the re-grant, and the bounded single retry.
-extract_retry_site() {
-  awk 'index($0, "# Backstop retry for the test-runner startup race") == 1 {f=1}
-       f{print}
-       f && index($0, "End of the startup-race backstop") > 0 {exit}' "$SCRIPT"
-}
-
 make_stubs() {
-  local dir="$1" script="$2"
+  local dir="$1" script="$2" mode="${3:-main}"
   mkdir -p "$dir/bin"
   # xcodebuild stub: each invocation records itself, so assertions can count
   # attempts. Attempt 1 behaves per the case; later attempts always pass,
@@ -50,6 +44,17 @@ N=\$((N+1)); echo "\$N" > "$dir/attempts"
 echo "attempt \$N" >> "$dir/xcodebuild-calls"
 case "\$1" in
   test-without-building)
+    if [ "$mode" = strict ]; then
+      # Like the real xcodebuild, the stub refuses a result bundle path that
+      # already exists. The first attempt's hang leaves one behind unless the
+      # phase removed it before retrying - exactly the bug this case guards.
+      RB="$dir/artifacts/auris-strict-voice-resolution.xcresult"
+      if [ "\$N" -ne 1 ] && [ -d "\$RB" ]; then
+        echo "xcodebuild: error: result bundle path already exists" >&2
+        exit 1
+      fi
+      if [ "\$N" -eq 1 ]; then mkdir -p "\$RB"; fi
+    fi
     if [ "\$N" -eq 2 ] && [ "$script" != "race2" ] || [ "\$N" -gt 2 ]; then
       echo "Testing started"
       sleep 1
@@ -145,7 +150,12 @@ run_case() {
     # replace this one, not add to it.
     echo "AURIS_LIB_DIR='$LIBDIR'"
     echo 'trap '"'"'echo "STEP_STATUS=$TEST_STATUS"'"'"' EXIT'
-    extract_retry_site
+    extract_fn startup_race_backstop
+    echo 'set +e'
+    echo 'run_test_phase'
+    echo 'TEST_STATUS=$?'
+    echo 'set -e'
+    echo 'startup_race_backstop "$LOG_DIR/test.log" TEST_STATUS run_test_phase'
     # The run's real ending: after the gate, the step evaluates coverage and
     # prints the Result block. Running it proves a plain test failure still
     # reaches that path instead of being lost at the gate.
@@ -206,11 +216,72 @@ run_case() {
   [ "${KEEP:-}" = 1 ] || rm -rf "$dir"
 }
 
+# The strict voice-resolution plan goes through the SAME backstop function.
+# This drives it with the plan's own phase function and log: a first attempt
+# that hangs (and leaves a result bundle behind, as the real runner's partial
+# output would) must be followed by a second attempt that actually runs - the
+# bundle-refusal bug that a main-phase-only self-test could not see.
+run_strict_case() {
+  local name="$1" want_status="$2" want_attempts="$3" want_erases="$4"
+  local dir; dir=$(mktemp -d)
+  make_stubs "$dir" strict strict
+  mkdir -p "$dir/artifacts"
+  {
+    echo 'set -euo pipefail'
+    echo "LOG_DIR=\"$dir/artifacts\""
+    echo "SIMULATOR_ID=\"stub-sim\"; CI_SIMULATOR_NAME=\"stub-sim\"; DERIVED=\"$dir/dd\""
+    echo 'TEST_START_DEADLINE=60; TEST_PROGRESS_DEADLINE=60; TEST_TOTAL_DEADLINE=120'
+    extract_fn wait_simulator_ready
+    extract_fn tcc_service_name
+    extract_fn tcc_grant
+    extract_fn grant_via_simctl
+    extract_fn grant_via_tcc
+    extract_fn grant_test_permissions
+    extract_fn grant_permissions
+    extract_fn run_strict_voice_resolution_phase
+    extract_fn startup_race_backstop
+    echo "AURIS_LIB_DIR='$LIBDIR'"
+    echo 'trap '"'"'echo "STEP_STATUS=$STRICT_VOICE_RESOLUTION_STATUS"'"'"' EXIT'
+    echo 'set +e'
+    echo 'run_strict_voice_resolution_phase'
+    echo 'STRICT_VOICE_RESOLUTION_STATUS=$?'
+    echo 'set -e'
+    echo 'startup_race_backstop "$LOG_DIR/strict-voice-resolution.log" STRICT_VOICE_RESOLUTION_STATUS run_strict_voice_resolution_phase'
+    echo 'STRICT_VOICE_RESOLUTION_RUNNER_STARTED=1'
+    echo 'grep -qE "Test Case .-\[|◇ Test " "$LOG_DIR/strict-voice-resolution.log" 2>/dev/null || STRICT_VOICE_RESOLUTION_RUNNER_STARTED=0'
+    echo 'REPLAY_SELFTEST_STATUS=0; RETRY_SELFTEST_STATUS=0; IB_CLEANUP_STATUS=0'
+    echo 'SELFTEST_STATUS=0; BUILD_STEP_SELFTEST_STATUS=0; WATCHDOG_SELFTEST_STATUS=0'
+    echo 'BUILD_WATCHDOG_SELFTEST_STATUS=0; IB_SELFTEST_STATUS=0; CANCEL_SELFTEST_STATUS=0'
+    echo 'GRANTS_SELFTEST_STATUS=0; FILTER_SELFTEST_STATUS=0; VERDICT_SELFTEST_STATUS=0'
+    echo 'BETA_UPLOAD_SELFTEST_STATUS=0'
+    echo 'TEST_STATUS=0; COVERAGE_STATUS=0'
+    echo "source \"$LIBDIR/step-verdict.sh\""
+    echo 'step_result'
+  } > "$dir/step.sh"
+  local rc=0
+  PATH="$dir/bin:$PATH" timeout 240 bash "$dir/step.sh" > "$dir/out.txt" 2>&1 || rc=$?
+  local ok=0
+  [ "$rc" -eq "$want_status" ] || ok=1
+  grep -q "STEP_STATUS=$want_status" "$dir/out.txt" || ok=1
+  local attempts erases
+  attempts=$(cat "$dir/attempts" 2>/dev/null || echo 0)
+  erases=$(grep -c "simctl erase" "$dir/xcrun-calls" 2>/dev/null || echo 0)
+  [ "$attempts" -ne "$want_attempts" ] && ok=1
+  [ "$erases" -ne "$want_erases" ] && ok=1
+  [ -f "$dir/artifacts/strict-voice-resolution-attempt1.log" ] || ok=1
+  if [ "$want_status" -eq 0 ] && ! grep -q "Build and full plan passed." "$dir/out.txt"; then ok=1; fi
+  report "$ok" "$name (rc=$rc want=$want_status, attempts=$attempts want=$want_attempts, erases=$erases want=$want_erases)"
+  sed 's/^/        /' "$dir/out.txt" | tail -4
+  [ "${KEEP:-}" = 1 ] || rm -rf "$dir"
+}
+
 run_case "startup race before any test runs is retried once and recovers" race 0 "startup race" 2 1
 run_case "a real test failure is not retried and reaches the Result block" testfail 1 "" 1 0 "stays red."
 run_case "a race on attempt 2 gives up after one retry" race2 1 "" 2 1 "stays red."
 run_case "signature after real test progress is not retried" progress-then-signature 1 "" 1 0 "stays red."
 run_case "the bare phrase in a test's output is not retried" phrase-in-test-output 1 "" 1 0 "stays red."
+
+run_strict_case "the strict plan's startup race is retried once despite the leftover bundle" 0 2 1
 
 echo "----"
 # The fixture must leave nothing under the real HOME: the stub device and its

@@ -91,7 +91,7 @@ step_result() {
     # failure is CI infrastructure. Only an actual test failure in the strict
     # plan can claim the regression.
     if [ "$STRICT_VOICE_RESOLUTION_RUNNER_STARTED" -eq 0 ]; then
-      echo "the strict voice-resolution plan's test runner never connected"
+      echo "the strict voice-resolution plan's test runner never started a test"
     else
       echo "the strict voice-resolution plan failed: voice lookup still reaches the cooperative pool"
     fi
