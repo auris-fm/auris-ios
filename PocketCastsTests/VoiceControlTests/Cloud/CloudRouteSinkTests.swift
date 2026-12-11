@@ -7025,15 +7025,22 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         XCTAssertTrue(parkedSocket?.boundIdentity != nil, "premise: A is registered while its auth send is still parked")
         let priorTask = try XCTUnwrap(capturedTask)
         XCTAssertFalse(priorTask.sentInterrupt, "premise: no interrupt has been sent yet")
-        // RED: the premise asserted while the auth send is still parked — the frame is
-        // provably absent here, so this fails deterministically, the same failure builds 571
-        // and 587 showed intermittently (0.025 s).
+        // THE FIX: release the hold and WAIT FOR THE AUTH FRAME. Registration and the auth send
+        // are two independent steps on the producer's task, so asserting the frame the moment
+        // registration appears samples a window the test does not control — the exact race that
+        // failed builds 571 and 587 (0.025 s). The bounded wait observes the frame itself.
+        authHold.gate.release()
+        var authenticated = false
+        let authDeadline = Date().addingTimeInterval(5)
+        while Date() < authDeadline {
+            if priorTask.sentTextFrames.contains(where: { $0.contains("u-turn-a") }) { authenticated = true; break }
+            try? await Task.sleep(nanoseconds: 1_000_000)
+        }
         XCTAssertTrue(
-            priorTask.sentTextFrames.contains { $0.contains("u-turn-a") },
+            authenticated,
             "premise: A HAS authenticated — this is the auth-sent arm, not the pre-registration one; "
             + "frames=\(priorTask.sentTextFrames)"
         )
-        authHold.gate.release()
         let observedSocket = await MainActor.run { sink.activeResultSocketForTesting }
         let priorSocket = try XCTUnwrap(observedSocket)
         // The premise is the TRANSPORT's registration, not the sink's binding: the binding is
