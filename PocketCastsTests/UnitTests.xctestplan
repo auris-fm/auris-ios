@@ -18,10 +18,18 @@
   "testTargets" : [
     {
       "skippedTests" : [
+        "ExplicitScheduleOriginProbe",
+        "FeederEffectsEndToEndTests/testInstalledTapOnAnEffectsChainDeliversAdvancesAndRotates()",
+        "FeederEffectsEndToEndTests/testScheduledMarkerIsFoundOnANonSilentCarrier()",
+        "EpisodeTapLifecycleTests/testInstallRemoveInstallCycleResolvesDeliversAndRotatesMonotonically()",
+        "EpisodeTapLifecycleTests/testRepeatInstallWithoutRemoveStillDelivers()",
         "IAPHelperTests",
         "IAPHelperTests\/testPurchase()",
+        "SampleTimeOriginProbe",
         "SupertonicDeviceGateTests",
-        "TokenHelperRetryTests"
+        "TapTimestampMappingProbe",
+        "TokenHelperRetryTests",
+        "VoiceResolvePoolStarvationReproTests/test_poolSaturatedByBlockedVoiceLookups_ordinaryAsyncWorkStillRuns()"
       ],
       "target" : {
         "containerPath" : "container:podcasts.xcodeproj",

@@ -474,7 +474,7 @@ class VoiceAsrEngine {
     private func raiseOnset(_ reason: String) {
         FileLog.shared.addMessage(
             "[VoicePipeline] speech onset passes the echo gate (\(reason)) — the answer stops")
-        onGenuineSpeechOnsetBox.call()
+        onGenuineSpeechOnsetBox.call(speechEpochOfSpeechInFlight)
     }
 
     /// Where the segment about to be examined begins within the retained reference.
@@ -598,8 +598,39 @@ class VoiceAsrEngine {
     /// the reader runs on the segmenter's thread — an unsynchronized cross-thread stored property
     /// is both a data race and an exclusivity conflict (measured: "Simultaneous accesses" fatal
     /// during a full-plan run).
-    private let onGenuineSpeechOnsetBox = CallbackBox()
-    var onGenuineSpeechOnset: (() -> Void)? {
+    private let onGenuineSpeechOnsetBox = CallbackBox<UInt64>()
+
+    /// The per-speech identity, owned by the engine: the counter is bumped at every speech
+    /// segment START (`onSpeechStarted`), and the segment's utterance carries the value its
+    /// segment ran under. Binding the stamp to the segment is what makes the identity exact
+    /// where a FIFO matched by count cannot be: onsets and recognition results are not
+    /// one-to-one - a segment can end with no utterance (an echo blip the segmenter drops),
+    /// and a result can arrive after the next segment started (recognition latency). The
+    /// slot is OVERWRITTEN at every segment start, so an abandoned segment's identity cannot
+    /// outlive its segment, and the utterance reads its value at emission, so a late result
+    /// still carries its own speech. The service reads this at the barge-in raise (the value
+    /// travels on the callback) and trusts the stamped inputs; it keeps no identity state of
+    /// its own.
+    private let speechEpochLock = NSLock()
+    private var speechEpochCounter: UInt64 = 0
+    private var speechEpochOfSpeechInFlightValue: UInt64 = 0
+
+    /// The identity of the speech segment in flight. Minted at segment start on the capture
+    /// path, read at the barge-in raise and at utterance emission; no external writer.
+    var speechEpochOfSpeechInFlight: UInt64 {
+        speechEpochLock.lock(); defer { speechEpochLock.unlock() }
+        return speechEpochOfSpeechInFlightValue
+    }
+
+    private func beginSpeechSegment() {
+        speechEpochLock.lock()
+        speechEpochCounter &+= 1
+        speechEpochOfSpeechInFlightValue = speechEpochCounter
+        speechEpochLock.unlock()
+    }
+    /// Carries the identity of the speech in flight: the engine passes the slot's value at
+    /// the raise, so the subscriber needs no setter into engine state.
+    var onGenuineSpeechOnset: ((UInt64) -> Void)? {
         get { onGenuineSpeechOnsetBox.get() }
         set { onGenuineSpeechOnsetBox.set(newValue) }
     }
@@ -749,7 +780,9 @@ class VoiceAsrEngine {
         var task: Task<Result<Void, Error>, Never>?
     }
 
-    private let backendReadyBox = BackendReadyTaskBox()
+    /// The cache entry is the box itself, so the failure path can clear by
+    /// identity (`===`) even though the task value only exists after creation.
+    private var backendReadyBox: BackendReadyTaskBox?
     private let backendReadyLock = NSLock()
 
     /// Kick off SenseVoice/Canary download+init before capture starts so the
@@ -758,21 +791,28 @@ class VoiceAsrEngine {
     /// `start` (gate restart) re-attempts `ensureReady` instead of reusing
     /// the failure forever.
     ///
-    /// Concurrency note: `preloadBackend`'s check-then-set is not atomic — two
-    /// concurrent calls can both spawn `ensureReady` (last writer wins the
-    /// cache; the identity guard still prevents stale clears). Backends must
-    /// therefore tolerate concurrent `ensureReady` calls ( SenseVoice/Canary/
-    /// Whisper all do: the call is idempotent per instance).
+    /// Concurrency note: the check, create, and register all happen under one
+    /// hold of `backendReadyLock`, so concurrent calls cannot both spawn
+    /// `ensureReady`, and the preload task cannot complete before it is
+    /// registered — its failure path's clear takes the same lock, so it waits
+    /// until registration has happened. (Before this ordering, a preload that
+    /// completed in the window between task creation and registration had its
+    /// clear refused by the stale identity guard, leaving the failure cached
+    /// until process restart — the voice backend could never recover without
+    /// a relaunch.) Backends must still tolerate concurrent `ensureReady`
+    /// calls ( SenseVoice/Canary/Whisper do: the call is idempotent per
+    /// instance), because a retry after a failure spawns a new task while an
+    /// in-flight attempt may still be running.
     func preloadBackend() {
-        backendReadyLock.lock()
-        let existing = backendReadyBox.task
-        backendReadyLock.unlock()
-        guard existing == nil else { return }
         let box = BackendReadyTaskBox()
+        backendReadyLock.lock()
+        defer { backendReadyLock.unlock() }
+        guard backendReadyBox == nil else { return }
+        backendReadyBox = box
         // Intentional box→task→box cycle: the strong capture keeps `box` alive
         // until the task completes so the failure path can always clear the
         // cache; the cycle frees itself when the task returns.
-        let task = Task { [backend, self] in
+        box.task = Task { [backend, self, box] in
             let result = await backend.ensureReady()
             switch result {
             case .success:
@@ -783,17 +823,13 @@ class VoiceAsrEngine {
             }
             return result
         }
-        box.task = task
-        backendReadyLock.lock()
-        backendReadyBox.task = task
-        backendReadyLock.unlock()
     }
 
     private func clearBackendReadyTask(_ box: BackendReadyTaskBox) {
         backendReadyLock.lock()
         defer { backendReadyLock.unlock() }
-        guard let cached = backendReadyBox.task, box.task != nil, cached == box.task else { return }
-        backendReadyBox.task = nil
+        guard backendReadyBox === box else { return }
+        backendReadyBox = nil
     }
 
     /// Current classifier availability, so a caller can refuse listening instead of presenting
@@ -903,6 +939,10 @@ class VoiceAsrEngine {
             }
             let frozen = self.contributionCollector?.currentCaptureContext()
             self.contributionCollector?.segmentationEnded(frozen)
+            // Read the identity NOW, at emission, before the task is launched: a later
+            // segment's start overwrites the slot, and this utterance must carry its own
+            // segment's value, not whatever is in flight when the task runs.
+            let utteranceSpeechEpoch = self.speechEpochOfSpeechInFlight
             Task { [weak self] in
                 guard let self else { return }
                 // Re-check when the task actually runs: a stop can land between enqueue and
@@ -920,7 +960,8 @@ class VoiceAsrEngine {
                     speechEndedAt: speechEndedAt,
                     // Travels WITH the utterance, captured before this task was launched: a later
                     // utterance's open cannot overwrite it, because it is not read from a slot.
-                    earlyConnectionTag: earlyConnectionTag
+                    earlyConnectionTag: earlyConnectionTag,
+                    speechEpoch: utteranceSpeechEpoch
                 )
             }
         }
@@ -930,6 +971,10 @@ class VoiceAsrEngine {
             // state the speech actually began under. Wake-word mode without grace requires the wake
             // word; anything else (grace window active, continuous mode) does not.
             guard let self else { return }
+            // The segment's identity is minted FIRST: every onset this segment raises - the
+            // gated one below, or a later residual-gate one - reports this value, and the
+            // utterance this segment emits carries it.
+            self.beginSpeechSegment()
             // THE BARGE-IN SIGNAL FIRST: an onset the collector never sees (nil collector) is
             // still genuine speech over a playing answer, so delivery cannot sit behind the
             // collector's early return. But it is GATED against captured speaker echo — the
@@ -1179,7 +1224,7 @@ class VoiceAsrEngine {
     /// sites attribute their observations to. Test-visible so a control can report against the same capture.
     private(set) var lastUtteranceContextForTesting: VoiceSharingCollector.CaptureContext?
 
-    func processUtterance(_ utterance: [Float], capturedAt: MonotonicTime? = nil, frozenContext: VoiceSharingCollector.CaptureContext? = nil, earlyWakeResult: WakeWordResult? = nil, speechEndedAt: MonotonicTime? = nil, earlyConnectionTag: String? = nil) async {
+    func processUtterance(_ utterance: [Float], capturedAt: MonotonicTime? = nil, frozenContext: VoiceSharingCollector.CaptureContext? = nil, earlyWakeResult: WakeWordResult? = nil, speechEndedAt: MonotonicTime? = nil, earlyConnectionTag: String? = nil, speechEpoch: UInt64 = 0) async {
         // The early result ARRIVED with this utterance, so it cannot belong to another by
         // construction. Every exit below simply stops using it.
         let earlyResult = earlyWakeResult
@@ -1410,7 +1455,7 @@ class VoiceAsrEngine {
         }
         let ready: Result<Void, Error>
         backendReadyLock.lock()
-        let cachedReadyTask = backendReadyBox.task
+        let cachedReadyTask = backendReadyBox?.task
         backendReadyLock.unlock()
         if let cachedReadyTask {
             let waitStarted = Date()
@@ -1553,7 +1598,8 @@ class VoiceAsrEngine {
             translateNote: translateNote,
             selection: selection,
             utteranceId: utteranceId,
-            latency: LatencyHandle(latencyContext)
+            latency: LatencyHandle(latencyContext),
+            speechEpoch: speechEpoch
         )
         if onRoutingInputWithContext?(routingInput, utteranceContext) ?? false {
             admissionHandedToRouting = true
@@ -1569,8 +1615,12 @@ class VoiceAsrEngine {
         translateNote: String?,
         selection: CloudConversationSelection? = nil,
         utteranceId: String,
-        latency: LatencyHandle = LatencyHandle()
+        latency: LatencyHandle = LatencyHandle(),
+        speechEpoch: UInt64 = 0
     ) -> IntentRoutingInput {
+        // The engine's counter starts at 1 (minted at the first segment start); 0 means the
+        // utterance had no speech segment - no identity, not epoch 0.
+        let speechEpoch: UInt64? = speechEpoch == 0 ? nil : speechEpoch
         if let translateNote, translateNote.hasPrefix("translate=skip(backend)") {
             return IntentRoutingInput(
                 sourceTranscript: nil,
@@ -1579,7 +1629,8 @@ class VoiceAsrEngine {
                 translationKind: .backend,
                 selection: selection,
                 utteranceId: utteranceId,
-                latency: latency
+                latency: latency,
+                speechEpoch: speechEpoch
             )
         }
         if let translateNote,
@@ -1592,7 +1643,8 @@ class VoiceAsrEngine {
                 translationKind: .platform,
                 selection: selection,
                 utteranceId: utteranceId,
-                latency: latency
+                latency: latency,
+                speechEpoch: speechEpoch
             )
         }
         // NO FABRICATED language: an unknown LID stays nil on the input (and is omitted on the
@@ -1602,7 +1654,8 @@ class VoiceAsrEngine {
             language: source.detectedLanguage,
             selection: selection,
             utteranceId: utteranceId,
-            latency: latency
+            latency: latency,
+            speechEpoch: speechEpoch
         )
     }
 
@@ -1787,10 +1840,10 @@ final class BoxedValue<T>: @unchecked Sendable {
     func get() -> T { lock.lock(); defer { lock.unlock() }; return value }
 }
 
-final class CallbackBox: @unchecked Sendable {
+final class CallbackBox<P>: @unchecked Sendable {
     private let lock = NSLock()
-    private var callback: (() -> Void)?
-    func set(_ c: (() -> Void)?) { lock.lock(); callback = c; lock.unlock() }
-    func get() -> (() -> Void)? { lock.lock(); defer { lock.unlock() }; return callback }
-    func call() { lock.lock(); let c = callback; lock.unlock(); c?() }
+    private var callback: ((P) -> Void)?
+    func set(_ c: ((P) -> Void)?) { lock.lock(); callback = c; lock.unlock() }
+    func get() -> ((P) -> Void)? { lock.lock(); defer { lock.unlock() }; return callback }
+    func call(_ p: P) { lock.lock(); let c = callback; lock.unlock(); c?(p) }
 }

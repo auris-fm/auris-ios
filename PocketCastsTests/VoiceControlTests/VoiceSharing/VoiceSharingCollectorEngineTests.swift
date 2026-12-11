@@ -79,7 +79,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
                             backend: EngineStubBackend,
                             silenceTimeoutMs: Int = 60) -> VoiceAsrEngine {
         let engine = VoiceAsrEngine(
-            capture: NativeAudioCapture(),
+            capture: SucceedingCapture(),
             segmenter: NativeVadSegmenter(silenceTimeoutMs: silenceTimeoutMs),
             backend: backend,
             signalFilter: SignalFilter(),
@@ -668,7 +668,7 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
         collector: VoiceSharingCollector, wake: WakeWordDetectorProtocol, backend: EngineStubBackend
     ) -> VoiceAsrEngine {
         let engine = VoiceAsrEngine(
-            capture: NativeAudioCapture(),
+            capture: SucceedingCapture(),
             segmenter: NativeVadSegmenter(silenceTimeoutMs: 60),
             backend: backend, signalFilter: SignalFilter(),
             wakeWordDetector: wake, gracePeriodSignal: GracePeriodSignal(),
@@ -2118,7 +2118,7 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
         let backend = EngineStubBackend()
         let grace = GracePeriodSignal()
         let engine = VoiceAsrEngine(
-            capture: NativeAudioCapture(),
+            capture: SucceedingCapture(),
             segmenter: NativeVadSegmenter(silenceTimeoutMs: 60),
             backend: backend, signalFilter: SignalFilter(),
             wakeWordDetector: wake, gracePeriodSignal: grace,
@@ -2690,7 +2690,7 @@ final class VoiceSharingModelProvenanceTests: XCTestCase {
         let entered = expectation(description: "A's actual ASR invocation is held")
         let backend = InvocationBackend(entered: entered)
         defer { backend.releaseHeld() }
-        let engine = VoiceAsrEngine(capture: NativeAudioCapture(), segmenter: NativeVadSegmenter(),
+        let engine = VoiceAsrEngine(capture: SucceedingCapture(), segmenter: NativeVadSegmenter(),
                                     backend: backend, signalFilter: SignalFilter(), wakeWordDetector: IdentityWake(),
                                     gracePeriodSignal: GracePeriodSignal(), translationStage: nil)
         engine.contributionCollector = collector

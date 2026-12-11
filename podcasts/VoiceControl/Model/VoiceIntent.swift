@@ -141,6 +141,13 @@ struct CloudRouteIntent: VoiceIntent, Equatable {
     /// site that omits it silently loses the check rather than failing.
     let generation: Int?
 
+    /// The capture epoch this utterance's speech ran under, when the caller knows it. FIRST
+    /// REPORT WINS: if the turn this speech interrupted already rendered its own error while the
+    /// speech was still in progress, the sink discards this utterance silently - the epoch is
+    /// how the sink recognises that this utterance belongs to that supersession, rather than
+    /// being a fresh question. `nil` (or an epoch with no reported error) dispatches normally.
+    var captureEpoch: UInt64? = nil
+
     /// What selected this turn, captured with the input. A wake word always opens a new
     /// conversation; only a wake-free follow-up continues one. Captured rather than read at
     /// dispatch time for the same reason as `generation`: the answer is a property of the input,
@@ -163,6 +170,7 @@ struct CloudRouteIntent: VoiceIntent, Equatable {
         origin: CloudRouteOrigin = .modelCall,
         generation: Int? = nil,
         selection: CloudConversationSelection? = nil,
+        captureEpoch: UInt64? = nil,
         latency: LatencyHandle
     ) {
         self.request = request
@@ -173,6 +181,7 @@ struct CloudRouteIntent: VoiceIntent, Equatable {
         self.origin = origin
         self.generation = generation
         self.selection = selection
+        self.captureEpoch = captureEpoch
         self.latency = latency
     }
 

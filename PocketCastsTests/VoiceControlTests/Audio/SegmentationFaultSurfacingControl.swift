@@ -45,7 +45,7 @@ final class SegmentationFaultSurfacingControl: XCTestCase {
 
     private func makeEngine(segmenter: NativeVadSegmenter, capture: AudioCaptureSource? = nil) -> VoiceAsrEngine {
         VoiceAsrEngine(
-            capture: capture ?? NativeAudioCapture(),
+            capture: capture ?? SucceedingCapture(),
             segmenter: segmenter,
             backend: StubAsrBackendForControl(),
             signalFilter: SignalFilter(),
@@ -585,6 +585,7 @@ final class SegmentationFaultSurfacingControl: XCTestCase {
 final class SegmentationFaultAudibleFeedbackControl: XCTestCase {
     func testPresentingAFaultRequestsAudibleFeedbackAndPublishesState() {
         let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: FakeAudioSessionControlling(),
             capture: RecordingCapture()
         )
@@ -611,6 +612,7 @@ return }
 
     func testPresentingClassifierUnavailabilityRequestsFeedbackToo() {
         let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: FakeAudioSessionControlling(),
             capture: RecordingCapture()
         )
@@ -640,6 +642,7 @@ return }
     /// presentation is once-per-condition.
     func testAPersistentClassifierUnavailableFaultIsAudiblyPresentedOnce() {
         let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: FakeAudioSessionControlling(),
             capture: RecordingCapture()
         )
@@ -666,6 +669,7 @@ return }
     /// persistent condition, not a blanket earcon suppressor.
     func testARepeatedNonPersistentFaultStillSpeaksEachTime() {
         let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: FakeAudioSessionControlling(),
             capture: RecordingCapture()
         )

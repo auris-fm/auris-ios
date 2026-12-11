@@ -1,0 +1,37 @@
+{
+  "configurations" : [
+    {
+      "id" : "C593BD11-AE7A-5889-9587-381DE4D2A634",
+      "name" : "Configuration 1",
+      "options" : {
+        "targetForVariableExpansion" : {
+          "containerPath" : "container:podcasts.xcodeproj",
+          "identifier" : "BDBD53EB17019B2A0048C8C5",
+          "name" : "podcasts"
+        }
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "testTimeoutsEnabled" : true
+  },
+  "testTargets" : [
+    {
+      "selectedTests" : [
+        "EpisodeTapLifecycleTests\/testInstallRemoveInstallCycleResolvesDeliversAndRotatesMonotonically()",
+        "EpisodeTapLifecycleTests\/testRepeatInstallWithoutRemoveStillDelivers()",
+        "ExplicitScheduleOriginProbe",
+        "FeederEffectsEndToEndTests\/testInstalledTapOnAnEffectsChainDeliversAdvancesAndRotates()",
+        "FeederEffectsEndToEndTests\/testScheduledMarkerIsFoundOnANonSilentCarrier()",
+        "SampleTimeOriginProbe",
+        "TapTimestampMappingProbe"
+      ],
+      "target" : {
+        "containerPath" : "container:podcasts.xcodeproj",
+        "identifier" : "45ECEF7A27E910E300C65030",
+        "name" : "PocketCastsTests"
+      }
+    }
+  ],
+  "version" : 1
+}

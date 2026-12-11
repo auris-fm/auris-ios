@@ -369,6 +369,7 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
                 // REQUEST ownership: the captured utterance's identity, so a duplicate
                 // callback joins the in-flight request instead of minting another.
                 utteranceId: cr.utteranceId,
+                captureEpoch: cr.captureEpoch,
                 preparedObserver: preparedObserver,
                 sourceTranscript: cr.sourceTranscript,
                 sourceLanguage: cr.sourceLanguage,

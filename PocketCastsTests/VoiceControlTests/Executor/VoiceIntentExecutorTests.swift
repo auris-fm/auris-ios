@@ -698,6 +698,7 @@ private final class MockCloudRouteSink: VoiceCloudRouteSink {
         request: String, tier: CloudTier, context: PlaybackContext, origin: Int?,
         selection: CloudConversationSelection?,
         utteranceId: String?,
+        captureEpoch: UInt64?,
         preparedObserver: CloudRouteSink.PreparedObserver?,
         sourceTranscript: String?, sourceLanguage: String?,
         latency: LatencyHandle,

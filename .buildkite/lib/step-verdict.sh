@@ -57,6 +57,7 @@ step_result() {
   echo "guard self-test exit: $SELFTEST_STATUS"
   echo "build-step self-test exit: $BUILD_STEP_SELFTEST_STATUS"
   echo "watchdog self-test exit: $WATCHDOG_SELFTEST_STATUS"
+  echo "silent-trigger replay self-test exit: $REPLAY_SELFTEST_STATUS"
   echo "build-watchdog self-test exit: $BUILD_WATCHDOG_SELFTEST_STATUS"
   echo "Interface Builder cleanup self-test exit: $IB_SELFTEST_STATUS"
   echo "cancel-cleanup self-test exit: $CANCEL_SELFTEST_STATUS"
@@ -65,6 +66,8 @@ step_result() {
   echo "step-verdict self-test exit: $VERDICT_SELFTEST_STATUS"
   echo "beta-upload self-test exit: $BETA_UPLOAD_SELFTEST_STATUS"
   echo "startup-race retry self-test exit: $RETRY_SELFTEST_STATUS"
+  echo "strict voice-resolution plan exit: $STRICT_VOICE_RESOLUTION_STATUS"
+  echo "strict voice-resolution runner started: $STRICT_VOICE_RESOLUTION_RUNNER_STARTED"
   # The verdict is decided in one place, tests_verdict above: a red xcodebuild
   # passes only beside a guard 10. No gate on the raw status exists outside it,
   # so a known-only run cannot exit red here however the lines are ordered.
@@ -74,6 +77,7 @@ step_result() {
   [ "$SELFTEST_STATUS" -eq 0 ] || { echo "the coverage guard did not prove it can fail"; exit "$SELFTEST_STATUS"; }
   [ "$BUILD_STEP_SELFTEST_STATUS" -eq 0 ] || { echo "the build step did not prove it can be killed and still report why"; exit "$BUILD_STEP_SELFTEST_STATUS"; }
   [ "$WATCHDOG_SELFTEST_STATUS" -eq 0 ] || { echo "the watchdog did not prove it can stop a run"; exit "$WATCHDOG_SELFTEST_STATUS"; }
+  [ "$REPLAY_SELFTEST_STATUS" -eq 0 ] || { echo "the silent-trigger replay did not prove the guards fire on a wedged log"; exit "$REPLAY_SELFTEST_STATUS"; }
   [ "$BUILD_WATCHDOG_SELFTEST_STATUS" -eq 0 ] || { echo "the build watchdog did not prove it can stop a build"; exit "$BUILD_WATCHDOG_SELFTEST_STATUS"; }
   [ "$IB_SELFTEST_STATUS" -eq 0 ] || { echo "the Interface Builder cleanup did not prove it kills only what it recorded"; exit "$IB_SELFTEST_STATUS"; }
   [ "$CANCEL_SELFTEST_STATUS" -eq 0 ] || { echo "a cancelled job would skip the exit cleanup"; exit "$CANCEL_SELFTEST_STATUS"; }
@@ -82,6 +86,17 @@ step_result() {
   [ "$VERDICT_SELFTEST_STATUS" -eq 0 ] || { echo "the step verdict did not prove it trusts the guard"; exit "$VERDICT_SELFTEST_STATUS"; }
   [ "$BETA_UPLOAD_SELFTEST_STATUS" -eq 0 ] || { echo "the beta-upload step did not prove it refuses a misconfigured agent"; exit "$BETA_UPLOAD_SELFTEST_STATUS"; }
   [ "$RETRY_SELFTEST_STATUS" -eq 0 ] || { echo "the startup-race retry did not prove it resets and retries once"; exit "$RETRY_SELFTEST_STATUS"; }
+  if [ "$STRICT_VOICE_RESOLUTION_STATUS" -ne 0 ]; then
+    # A runner that never connected says nothing about voice resolution: that
+    # failure is CI infrastructure. Only an actual test failure in the strict
+    # plan can claim the regression.
+    if [ "$STRICT_VOICE_RESOLUTION_RUNNER_STARTED" -eq 0 ]; then
+      echo "the strict voice-resolution plan's test runner never started a test"
+    else
+      echo "the strict voice-resolution plan failed: voice lookup still reaches the cooperative pool"
+    fi
+    exit "$STRICT_VOICE_RESOLUTION_STATUS"
+  fi
   [ "$TESTS_VERDICT" -eq 0 ] || exit "$TESTS_VERDICT"
   [ "$IB_CLEANUP_STATUS" -eq 0 ] || { echo "this build's Interface Builder processes could not all be stopped"; exit "$IB_CLEANUP_STATUS"; }
   echo "Build and full plan passed."

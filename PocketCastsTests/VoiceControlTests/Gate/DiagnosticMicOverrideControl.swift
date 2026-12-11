@@ -167,6 +167,7 @@ final class DiagnosticMicOverrideControl: XCTestCase {
         monitor.conflicts = .noneBlocked
         monitor.context = .playbackActive
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: session,
             conditionMonitor: monitor,
             capture: FakeAudioCapture(),
@@ -228,6 +229,7 @@ final class DiagnosticMicOverrideControl: XCTestCase {
         monitor.conflicts = .noneBlocked
         monitor.context = .playbackActive
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: session,
             conditionMonitor: monitor,
             capture: FakeAudioCapture(),
@@ -382,6 +384,7 @@ final class DiagnosticMicOverrideControl: XCTestCase {
         seedLfmAssetsForTestingForPositive(manager: modelManager)
 
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: session,
             conditionMonitor: monitor,
             capture: capture,
@@ -538,6 +541,7 @@ final class DiagnosticMicOverrideControl: XCTestCase {
             let monitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal())
             monitor.context = .none
             guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
                 audioSession: FakeAudioSessionControlling(),
                 conditionMonitor: monitor,
                 capture: FakeAudioCapture(),
@@ -578,6 +582,7 @@ final class DiagnosticMicOverrideControl: XCTestCase {
         // A `let` would live to the end of scope and the service could never deallocate, making
         // the retention assertion below unfalsifiable.
         var service: VoiceControlService? = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: FakeAudioSessionControlling(),
             conditionMonitor: monitor,
             capture: FakeAudioCapture(),

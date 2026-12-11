@@ -114,6 +114,22 @@ test: ensure_llama_ios ## Build and run the PocketCastsTests target with Unit Te
         -destination 'platform=iOS Simulator,name=$(SIMULATOR_NAME),OS=latest' \
         2>&1 | tee $(LOG_DIR)/test.log
 
+# Runs the device-only test plan (PocketCastsTests/DeviceTests.xctestplan) on a
+# physical device; scripts/run-device-tests.sh wraps this. DEVICE_UDID comes from
+# `xcrun devicectl list devices`.
+DEVICE_UDID ?=
+
+test_device: ensure_llama_ios ## Build and run the device-only test plan on a physical device (DEVICE_UDID required)
+ifndef DEVICE_UDID
+	$(error DEVICE_UDID is required: find it with `xcrun devicectl list devices`)
+endif
+	set -o pipefail; mkdir -p $(LOG_DIR) && xcodebuild test -project podcasts.xcodeproj \
+	    -scheme pocketcasts \
+	    -testPlan DeviceTests \
+	    $(TEST_TIMEOUT_FLAGS) \
+	    -destination 'platform=iOS,id=$(DEVICE_UDID)' \
+	    2>&1 | tee $(LOG_DIR)/test_device.log
+
 build_staging: build ## Build the Debug app using the staging gateway
 
 test_staging: test ## Run Debug unit tests using the staging gateway

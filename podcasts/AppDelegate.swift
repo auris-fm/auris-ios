@@ -227,7 +227,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     private func setupVoiceControlIfNeeded() {
         setupVoiceSharingIdentityInvalidation()
         if voiceControlService == nil {
-            if let service = VoiceControlAssembly().buildVoiceControlService() {
+            if let service = VoiceControlAssembly().buildVoiceControlService(ttsEngine: AVSpeechTtsEngine()) {
                 voiceControlService = service
                 VoiceControlService.shared = service
             } else {

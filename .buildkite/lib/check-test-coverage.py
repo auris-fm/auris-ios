@@ -176,6 +176,30 @@ EXPECTED_SKIPS = {
         # always carry a refresh token; TokenHelperAuthFencingRetryTests covers
         # the same flow against auris's seams.
         "TokenHelperRetryTests",
+        # Measurement probes that start a REAL AVAudioEngine on output hardware
+        # inside the shared simulator test process. When the simulator audio
+        # server stalls, AudioToolboxCore aborts the whole runner on the audio
+        # RPC timeout (seen as a SIGABRT runner abort), failing every in-flight
+        # test. Run them on a device: PocketCastsTests/DeviceTests.xctestplan
+        # (scripts/run-device-tests.sh).
+        "ExplicitScheduleOriginProbe",
+        "SampleTimeOriginProbe",
+        "TapTimestampMappingProbe",
+        # These real-time tests schedule audio at a future host time and assert
+        # anchors advance in HOST time, so they need real-time playback (their
+        # comments say offline rendering measurably misses it). Real-time output
+        # hardware aborts the simulator runner on audio-server stalls like the
+        # probes above; run them on a device (DeviceTests.xctestplan).
+        "FeederEffectsEndToEndTests/testInstalledTapOnAnEffectsChainDeliversAdvancesAndRotates()",
+        "FeederEffectsEndToEndTests/testScheduledMarkerIsFoundOnANonSilentCarrier()",
+        "EpisodeTapLifecycleTests/testInstallRemoveInstallCycleResolvesDeliversAndRotatesMonotonically()",
+        "EpisodeTapLifecycleTests/testRepeatInstallWithoutRemoveStillDelivers()",
+        # Skipped here because it is RED by design on the default pool: the local
+        # cooperative pool grows past its nominal width under blocking, so the
+        # starvation it reproduces needs LIBDISPATCH_COOPERATIVE_POOL_STRICT=1.
+        # It runs in PocketCastsTests/VoiceResolveStarvationStrict.xctestplan (its
+        # own CI step), where the strict env var is set for that plan only.
+        "VoiceResolvePoolStarvationReproTests/test_poolSaturatedByBlockedVoiceLookups_ordinaryAsyncWorkStillRuns()",
     },
     "PocketCastsUtilsTests": set(),
     "PocketCastsDataModelTests": {
@@ -187,6 +211,102 @@ EXPECTED_SKIPS = {
 }
 
 DEFAULT_PLAN = "PocketCastsTests/UnitTests.xctestplan"
+DEVICE_PLAN = "PocketCastsTests/DeviceTests.xctestplan"
+
+# The tests that must not run inside the shared simulator process and must run on
+# a physical device (the reasons sit in EXPECTED_SKIPS above). One list, two
+# halves: the simulator plan skips exactly these and the device plan selects
+# exactly these. Every half is also resolved against the test sources, because a
+# rename makes a skip or a selection silently match nothing - the simulator then
+# runs real-output-hardware tests again, and the device plan runs less than it
+# claims, with nothing green turning red (both happened with the
+# HandoffAdmissionOrderTests -> EpisodeTapLifecycleTests split).
+DEVICE_ONLY_TESTS = {
+    "ExplicitScheduleOriginProbe",
+    "SampleTimeOriginProbe",
+    "TapTimestampMappingProbe",
+    "FeederEffectsEndToEndTests/testInstalledTapOnAnEffectsChainDeliversAdvancesAndRotates()",
+    "FeederEffectsEndToEndTests/testScheduledMarkerIsFoundOnANonSilentCarrier()",
+    "EpisodeTapLifecycleTests/testInstallRemoveInstallCycleResolvesDeliversAndRotatesMonotonically()",
+    "EpisodeTapLifecycleTests/testRepeatInstallWithoutRemoveStillDelivers()",
+}
+
+
+def check_plans(sources_root: Path) -> list:
+    """All the structural facts the two plan halves depend on, checked directly."""
+    failures = []
+
+    unit_skips = set()
+    unit_skips_by_target = plan_skips(sources_root / DEFAULT_PLAN)
+    for entries in unit_skips_by_target.values():
+        unit_skips |= entries
+    device_selected = set()
+    for entries in plan_selections(sources_root / DEVICE_PLAN).values():
+        device_selected |= entries
+
+    if device_selected != DEVICE_ONLY_TESTS:
+        failures.append(
+            f"{DEVICE_PLAN} must select exactly DEVICE_ONLY_TESTS. "
+            f"Missing: {sorted(DEVICE_ONLY_TESTS - device_selected)}. "
+            f"Extra: {sorted(device_selected - DEVICE_ONLY_TESTS)}."
+        )
+
+    missing = DEVICE_ONLY_TESTS - unit_skips
+    if missing:
+        failures.append(
+            f"{DEFAULT_PLAN} must skip every device-only test or the simulator "
+            f"runner starts real output hardware again. Missing: {sorted(missing)}."
+        )
+
+    for target in sorted(unit_skips_by_target):
+        root = sources_root_for_target(target, sources_root)
+        for entry in sorted(unit_skips_by_target[target]):
+            failures.extend(resolve_entry(entry, root))
+
+    device_targets = plan_selections(sources_root / DEVICE_PLAN)
+    for target in sorted(device_targets):
+        root = sources_root_for_target(target, sources_root)
+        for entry in sorted(device_targets[target]):
+            failures.extend(resolve_entry(entry, root))
+    return failures
+
+
+def sources_root_for_target(target: str, sources_root: Path) -> Path:
+    """Each plan entry resolves against its own target's sources: the app test
+    target keeps its sources in PocketCastsTests/, the module targets theirs in
+    Modules/Tests/<TargetName>/."""
+    if target == "PocketCastsTests":
+        return sources_root / "PocketCastsTests"
+    return sources_root / "Modules" / "Tests" / target
+
+
+def resolve_entry(entry: str, sources_root: Path) -> list:
+    """One plan entry must name a test class that exists, and, when it names a
+    method, one that exists inside that class - in the class body or in an
+    extension on it, where tests are often parked."""
+    parts = entry.split("/")
+    class_name, method = parts[0], (parts[1].rstrip("()") if len(parts) > 1 else None)
+    decl_pattern = re.compile(rf"\b(?:final )?(?:class|extension) {re.escape(class_name)}\b")
+    method_pattern = re.compile(rf"func {re.escape(method or '')}\s*\(")
+
+    class_files = [
+        path for path in sorted(sources_root.rglob("*.swift"))
+        if decl_pattern.search(path.read_text(errors="replace"))
+    ]
+    if not class_files:
+        return [f"plan entry '{entry}' does not resolve: no class {class_name} in the test sources"]
+    if method is None:
+        return []
+
+    for path in class_files:
+        body = path.read_text(errors="replace")
+        for match in decl_pattern.finditer(body):
+            start = match.start()
+            next_decl = re.search(r"\n(?:final )?(?:class|extension) ", body[start + 1:])
+            scope = body[start:start + next_decl.start() + 1] if next_decl else body[start:]
+            if method_pattern.search(scope):
+                return []
+    return [f"plan entry '{entry}' does not resolve: no func {method} in class {class_name}"]
 
 
 def read_report(bundle: str) -> dict:
@@ -578,10 +698,24 @@ def print_intermittent_outcomes(failed: set, executed: set) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("bundle")
+    parser.add_argument("bundle", nargs="?", default=None)
     parser.add_argument("--plan", default=DEFAULT_PLAN)
     parser.add_argument("--log", default="artifacts/test.log")
+    parser.add_argument("--check-plans", action="store_true",
+                        help="check the plan halves against each other and the test "
+                             "sources, without a result bundle")
     args = parser.parse_args()
+
+    if args.check_plans:
+        failures = check_plans(Path(__file__).resolve().parents[2])
+        if failures:
+            print("Plan checks failed:")
+            for failure in failures:
+                print(f"  {failure}")
+            return 1
+        print(f"Plan checks pass: {len(DEVICE_ONLY_TESTS)} device-only tests skip in the "
+              f"simulator plan, select in the device plan, and all resolve in the sources.")
+        return 0
 
     try:
         report = read_report(args.bundle)

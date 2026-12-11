@@ -32,7 +32,7 @@
     <key>LdrEPN</key>
     <string>Запрос на воспроизведение медиафайла</string>
     <key>MbU5ep</key>
-    <string>Перемешать ${mediaContainer}</string>
+    <string>Перемешать ${mediaItems}</string>
     <key>No0K9w</key>
     <string>возобновить</string>
     <key>Ntulol</key>

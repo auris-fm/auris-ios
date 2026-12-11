@@ -86,7 +86,7 @@
     <key>o6CuZu</key>
     <string>Retomar ${mediaContainer}</string>
     <key>q8QY8B</key>
-    <string>Reproduzir ${mediaContainer} a ${playbackSpeed}</string>
+    <string>Reproduzir ${mediaItems} a ${playbackSpeed}</string>
     <key>rnkZnd</key>
     <string>Pular capítulo</string>
     <key>rvNMpm</key>

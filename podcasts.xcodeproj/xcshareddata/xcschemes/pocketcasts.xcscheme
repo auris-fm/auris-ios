@@ -41,6 +41,12 @@
             reference = "container:PocketCastsTests/UnitTests.xctestplan"
             default = "YES">
          </TestPlanReference>
+         <TestPlanReference
+            reference = "container:PocketCastsTests/DeviceTests.xctestplan">
+         </TestPlanReference>
+         <TestPlanReference
+            reference = "container:PocketCastsTests/VoiceResolveStarvationStrict.xctestplan">
+         </TestPlanReference>
       </TestPlans>
       <Testables>
          <TestableReference

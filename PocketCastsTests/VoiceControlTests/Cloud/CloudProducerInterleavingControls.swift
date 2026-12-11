@@ -254,17 +254,20 @@ final class CloudProducerInterleavingControls: XCTestCase {
         return origin
     }
 
-    /// Render `frames` on a REAL node in REAL time and submit the node's own counter through the
-    /// production `submitRenderPosition` under the cloud producer's identity, exactly as the
-    /// producer's playFrame path would for a node that had rendered that much.
+    /// Render `frames` through the harness graph in MANUAL OFFLINE mode and submit the rendered
+    /// sample counter through the production `submitRenderPosition` under the cloud producer's
+    /// identity, exactly as the producer's playFrame path would for a node that had rendered that
+    /// much. No real time passes and the audio server is never touched: `renderOffline` pumps the
+    /// graph synchronously (see the harness setup below).
     ///
     /// Why a harness node: measured this session, the player's own engine cannot render under test
     /// (offline mode on a re-purposed real-time engine publishes no node times; burst feeds tear the
-    /// engine down before the node renders). A harness-owned engine+node DOES render in real time
-    /// (measured: counter advances at the full rate). The RENDERING is real — a real node, real
-    /// elapsed time, real sampleTime — and the case documents that only the identity pairing is
-    /// harness-controlled. The gap (the production path never yields a readable position in this
-    /// host) is reported to @spec, not hidden.
+    /// engine down before the node renders). A harness-owned engine+node DOES render offline
+    /// (measured: the counter advances per pumped frame). The sample counter is a real rendered
+    /// counter — a real node, real rendered sampleTime — but the rendering is manual/offline, and
+    /// the case documents that only the identity pairing is harness-controlled. The gap (the
+    /// production path never yields a readable position in this host) is reported to @spec, not
+    /// hidden.
     @MainActor
     @discardableResult
     private func submitRenderedPosition(
@@ -279,8 +282,15 @@ final class CloudProducerInterleavingControls: XCTestCase {
                 commonFormat: .pcmFormatInt16, sampleRate: Self.rate, channels: 1, interleaved: true
             )!
             engine.connect(node, to: engine.mainMixerNode, format: pcm)
+            // Manual offline rendering: the harness graph renders without the
+            // audio server, so a simulator audio-server stall cannot abort the
+            // runner from here (see the _ReportRPCTimeout runner aborts).
+            try engine.enableManualRenderingMode(.offline, format: pcm, maximumFrameCount: 4_096)
             engine.prepare()
             try engine.start()
+            // Pins the conversion itself: the harness must never touch the
+            // real audio server, which is what manual rendering guarantees.
+            XCTAssertTrue(engine.isInManualRenderingMode, "harness engine must render offline, not through the audio server")
             node.play()
             graph_key.harnessEngine = (engine, node)
         }
@@ -298,10 +308,12 @@ final class CloudProducerInterleavingControls: XCTestCase {
         node.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
 
         // Wait until the node has REALLY rendered (nearly) all of it, then read its own counter.
+        let output = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: 4_096)!
         let deadline = Date().addingTimeInterval(10.0)
         var position: Int?
         while Date() < deadline {
-            if let t = node.lastRenderTime, t.isSampleTimeValid,
+            if (try? engine.renderOffline(4_096, to: output)) == .success,
+               let t = node.lastRenderTime, t.isSampleTimeValid,
                let pt = node.playerTime(forNodeTime: t), pt.isSampleTimeValid,
                pt.sampleTime >= frames - 2 {
                 position = min(Int(pt.sampleTime), frames)

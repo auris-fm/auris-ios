@@ -59,10 +59,15 @@ class VoiceControlAssembly {
         }
     }
 
-    /// Main-actor isolated because it constructs and warms the TTS engine and
-    /// the renderer, which are main-actor types.
+    /// Main-actor isolated because it warms the caller-supplied TTS engine and
+    /// builds the renderer, which are main-actor types. The caller chooses the
+    /// engine; this method only warms it.
     @MainActor
     func buildVoiceControlService(
+        // The local TTS engine, required so no caller can forget it: the real
+        // engine's warmUp reaches the system speech service synchronously on a
+        // cooperative-pool worker (BK 558's stall), and tests must pass a stub.
+        ttsEngine injectedTtsEngine: (any TtsEngineProtocol)? = nil,
         audioSession: AudioSessionControlling = RealAudioSession(),
         sessionReactivator: (() throws -> Void)? = nil,
         lifecycleSink: MicLifecycleLogSink? = nil,
@@ -76,6 +81,10 @@ class VoiceControlAssembly {
         // (error earcons, local speech) supply the renderer; nil in production — the real
         // renderer is built unchanged.
         audioFeedbackRenderer injectedAudioFeedbackRenderer: AudioFeedbackRenderer? = nil,
+        // Test-only injection: the engine's latest-started speech epoch, read at the sink's
+        // render-time window arming (parity window). A control supplies its own counter so
+        // identities are deterministic; nil in production - the engine's own slot.
+        speechEpochOfSpeechInFlight injectedSpeechEpochOfSpeechInFlight: (() -> UInt64)? = nil,
         playbackSink injectedPlaybackSink: VoicePlaybackSink? = nil,
         graceTimeout injectedGraceTimeout: TimeInterval? = nil,
         cloudConfig injectedCloudConfig: CloudConfig? = nil,
@@ -409,6 +418,10 @@ class VoiceControlAssembly {
             statsQuerySink: StatsQuerySink(dataManager: .shared),
             cloudRouteSink: CloudRouteSink(
                 clientFactory: acceptanceClientFactoryForBuild(injectedClientFactory),
+                // PARITY WINDOW (Android parity): the straggler window reads the engine's
+                // latest-started speech epoch DIRECTLY at render, so a speech that started
+                // just before the render is in the armed value even if its onset callback
+                // (echo-gated, main-queue hopped) has not reached the sink yet.
                 // Grace contract: expiry holds while the answer is actually draining/playing and
                 // resumes exactly once at the real stop — identity-bound to the turn's window.
                 isConfigured: { !(injectedCloudConfig ?? CloudConfig.shared).baseUrl.isEmpty },
@@ -462,7 +475,8 @@ class VoiceControlAssembly {
                 // The dispatch is recorded where it is actually ADMITTED (the sink's boundary),
                 // not at the claim: a claimed-but-refused turn must stay fenced as stale work,
                 // while a dispatched turn must never be discarded by a later wake.
-                dispatchAdmissionBoundary: { gracePeriodSignal.markTurnDispatched(utteranceId: $0) }
+                dispatchAdmissionBoundary: { gracePeriodSignal.markTurnDispatched(utteranceId: $0) },
+                speechEpochOfSpeechInFlight: injectedSpeechEpochOfSpeechInFlight ?? { asrEngine.speechEpochOfSpeechInFlight }
             ),
             playbackContextProvider: playbackContextProvider,
             gracePeriodSignal: gracePeriodSignal,
@@ -478,46 +492,54 @@ class VoiceControlAssembly {
         // the user had said it.
         earconPlayer.emittedPCMReference = echoReference
         earconPlayer.handoff = echoHandoff
-        let ttsModelManager = TtsModelManager()
-        // ONE owner for the whole lifecycle: the engine ACTOR owns load,
-        // release, install and delete; the manager is only its file/network
-        // helper. The engine holds the manager strongly and the manager's
-        // back-reference is weak, so the pair lives as long as the routing
-        // engine and there is no hook registration window.
-        let localVoiceEngine = LocalVoiceTtsEngine(
-            model: .supertonic,
-            modelDirectoryProvider: { [weak ttsModelManager] in
-                ttsModelManager?.supertonicModelDirectory()
-            },
-            modelManager: ttsModelManager
-        )
-        ttsModelManager.setEngineOwner(localVoiceEngine)
-        // Client-owned error lines (cloud_error_*), the spec's fixed prefill set:
-        // generated into the phrase cache in the background after a model load, so
-        // the common failure lines start at once.
-        let templateResolver = SpokenTemplateResolver()
-        let prefillLines: [String] = ["cloud_error_limit_exceeded", "cloud_error_conversation_expired",
-                                      "cloud_error_speech_unavailable", "cloud_error_internal_error",
-                                      "cloud_error_connection_lost", "cloud_error_no_answer",
-                                      "cloud_error_retrieval_unavailable", "cloud_error_queue_overflow",
-                                      "cloud_error_budget_exceeded", "cloud_error_turn_conflict",
-                                      "cloud_error_corrupt_record"]
-            .compactMap { key -> String? in
-                let line = templateResolver.resolve(key)
-                return line.isEmpty ? nil : line
+        // BOTH sides kept: main's tests inject a TTS engine through the parameter;
+        // production assembles the local-voice router (PR 146) when nothing is injected.
+        let ttsEngine: any TtsEngineProtocol
+        if let injectedTtsEngine {
+            ttsEngine = injectedTtsEngine
+        } else {
+            let ttsModelManager = TtsModelManager()
+            // ONE owner for the whole lifecycle: the engine ACTOR owns load,
+            // release, install and delete; the manager is only its file/network
+            // helper. The engine holds the manager strongly and the manager's
+            // back-reference is weak, so the pair lives as long as the routing
+            // engine and there is no hook registration window.
+            let localVoiceEngine = LocalVoiceTtsEngine(
+                model: .supertonic,
+                modelDirectoryProvider: { [weak ttsModelManager] in
+                    ttsModelManager?.supertonicModelDirectory()
+                },
+                modelManager: ttsModelManager
+            )
+            ttsModelManager.setEngineOwner(localVoiceEngine)
+            // Client-owned error lines (cloud_error_*), the spec's fixed prefill set:
+            // generated into the phrase cache in the background after a model load, so
+            // the common failure lines start at once.
+            let templateResolver = SpokenTemplateResolver()
+            let prefillLines: [String] = ["cloud_error_limit_exceeded", "cloud_error_conversation_expired",
+                                          "cloud_error_speech_unavailable", "cloud_error_internal_error",
+                                          "cloud_error_connection_lost", "cloud_error_no_answer",
+                                          "cloud_error_retrieval_unavailable", "cloud_error_queue_overflow",
+                                          "cloud_error_budget_exceeded", "cloud_error_turn_conflict",
+                                          "cloud_error_corrupt_record"]
+                .compactMap { key -> String? in
+                    let line = templateResolver.resolve(key)
+                    return line.isEmpty ? nil : line
+                }
+            let routing = RoutingTtsEngine(
+                system: AVSpeechTtsEngine(),
+                localEngines: [.supertonic: localVoiceEngine],
+                modelManager: ttsModelManager,
+                prefillLineProvider: { prefillLines }
+            )
+            // Delete retires active playback and releases the session THROUGH the
+            // router, awaited inside the engine actor before any bytes move.
+            // Synchronous wiring: a delete may run any time after assembly, so
+            // the router hook must exist before this function returns.
+            localVoiceEngine.setReleaseRouter { [weak routing] in
+                await routing?.releaseLocalModel()
             }
-        let ttsEngine = RoutingTtsEngine(
-            system: AVSpeechTtsEngine(),
-            localEngines: [.supertonic: localVoiceEngine],
-            modelManager: ttsModelManager,
-            prefillLineProvider: { prefillLines }
-        )
-        // Delete retires active playback and releases the session THROUGH the
-        // router, awaited inside the engine actor before any bytes move.
-        // Synchronous wiring: a delete may run any time after assembly, so
-        // the router hook must exist before this function returns.
-        localVoiceEngine.setReleaseRouter { [weak ttsEngine] in
-            await ttsEngine?.releaseLocalModel()
+            ttsEngine = routing
         }
         let audioRenderer = injectedAudioFeedbackRenderer
             ?? AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: ttsEngine)

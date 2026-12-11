@@ -21,6 +21,13 @@ struct IntentRoutingInput: Equatable {
     /// a turn with a context and one without compare equal; see `LatencyHandle`.
     let latency: LatencyHandle
 
+    /// The per-speech identity of the segment this utterance came from, stamped by the ASR
+    /// engine when the utterance is emitted: the engine bumps the counter at every speech
+    /// segment START, and the segment's utterance carries the value its segment ran under.
+    /// Nil when the utterance had no barge-in speech segment (a locally initiated turn), so a
+    /// no-onset utterance can never be mistaken for the speech a failure is straggling behind.
+    let speechEpoch: UInt64?
+
     init(
         sourceTranscript: String?,
         sourceLanguage: String?,
@@ -28,7 +35,8 @@ struct IntentRoutingInput: Equatable {
         translationKind: TranslationKind,
         selection: CloudConversationSelection?,
         utteranceId: String,
-        latency: LatencyHandle = LatencyHandle()
+        latency: LatencyHandle = LatencyHandle(),
+        speechEpoch: UInt64? = nil
     ) {
         self.sourceTranscript = sourceTranscript
         self.sourceLanguage = sourceLanguage
@@ -37,6 +45,7 @@ struct IntentRoutingInput: Equatable {
         self.selection = selection
         self.utteranceId = utteranceId
         self.latency = latency
+        self.speechEpoch = speechEpoch
     }
 
 
@@ -54,7 +63,8 @@ struct IntentRoutingInput: Equatable {
         language: String? = nil,
         selection: CloudConversationSelection? = nil,
         utteranceId: String,
-        latency: LatencyHandle = LatencyHandle()
+        latency: LatencyHandle = LatencyHandle(),
+        speechEpoch: UInt64? = nil
     ) -> IntentRoutingInput {
         IntentRoutingInput(
             sourceTranscript: transcript,
@@ -63,7 +73,8 @@ struct IntentRoutingInput: Equatable {
             translationKind: .none,
             selection: selection,
             utteranceId: utteranceId,
-            latency: latency
+            latency: latency,
+            speechEpoch: speechEpoch
         )
     }
 }
