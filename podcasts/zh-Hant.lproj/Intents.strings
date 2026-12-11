@@ -4,7 +4,7 @@
 <plist version="1.0">
   <dict>
     <key>0EmR82</key>
-    <string>用 ${playbackSpeed} 的速度播放</string>
+    <string>開啟 ${filterName} 篩選器</string>
     <key>0YXvyS</key>
     <string>上一個</string>
     <key>1uT6VF</key>
@@ -32,7 +32,7 @@
     <key>LdrEPN</key>
     <string>播放媒體的要求</string>
     <key>MbU5ep</key>
-    <string>隨機播放 ${mediaContainer}</string>
+    <string>隨機播放 ${mediaItems}</string>
     <key>No0K9w</key>
     <string>繼續播放</string>
     <key>Ntulol</key>
@@ -86,7 +86,7 @@
     <key>o6CuZu</key>
     <string>繼續播放 ${mediaContainer}</string>
     <key>q8QY8B</key>
-    <string>用 ${playbackSpeed} 的速度播放 ${mediaContainer}</string>
+    <string>用 ${playbackSpeed} 的速度播放 ${mediaItems}</string>
     <key>rnkZnd</key>
     <string>跳過段落</string>
     <key>rvNMpm</key>

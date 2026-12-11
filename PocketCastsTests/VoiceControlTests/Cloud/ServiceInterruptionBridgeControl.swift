@@ -189,6 +189,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         seedLfmAssetsForTestingForPositive(manager: modelManager)
 
         let built = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: gatedSession(),
             conditionMonitor: permissiveMonitor(),
             capture: FakeAudioCapture(),
