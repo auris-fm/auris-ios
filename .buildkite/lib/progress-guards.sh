@@ -68,11 +68,6 @@ progress_watchdog_loop() {
       kill "$XCODEBUILD_PID" 2>/dev/null
       exit 2
     fi
-    # Per-tick trace: 563's watchdog never acted on an 18-minute silence, and
-    # replay can't rule out environment. This records, every tick, when the
-    # file grew ON THE MACHINE THAT RAN IT — so a silent run shows whether the
-    # watchdog was alive and iterating, and what the file really did.
-    echo "$(date +%Y-%m-%dT%H:%M:%S) waited=${waited} started=${started} stalled=${stalled} size=$(wc -c < "$LOG_DIR/test.log" 2>/dev/null || echo 0)" >> "$LOG_DIR/watchdog-alive.log"
     if [ "$started" -eq 1 ]; then
       size=$(wc -c < "$LOG_DIR/test.log" 2>/dev/null || echo 0)
       if [ "$size" -gt "$last_size" ]; then
@@ -90,6 +85,13 @@ progress_watchdog_loop() {
         fi
       fi
     fi
+    # Per-tick trace: 563's watchdog never acted on an 18-minute silence, and
+    # replay can't rule out environment. This records, every tick, when the
+    # file grew ON THE MACHINE THAT RAN IT — so a silent run shows whether the
+    # watchdog was alive and iterating, and what the file really did. It sits
+    # AFTER the growth/stall update so `stalled` is this tick's value, in step
+    # with the `size` beside it.
+    echo "$(date +%Y-%m-%dT%H:%M:%S) waited=${waited} started=${started} stalled=${stalled} size=$(wc -c < "$LOG_DIR/test.log" 2>/dev/null || echo 0)" >> "$LOG_DIR/watchdog-alive.log"
     sleep "$TEST_TICK"
     waited=$((waited + TEST_TICK))
   done

@@ -30,7 +30,11 @@
 #     kill, and the "stub survived the kill" branch runs.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
-export SIMULATOR_ID="FAKE-DEVICE-UUID"
+# Per-run device id: pgrep matches argv, so a stub orphaned by a killed or
+# cancelled run still matches a hardcoded id in the NEXT run's pattern (the
+# gone temp dir is irrelevant). Deriving it from $$ means only this run's
+# stub can match.
+export SIMULATOR_ID="FAKE-DEVICE-$$"
 # The lib sets SAMPLE_BIN at source time ("${SAMPLE_BIN:-/usr/bin/sample}"),
 # so after sourcing an external SAMPLE_BIN is indistinguishable from the
 # default. Save the caller's value NOW; the stub decision below checks this.
@@ -47,10 +51,11 @@ export LOG_DIR="$tmp"
   # ...then nothing, exactly like 563 lines 481 -> 482.
 } > "$LOG_DIR/test.log"
 
-# FAULT_NO_KILL=1: keep the log growing through the silence window, so the
-# watchdog's progress signal never trips — its "did NOT kill" branch runs.
+# FAULT_NO_KILL=1: keep the log growing through the silence window AND past
+# the harness's 150 s cutoff (~170 s), so the watchdog's progress signal
+# never trips before the verdict is read — its "did NOT kill" branch runs.
 if [ "${FAULT_NO_KILL:-0}" = "1" ]; then
-  ( i=0; while [ $i -lt 16 ]; do echo "2026-12-10 15:49:0$i stub keeps writing"; i=$((i+1)); sleep 5; done ) >> "$LOG_DIR/test.log" 2>/dev/null &
+  ( i=0; while [ $i -lt 34 ]; do echo "2026-12-10 15:49:0$i stub keeps writing"; i=$((i+1)); sleep 5; done ) >> "$LOG_DIR/test.log" 2>/dev/null &
 fi
 
 # Stub xcodebuild == any long-lived process; the watchdog kills THIS pid.
@@ -66,10 +71,10 @@ fi
 # Stub test host: argv carries the pgrep pattern the sampler searches for.
 # Stub host: a script whose PATH is the process's whole command line, so
 # pgrep -f sees exactly what the real host shows.
-mkdir -p "$tmp/CoreSimulator/Devices/FAKE-DEVICE-UUID/data/Containers/Bundle/Application/X/podcasts.app"
-printf '#!/bin/bash\nsleep 120\n' > "$tmp/CoreSimulator/Devices/FAKE-DEVICE-UUID/data/Containers/Bundle/Application/X/podcasts.app/podcasts"
-chmod +x "$tmp/CoreSimulator/Devices/FAKE-DEVICE-UUID/data/Containers/Bundle/Application/X/podcasts.app/podcasts"
-"$tmp/CoreSimulator/Devices/FAKE-DEVICE-UUID/data/Containers/Bundle/Application/X/podcasts.app/podcasts" >/dev/null 2>&1 &
+mkdir -p "$tmp/CoreSimulator/Devices/$SIMULATOR_ID/data/Containers/Bundle/Application/X/podcasts.app"
+printf '#!/bin/bash\nsleep 120\n' > "$tmp/CoreSimulator/Devices/$SIMULATOR_ID/data/Containers/Bundle/Application/X/podcasts.app/podcasts"
+chmod +x "$tmp/CoreSimulator/Devices/$SIMULATOR_ID/data/Containers/Bundle/Application/X/podcasts.app/podcasts"
+"$tmp/CoreSimulator/Devices/$SIMULATOR_ID/data/Containers/Bundle/Application/X/podcasts.app/podcasts" >/dev/null 2>&1 &
 HOST_PID=$!
 
 export TEST_PROGRESS_DEADLINE=60 TEST_START_DEADLINE=10 TEST_TOTAL_DEADLINE=180
