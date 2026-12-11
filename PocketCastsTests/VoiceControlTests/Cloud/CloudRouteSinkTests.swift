@@ -6984,6 +6984,12 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     /// the interrupting utterance must never authenticate.
     func testUndeliveredInterruptWithNoTerminalSubmitsNothing() async throws {
         self.nextTurnFixture = Self.doneOnlyFixture
+        // HOLD A'S AUTHENTICATION SEND at the recorded-seam park (after the send was invoked,
+        // before the frame is recorded), so the window the premise asserts about — registration
+        // present, auth frame not yet sent — exists DETERMINISTICALLY, not on scheduler luck.
+        // The premise below then releases the hold and waits for the frame itself.
+        let authHold = (gate: Gate(), entered: Promise<Void>())
+        self.holdNextAuthenticationSend = authHold
         let gate = holdNextTurn()
         addTeardownBlock { gate.release() }
         let state = CloudInterruptionState()
@@ -7010,6 +7016,31 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             try? await Task.sleep(nanoseconds: 1_000_000)
         }
         XCTAssertTrue(registered, "premise: turn A's transport must be REGISTERED before it is retired")
+        // The producer is now parked INSIDE the auth send: registration is set and the frame is
+        // provably absent. This is the exact window the immediate assert used to sample — a race
+        // it lost whenever registration won the race to the assertion (measured on builds 571
+        // and 587: the premise failed in 0.025 s).
+        await authHold.entered.value()
+        let parkedSocket = await MainActor.run { sink.activeResultSocketForTesting }
+        XCTAssertTrue(parkedSocket?.boundIdentity != nil, "premise: A is registered while its auth send is still parked")
+        let priorTask = try XCTUnwrap(capturedTask)
+        XCTAssertFalse(priorTask.sentInterrupt, "premise: no interrupt has been sent yet")
+        // THE FIX: release the hold and WAIT FOR THE AUTH FRAME. Registration and the auth send
+        // are two independent steps on the producer's task, so asserting the frame the moment
+        // registration appears samples a window the test does not control — the exact race that
+        // failed builds 571 and 587 (0.025 s). The bounded wait observes the frame itself.
+        authHold.gate.release()
+        var authenticated = false
+        let authDeadline = Date().addingTimeInterval(5)
+        while Date() < authDeadline {
+            if priorTask.sentTextFrames.contains(where: { $0.contains("u-turn-a") }) { authenticated = true; break }
+            try? await Task.sleep(nanoseconds: 1_000_000)
+        }
+        XCTAssertTrue(
+            authenticated,
+            "premise: A HAS authenticated — this is the auth-sent arm, not the pre-registration one; "
+            + "frames=\(priorTask.sentTextFrames)"
+        )
         let observedSocket = await MainActor.run { sink.activeResultSocketForTesting }
         let priorSocket = try XCTUnwrap(observedSocket)
         // The premise is the TRANSPORT's registration, not the sink's binding: the binding is
@@ -7018,15 +7049,6 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         // existed yet — a different scenario from the retirement it means to test. `boundIdentity`
         // is stamped BY registration, so requiring it already pins the stronger fact.
         let priorIdentity = try XCTUnwrap(priorSocket.boundIdentity)
-        let priorTask = try XCTUnwrap(capturedTask)
-        // A is UNSETTLED and un-interrupted: its terminal is withheld by the park, so no
-        // acknowledgement of any kind has been recorded. That is what separates "the transport
-        // went away mid-turn" from "the turn had already ended", and the disposition differs.
-        XCTAssertFalse(priorTask.sentInterrupt, "premise: no interrupt has been sent yet")
-        XCTAssertTrue(
-            priorTask.sentTextFrames.contains { $0.contains("u-turn-a") },
-            "premise: A HAS authenticated — this is the auth-sent arm, not the pre-registration one"
-        )
 
         // RETIRE THE REGISTRATION exactly as a consumer close does. The sink's binding and token
         // are untouched, so its barge-in gate still sees a live predecessor — the production window.
