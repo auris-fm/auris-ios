@@ -27,7 +27,7 @@ sample_host_pid() {
      || [ -f "$LOG_DIR/stall-sample-${label}.failed.log" ]; then
     return 0
   fi
-  echo "stall sampler: sampling host pid $pid ($label)" >&2
+  echo "stall sampler: sampling host pid $pid ($label) via $SAMPLE_BIN" >&2
   "$SAMPLE_BIN" "$pid" 5 -file "$LOG_DIR/stall-sample-${label}.log" > "$LOG_DIR/stall-sample-${label}.failed.log" 2>&1
   rc=$?
   if [ "$rc" -eq 0 ]; then

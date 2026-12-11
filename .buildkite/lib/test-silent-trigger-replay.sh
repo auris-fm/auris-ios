@@ -31,6 +31,10 @@
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export SIMULATOR_ID="FAKE-DEVICE-UUID"
+# The lib sets SAMPLE_BIN at source time ("${SAMPLE_BIN:-/usr/bin/sample}"),
+# so after sourcing an external SAMPLE_BIN is indistinguishable from the
+# default. Save the caller's value NOW; the stub decision below checks this.
+CALLER_SAMPLE_BIN="${SAMPLE_BIN:-}"
 # shellcheck source=progress-guards.sh
 source "$HERE/progress-guards.sh"
 
@@ -74,7 +78,7 @@ export SILENCE_SAMPLE_AFTER=12
 # Stub sample(1): create the artifact and exit 0, like a real sample would.
 # An externally provided SAMPLE_BIN (fault injection: a delayed stub) wins —
 # same env-precedence rule the lib uses, and for the same reason.
-if [ -z "${SAMPLE_BIN:-}" ]; then
+if [ -z "$CALLER_SAMPLE_BIN" ]; then
   mkdir -p "$tmp/fakebin"
   cat > "$tmp/fakebin/sample" <<STUB
 #!/bin/bash
@@ -86,6 +90,8 @@ exit 0
 STUB
   chmod +x "$tmp/fakebin/sample"
   export SAMPLE_BIN="$tmp/fakebin/sample"
+else
+  echo "replay: caller supplied SAMPLE_BIN=$CALLER_SAMPLE_BIN (fault injection)" >&2
 fi
 
 # Separate files: plain `>` on a shared file clobbers appended lines (no
