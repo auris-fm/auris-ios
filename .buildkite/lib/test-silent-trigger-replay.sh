@@ -24,13 +24,12 @@
 #     pattern and the sampler's "did NOT fire" branch runs;
 #   SAMPLE_BIN (lib env) — point at a delayed stub and the order check's
 #     "fired only AFTER the kill" branch runs;
-#   FAULT_NO_KILL=1 — a stub writer keeps appending through the silence
-#     window and the watchdog's "did NOT kill" branch runs;
+#   FAULT_NO_KILL=1 — the log stays silent AND the watchdog can never trip
+#     (its progress deadline is set unreachable), so the watchdog never acts
+#     on a silent run: the exact condition suspected on 563. Its "did NOT
+#     kill" branch fires; the sampler's no-kill line is informational;
 #   FAULT_STUB_IMMUNE=1 — the stub xcodebuild traps SIGTERM, survives the
-#     kill, and the "stub survived the kill" branch runs;
-#   FAULT_NO_WATCHDOG=1 — the watchdog loop never starts on a fully silent
-#     log: the exact condition suspected on 563. Its "did NOT kill" branch
-#     fires, so the check catches a silent run the watchdog never acts on.
+#     kill, and the "stub survived the kill" branch runs.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # Per-run device id: pgrep matches argv, so a stub orphaned by a killed or
