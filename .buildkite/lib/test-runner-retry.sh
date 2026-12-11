@@ -31,6 +31,23 @@ extract_fn() {
 
 # The retry call site, verbatim: the first attempt, the signature gate, the
 # reset, the re-grant, and the bounded single retry.
+# The shared backstop and the main phase's call site, verbatim: from the
+# doc-comment marker through the "End of the startup-race backstop." marker.
+# Copying the real lines word for word keeps this self-test from drifting
+# from the script's actual call site.
+extract_retry_site() {
+  awk 'index($0, "# Backstop retry for the test-runner startup race") == 1 {f=1}
+       f{print}
+       f && index($0, "End of the startup-race backstop") > 0 {exit}' "$SCRIPT"
+}
+
+# The strict plan's call site, verbatim, by its own markers.
+extract_strict_site() {
+  awk 'index($0, "# Strict plan: start of the phase'"'"'s verbatim call site") == 1 {f=1}
+       f{print}
+       f && index($0, "# Strict plan: end of the phase'"'"'s verbatim call site") > 0 {exit}' "$SCRIPT"
+}
+
 make_stubs() {
   local dir="$1" script="$2" mode="${3:-main}"
   mkdir -p "$dir/bin"
@@ -150,12 +167,7 @@ run_case() {
     # replace this one, not add to it.
     echo "AURIS_LIB_DIR='$LIBDIR'"
     echo 'trap '"'"'echo "STEP_STATUS=$TEST_STATUS"'"'"' EXIT'
-    extract_fn startup_race_backstop
-    echo 'set +e'
-    echo 'run_test_phase'
-    echo 'TEST_STATUS=$?'
-    echo 'set -e'
-    echo 'startup_race_backstop "$LOG_DIR/test.log" TEST_STATUS run_test_phase'
+    extract_retry_site
     # The run's real ending: after the gate, the step evaluates coverage and
     # prints the Result block. Running it proves a plain test failure still
     # reaches that path instead of being lost at the gate.
@@ -242,13 +254,10 @@ run_strict_case() {
     extract_fn startup_race_backstop
     echo "AURIS_LIB_DIR='$LIBDIR'"
     echo 'trap '"'"'echo "STEP_STATUS=$STRICT_VOICE_RESOLUTION_STATUS"'"'"' EXIT'
-    echo 'set +e'
-    echo 'run_strict_voice_resolution_phase'
-    echo 'STRICT_VOICE_RESOLUTION_STATUS=$?'
-    echo 'set -e'
-    echo 'startup_race_backstop "$LOG_DIR/strict-voice-resolution.log" STRICT_VOICE_RESOLUTION_STATUS run_strict_voice_resolution_phase'
-    echo 'STRICT_VOICE_RESOLUTION_RUNNER_STARTED=1'
-    echo 'grep -qE "Test Case .-\[|◇ Test " "$LOG_DIR/strict-voice-resolution.log" 2>/dev/null || STRICT_VOICE_RESOLUTION_RUNNER_STARTED=0'
+    # The flags the shared backstop records into; initialized here, outside the
+    # call site itself.
+    echo 'BACKSTOP_FIRED=0; BACKSTOP_ATTEMPT1_LOGS=""'
+    extract_strict_site
     echo 'REPLAY_SELFTEST_STATUS=0; RETRY_SELFTEST_STATUS=0; IB_CLEANUP_STATUS=0'
     echo 'SELFTEST_STATUS=0; BUILD_STEP_SELFTEST_STATUS=0; WATCHDOG_SELFTEST_STATUS=0'
     echo 'BUILD_WATCHDOG_SELFTEST_STATUS=0; IB_SELFTEST_STATUS=0; CANCEL_SELFTEST_STATUS=0'

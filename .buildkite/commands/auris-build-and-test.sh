@@ -729,6 +729,9 @@ startup_race_backstop() {
   # The retry overwrites the log; the first attempt is the only full record of
   # the hang, and the live log drops chunks.
   cp "$__log" "${__log%.log}-attempt1.log"
+  # The summary names the phase that fired via its kept log; whichever phase
+  # hit the race, the list holds only logs that exist.
+  BACKSTOP_ATTEMPT1_LOGS="$BACKSTOP_ATTEMPT1_LOGS ${__log%.log}-attempt1.log"
   xcrun simctl shutdown "$SIMULATOR_ID" 2>/dev/null || true
   xcrun simctl erase "$SIMULATOR_ID"
   if ! wait_simulator_ready 60 30; then
@@ -743,6 +746,7 @@ startup_race_backstop() {
   set -e
 }
 BACKSTOP_FIRED=0
+BACKSTOP_ATTEMPT1_LOGS=""
 # errexit off around the phase call: a non-zero phase status is the retry
 # gate's input, not a reason to end the script before the gate runs.
 set +e
@@ -901,6 +905,7 @@ run_strict_voice_resolution_phase() {
     SKIP_LINT=1 \
     > "$LOG_DIR/strict-voice-resolution.log" 2>&1
 }
+# Strict plan: start of the phase's verbatim call site (retry self-test)
 set +e
 run_strict_voice_resolution_phase
 STRICT_VOICE_RESOLUTION_STATUS=$?
@@ -915,6 +920,7 @@ STRICT_VOICE_RESOLUTION_RUNNER_STARTED=1
 if ! grep -qE "Test Case '-\[|◇ Test " "$LOG_DIR/strict-voice-resolution.log" 2>/dev/null; then
   STRICT_VOICE_RESOLUTION_RUNNER_STARTED=0
 fi
+# Strict plan: end of the phase's verbatim call site
 if [ "$STRICT_VOICE_RESOLUTION_STATUS" -ne 0 ]; then
   echo "strict voice-resolution plan failed; tail of its log:"
   tail -40 "$LOG_DIR/strict-voice-resolution.log"
@@ -964,7 +970,10 @@ echo "--- :information: Startup-race backstop"
 # summary states it either way rather than leaving a fired retry to be found
 # in the artifacts.
 if [ "$BACKSTOP_FIRED" -eq 1 ]; then
-  echo "The startup-race backstop FIRED: the suite ran twice; attempt 1's log is artifacts/test-attempt1.log."
+  # Absolute paths as recorded: exactly the files that exist.
+  for __fired_log in $BACKSTOP_ATTEMPT1_LOGS; do
+    echo "The startup-race backstop FIRED: that phase ran twice; attempt 1's log is $__fired_log."
+  done
 else
   echo "The startup-race backstop did not fire."
 fi
