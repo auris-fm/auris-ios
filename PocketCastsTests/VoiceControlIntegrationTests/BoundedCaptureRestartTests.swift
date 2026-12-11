@@ -28,6 +28,7 @@ final class BoundedCaptureRestartTests: XCTestCase {
         conditionMonitor: LiveConditionMonitor? = nil
     ) -> VoiceControlService {
         VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: session,
             conditionMonitor: conditionMonitor,
             capture: SucceedingCapture(),
@@ -354,6 +355,7 @@ extension BoundedCaptureRestartTests {
         )
 
         let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: session,
             conditionMonitor: monitor,
             capture: FailingCaptureWithPlaybackTeardown(monitorSession: session),
