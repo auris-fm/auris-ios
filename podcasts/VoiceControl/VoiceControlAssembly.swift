@@ -494,11 +494,11 @@ class VoiceControlAssembly {
         earconPlayer.handoff = echoHandoff
         // BOTH sides kept: main's tests inject a TTS engine through the parameter;
         // production assembles the local-voice router (PR 146) when nothing is injected.
+        let ttsModelManager = TtsModelManager()
         let ttsEngine: any TtsEngineProtocol
         if let injectedTtsEngine {
             ttsEngine = injectedTtsEngine
         } else {
-            let ttsModelManager = TtsModelManager()
             // ONE owner for the whole lifecycle: the engine ACTOR owns load,
             // release, install and delete; the manager is only its file/network
             // helper. The engine holds the manager strongly and the manager's
