@@ -902,26 +902,54 @@ echo "--- :speech_balloon: Voice resolution must leave the cooperative pool (str
 # the starvation test does run in CI rather than only on a developer machine.
 # Synchronous: the plan holds one test with a 10 s deadline; a regression fails
 # by its own assertion, not by the runner being killed.
+run_strict_voice_resolution_phase() {
+  xcodebuild test-without-building -scmProvider system \
+    -project podcasts.xcodeproj \
+    -scheme pocketcasts \
+    -testPlan VoiceResolveStarvationStrict \
+    -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+    -derivedDataPath "$DERIVED" \
+    -clonedSourcePackagesDirPath "$DERIVED/SourcePackages" \
+    -disableAutomaticPackageResolution \
+    -resultBundlePath "$LOG_DIR/auris-strict-voice-resolution.xcresult" \
+    -parallel-testing-enabled NO \
+    -test-timeouts-enabled YES \
+    -default-test-execution-time-allowance 60 \
+    -maximum-test-execution-time-allowance 120 \
+    ARCHS=arm64 \
+    CODE_SIGN_STYLE=Automatic \
+    CODE_SIGN_IDENTITY="-" \
+    SKIP_LINT=1 \
+    > "$LOG_DIR/strict-voice-resolution.log" 2>&1
+}
 set +e
-xcodebuild test-without-building -scmProvider system \
-  -project podcasts.xcodeproj \
-  -scheme pocketcasts \
-  -testPlan VoiceResolveStarvationStrict \
-  -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
-  -derivedDataPath "$DERIVED" \
-  -clonedSourcePackagesDirPath "$DERIVED/SourcePackages" \
-  -disableAutomaticPackageResolution \
-  -resultBundlePath "$LOG_DIR/auris-strict-voice-resolution.xcresult" \
-  -parallel-testing-enabled NO \
-  -test-timeouts-enabled YES \
-  -default-test-execution-time-allowance 60 \
-  -maximum-test-execution-time-allowance 120 \
-  ARCHS=arm64 \
-  CODE_SIGN_STYLE=Automatic \
-  CODE_SIGN_IDENTITY="-" \
-  SKIP_LINT=1 \
-  > "$LOG_DIR/strict-voice-resolution.log" 2>&1
+run_strict_voice_resolution_phase
 STRICT_VOICE_RESOLUTION_STATUS=$?
+# Distinguish a real test failure from the same simulator startup race the main
+# step retries: a runner that hung BEFORE establishing connection and never ran
+# a test says nothing about voice resolution, so the verdict below must not
+# claim it does. One reset-and-retry, exactly like the main step's backstop.
+STRICT_VOICE_RESOLUTION_RUNNER_STARTED=1
+if ! grep -qE "Test Case '-\[|◇ Test " "$LOG_DIR/strict-voice-resolution.log" 2>/dev/null; then
+  STRICT_VOICE_RESOLUTION_RUNNER_STARTED=0
+fi
+if [ "$STRICT_VOICE_RESOLUTION_STATUS" -ne 0 ] && [ "$STRICT_VOICE_RESOLUTION_RUNNER_STARTED" -eq 0 ] \
+   && grep -qE "$HANG_DIAGNOSTIC" "$LOG_DIR/strict-voice-resolution.log" 2>/dev/null; then
+  echo "--- :warning: Strict plan: test-runner startup race; resetting the simulator and retrying once"
+  xcrun simctl shutdown "$SIMULATOR_ID" 2>/dev/null || true
+  xcrun simctl erase "$SIMULATOR_ID"
+  if ! wait_simulator_ready 60 30; then
+    echo "simulator did not become bootable within 10 minutes of the strict-plan race reset"
+    exit 1
+  fi
+  grant_permissions || exit 1
+  run_strict_voice_resolution_phase
+  STRICT_VOICE_RESOLUTION_STATUS=$?
+  STRICT_VOICE_RESOLUTION_RUNNER_STARTED=1
+  if ! grep -qE "Test Case '-\[|◇ Test " "$LOG_DIR/strict-voice-resolution.log" 2>/dev/null; then
+    STRICT_VOICE_RESOLUTION_RUNNER_STARTED=0
+  fi
+fi
 set -e
 if [ "$STRICT_VOICE_RESOLUTION_STATUS" -ne 0 ]; then
   echo "strict voice-resolution plan failed; tail of its log:"
