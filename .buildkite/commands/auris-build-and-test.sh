@@ -14,6 +14,10 @@ REPO_ROOT="$PWD"
 # .ruby-version, so the toolchain is the repo's pin rather than the service's.
 export PATH="$HOME/.rbenv/shims:$PATH"
 
+# Absolute lib dir, captured before anything extracts these functions elsewhere:
+# run_test_phase sources the shared guards by this path, so an extracted copy
+# (the retry self-test) loads the same file without depending on $0.
+AURIS_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)"
 LOG_DIR="$REPO_ROOT/artifacts"
 mkdir -p "$LOG_DIR"
 
@@ -621,57 +625,15 @@ xcodebuild test-without-building -scmProvider system \
   > "$LOG_DIR/test.log" 2>&1 &
 XCODEBUILD_PID=$!
 
-(
-  # errexit and pipefail off: a process vanishing between the listing and its
-  # status read must shorten the record, not kill the watchdog — a dead
-  # watchdog means the tests run unwatched.
-  # Every loop statement below is written to be safe without errexit.
-  set +e
-  waited=0
-  started=0
-  # Progress is measured by the log growing, not by a particular line: XCTest and
-  # Swift Testing write different formats, and a relaunch writes neither for as
-  # long as it is failing to connect.
-  last_size=0
-  stalled=0
-  while kill -0 "$XCODEBUILD_PID" 2>/dev/null; do
-    if [ "$started" -eq 0 ] && grep -q "Testing started\|Test Case '-\[\|◇ Test " "$LOG_DIR/test.log" 2>/dev/null; then
-      started=1
-    fi
-    if [ "$started" -eq 0 ] && [ "$waited" -ge "$TEST_START_DEADLINE" ]; then
-      echo "runner never connected: no testing began within ${TEST_START_DEADLINE}s of xcodebuild starting" >&2
-      kill "$XCODEBUILD_PID" 2>/dev/null
-      exit 1
-    fi
-    if [ "$waited" -ge "$TEST_TOTAL_DEADLINE" ]; then
-      echo "testing exceeded ${TEST_TOTAL_DEADLINE}s in total." >&2
-      echo "Last test in flight: $(grep -E "Test Case .* started\.$|◇ Test .* started\.$" "$LOG_DIR/test.log" 2>/dev/null | tail -1)" >&2
-      echo "Last test to report a result: $(grep -E "Test Case .*(passed|failed) \(|✔ Test |✘ Test " "$LOG_DIR/test.log" 2>/dev/null | tail -1)" >&2
-      kill "$XCODEBUILD_PID" 2>/dev/null
-      exit 2
-    fi
-    if [ "$started" -eq 1 ]; then
-      size=$(wc -c < "$LOG_DIR/test.log" 2>/dev/null || echo 0)
-      if [ "$size" -gt "$last_size" ]; then
-        last_size=$size
-        stalled=0
-      else
-        stalled=$((stalled + 10))
-        if [ "$stalled" -ge "$TEST_PROGRESS_DEADLINE" ]; then
-          echo "no test output for ${TEST_PROGRESS_DEADLINE}s: the runner stopped making progress." >&2
-          # The last test to start without finishing is the one it stopped on.
-          echo "Last test in flight: $(grep -E "Test Case .* started\.$|◇ Test .* started\.$" "$LOG_DIR/test.log" 2>/dev/null | tail -1)" >&2
-      echo "Last test to report a result: $(grep -E "Test Case .*(passed|failed) \(|✔ Test |✘ Test " "$LOG_DIR/test.log" 2>/dev/null | tail -1)" >&2
-          kill "$XCODEBUILD_PID" 2>/dev/null
-          exit 3
-        fi
-      fi
-    fi
-    sleep 10
-    waited=$((waited + 10))
-  done
-) &
-WATCHDOG_PID=$!
+# Test watchdog + stall sampler live in lib/progress-guards.sh so the replay
+# stub runs the same code (see lib/test-silent-trigger-replay.sh).
+# shellcheck source=../lib/progress-guards.sh
+source "$AURIS_LIB_DIR/progress-guards.sh"
+
+progress_watchdog_loop & WATCHDOG_PID=$!
+
+stall_sampler_loop & SAMPLER_PID=$!
+
 
 # The live log gets test results, not the whole run. Two thousand tests each print
 # a start line and a result line, and this agent streams its log in chunks over a
@@ -829,10 +791,15 @@ set -e
 
 echo "--- :mag: Checking the watchdog itself"
 # Each way the watchdog can stop a run is proved against a stub, using the
-# watchdog body from this script rather than a copy of it.
+# watchdog body from lib/progress-guards.sh (sourced above) rather than a copy.
 set +e
 run_bg bash .buildkite/lib/test-watchdog.sh
 WATCHDOG_SELFTEST_STATUS=$?
+# The replay is the only test of the moved watchdog+sampler code on 563's
+# silent-log timing; it runs the same loops and adds ~50 s in sequence
+# (run_bg is "$@" & wait $!).
+run_bg bash .buildkite/lib/test-silent-trigger-replay.sh
+REPLAY_SELFTEST_STATUS=$?
 set -e
 
 echo "--- :mag: Checking what reaches the live log"
