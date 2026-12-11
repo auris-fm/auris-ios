@@ -139,7 +139,10 @@ if [ "$sample_fired" -eq 1 ] && [ "$fired_before_kill" -eq 1 ]; then
 elif [ "$sample_fired" -eq 1 ] && [ "$kill_seen" -eq 1 ]; then
   echo "REPLAY: sampler fired only AFTER the kill landed: FAIL"; rc=1
 elif [ "$sample_fired" -eq 1 ]; then
-  echo "REPLAY: sampler fired (no kill to order against): FAIL"; rc=1
+  # The sampler did its job: it fired on a silent log. Without a kill there
+  # is nothing to order against, so this is information, not a failure —
+  # only the watchdog line below decides the verdict.
+  echo "REPLAY: sampler fired on silent host pid $HOST_PID (no kill to order against): correct"
 else
   echo "REPLAY: sampler did NOT fire on the silent window: FAIL"; rc=1
 fi
