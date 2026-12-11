@@ -7,6 +7,11 @@ import Foundation
 class AudioFeedbackRenderer {
     private let earconPlayer: EarconPlayer
     private let ttsEngine: TtsEngineProtocol
+
+    /// Test-only reach-through: lets a test assert which engine the assembly chose
+    /// (the local-voice router in production, a stub in tests). Production must not
+    /// depend on this.
+    var ttsEngineForTesting: TtsEngineProtocol { ttsEngine }
     private let ducker: any AudioSessionDucking
     private var renderTask: Task<Void, Never>?
 

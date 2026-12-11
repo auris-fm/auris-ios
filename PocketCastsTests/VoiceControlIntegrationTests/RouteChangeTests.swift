@@ -134,7 +134,46 @@ final class FailingCaptureWithPlaybackTeardown: NativeAudioCapture {
     }
 }
 
+
 final class RouteChangeTests: XCTestCase {
+    /// The assembly's DEFAULT engine (no injection) must be the local-voice router.
+    /// This is what production runs: AppDelegate calls the assembly with no
+    /// `ttsEngine:` argument, so nothing here may inject one either.
+    @MainActor
+    func test_defaultAssembly_withoutInjection_buildsTheLocalVoiceRouter() async throws {
+        let session = FakeAudioSessionControlling()
+        let service = VoiceControlAssembly().buildVoiceControlService(audioSession: session, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
+        XCTAssertTrue(
+            service.ttsEngineForTesting is RoutingTtsEngine,
+            "production must speak through the local-voice router; got \(type(of: service.ttsEngineForTesting))"
+        )
+    }
+
+    /// Call-site contract: AppDelegate must NOT inject an engine, because an
+    /// injected engine bypasses the local-voice router entirely (the assembly
+    /// treats an injection as "tests provided a stub"). Red on 84c7f0ca, where the
+    /// app still passed `AVSpeechTtsEngine()` and production never heard the
+    /// local voice.
+    func test_appDelegate_callSiteDoesNotInjectATtsEngine() throws {
+        // #filePath pins the checkout the test was BUILT from, so the contract is
+        // checked against the same tree the binary came from.
+        let testFile = URL(fileURLWithPath: #filePath)
+        let appDelegateURL = testFile
+            .deletingLastPathComponent()   // VoiceControlIntegrationTests/
+            .deletingLastPathComponent()   // PocketCastsTests/
+            .deletingLastPathComponent()   // repo root
+            .appendingPathComponent("podcasts/AppDelegate.swift")
+        let appDelegate = try XCTUnwrap(
+            try? String(contentsOf: appDelegateURL, encoding: .utf8),
+            "AppDelegate.swift must be readable from the repo checkout at \(appDelegateURL.path)"
+        )
+        XCTAssertFalse(
+            appDelegate.contains("buildVoiceControlService(ttsEngine:"),
+            "AppDelegate must call buildVoiceControlService WITHOUT a ttsEngine argument: "
+            + "an injected engine silently disables the local voice in production"
+        )
+    }
+
 
     private func port(_ type: AVAudioSession.Port, uid: String = UUID().uuidString) -> AudioPort {
         AudioPort(portType: type, uid: uid)
