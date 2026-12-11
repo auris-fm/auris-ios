@@ -79,20 +79,65 @@ extension Task: SilenceTimerToken {}
 /// deadlock.
 @MainActor
 class AVSpeechTtsEngine: NSObject, TtsEngineProtocol {
-    /// Where the blocking system lookup runs. Commit-carried placement, unchanged
-    /// from main: a user-initiated detached task, i.e. the cooperative pool. RED as
-    /// placed: every in-flight lookup parks one cooperative worker, and enough
-    /// warm-up lookups hold the whole pool (see
-    /// `VoiceResolvePoolStarvationReproTests`; BK 578's sample shows all 10 held).
-    nonisolated static func resolvedVoice(synthesizer: SpeechSynthesizing, language: String) async -> AVSpeechSynthesisVoice? {
-        await Task.detached(priority: .userInitiated) {
-            // The lookup reaches the system speech service synchronously. On the
-            // main queue that freezes the caller for as long as the service takes.
-            dispatchPrecondition(condition: .notOnQueue(.main))
-            return synthesizer.lookUpVoice(language: language)
-        }.value
+    /// Runs the blocking system voice lookup. Owns the placement and the shared
+    /// in-flight map, and is deliberately a separate object from the engine: a
+    /// lookup can block for as long as the system speech service stays
+    /// unresponsive, and code that waits it out must hold THIS object across the
+    /// suspension — never the engine, which `release` must be able to tear down
+    /// while the lookup is still outstanding. Capturing the engine there instead
+    /// (an implicit `self` in a Task closure) would pin it until the lookup
+    /// returns — possibly never.
+    ///
+    /// Placement: the engine's own serial queue, never the cooperative pool.
+    /// Every lookup parked on the pool holds one pool worker, and enough
+    /// in-flight lookups hold the whole pool (the captured CI stall shows all
+    /// ten workers blocked inside `AVSpeechSynthesisVoice(language:)`) — after
+    /// which NO async work that needs a worker can run: a `Task.sleep` resume,
+    /// the engine's silence timer, any unrelated await. A serial queue of our
+    /// own caps the blast radius at one worker of ours. Results return to the
+    /// awaiting actor via continuation; a second warm-up for a language that is
+    /// already resolving joins the in-flight lookup instead of issuing another.
+    /// Main-actor isolated: every caller is the engine, so actor isolation
+    /// guards the map — no lock, and none held across a suspension.
+    @MainActor
+    private final class VoiceResolver {
+        /// Placement for the blocking system lookup (see the class comment).
+        let queue = DispatchQueue(label: "fm.auris.tts.voice-resolution", qos: .userInitiated)
+        /// One entry per language that is resolving right now. Joiners keep
+        /// their own reference to the task, so dropping the entry cannot cut
+        /// them off; a later caller for the same language starts a fresh lookup.
+        /// A lookup that never returns leaves its language's entry in place,
+        /// and that is accepted: the alternative holds a pool thread for each
+        /// lookup. Voice feedback for that language stays silent; the system's
+        /// own wait appears to have a timeout, of unknown length.
+        private var inFlight: [String: Task<AVSpeechSynthesisVoice?, Never>] = [:]
+
+        func resolve(synthesizer: SpeechSynthesizing, language: String) async -> AVSpeechSynthesisVoice? {
+            if let existing = inFlight[language] {
+                return await existing.value
+            }
+            let queue = self.queue
+            let lookup = Task(priority: .userInitiated) {
+                await withCheckedContinuation { (continuation: CheckedContinuation<AVSpeechSynthesisVoice?, Never>) in
+                    queue.async {
+                        // The lookup reaches the system speech service
+                        // synchronously. On the main queue that would freeze the
+                        // caller for as long as the service takes; on the
+                        // cooperative pool it would hold a pool worker (the
+                        // starvation above). This queue is ours.
+                        dispatchPrecondition(condition: .notOnQueue(.main))
+                        continuation.resume(returning: synthesizer.lookUpVoice(language: language))
+                    }
+                }
+            }
+            inFlight[language] = lookup
+            let voice = await lookup.value
+            inFlight[language] = nil
+            return voice
+        }
     }
 
+    private let voiceResolver = VoiceResolver()
     private let synthesizer: SpeechSynthesizing
     private let scheduler: SilenceScheduling
     /// How long `speak` waits for the synthesizer to go silent — no start, no
@@ -123,9 +168,13 @@ class AVSpeechTtsEngine: NSObject, TtsEngineProtocol {
         self.synthesizer.delegate = self
     }
 
+    private func resolvedVoice(language: String) async -> AVSpeechSynthesisVoice? {
+        await voiceResolver.resolve(synthesizer: synthesizer, language: language)
+    }
+
     func warmUp(language: String) async {
         let generation = startGeneration
-        let voice = await Self.resolvedVoice(synthesizer: synthesizer, language: language)
+        let voice = await resolvedVoice(language: language)
         // A real start or a release may have happened while the lookup was outstanding.
         // Warming then would enqueue behind — or after — the speech it was meant to
         // precede, so it enqueues nothing instead.
@@ -169,12 +218,13 @@ class AVSpeechTtsEngine: NSObject, TtsEngineProtocol {
                 displaced.resume()
             }
             // Resolving happens while the waiter is installed and its window armed.
-            // Only the resolver is held across the lookup. Taking a strong `self`
-            // before the suspension would keep the whole engine alive for as long as
-            // the lookup takes, even after release — and it may never return.
-            let resolver = synthesizer
+            // Only the resolver and the synthesizer are held across the lookup:
+            // a strong `self` here would keep the whole engine alive for as long
+            // as the lookup takes, even after release — and it may never return.
+            let resolver = voiceResolver
+            let lookupSynthesizer = synthesizer
             Task { @MainActor [weak self] in
-                let voice = await Self.resolvedVoice(synthesizer: resolver, language: language)
+                let voice = await resolver.resolve(synthesizer: lookupSynthesizer, language: language)
                 guard let self else { return }
                 // The wait may have ended while the lookup was outstanding: cancel,
                 // release, a later start, or the silence window. Enqueue nothing then.

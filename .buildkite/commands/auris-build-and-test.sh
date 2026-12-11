@@ -673,8 +673,6 @@ XCODEBUILD_PID=$!
 ) &
 WATCHDOG_PID=$!
 
-SAMPLER_PID=$!
-
 # The live log gets test results, not the whole run. Two thousand tests each print
 # a start line and a result line, and this agent streams its log in chunks over a
 # link that drops them; a run has been lost to upload retries alone. Filtering here

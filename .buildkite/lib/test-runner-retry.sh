@@ -154,6 +154,7 @@ run_case() {
     echo 'CANCEL_SELFTEST_STATUS=0; IB_SELFTEST_STATUS=0; GRANTS_SELFTEST_STATUS=0'
     echo 'FILTER_SELFTEST_STATUS=0; VERDICT_SELFTEST_STATUS=0; BETA_UPLOAD_SELFTEST_STATUS=0'
     echo 'RETRY_SELFTEST_STATUS=0; IB_CLEANUP_STATUS=0'
+    echo 'STRICT_VOICE_RESOLUTION_STATUS=0'
     # step_result exits the child with the step's verdict; the EXIT trap has
     # already been registered, so the status line prints either way.
     echo 'step_result'

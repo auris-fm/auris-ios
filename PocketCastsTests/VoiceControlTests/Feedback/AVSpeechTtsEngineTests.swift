@@ -110,9 +110,10 @@ private final class StubSpeechSynthesizer: SpeechSynthesizing {
     func parkLookups(on gate: DispatchSemaphore) { lookupGate = gate }
     func stopParkingLookups() { lookupGate = nil }
 
-    /// Returns a voice resolved once, off main, when the stub is created. Resolving
-    /// per call would put the real system speech call back on the caller's thread —
-    /// the very thing the engine no longer does — and make every test pay its cost.
+    /// Never reaches the system speech service: it records which queue the
+    /// ENGINE placed the lookup on, signals `onLookup`, and parks on the test's
+    /// gate for as long as the test wants the lookup outstanding. Returning nil
+    /// keeps the stub free of any real system call.
     func lookUpVoice(language: String) -> AVSpeechSynthesisVoice? {
         onLookup?()
         if let lookupGate { _ = lookupGate.wait(timeout: .now() + 60) }
@@ -604,14 +605,12 @@ final class AVSpeechTtsEngineTests: XCTestCase {
         // reference. Only the resolver Task is still waiting on the lookup.
         engine?.cancel()
         await speaking.value
+        // The stub's delegate is the synthesizer's only strong reference back;
+        // clearing it is the production teardown's job, done here by hand.
+        stub.delegate = nil
         engine = nil
 
-        let released = expectation(description: "engine deallocated despite parked lookup")
-        let poll = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
-            if weakEngine == nil { released.fulfill() }
-        }
-        wait(for: [released], timeout: 5)
-        poll.invalidate()
+        await waitUntil(timeout: 5) { weakEngine == nil }
         XCTAssertNil(weakEngine, "a never-returning lookup must not pin the engine")
 
         // Let the lookup return and the resolver Task settle.
