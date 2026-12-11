@@ -635,7 +635,6 @@ progress_watchdog_loop & WATCHDOG_PID=$!
 stall_sampler_loop & SAMPLER_PID=$!
 
 
-
 # The live log gets test results, not the whole run. Two thousand tests each print
 # a start line and a result line, and this agent streams its log in chunks over a
 # link that drops them; a run has been lost to upload retries alone. Filtering here
@@ -656,8 +655,6 @@ TEST_STATUS=$?
 # tail and grep behind.
 pkill -P "$TAIL_PID" 2>/dev/null
 kill "$TAIL_PID" 2>/dev/null
-pkill -P "$SAMPLER_PID" 2>/dev/null
-kill "$SAMPLER_PID" 2>/dev/null
 # The watchdog exits on its own once xcodebuild is gone. Waiting for it here
 # rather than killing it is what makes its verdict readable: killing it first
 # would report the kill as the watchdog's status and hide a real timeout.
@@ -704,13 +701,10 @@ return $TEST_STATUS
 # strike fails the run, and any other failure is never retried. The first
 # attempt's log is kept beside the retried one so the retry is always visible
 # in the artifacts.
-BACKSTOP_FIRED=0
-# errexit off around the calls: a non-zero phase status is the retry gate's
-# input, not a reason to end the script before the gate runs.
-set +e
-run_test_phase
-TEST_STATUS=$?
-set -e
+# One copy serves every phase that can hit the race (the main test phase and
+# the strict voice-resolution plan), so they cannot drift apart: $1 is the
+# phase's log file, $2 the name of its status variable, $3 the phase function
+# to rerun.
 # The backstop fires only on the runner's own diagnostic, and only before any
 # test case has started: the diagnostic names the runner process
 # ("podcasts (pid) encountered an error (…)"). The bare phrase inside a
@@ -722,15 +716,22 @@ set -e
 # deliberately prints it, which the prefix requirement alone rules out.
 # xcodebuild indents the diagnostic line; every recorded capture
 # (hr8/hr12/hr13/hr15-1) has a leading tab before the process name.
-HANG_DIAGNOSTIC='^[[:space:]]*[A-Za-z][A-Za-z0-9._-]* \([0-9]+\) encountered an error \(The test runner hung before establishing connection\.\)$'
-NO_TEST_STARTED=0
-if ! grep -qE "Test Case '-\[|◇ Test " "$LOG_DIR/test.log" 2>/dev/null; then
-  NO_TEST_STARTED=1
-fi
-if [ "$TEST_STATUS" -ne 0 ] && [ "$NO_TEST_STARTED" -eq 1 ] && grep -qE "$HANG_DIAGNOSTIC" "$LOG_DIR/test.log"; then
+startup_race_backstop() {
+  local __log="$1" __status_var="$2" __rerun="$3"
+  [ "$(eval "echo \${$__status_var:-0}")" -eq 0 ] && return 0
+  if grep -qE "Test Case '-\[|◇ Test " "$__log" 2>/dev/null; then
+    return 0
+  fi
+  HANG_DIAGNOSTIC='^[[:space:]]*[A-Za-z][A-Za-z0-9._-]* \([0-9]+\) encountered an error \(The test runner hung before establishing connection\.\)$'
+  grep -qE "$HANG_DIAGNOSTIC" "$__log" 2>/dev/null || return 0
   BACKSTOP_FIRED=1
   echo "--- :warning: Test-runner startup race; resetting the simulator and retrying once"
-  cp "$LOG_DIR/test.log" "$LOG_DIR/test-attempt1.log"
+  # The retry overwrites the log; the first attempt is the only full record of
+  # the hang, and the live log drops chunks.
+  cp "$__log" "${__log%.log}-attempt1.log"
+  # The summary names the phase that fired via its kept log; whichever phase
+  # hit the race, the list holds only logs that exist.
+  BACKSTOP_ATTEMPT1_LOGS="$BACKSTOP_ATTEMPT1_LOGS ${__log%.log}-attempt1.log"
   xcrun simctl shutdown "$SIMULATOR_ID" 2>/dev/null || true
   xcrun simctl erase "$SIMULATOR_ID"
   if ! wait_simulator_ready 60 30; then
@@ -740,10 +741,19 @@ if [ "$TEST_STATUS" -ne 0 ] && [ "$NO_TEST_STARTED" -eq 1 ] && grep -qE "$HANG_D
   grant_permissions || exit 1
   # errexit off around the retry run, same as the first.
   set +e
-  run_test_phase
-  TEST_STATUS=$?
+  "$__rerun"
+  eval "$__status_var=\$?"
   set -e
-fi
+}
+BACKSTOP_FIRED=0
+BACKSTOP_ATTEMPT1_LOGS=""
+# errexit off around the phase call: a non-zero phase status is the retry
+# gate's input, not a reason to end the script before the gate runs.
+set +e
+run_test_phase
+TEST_STATUS=$?
+set -e
+startup_race_backstop "$LOG_DIR/test.log" TEST_STATUS run_test_phase
 # End of the startup-race backstop.
 
 echo "--- :mag: Checking the build step itself"
@@ -863,6 +873,59 @@ run_bg python3 .buildkite/lib/check-test-coverage.py "$RESULT_BUNDLE" --log "$LO
 COVERAGE_STATUS=$?
 set -e
 
+echo "--- :speech_balloon: Voice resolution must leave the cooperative pool (strict plan)"
+# UnitTests skips the end-to-end starvation repro by design: the local pool grows
+# past its nominal width under blocking, so the repro needs
+# LIBDISPATCH_COOPERATIVE_POOL_STRICT=1, which is set only in
+# VoiceResolveStarvationStrict.xctestplan and would starve every other test in
+# the plan. This step runs that plan against the products already built above, so
+# the starvation test does run in CI rather than only on a developer machine.
+# Synchronous: the plan holds one test with a 10 s deadline; a regression fails
+# by its own assertion, not by the runner being killed.
+run_strict_voice_resolution_phase() {
+  # xcodebuild refuses a result bundle path that already exists (same reason
+  # run_test_phase rm -rf's its bundle per attempt).
+  rm -rf "$LOG_DIR/auris-strict-voice-resolution.xcresult"
+  xcodebuild test-without-building -scmProvider system \
+    -project podcasts.xcodeproj \
+    -scheme pocketcasts \
+    -testPlan VoiceResolveStarvationStrict \
+    -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+    -derivedDataPath "$DERIVED" \
+    -clonedSourcePackagesDirPath "$DERIVED/SourcePackages" \
+    -disableAutomaticPackageResolution \
+    -resultBundlePath "$LOG_DIR/auris-strict-voice-resolution.xcresult" \
+    -parallel-testing-enabled NO \
+    -test-timeouts-enabled YES \
+    -default-test-execution-time-allowance 60 \
+    -maximum-test-execution-time-allowance 120 \
+    ARCHS=arm64 \
+    CODE_SIGN_STYLE=Automatic \
+    CODE_SIGN_IDENTITY="-" \
+    SKIP_LINT=1 \
+    > "$LOG_DIR/strict-voice-resolution.log" 2>&1
+}
+# Strict plan: start of the phase's verbatim call site (retry self-test)
+set +e
+run_strict_voice_resolution_phase
+STRICT_VOICE_RESOLUTION_STATUS=$?
+# The same startup race can strike the strict plan; the shared backstop resets
+# and retries it exactly like the main phase.
+startup_race_backstop "$LOG_DIR/strict-voice-resolution.log" STRICT_VOICE_RESOLUTION_STATUS run_strict_voice_resolution_phase
+set -e
+# Distinguish a real test failure from a runner that never started a test: the
+# latter says nothing about voice resolution, so the verdict below must not
+# claim it does.
+STRICT_VOICE_RESOLUTION_RUNNER_STARTED=1
+if ! grep -qE "Test Case '-\[|◇ Test " "$LOG_DIR/strict-voice-resolution.log" 2>/dev/null; then
+  STRICT_VOICE_RESOLUTION_RUNNER_STARTED=0
+fi
+# Strict plan: end of the phase's verbatim call site
+if [ "$STRICT_VOICE_RESOLUTION_STATUS" -ne 0 ]; then
+  echo "strict voice-resolution plan failed; tail of its log:"
+  tail -40 "$LOG_DIR/strict-voice-resolution.log"
+fi
+
 if [ -d "$RESULT_BUNDLE" ]; then
   # Zipped for upload: an .xcresult is a directory, and the artifact glob would
   # otherwise upload thousands of loose files.
@@ -907,7 +970,10 @@ echo "--- :information: Startup-race backstop"
 # summary states it either way rather than leaving a fired retry to be found
 # in the artifacts.
 if [ "$BACKSTOP_FIRED" -eq 1 ]; then
-  echo "The startup-race backstop FIRED: the suite ran twice; attempt 1's log is artifacts/test-attempt1.log."
+  # Absolute paths as recorded: exactly the files that exist.
+  for __fired_log in $BACKSTOP_ATTEMPT1_LOGS; do
+    echo "The startup-race backstop FIRED: that phase ran twice; attempt 1's log is $__fired_log."
+  done
 else
   echo "The startup-race backstop did not fire."
 fi

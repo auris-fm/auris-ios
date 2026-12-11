@@ -1,0 +1,38 @@
+{
+  "configurations" : [
+    {
+      "id" : "7E5A1C30-2B44-4E1D-9A0F-5C6B7D8E9F01",
+      "name" : "Strict cooperative pool",
+      "options" : {
+        "environmentVariables" : [
+          {
+            "enabled" : true,
+            "key" : "LIBDISPATCH_COOPERATIVE_POOL_STRICT",
+            "value" : "1"
+          }
+        ],
+        "targetForVariableExpansion" : {
+          "containerPath" : "container:podcasts.xcodeproj",
+          "identifier" : "BDBD53EB17019B2A0048C8C5",
+          "name" : "podcasts"
+        }
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "testTimeoutsEnabled" : true
+  },
+  "testTargets" : [
+    {
+      "target" : {
+        "containerPath" : "container:podcasts.xcodeproj",
+        "identifier" : "45ECEF7A27E910E300C65030",
+        "name" : "PocketCastsTests"
+      },
+      "selectedTests" : [
+        "VoiceResolvePoolStarvationReproTests\/test_poolSaturatedByBlockedVoiceLookups_ordinaryAsyncWorkStillRuns()"
+      ]
+    }
+  ],
+  "version" : 1
+}

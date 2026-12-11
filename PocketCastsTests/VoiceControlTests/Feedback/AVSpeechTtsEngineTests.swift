@@ -103,13 +103,20 @@ private final class StubSpeechSynthesizer: SpeechSynthesizing {
         voiceLock.lock(); defer { voiceLock.unlock() }
         return _resolveOnMain
     }
-    var onResolve: (() async -> Void)?
+    var onLookup: (() -> Void)?
+    private var lookupGate: DispatchSemaphore?
 
-    /// Returns a voice resolved once, off main, when the stub is created. Resolving
-    /// per call would put the real system speech call back on the caller's thread —
-    /// the very thing the engine no longer does — and make every test pay its cost.
-    func resolveVoice(for language: String) async -> AVSpeechSynthesisVoice? {
-        if let onResolve { await onResolve() }
+    /// Parks the (engine-placed) lookup thread on a semaphore the test owns.
+    func parkLookups(on gate: DispatchSemaphore) { lookupGate = gate }
+    func stopParkingLookups() { lookupGate = nil }
+
+    /// Never reaches the system speech service: it records which queue the
+    /// ENGINE placed the lookup on, signals `onLookup`, and parks on the test's
+    /// gate for as long as the test wants the lookup outstanding. Returning nil
+    /// keeps the stub free of any real system call.
+    func lookUpVoice(language: String) -> AVSpeechSynthesisVoice? {
+        onLookup?()
+        if let lookupGate { _ = lookupGate.wait(timeout: .now() + 60) }
         let onMain = Thread.isMainThread
         voiceLock.lock(); _resolveOnMain.append(onMain); voiceLock.unlock()
         // No voice, and no call into the speech service. A unit stub must not reach
@@ -452,11 +459,9 @@ final class AVSpeechTtsEngineTests: XCTestCase {
     func test_speak_awaitsTheInjectedResolver_andLeavesTheMainActorFree() async {
         let synthesizer = StubSpeechSynthesizer()
         let parked = expectation(description: "lookup parked")
-        let gate = AsyncGate()
-        synthesizer.onResolve = {
-            parked.fulfill()
-            await gate.wait()
-        }
+        let gate = DispatchSemaphore(value: 0)
+        synthesizer.onLookup = { parked.fulfill() }
+        synthesizer.parkLookups(on: gate)
         let engine = AVSpeechTtsEngine(synthesizer: synthesizer, silenceTimeout: 60)
         let speaking = Task { await engine.speak(text: "Hello", language: "en-US") }
         await fulfillment(of: [parked], timeout: 5)
@@ -469,7 +474,7 @@ final class AVSpeechTtsEngineTests: XCTestCase {
 
         engine.cancel()
         await speaking.value
-        await gate.open()
+        gate.signal()
         // The record is written after the gate opens, so wait for it.
         await waitUntil(timeout: 5) { !synthesizer.resolveOnMain.isEmpty }
         XCTAssertFalse(synthesizer.resolveOnMain.isEmpty,
@@ -485,11 +490,9 @@ final class AVSpeechTtsEngineTests: XCTestCase {
     func test_speak_voiceLookupNeverReturns_endsOnTheSilenceTimeout() async {
         let synthesizer = StubSpeechSynthesizer()
         let parked = expectation(description: "lookup parked")
-        let gate = AsyncGate()
-        synthesizer.onResolve = {
-            parked.fulfill()
-            await gate.wait()
-        }
+        let gate = DispatchSemaphore(value: 0)
+        synthesizer.onLookup = { parked.fulfill() }
+        synthesizer.parkLookups(on: gate)
         let engine = AVSpeechTtsEngine(synthesizer: synthesizer, silenceTimeout: 0.2)
         let speaking = Task { await engine.speak(text: "Hello", language: "en-US") }
         await fulfillment(of: [parked], timeout: 5)
@@ -503,7 +506,7 @@ final class AVSpeechTtsEngineTests: XCTestCase {
         // Now let the lookup finish. A late enqueue would appear here, so assert again
         // after the lookup task has settled — asserting only before the gate opens
         // would miss exactly the bug this control exists for.
-        await gate.open()
+        gate.signal()
         await waitUntil(timeout: 5) { !synthesizer.resolveOnMain.isEmpty }
         try? await Task.sleep(for: .milliseconds(100))
         XCTAssertTrue(synthesizer.spoken.isEmpty,
@@ -515,11 +518,9 @@ final class AVSpeechTtsEngineTests: XCTestCase {
     func test_speak_voiceLookupNeverReturns_cancelEndsTheCall() async {
         let synthesizer = StubSpeechSynthesizer()
         let parked = expectation(description: "lookup parked")
-        let gate = AsyncGate()
-        synthesizer.onResolve = {
-            parked.fulfill()
-            await gate.wait()
-        }
+        let gate = DispatchSemaphore(value: 0)
+        synthesizer.onLookup = { parked.fulfill() }
+        synthesizer.parkLookups(on: gate)
         // A long window, so ending the call can only be attributed to cancel.
         let engine = AVSpeechTtsEngine(synthesizer: synthesizer, silenceTimeout: 60)
         let speaking = Task { await engine.speak(text: "Hello", language: "en-US") }
@@ -532,7 +533,7 @@ final class AVSpeechTtsEngineTests: XCTestCase {
 
         // Let the lookup finish and settle, then assert again: the late enqueue is
         // what this control must catch.
-        await gate.open()
+        gate.signal()
         await waitUntil(timeout: 5) { !synthesizer.resolveOnMain.isEmpty }
         try? await Task.sleep(for: .milliseconds(100))
         XCTAssertTrue(synthesizer.spoken.isEmpty,
@@ -544,22 +545,20 @@ final class AVSpeechTtsEngineTests: XCTestCase {
     func test_warmUp_supersededDuringVoiceLookup_enqueuesNothing() async {
         let synthesizer = StubSpeechSynthesizer()
         let parked = expectation(description: "warm-up lookup parked")
-        let gate = AsyncGate()
-        synthesizer.onResolve = {
-            parked.fulfill()
-            await gate.wait()
-        }
+        let gate = DispatchSemaphore(value: 0)
+        synthesizer.onLookup = { parked.fulfill() }
+        synthesizer.parkLookups(on: gate)
         let engine = AVSpeechTtsEngine(synthesizer: synthesizer)
         let warming = Task { await engine.warmUp(language: "en-US") }
         await fulfillment(of: [parked], timeout: 5)
 
         // A real start replaces the warm-up while its lookup is outstanding.
-        synthesizer.onResolve = nil
+        synthesizer.stopParkingLookups()
         synthesizer.onSpeak = { stub, utterance in stub.deliverDidFinish(utterance) }
         await engine.speak(text: "Real speech", language: "en-US")
         let spokenAfterStart = synthesizer.spoken.count
 
-        await gate.open()
+        gate.signal()
         await warming.value
         XCTAssertEqual(synthesizer.spoken.count, spokenAfterStart,
                        "the superseded warm-up must not enqueue after the real start")
@@ -570,22 +569,54 @@ final class AVSpeechTtsEngineTests: XCTestCase {
     func test_speak_overtakenWhileResolvingVoice_doesNotSpeak() async {
         let synthesizer = StubSpeechSynthesizer()
         let resolving = expectation(description: "first start is resolving its voice")
-        let gate = AsyncGate()
-        synthesizer.onResolve = {
-            resolving.fulfill()
-            await gate.wait()
-        }
+        let gate = DispatchSemaphore(value: 0)
+        synthesizer.onLookup = { resolving.fulfill() }
+        synthesizer.parkLookups(on: gate)
         let engine = AVSpeechTtsEngine(synthesizer: synthesizer)
         let first = Task { await engine.speak(text: "First", language: "en-US") }
         await fulfillment(of: [resolving], timeout: 5)
 
         // Cancel while the first start is still resolving, then let it go.
         engine.cancel()
-        await gate.open()
+        gate.signal()
         await first.value
 
         XCTAssertTrue(synthesizer.spoken.isEmpty,
                       "a start cancelled while resolving its voice must not reach the synthesizer")
+    }
+
+    /// A lookup that never returns must not keep the engine alive: the speech
+    /// path holds the resolver across the suspension, never the engine, so
+    /// `release`/teardown can happen while the system speech service is stuck.
+    /// Red regression for the implicit-strong-self capture in the speak path's
+    /// resolver Task.
+    func test_engineDeinits_whileVoiceLookupNeverReturns() async {
+        let stub = StubSpeechSynthesizer()
+        let parked = expectation(description: "lookup parked")
+        let gate = DispatchSemaphore(value: 0)
+        stub.onLookup = { parked.fulfill() }
+        stub.parkLookups(on: gate)
+        var engine: AVSpeechTtsEngine? = AVSpeechTtsEngine(synthesizer: stub, silenceTimeout: 60)
+        weak var weakEngine = engine
+        let speaking = Task.detached { await engine!.speak(text: "Hello", language: "en-US") }
+        await fulfillment(of: [parked], timeout: 5)
+
+        // End the call (cancel is synchronous) and drop every ordinary strong
+        // reference. Only the resolver Task is still waiting on the lookup.
+        engine?.cancel()
+        await speaking.value
+        // The stub's delegate is the synthesizer's only strong reference back;
+        // clearing it is the production teardown's job, done here by hand.
+        stub.delegate = nil
+        engine = nil
+
+        await waitUntil(timeout: 5) { weakEngine == nil }
+        XCTAssertNil(weakEngine, "a never-returning lookup must not pin the engine")
+
+        // Let the lookup return and the resolver Task settle.
+        gate.signal()
+        try? await Task.sleep(for: .milliseconds(200))
+        stub.stopParkingLookups()
     }
 
     /// Polls the event rather than sleeping a fixed interval: under load a fixed
