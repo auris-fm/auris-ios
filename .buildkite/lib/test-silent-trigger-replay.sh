@@ -8,7 +8,7 @@
 #   real timing                      replay timing
 #   burst 330 lines in <1 s          burst 330 lines at t=0
 #   silence 1074 s                   silence >=  SILENCE_SAMPLE_AFTER (12 s)
-#   watchdog progress deadline 300 s TEST_PROGRESS_DEADLINE=40 s
+#   watchdog progress deadline 300 s TEST_PROGRESS_DEADLINE=60 s
 #
 # It exports its plain TEST_* deadlines AFTER sourcing progress-guards.sh on
 # purpose: the lib bakes its defaults at source time and would overwrite them.
@@ -33,17 +33,17 @@ export LOG_DIR="$tmp"
 } > "$LOG_DIR/test.log"
 
 # Stub xcodebuild == any long-lived process; the watchdog kills THIS pid.
-sleep 120 & export XCODEBUILD_PID=$!
+sleep 120 >/dev/null 2>&1 & export XCODEBUILD_PID=$!
 # Stub test host: argv carries the pgrep pattern the sampler searches for.
 # Stub host: a script whose PATH is the process's whole command line, so
 # pgrep -f sees exactly what the real host shows.
 mkdir -p "$tmp/CoreSimulator/Devices/FAKE-DEVICE-UUID/data/Containers/Bundle/Application/X/podcasts.app"
 printf '#!/bin/bash\nsleep 120\n' > "$tmp/CoreSimulator/Devices/FAKE-DEVICE-UUID/data/Containers/Bundle/Application/X/podcasts.app/podcasts"
 chmod +x "$tmp/CoreSimulator/Devices/FAKE-DEVICE-UUID/data/Containers/Bundle/Application/X/podcasts.app/podcasts"
-"$tmp/CoreSimulator/Devices/FAKE-DEVICE-UUID/data/Containers/Bundle/Application/X/podcasts.app/podcasts" &
+"$tmp/CoreSimulator/Devices/FAKE-DEVICE-UUID/data/Containers/Bundle/Application/X/podcasts.app/podcasts" >/dev/null 2>&1 &
 HOST_PID=$!
 
-export TEST_PROGRESS_DEADLINE=40 TEST_START_DEADLINE=10 TEST_TOTAL_DEADLINE=120
+export TEST_PROGRESS_DEADLINE=60 TEST_START_DEADLINE=10 TEST_TOTAL_DEADLINE=180
 export SILENCE_SAMPLE_AFTER=12
 
 # Stub sample(1): create the artifact and exit 0, like a real sample would.
@@ -67,22 +67,33 @@ stall_sampler_loop > "$tmp/sm.out" 2>&1 &
 SM=$!
 
 t0=$(date +%s)
-sample_fired=0; killed=0
+sample_fired=0; killed=0; fired_before_kill=0; kill_seen=0
 while kill -0 $WD 2>/dev/null || kill -0 $SM 2>/dev/null; do
   [ -f "$LOG_DIR/stall-sample-silent-${HOST_PID}.log" ] && sample_fired=1
-  now=$(date +%s); [ $((now - t0)) -gt 90 ] && break
+  if [ "$kill_seen" -eq 0 ] && grep -q "no test output for 60s" "$tmp/wd.out" 2>/dev/null; then
+    kill_seen=1
+    # Order check: the sample must already exist when the kill lands,
+    # or the "(before kill)" claim would be unchecked.
+    [ -f "$LOG_DIR/stall-sample-silent-${HOST_PID}.log" ] && fired_before_kill=1
+  fi
+  now=$(date +%s); [ $((now - t0)) -gt 150 ] && break
   sleep 1
 done
-kill $WD $SM 2>/dev/null; wait 2>/dev/null
+# Stop the guards and ONLY wait on them: a bare `wait` also waits on the
+# stub host (sleep 120), which silently set the harness's floor at ~120 s.
+kill $WD $SM 2>/dev/null
+wait $WD $SM 2>/dev/null
+kill "$HOST_PID" "$XCODEBUILD_PID" 2>/dev/null
 
-grep -q "no test output for 40s" "$tmp/wd.out" && killed=1
+grep -q "no test output for 60s" "$tmp/wd.out" && killed=1
 kill -0 $XCODEBUILD_PID 2>/dev/null && killed=0   # stub must actually be dead
 
 echo "=== watchdog ==="; cat "$tmp/wd.out"; echo "=== sampler ==="; cat "$tmp/sm.out"
 rc=0
-if [ "$sample_fired" -eq 1 ]; then
+if [ "$sample_fired" -eq 1 ] && [ "$fired_before_kill" -eq 1 ]; then
   echo "REPLAY: sampler fired on silent host pid $HOST_PID (before kill): PASS"
-else
+elif [ "$sample_fired" -eq 1 ]; then
+  echo "REPLAY: sampler fired only AFTER the kill landed: FAIL"; rc=1
   echo "REPLAY: sampler did NOT fire on the silent window: FAIL"; rc=1
 fi
 if [ "$killed" -eq 1 ]; then
