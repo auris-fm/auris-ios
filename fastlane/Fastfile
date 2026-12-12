@@ -209,6 +209,21 @@ before_all do
   Dotenv.load(USER_ENV_FILE_PATH)
 end
 
+after_all do
+  # `setup_ci` above leaves its temporary keychain as the machine's DEFAULT
+  # keychain. Restore the real default and delete the temporary one on every
+  # lane exit that runs Ruby: a leftover default survives the run and breaks
+  # the next signing step on this machine. A cancelled or killed job skips
+  # even this handler; the beta-upload step's shell guard covers those exits.
+  teardown_fastlane_keychain!
+end
+
+error do |lane, exception|
+  # Same cleanup on the exception exits: a failed lane must not leak the
+  # temporary keychain either.
+  teardown_fastlane_keychain!
+end
+
 platform :ios do
   # This explicit timeout is necessary for the `xcodebuild -showBuildSettings` call to succeed in CI.
   # See https://buildkite.com/automattic/pocket-casts-ios/builds/4875#018b7eea-e8d7-40a1-8ce5-515dd8feafce/666-805

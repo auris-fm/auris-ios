@@ -34,6 +34,83 @@ case "${LC_ALL:-${LANG:-}}" in
   *) export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 ;;
 esac
 
+# Keychain guard. fastlane's `setup_ci` (in the Fastfile's `before_all`)
+# creates a temporary keychain and makes it the user's DEFAULT keychain for
+# the whole machine. The Fastfile restores that in `after_all` and `error`
+# handlers, but neither fires when the job is cancelled, times out or is
+# killed — one interrupted run then leaves every later process on this
+# machine creating, unlocking and signing against a throwaway keychain,
+# whose recorded password no later run knows (a wrong-password unlock is
+# `security` exit 51). The shell is the last line of defence: refuse to
+# start on a leaked default, and restore the recorded default no matter how
+# the step exits, failing the step when the default changed under it.
+EXPECTED_DEFAULT_KEYCHAIN=""
+if ! EXPECTED_DEFAULT_KEYCHAIN="$(security default-keychain 2>/dev/null | sed -E 's/^[[:space:]]*"?([^"]*)"?[[:space:]]*$/\1/')"; then
+  echo "cannot read the default keychain ('security default-keychain' failed): refusing to sign against an unverifiable keychain state"
+  exit 1
+fi
+if [[ -z "$EXPECTED_DEFAULT_KEYCHAIN" ]]; then
+  echo "no default keychain is set on this machine: refusing to sign against an unverifiable keychain state"
+  exit 1
+fi
+if [[ "$EXPECTED_DEFAULT_KEYCHAIN" == *fastlane_tmp_keychain* ]]; then
+  echo "refusing to run: the default keychain is fastlane's leftover temporary keychain ($EXPECTED_DEFAULT_KEYCHAIN); set the real default back with 'security default-keychain -s <login keychain>' and delete the leftover first"
+  exit 1
+fi
+# A leftover temporary keychain FILE that is not the default passes the
+# default check (a previous run's trap restored the default but its delete
+# failed, or the default was reset by hand); setup_ci would find it, unlock
+# it with the wrong password, and fail with exit 51. Remove it here, the
+# same way the EXIT trap does, and carry on.
+LEFTOVER_KEYCHAIN="$HOME/Library/Keychains/fastlane_tmp_keychain"
+if [[ -e "$LEFTOVER_KEYCHAIN" || -e "$LEFTOVER_KEYCHAIN-db" ]]; then
+  security delete-keychain "$LEFTOVER_KEYCHAIN" >/dev/null 2>&1 || true
+  if [[ -e "$LEFTOVER_KEYCHAIN" || -e "$LEFTOVER_KEYCHAIN-db" ]]; then
+    rm -f "$LEFTOVER_KEYCHAIN" "$LEFTOVER_KEYCHAIN-db"
+  fi
+  echo "removed fastlane's leftover temporary keychain"
+fi
+restore_default_keychain() {
+  local rc=$? current
+  current="$(security default-keychain 2>/dev/null | sed -E 's/^[[:space:]]*"?([^"]*)"?[[:space:]]*$/\1/')" || current=unreadable
+  if [[ "$current" != "$EXPECTED_DEFAULT_KEYCHAIN" ]]; then
+    if security default-keychain -s "$EXPECTED_DEFAULT_KEYCHAIN" >/dev/null 2>&1; then
+      echo "the default keychain changed during this step ($EXPECTED_DEFAULT_KEYCHAIN -> $current); restored $EXPECTED_DEFAULT_KEYCHAIN"
+    else
+      echo "could not restore the default keychain to $EXPECTED_DEFAULT_KEYCHAIN (now: $current)"
+    fi
+    [[ $rc -eq 0 ]] && rc=1
+  fi
+  # A restore that claims success but did not take is a failure too: the next
+  # step would sign against whatever this one left as the default.
+  local now
+  now="$(security default-keychain 2>/dev/null | sed -E 's/^[[:space:]]*"?([^"]*)"?[[:space:]]*$/\1/')" || now=unreadable
+  if [[ "$now" != "$EXPECTED_DEFAULT_KEYCHAIN" ]]; then
+    echo "the default keychain is still not $EXPECTED_DEFAULT_KEYCHAIN (now: $now)"
+    [[ $rc -eq 0 ]] && rc=1
+  fi
+  # A cancelled or killed run leaves fastlane's temporary keychain behind on
+  # disk and in the search list (the Fastfile handlers never ran), and the
+  # next run's setup_ci then unlocks that leftover with the wrong password
+  # and fails with exit 51. Remove it here so the next run starts clean.
+  # Only when the default is genuinely back on the real keychain: if the
+  # default IS the temporary keychain (a failed restore), deleting its file
+  # leaves the machine with no default keychain at all, and the next run's
+  # start guard refuses with a clear message instead.
+  local leftover="$HOME/Library/Keychains/fastlane_tmp_keychain"
+  if [[ "$now" != "$EXPECTED_DEFAULT_KEYCHAIN" ]]; then
+    [[ -e "$leftover" || -e "$leftover-db" ]] && echo "leaving fastlane's temporary keychain in place: it is still the default keychain"
+  elif [[ -e "$leftover" || -e "$leftover-db" ]]; then
+    security delete-keychain "$leftover" >/dev/null 2>&1 || true
+    if [[ -e "$leftover" || -e "$leftover-db" ]]; then
+      rm -f "$leftover" "$leftover-db"
+      echo "removed fastlane's leftover temporary keychain"
+    fi
+  fi
+  exit "$rc"
+}
+trap restore_default_keychain EXIT
+
 assert_toolchain() {
   local want_xcode want_ruby out
   want_xcode="$(sed -E 's/^~> ?//' .xcode-version)"
