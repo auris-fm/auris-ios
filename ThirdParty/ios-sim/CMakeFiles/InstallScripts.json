@@ -1,0 +1,19 @@
+{
+	"InstallScripts" : 
+	[
+		"/Users/dev/code/auris/auris-ios/main/ThirdParty/llama-cpp-build/ios-sim/cmake_install.cmake",
+		"/Users/dev/code/auris/auris-ios/main/ThirdParty/llama-cpp-build/ios-sim/ggml/cmake_install.cmake",
+		"/Users/dev/code/auris/auris-ios/main/ThirdParty/llama-cpp-build/ios-sim/ggml/src/cmake_install.cmake",
+		"/Users/dev/code/auris/auris-ios/main/ThirdParty/llama-cpp-build/ios-sim/ggml/src/ggml-cpu/cmake_install.cmake",
+		"/Users/dev/code/auris/auris-ios/main/ThirdParty/llama-cpp-build/ios-sim/ggml/src/ggml-blas/cmake_install.cmake",
+		"/Users/dev/code/auris/auris-ios/main/ThirdParty/llama-cpp-build/ios-sim/src/cmake_install.cmake",
+		"/Users/dev/code/auris/auris-ios/main/ThirdParty/llama-cpp-build/ios-sim/vendor/cmake_install.cmake",
+		"/Users/dev/code/auris/auris-ios/main/ThirdParty/llama-cpp-build/ios-sim/vendor/hash/cmake_install.cmake",
+		"/Users/dev/code/auris/auris-ios/main/ThirdParty/llama-cpp-build/ios-sim/vendor/miniaudio/cmake_install.cmake",
+		"/Users/dev/code/auris/auris-ios/main/ThirdParty/llama-cpp-build/ios-sim/vendor/nlohmann/cmake_install.cmake",
+		"/Users/dev/code/auris/auris-ios/main/ThirdParty/llama-cpp-build/ios-sim/vendor/sheredom/cmake_install.cmake",
+		"/Users/dev/code/auris/auris-ios/main/ThirdParty/llama-cpp-build/ios-sim/vendor/stb/cmake_install.cmake",
+		"/Users/dev/code/auris/auris-ios/main/ThirdParty/llama-cpp-build/ios-sim/app/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

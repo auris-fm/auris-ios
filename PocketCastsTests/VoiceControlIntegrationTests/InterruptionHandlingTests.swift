@@ -25,7 +25,6 @@ final class InterruptionHandlingTests: XCTestCase {
         addTeardownBlock { cloudDefaults.removePersistentDomain(forName: suiteName) }
         let assembly = VoiceControlAssembly(interruptionHandler: handler)
         return assembly.buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: session,
             sessionReactivator: { [session] in try session.setSessionActive(true) },
             conditionMonitor: eligibleConditionMonitor(),
@@ -160,7 +159,6 @@ final class InterruptionHandlingTests: XCTestCase {
         let handler = AudioSessionInterruptionHandler()
         let assembly = VoiceControlAssembly(interruptionHandler: handler)
         let service = assembly.buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: session,
             lifecycleSink: lifecycle,
             conditionMonitor: eligibleConditionMonitor(),
@@ -268,7 +266,6 @@ final class InterruptionHandlingTests: XCTestCase {
         cloudDefaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
         addTeardownBlock { cloudDefaults.removePersistentDomain(forName: suiteName) }
         let service = assembly.buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: session,
             sessionReactivator: {
                 if failReactivation {

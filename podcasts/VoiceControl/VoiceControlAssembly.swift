@@ -64,10 +64,6 @@ class VoiceControlAssembly {
     /// engine; this method only warms it.
     @MainActor
     func buildVoiceControlService(
-        // The local TTS engine, required so no caller can forget it: the real
-        // engine's warmUp reaches the system speech service synchronously on a
-        // cooperative-pool worker (BK 558's stall), and tests must pass a stub.
-        ttsEngine injectedTtsEngine: (any TtsEngineProtocol)? = nil,
         audioSession: AudioSessionControlling = RealAudioSession(),
         sessionReactivator: (() throws -> Void)? = nil,
         lifecycleSink: MicLifecycleLogSink? = nil,
@@ -495,10 +491,12 @@ class VoiceControlAssembly {
         // BOTH sides kept: main's tests inject a TTS engine through the parameter;
         // production assembles the local-voice router (PR 146) when nothing is injected.
         let ttsModelManager = TtsModelManager()
-        let ttsEngine: any TtsEngineProtocol
-        if let injectedTtsEngine {
-            ttsEngine = injectedTtsEngine
-        } else {
+        // THE engine, with no seam: production and tests get exactly this router
+        // (Supertonic + system fallback). There is no `ttsEngine:` parameter, so no
+        // caller can hand the app a bare engine and silently disable the local
+        // voice; tests that need a scripted speaker inject a full renderer instead
+        // (`audioFeedbackRenderer:`), which was already a test-only seam.
+        let ttsEngine: any TtsEngineProtocol = { () -> any TtsEngineProtocol in
             // ONE owner for the whole lifecycle: the engine ACTOR owns load,
             // release, install and delete; the manager is only its file/network
             // helper. The engine holds the manager strongly and the manager's
@@ -539,8 +537,8 @@ class VoiceControlAssembly {
             localVoiceEngine.setReleaseRouter { [weak routing] in
                 await routing?.releaseLocalModel()
             }
-            ttsEngine = routing
-        }
+            return routing
+        }()
         let audioRenderer = injectedAudioFeedbackRenderer
             ?? AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: ttsEngine)
 

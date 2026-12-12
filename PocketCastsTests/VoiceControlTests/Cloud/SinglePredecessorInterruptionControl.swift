@@ -191,7 +191,6 @@ final class SinglePredecessorInterruptionControl: XCTestCase {
         let recorder = self.recorder
         let terminals = self.terminals
         guard let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: session,
             conditionMonitor: monitor,
             capture: FakeAudioCapture(),

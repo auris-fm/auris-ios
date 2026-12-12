@@ -111,11 +111,9 @@ final class VoiceResolvePoolStarvationReproTests: XCTestCase {
 
     @MainActor
     private func makeService(
-        _ session: FakeAudioSessionControlling,
-        engine: AVSpeechTtsEngine
+        _ session: FakeAudioSessionControlling
     ) -> VoiceControlService {
         VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: engine,
             audioSession: session,
             capture: SucceedingCapture(),
             inference: FakeLfmInference(),

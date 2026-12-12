@@ -62,7 +62,6 @@ final class AssemblyModelPairInjectionTests: XCTestCase {
     /// test process, so reaching the assertion IS the proof.
     func test_buildWithClientFactoryAlone_builds() {
         let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             capture: FakeAudioCapture(),
             clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }
         )
@@ -77,7 +76,6 @@ final class AssemblyModelPairInjectionTests: XCTestCase {
     func test_buildWithCloudConfigAlone_builds() {
         let config = CloudConfig(defaults: UserDefaults(suiteName: "pair_check_\(UUID().uuidString)")!)
         let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             capture: FakeAudioCapture(),
             cloudConfig: config
         )
@@ -93,7 +91,6 @@ final class AssemblyModelPairInjectionTests: XCTestCase {
         )
         seedLfmAssetsForTestingForPositive(manager: manager)
         let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             capture: FakeAudioCapture(),
             inference: FakeLfmInference(),
             modelManager: manager

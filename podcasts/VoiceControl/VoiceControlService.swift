@@ -279,12 +279,6 @@ class VoiceControlService: ObservableObject {
 
     /// Observer for earcon requests, for controls that assert the user-facing presentation rather
     /// than only the internal state change.
-    /// Test-only reach-through: which TTS engine the assembly built for this
-    /// service (the local-voice router in production, an injected stub in tests).
-    var ttsEngineForTesting: TtsEngineProtocol {
-        MainActor.assumeIsolated { audioRenderer.ttsEngineForTesting }
-    }
-
     var earconObserverForTesting: ((EarconId) -> Void)? {
         get { MainActor.assumeIsolated { audioRenderer.earconObserverForTesting } }
         set { MainActor.assumeIsolated { audioRenderer.earconObserverForTesting = newValue } }
