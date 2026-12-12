@@ -1012,14 +1012,20 @@ report "a cancelled (SIGTERM) run restores the default and removes the leftover 
 # success: silence would let the next step sign against whatever this one
 # left as the default.
 make_upload_repo
+mkdir -p "$TMP/Library/Keychains"
 printf '%s\n' "$TMP/Library/Keychains/login.keychain-db" > "$TMP/fake-default"
+: > "$TMP/Library/Keychains/fastlane_tmp_keychain-db"
 printf '#!/bin/sh\nif [ "$1" = "check" ]; then exit 0; fi\nprintf "%%s\\n" "$HOME/Library/Keychains/fastlane_tmp_keychain-db" > "$FAKE_DEFAULT_FILE"\nexit 0\n' > "$TMP/up/bin/bundle"
 chmod +x "$TMP/up/bin/bundle"
 run_upload FAKE_DEFAULT_FILE="$TMP/fake-default" FAKE_SET_FAILS=1
 [[ "$status" != 0 ]] || fail "a failed restore did not fail the step"
 [[ "$out" == *"could not restore the default keychain"* ]] || fail "the failed restore was not reported (got: $out)"
 [[ "$out" != *"restored "* ]] || fail "the failed restore was logged as a success"
-report "a failed default-keychain restore is reported as a failure and fails the step"
+# The temporary keychain is still the default after the failed restore, so
+# deleting its file would leave the machine with no default keychain at all.
+[[ -e "$TMP/Library/Keychains/fastlane_tmp_keychain-db" ]] || fail "the leftover file was deleted while it was still the default keychain"
+[[ "$out" == *"leaving fastlane's temporary keychain in place"* ]] || fail "the kept leftover was not explained (got: $out)"
+report "a failed default-keychain restore is reported as a failure, keeps the leftover file, and fails the step"
 
 
 echo "all auris-beta-upload self-tests passed"

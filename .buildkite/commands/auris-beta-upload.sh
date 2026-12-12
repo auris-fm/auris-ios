@@ -83,6 +83,7 @@ restore_default_keychain() {
   fi
   # A restore that claims success but did not take is a failure too: the next
   # step would sign against whatever this one left as the default.
+  local now
   now="$(security default-keychain 2>/dev/null | sed -E 's/^[[:space:]]*"?([^"]*)"?[[:space:]]*$/\1/')" || now=unreadable
   if [[ "$now" != "$EXPECTED_DEFAULT_KEYCHAIN" ]]; then
     echo "the default keychain is still not $EXPECTED_DEFAULT_KEYCHAIN (now: $now)"
@@ -92,8 +93,14 @@ restore_default_keychain() {
   # disk and in the search list (the Fastfile handlers never ran), and the
   # next run's setup_ci then unlocks that leftover with the wrong password
   # and fails with exit 51. Remove it here so the next run starts clean.
+  # Only when the default is genuinely back on the real keychain: if the
+  # default IS the temporary keychain (a failed restore), deleting its file
+  # leaves the machine with no default keychain at all, and the next run's
+  # start guard refuses with a clear message instead.
   local leftover="$HOME/Library/Keychains/fastlane_tmp_keychain"
-  if [[ -e "$leftover" || -e "$leftover-db" ]]; then
+  if [[ "$now" != "$EXPECTED_DEFAULT_KEYCHAIN" ]]; then
+    [[ -e "$leftover" || -e "$leftover-db" ]] && echo "leaving fastlane's temporary keychain in place: it is still the default keychain"
+  elif [[ -e "$leftover" || -e "$leftover-db" ]]; then
     security delete-keychain "$leftover" >/dev/null 2>&1 || true
     if [[ -e "$leftover" || -e "$leftover-db" ]]; then
       rm -f "$leftover" "$leftover-db"
