@@ -34,6 +34,41 @@ case "${LC_ALL:-${LANG:-}}" in
   *) export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 ;;
 esac
 
+# Keychain guard. fastlane's `setup_ci` (in the Fastfile's `before_all`)
+# creates a temporary keychain and makes it the user's DEFAULT keychain for
+# the whole machine. The Fastfile restores that in `after_all` and `error`
+# handlers, but neither fires when the job is cancelled, times out or is
+# killed — one interrupted run then leaves every later process on this
+# machine creating, unlocking and signing against a throwaway keychain,
+# whose recorded password no later run knows (a wrong-password unlock is
+# `security` exit 51). The shell is the last line of defence: refuse to
+# start on a leaked default, and restore the recorded default no matter how
+# the step exits, failing the step when the default changed under it.
+EXPECTED_DEFAULT_KEYCHAIN=""
+if ! EXPECTED_DEFAULT_KEYCHAIN="$(security default-keychain 2>/dev/null | tr -d '"')"; then
+  echo "cannot read the default keychain ('security default-keychain' failed): refusing to sign against an unverifiable keychain state"
+  exit 1
+fi
+if [[ -z "$EXPECTED_DEFAULT_KEYCHAIN" ]]; then
+  echo "no default keychain is set on this machine: refusing to sign against an unverifiable keychain state"
+  exit 1
+fi
+if [[ "$EXPECTED_DEFAULT_KEYCHAIN" == *fastlane_tmp_keychain* ]]; then
+  echo "refusing to run: the default keychain is fastlane's leftover temporary keychain ($EXPECTED_DEFAULT_KEYCHAIN); set the real default back with 'security default-keychain -s <login keychain>' and delete the leftover first"
+  exit 1
+fi
+restore_default_keychain() {
+  local rc=$? current
+  current="$(security default-keychain 2>/dev/null | tr -d '"')" || current=unreadable
+  if [[ "$current" != "$EXPECTED_DEFAULT_KEYCHAIN" ]]; then
+    security default-keychain -s "$EXPECTED_DEFAULT_KEYCHAIN" >/dev/null 2>&1 || true
+    echo "the default keychain changed during this step ($EXPECTED_DEFAULT_KEYCHAIN -> $current); restored $EXPECTED_DEFAULT_KEYCHAIN"
+    [[ $rc -eq 0 ]] && rc=1
+  fi
+  exit "$rc"
+}
+trap restore_default_keychain EXIT
+
 assert_toolchain() {
   local want_xcode want_ruby out
   want_xcode="$(sed -E 's/^~> ?//' .xcode-version)"

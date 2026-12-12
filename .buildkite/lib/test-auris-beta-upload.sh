@@ -17,10 +17,25 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# A stub fastlane: present on PATH, does nothing.
+# A stub fastlane: present on PATH, does nothing. A stub `security` too: the
+# early --check cases have no keychain of their own, and the keychain guard
+# must not depend on the runner's real default. Same contract as the $TMP/up
+# stub in make_upload_repo.
 mkdir -p "$TMP/bin"
 printf '#!/bin/sh\nexit 0\n' > "$TMP/bin/fastlane"
-chmod +x "$TMP/bin/fastlane"
+cat > "$TMP/bin/security" <<'SEC'
+#!/bin/sh
+LOGIN="$HOME/Library/Keychains/login.keychain-db"
+if [ "$1$2" = "default-keychain-s" ]; then
+  printf '%s\n' "$3" > "$FAKE_DEFAULT_FILE"; exit 0
+fi
+if [ "$1" = "default-keychain" ]; then
+  if [ -n "${FAKE_DEFAULT_FILE:-}" ] && [ -s "$FAKE_DEFAULT_FILE" ]; then cat "$FAKE_DEFAULT_FILE"; else echo "$LOGIN"; fi
+  exit 0
+fi
+exit 0
+SEC
+chmod +x "$TMP/bin/fastlane" "$TMP/bin/security"
 
 # Every preflight fixture must genuinely be ON MAIN, or the provenance refusal
 # fires first and the case stops testing the condition it names. This makes a
@@ -181,6 +196,22 @@ make_upload_repo() {
   # The stub also records the secrets-dir env the script derived, so a case can
   # assert the run resolved the same directory the preflight vetted.
   printf '#!/bin/sh\necho "$@" >> "%s/lanes.txt"\necho "${BETA_SECRETS_DIR:-unset}" > "%s/secrets_dir.txt"\nexit 0\n' "$TMP/up" "$TMP/up" > "$TMP/up/bin/bundle"
+  # A stub `security`: the default keychain it reports lives in
+  # $FAKE_DEFAULT_FILE (a sensible login default when unset), and
+  # `security default-keychain -s` rewrites that file, so a case can observe
+  # the step restoring the default and can change the default mid-run.
+  cat > "$TMP/up/bin/security" <<'SEC'
+#!/bin/sh
+LOGIN="$HOME/Library/Keychains/login.keychain-db"
+if [ "$1$2" = "default-keychain-s" ]; then
+  printf '%s\n' "$3" > "$FAKE_DEFAULT_FILE"; exit 0
+fi
+if [ "$1" = "default-keychain" ]; then
+  if [ -n "${FAKE_DEFAULT_FILE:-}" ] && [ -s "$FAKE_DEFAULT_FILE" ]; then cat "$FAKE_DEFAULT_FILE"; else echo "$LOGIN"; fi
+  exit 0
+fi
+exit 0
+SEC
   printf '#!/bin/sh\nif [ "$1" = "-version" ]; then echo "Xcode %s"; exit 0; fi\nexit 0\n' "$(sed -E 's/^~> ?//' "$ROOT/.xcode-version")" > "$TMP/up/bin/xcodebuild"
   printf '#!/bin/sh\necho "ruby %s"\n' "$(cat "$ROOT/.ruby-version")" > "$TMP/up/bin/ruby"
   chmod +x "$TMP/up/bin/"*
@@ -324,6 +355,7 @@ if [ "\$1" = "-version" ]; then echo "Xcode \${FAKE_XCODE:-$(sed -E 's/^~> ?//' 
 exit 0
 STUB
   chmod +x "$TMP/env/bin/"*
+  cp "$TMP/up/bin/security" "$TMP/env/bin/security"
 }
 
 run_env() { # $1.. = extra env assignments
@@ -777,5 +809,114 @@ app_identity_check() {
 }
 
 app_identity_check || fail "app identity check failed on the working tree"
+
+# ---------------------------------------------------------------------------
+# Keychain guard. fastlane's setup_ci creates a temporary keychain and makes
+# it the user's DEFAULT keychain; after_all/error teardown never runs when a
+# job is cancelled or killed, so a leaked default outlives the step and
+# breaks later signing. The step must refuse a leaked default BEFORE it
+# starts, restore the recorded default no matter how the step exits, and
+# fail the step when the default changed under it.
+# ---------------------------------------------------------------------------
+
+# A leaked default is refused before anything runs.
+make_upload_repo
+printf '%s\n' "$TMP/Library/Keychains/fastlane_tmp_keychain-db" > "$TMP/fake-default"
+run_upload FAKE_DEFAULT_FILE="$TMP/fake-default"
+[[ "$status" != 0 ]] || fail "the step ran with fastlane's leftover keychain as the default"
+[[ "$out" == *"refusing to run: the default keychain is fastlane's leftover temporary keychain"* ]] || fail "refusal did not name the leaked default (got: $out)"
+report "a leaked fastlane temp default keychain is refused before the step starts"
+
+# A default keychain that changes DURING the step is restored and the step
+# fails: silence would let the next step sign against a throwaway keychain.
+make_upload_repo
+printf '%s\n' "$TMP/Library/Keychains/login.keychain-db" > "$TMP/fake-default"
+printf '#!/bin/sh\nif [ "$1 $2" = "exec fastlane" ]; then printf "%%s\\n" "$HOME/Library/Keychains/fastlane_tmp_keychain-db" > "$FAKE_DEFAULT_FILE"\nfi\necho "$@" >> "$FAKE_LANES_FILE"\nexit 0\n' > "$TMP/up/bin/bundle"
+chmod +x "$TMP/up/bin/bundle"
+FAKE_LANES_FILE="$TMP/up/lanes.txt" run_upload FAKE_DEFAULT_FILE="$TMP/fake-default"
+[[ "$status" != 0 ]] || fail "a mid-run default keychain change did not fail the step"
+[[ "$out" == *"the default keychain changed during this step"* ]] || fail "the change was not reported (got: $out)"
+[[ "$(cat "$TMP/fake-default")" == "$TMP/Library/Keychains/login.keychain-db" ]] || fail "the recorded default was not restored (got: $(cat "$TMP/fake-default"))"
+report "a mid-run default keychain change is restored and fails the step"
+
+# An unchanged default leaves the step green and the default untouched.
+make_upload_repo
+printf '%s\n' "$TMP/Library/Keychains/login.keychain-db" > "$TMP/fake-default"
+run_upload FAKE_DEFAULT_FILE="$TMP/fake-default"
+[[ "$status" == 0 ]] || fail "a clean run failed under the keychain guard (got: $out)"
+[[ "$(cat "$TMP/fake-default")" == "$TMP/Library/Keychains/login.keychain-db" ]] || fail "a clean run touched the default keychain"
+[[ "$(lanes_run)" == *"auris_beta_upload"* ]] || fail "the guard broke the plain run (lanes: $(lanes_run))"
+report "an unchanged default keychain leaves the run green"
+# ---------------------------------------------------------------------------
+# Fastfile keychain teardown. fastlane's setup_ci makes its temporary keychain
+# the machine's DEFAULT keychain; the Fastfile must undo that on the lane
+# exits it controls (after_all, error). The helper is exercised for real:
+# loaded standalone with a stubbed Fastlane shell, it must restore the
+# recorded default and delete the temporary keychain, must refuse to restore
+# a recorded "original" that is itself the leaked temporary keychain, and
+# must do nothing when no temporary keychain was set up. Static checks pin
+# the Fastfile hooks to the helper.
+# ---------------------------------------------------------------------------
+fastfile_teardown_check() {
+  grep -q 'after_all do' "$ROOT/fastlane/Fastfile" || { echo "FAIL: no after_all hook in the Fastfile"; return 1; }
+  grep -q 'error do' "$ROOT/fastlane/Fastfile" || { echo "FAIL: no error hook in the Fastfile"; return 1; }
+  grep -q 'teardown_fastlane_keychain!' "$ROOT/fastlane/Fastfile" || { echo "FAIL: Fastfile hooks do not call teardown_fastlane_keychain!"; return 1; }
+  HOME="$TMP/teardown-home" ruby - "$ROOT/fastlane/lib/helpers.rb" <<'RUBY'
+require 'shellwords'
+require 'fileutils'
+
+module Fastlane
+  module Actions
+    module SharedValues
+      ORIGINAL_DEFAULT_KEYCHAIN = :ORIGINAL_DEFAULT_KEYCHAIN
+    end
+    def self.lane_context
+      @lane_context ||= {}
+    end
+    def self.commands
+      @commands ||= []
+    end
+    def self.sh(*args)
+      commands << args.first
+      ""
+    end
+  end
+end
+
+home = ENV['HOME']
+login = File.join(home, 'Library/Keychains/login.keychain-db')
+tmp_db = File.join(home, 'Library/Keychains/fastlane_tmp_keychain-db')
+tmp_delete_target = File.join(home, 'Library/Keychains/fastlane_tmp_keychain')
+FileUtils.mkdir_p(File.dirname(login))
+FileUtils.touch(login)
+FileUtils.touch(tmp_db)
+load ARGV[0]
+restore = "security default-keychain -s #{login.shellescape}"
+delete = "security delete-keychain #{tmp_delete_target.shellescape}"
+
+# 1. A clean run: restore the recorded original, then delete the temp keychain.
+ENV['MATCH_KEYCHAIN_NAME'] = 'fastlane_tmp_keychain'
+Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT_KEYCHAIN] = "\"#{login}\""
+teardown_fastlane_keychain!
+raise "expected restore+delete, got #{Fastlane::Actions.commands}" unless Fastlane::Actions.commands == [restore, delete]
+
+# 2. A leaked original: a run that started with the temp keychain already the
+#    default must NOT "restore" the leak; it falls back to the login keychain.
+Fastlane::Actions.commands.clear
+Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT_KEYCHAIN] = "\"#{tmp_db}\""
+teardown_fastlane_keychain!
+raise "leaked original was restored: #{Fastlane::Actions.commands}" if Fastlane::Actions.commands.any? { |c| c.include?('fastlane_tmp_keychain-db') }
+raise "expected fallback restore, got #{Fastlane::Actions.commands}" unless Fastlane::Actions.commands.first == restore
+
+# 3. No temporary keychain (local run, MATCH_KEYCHAIN_NAME unset): no-op.
+Fastlane::Actions.commands.clear
+ENV.delete('MATCH_KEYCHAIN_NAME')
+teardown_fastlane_keychain!
+raise "commands issued without a temp keychain: #{Fastlane::Actions.commands}" unless Fastlane::Actions.commands.empty?
+puts 'ruby teardown helper checks passed'
+RUBY
+}
+fastfile_teardown_check || fail "Fastfile keychain teardown check failed"
+report "the Fastfile teardown restores the recorded default, refuses a leaked one, and is a no-op without setup_ci"
 
 echo "all auris-beta-upload self-tests passed"
