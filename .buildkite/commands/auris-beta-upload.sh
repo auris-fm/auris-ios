@@ -53,6 +53,10 @@ if [[ -z "$EXPECTED_DEFAULT_KEYCHAIN" ]]; then
   echo "no default keychain is set on this machine: refusing to sign against an unverifiable keychain state"
   exit 1
 fi
+if [[ "$EXPECTED_DEFAULT_KEYCHAIN" == *fastlane_tmp_keychain* ]]; then
+  echo "refusing to run: the default keychain is fastlane's leftover temporary keychain ($EXPECTED_DEFAULT_KEYCHAIN); set the real default back with 'security default-keychain -s <login keychain>' and delete the leftover first"
+  exit 1
+fi
 # A leftover temporary keychain FILE that is not the default passes the
 # default check (a previous run's trap restored the default but its delete
 # failed, or the default was reset by hand); setup_ci would find it, unlock
@@ -65,10 +69,6 @@ if [[ -e "$LEFTOVER_KEYCHAIN" || -e "$LEFTOVER_KEYCHAIN-db" ]]; then
     rm -f "$LEFTOVER_KEYCHAIN" "$LEFTOVER_KEYCHAIN-db"
   fi
   echo "removed fastlane's leftover temporary keychain"
-fi
-if [[ "$EXPECTED_DEFAULT_KEYCHAIN" == *fastlane_tmp_keychain* ]]; then
-  echo "refusing to run: the default keychain is fastlane's leftover temporary keychain ($EXPECTED_DEFAULT_KEYCHAIN); set the real default back with 'security default-keychain -s <login keychain>' and delete the leftover first"
-  exit 1
 fi
 restore_default_keychain() {
   local rc=$? current

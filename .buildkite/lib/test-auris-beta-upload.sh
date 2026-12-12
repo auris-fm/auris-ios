@@ -828,10 +828,13 @@ app_identity_check || fail "app identity check failed on the working tree"
 # A leaked default is refused before anything runs.
 make_upload_repo
 printf '%s\n' "$TMP/Library/Keychains/fastlane_tmp_keychain-db" > "$TMP/fake-default"
+mkdir -p "$TMP/Library/Keychains"
+: > "$TMP/Library/Keychains/fastlane_tmp_keychain-db"
 run_upload FAKE_DEFAULT_FILE="$TMP/fake-default"
 [[ "$status" != 0 ]] || fail "the step ran with fastlane's leftover keychain as the default"
 [[ "$out" == *"refusing to run: the default keychain is fastlane's leftover temporary keychain"* ]] || fail "refusal did not name the leaked default (got: $out)"
-report "a leaked fastlane temp default keychain is refused before the step starts"
+[[ -e "$TMP/Library/Keychains/fastlane_tmp_keychain-db" ]] || fail "the refusal deleted the leaked keychain file and left no default keychain behind"
+report "a leaked fastlane temp default keychain is refused before the step starts, leaving the machine as it was"
 
 # A leftover temporary keychain FILE that is not the default (the trap
 # restored the default but its delete failed, or the default was reset by
