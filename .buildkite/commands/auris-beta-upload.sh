@@ -65,6 +65,18 @@ restore_default_keychain() {
     echo "the default keychain changed during this step ($EXPECTED_DEFAULT_KEYCHAIN -> $current); restored $EXPECTED_DEFAULT_KEYCHAIN"
     [[ $rc -eq 0 ]] && rc=1
   fi
+  # A cancelled or killed run leaves fastlane's temporary keychain behind on
+  # disk and in the search list (the Fastfile handlers never ran), and the
+  # next run's setup_ci then unlocks that leftover with the wrong password
+  # and fails with exit 51. Remove it here so the next run starts clean.
+  local leftover="$HOME/Library/Keychains/fastlane_tmp_keychain"
+  if [[ -e "$leftover" || -e "$leftover-db" ]]; then
+    security delete-keychain "$leftover" >/dev/null 2>&1 || true
+    if [[ -e "$leftover" || -e "$leftover-db" ]]; then
+      rm -f "$leftover" "$leftover-db"
+      echo "removed fastlane's leftover temporary keychain"
+    fi
+  fi
   exit "$rc"
 }
 trap restore_default_keychain EXIT

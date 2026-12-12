@@ -33,6 +33,9 @@ if [ "$1" = "default-keychain" ]; then
   if [ -n "${FAKE_DEFAULT_FILE:-}" ] && [ -s "$FAKE_DEFAULT_FILE" ]; then cat "$FAKE_DEFAULT_FILE"; else echo "$LOGIN"; fi
   exit 0
 fi
+if [ "$1" = "delete-keychain" ]; then
+  rm -f "$2" "$2-db"; exit 0
+fi
 exit 0
 SEC
 chmod +x "$TMP/bin/fastlane" "$TMP/bin/security"
@@ -209,6 +212,9 @@ fi
 if [ "$1" = "default-keychain" ]; then
   if [ -n "${FAKE_DEFAULT_FILE:-}" ] && [ -s "$FAKE_DEFAULT_FILE" ]; then cat "$FAKE_DEFAULT_FILE"; else echo "$LOGIN"; fi
   exit 0
+fi
+if [ "$1" = "delete-keychain" ]; then
+  rm -f "$2" "$2-db"; exit 0
 fi
 exit 0
 SEC
@@ -913,10 +919,53 @@ Fastlane::Actions.commands.clear
 ENV.delete('MATCH_KEYCHAIN_NAME')
 teardown_fastlane_keychain!
 raise "commands issued without a temp keychain: #{Fastlane::Actions.commands}" unless Fastlane::Actions.commands.empty?
+
+# 4. The keychain file already gone (after_all ran, then something raised and
+#    the error handler runs this too): the delete must be skipped, not raise
+#    and hide the lane's real failure.
+ENV['MATCH_KEYCHAIN_NAME'] = 'fastlane_tmp_keychain'
+Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT_KEYCHAIN] = "\"#{login}\""
+File.delete(tmp_db)
+Fastlane::Actions.commands.clear
+teardown_fastlane_keychain!
+raise "delete issued for an absent keychain: #{Fastlane::Actions.commands}" if Fastlane::Actions.commands.any? { |c| c.include?('delete-keychain') }
+raise "expected only the restore, got #{Fastlane::Actions.commands}" unless Fastlane::Actions.commands == [restore]
 puts 'ruby teardown helper checks passed'
 RUBY
 }
 fastfile_teardown_check || fail "Fastfile keychain teardown check failed"
 report "the Fastfile teardown restores the recorded default, refuses a leaked one, and is a no-op without setup_ci"
+
+# A cancelled job: the step is killed with SIGTERM mid-run while fastlane's
+# temporary keychain exists and is the default. The EXIT trap must restore
+# the recorded default AND remove the leftover temporary keychain, or the
+# next run's setup_ci finds it, unlocks it with the wrong password, and
+# fails with exit 51 again - the exact leak this fix exists to stop.
+make_upload_repo
+printf '%s\n' "$TMP/Library/Keychains/login.keychain-db" > "$TMP/fake-default"
+mkdir -p "$TMP/Library/Keychains"
+: > "$TMP/Library/Keychains/fastlane_tmp_keychain-db"
+# The stub archive flips the default to the temp keychain (as setup_ci does)
+# and then sleeps, so the step is mid-flight when the TERM arrives.
+printf '#!/bin/sh\nif [ "$1" = "check" ]; then exit 0; fi\nprintf "%%s\\n" "$HOME/Library/Keychains/fastlane_tmp_keychain-db" > "$FAKE_DEFAULT_FILE"\nexec sleep 30\n' > "$TMP/up/bin/bundle"
+chmod +x "$TMP/up/bin/bundle"
+env -i PATH="$TMP/up/bin:/usr/bin:/bin" HOME="$TMP" \
+  BUILDKITE_BUILD_NUMBER=4242 \
+  APP_STORE_CONNECT_API_KEY_KEY_ID=k APP_STORE_CONNECT_API_KEY_ISSUER_ID=i APP_STORE_CONNECT_API_KEY_KEY=secret \
+  FAKE_DEFAULT_FILE="$TMP/fake-default" \
+  bash -c "cd '$TMP/up/.buildkite/commands' && exec ./auris-beta-upload.sh" > "$TMP/term-out" 2>&1 &
+steppid=$!
+sleep 2
+kill -TERM "$steppid" 2>/dev/null
+# The stub bundle replaced itself with sleep; waking it lets the script's
+# pending EXIT trap run instead of waiting out the sleep.
+pkill -TERM -P "$steppid" 2>/dev/null
+wait "$steppid"; termstatus=$?
+[[ "$termstatus" != 0 ]] || fail "a SIGTERM'd step exited green (got: $(cat "$TMP/term-out"))"
+[[ "$(cat "$TMP/fake-default")" == "$TMP/Library/Keychains/login.keychain-db" ]] || fail "the SIGTERM run left the default keychain flipped (got: $(cat "$TMP/fake-default"))"
+[[ ! -e "$TMP/Library/Keychains/fastlane_tmp_keychain-db" ]] || fail "the SIGTERM run left the temporary keychain behind"
+grep -q "the default keychain changed during this step" "$TMP/term-out" || fail "the SIGTERM run did not report the restore (got: $(cat "$TMP/term-out"))"
+report "a cancelled (SIGTERM) run restores the default and removes the leftover temporary keychain"
+
 
 echo "all auris-beta-upload self-tests passed"

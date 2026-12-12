@@ -132,5 +132,13 @@ def teardown_fastlane_keychain!
   original ||= File.expand_path('~/Library/Keychains/login.keychain-db')
 
   Fastlane::Actions.sh("security default-keychain -s #{original.shellescape}", log: false) if File.exist?(original)
-  Fastlane::Actions.sh("security delete-keychain #{keychain_path.shellescape}", log: false)
+  # The error handler calls this too: a missing keychain (for example after
+  # after_all already tore it down) must not raise from inside the handler
+  # and hide the lane's real failure.
+  return unless File.exist?(keychain_path) || File.exist?(default_db)
+  begin
+    Fastlane::Actions.sh("security delete-keychain #{keychain_path.shellescape}", log: false)
+  rescue StandardError => e
+    warn "could not delete the temporary keychain #{keychain_path}: #{e.message}"
+  end
 end
