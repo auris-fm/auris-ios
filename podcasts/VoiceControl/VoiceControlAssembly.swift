@@ -540,14 +540,15 @@ class VoiceControlAssembly {
         }
         // The router and its model manager exist only when no renderer is injected;
         // a stub-renderer test builds neither (see the comment on makeRoutingTtsEngine).
-        let assembledTts: (engine: any TtsEngineProtocol, manager: TtsModelManager)?
         let audioRenderer: AudioFeedbackRenderer
+        let assembledTtsManager: TtsModelManager?
         if let injectedAudioFeedbackRenderer {
             audioRenderer = injectedAudioFeedbackRenderer
-            assembledTts = nil
+            assembledTtsManager = nil
         } else {
-            assembledTts = makeRoutingTtsEngine()
-            audioRenderer = AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: assembledTts!.engine)
+            let assembled = makeRoutingTtsEngine()
+            audioRenderer = AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: assembled.engine)
+            assembledTtsManager = assembled.manager
         }
 
         // Pre-warm TTS engine so first speak has no init penalty.
@@ -580,7 +581,7 @@ class VoiceControlAssembly {
             onInputTerminal: onInputTerminal,
             parsedIntentObserverFactory: parsedIntentObserverFactory,
             preparedObserverFactory: preparedObserverFactory,
-            ttsModelManager: assembledTts?.manager
+            ttsModelManager: assembledTtsManager
         )
         // An absent sharing origin disables SHARING only. Returning nil here took out the whole Voice
         // Control service — a working feature broken because an unrelated one is unconfigured, which is
