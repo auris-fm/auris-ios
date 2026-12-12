@@ -167,12 +167,12 @@ final class DiagnosticMicOverrideControl: XCTestCase {
         monitor.conflicts = .noneBlocked
         monitor.context = .playbackActive
         guard let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: session,
             conditionMonitor: monitor,
             capture: FakeAudioCapture(),
             inference: FakeLfmInference(),
             modelManager: Self.offlineModelManager(),
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
             asrBackend: { TranscribingAsrBackend(text: "play the latest episode") },
             injectedExecutor: Self.offlineExecutor()
         ) else {
@@ -229,12 +229,12 @@ final class DiagnosticMicOverrideControl: XCTestCase {
         monitor.conflicts = .noneBlocked
         monitor.context = .playbackActive
         guard let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: session,
             conditionMonitor: monitor,
             capture: FakeAudioCapture(),
             inference: FakeLfmInference(),
             modelManager: Self.offlineModelManager(),
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
             asrBackend: { TranscribingAsrBackend(text: "play the latest episode") },
             injectedExecutor: Self.offlineExecutor()
         ) else {
@@ -384,7 +384,6 @@ final class DiagnosticMicOverrideControl: XCTestCase {
         seedLfmAssetsForTestingForPositive(manager: modelManager)
 
         guard let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: session,
             conditionMonitor: monitor,
             capture: capture,
@@ -393,8 +392,7 @@ final class DiagnosticMicOverrideControl: XCTestCase {
             // A TRANSCRIBING backend, not the empty one: an empty transcript yields no utterance,
             // so nothing is ever enqueued and sample delivery would look broken when the audio
             // actually arrived.
-            asrBackend: { TranscribingAsrBackend(text: "play the latest episode") }
-        ) else {
+audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             asrBackend: { TranscribingAsrBackend(text: "play the latest episode") } ) else {
             XCTFail("no service built, so this control proves nothing")
             return
         }
@@ -541,12 +539,12 @@ final class DiagnosticMicOverrideControl: XCTestCase {
             let monitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal())
             monitor.context = .none
             guard let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
                 audioSession: FakeAudioSessionControlling(),
                 conditionMonitor: monitor,
                 capture: FakeAudioCapture(),
                 inference: FakeLfmInference(),
                 modelManager: Self.offlineModelManager(),
+                audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
                 asrBackend: { TranscribingAsrBackend(text: "unused") },
                 injectedExecutor: Self.offlineExecutor()
             ) else {
@@ -582,12 +580,12 @@ final class DiagnosticMicOverrideControl: XCTestCase {
         // A `let` would live to the end of scope and the service could never deallocate, making
         // the retention assertion below unfalsifiable.
         var service: VoiceControlService? = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: FakeAudioSessionControlling(),
             conditionMonitor: monitor,
             capture: FakeAudioCapture(),
             inference: FakeLfmInference(),
             modelManager: manager,
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
             asrBackend: { TranscribingAsrBackend(text: "unused") }
         )
         guard service != nil else {

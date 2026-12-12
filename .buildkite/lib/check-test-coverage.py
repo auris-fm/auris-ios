@@ -166,6 +166,9 @@ EXPECTED_SKIPS = {
         # StoreKit purchase flow needs a signed build with a store configuration.
         "IAPHelperTests",
         "IAPHelperTests/testPurchase()",
+        # The Supertonic 3 benchmark needs a real device's neural engine; it
+        # device-gates itself and cannot run on a CI simulator.
+        "SupertonicDeviceGateTests",
         # Upstream's retry-after-401 regression tests stub a login response with
         # no refresh token; auris's fenced commitAuthentication refuses to commit
         # a credential pair without one (crash-atomic token+refresh write), so

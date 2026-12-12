@@ -166,7 +166,7 @@ final class EchoReferenceWiringTests: XCTestCase {
         // case checks is observed on the instance the test owns.
         let probe = CloudAudioPlayerProbe()
         let player = CloudAudioPlayer(observer: probe)
-        guard let service = VoiceControlAssembly().buildVoiceControlService(ttsEngine: StubTtsEngine(), audioPlayer: player) else {
+        guard let service = VoiceControlAssembly().buildVoiceControlService(audioPlayer: player,audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer()) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }

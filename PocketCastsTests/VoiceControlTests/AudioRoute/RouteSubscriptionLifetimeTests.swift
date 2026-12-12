@@ -51,7 +51,7 @@ final class RouteSubscriptionLifetimeTests: XCTestCase {
         do {
             // Scoped so the assembly is released at the end of the block, as in the app.
             let assembly = VoiceControlAssembly()
-            service = assembly.buildVoiceControlService(ttsEngine: StubTtsEngine())
+            service = assembly.buildVoiceControlService(audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer())
             XCTAssertNotNil(service, "the assembly built no service, so the case proves nothing")
         } catch {
             throw error
@@ -109,7 +109,7 @@ final class RouteSubscriptionLifetimeTests: XCTestCase {
         let service: VoiceControlService?
         do {
             let assembly = VoiceControlAssembly()
-            service = assembly.buildVoiceControlService(ttsEngine: StubTtsEngine())
+            service = assembly.buildVoiceControlService(audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer())
             XCTAssertNotNil(service, "the assembly built no service, so the case proves nothing")
         }
 

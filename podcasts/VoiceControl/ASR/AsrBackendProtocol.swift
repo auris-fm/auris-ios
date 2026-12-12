@@ -46,6 +46,8 @@ struct ModelFile {
     let url: URL
     let filename: String
     let sha256: String?
+    /// Byte size when known, for download progress. nil → unknown size.
+    var expectedBytes: Int64?
 }
 
 // Unknown provenance is explicit for backends without a loaded-instance identity contract.

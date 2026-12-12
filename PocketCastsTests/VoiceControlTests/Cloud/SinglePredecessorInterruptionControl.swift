@@ -191,7 +191,6 @@ final class SinglePredecessorInterruptionControl: XCTestCase {
         let recorder = self.recorder
         let terminals = self.terminals
         guard let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: session,
             conditionMonitor: monitor,
             capture: FakeAudioCapture(),
@@ -214,6 +213,7 @@ final class SinglePredecessorInterruptionControl: XCTestCase {
                     }
                 ).client
             },
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
             cloudConfig: CloudConfig(defaults: UserDefaults(suiteName: self.defaultsSuite)!),
             asrBackend: { FakeAsrBackend() },
             onInputTerminal: { input, outcome in terminals.record(input.utteranceId, outcome) },

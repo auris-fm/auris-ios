@@ -61,11 +61,7 @@ final class AssemblyModelPairInjectionTests: XCTestCase {
     /// the build must go through without tripping any injection check. A trap here fails the
     /// test process, so reaching the assertion IS the proof.
     func test_buildWithClientFactoryAlone_builds() {
-        let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
-            capture: FakeAudioCapture(),
-            clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }
-        )
+        let service = VoiceControlAssembly().buildVoiceControlService(capture: FakeAudioCapture(), clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer())
         // A non-nil service proves the build passed the injection checks AND reached the
         // cloud sink wiring — a nil return from earlier setup would hide a silent refusal.
         XCTAssertNotNil(service, "an independent clientFactory must produce a built service")
@@ -77,8 +73,8 @@ final class AssemblyModelPairInjectionTests: XCTestCase {
     func test_buildWithCloudConfigAlone_builds() {
         let config = CloudConfig(defaults: UserDefaults(suiteName: "pair_check_\(UUID().uuidString)")!)
         let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             capture: FakeAudioCapture(),
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
             cloudConfig: config
         )
         XCTAssertNotNil(service, "an independent cloudConfig must produce a built service")
@@ -93,11 +89,9 @@ final class AssemblyModelPairInjectionTests: XCTestCase {
         )
         seedLfmAssetsForTestingForPositive(manager: manager)
         let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             capture: FakeAudioCapture(),
             inference: FakeLfmInference(),
-            modelManager: manager
-        )
+            modelManager: manager, audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer() )
         XCTAssertNotNil(service, "a complete offline pair must build a service")
         service?.stop()
     }
