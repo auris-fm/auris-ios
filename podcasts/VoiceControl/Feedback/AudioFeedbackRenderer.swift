@@ -7,7 +7,6 @@ import Foundation
 class AudioFeedbackRenderer {
     private let earconPlayer: EarconPlayer
     private let ttsEngine: TtsEngineProtocol
-
     private let ducker: any AudioSessionDucking
     private var renderTask: Task<Void, Never>?
 
@@ -56,6 +55,14 @@ class AudioFeedbackRenderer {
     /// Deliberately not a stored array: nothing in production needs the history, and an unbounded
     /// one would grow for the life of the process purely to satisfy tests.
     var earconObserverForTesting: ((EarconId) -> Void)?
+
+    /// Warms the engine this renderer actually uses (system-voice lookup and an
+    /// empty silent utterance; a stub engine's warm-up is a no-op). The assembly
+    /// calls this instead of warming a separately-built engine, so an injected
+    /// renderer warms exactly the engine it will speak through.
+    func warmUpEngine(language: String) async {
+        await ttsEngine.warmUp(language: language)
+    }
 
     func playEarcon(_ id: EarconId) {
         earconObserverForTesting?(id)

@@ -83,22 +83,13 @@ final class SourceLanguageHandoffControls: XCTestCase {
         // scope would race the turn's async config reads.
         objc_setAssociatedObject(self, "cfg_\(suite)", (defaults, fixtureConfig), .OBJC_ASSOCIATION_RETAIN)
 
-        let service = VoiceControlAssembly().buildVoiceControlService(
-            audioSession: provenanceAudioSession(),
-            conditionMonitor: provenanceConditionMonitor(),
-            capture: FakeAudioCapture(),
-            inference: inference,
-            modelManager: modelManager,
-            clientFactory: {
+        let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: FakeAudioCapture(), inference: inference, modelManager: modelManager, clientFactory: {
                 let stub = CloudRouteClient.stubbed(
                     fixture: "event: done\ndata: {\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}\n\n"
                 )
                 box.tasks.append(stub.task)
                 return stub.client
-            },
-            cloudConfig: fixtureConfig,
-            asrBackend: { FakeAsrBackend() }
-        )
+            }, audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(), cloudConfig: fixtureConfig, asrBackend: { FakeAsrBackend() })
         return service!
     }
 
@@ -251,10 +242,9 @@ final class SourceLanguageHandoffControls: XCTestCase {
                 box.tasks.append(stub.task)
                 return stub.client
             },
-            playbackSink: recorder,
+audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             playbackSink: recorder,
             cloudConfig: fixtureConfig,
-            asrBackend: { FakeAsrBackend() }
-        ) else {
+            asrBackend: { FakeAsrBackend() } ) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }

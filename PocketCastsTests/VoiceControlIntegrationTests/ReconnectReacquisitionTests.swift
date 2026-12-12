@@ -44,7 +44,7 @@ final class ReconnectReacquisitionTests: XCTestCase {
         _ session: FakeAudioSessionControlling,
         capture: NativeAudioCapture
     ) -> VoiceControlService {
-        VoiceControlAssembly().buildVoiceControlService(audioSession: session, capture: capture, inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
+        VoiceControlAssembly().buildVoiceControlService(audioSession: session, capture: capture, inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(), asrBackend: { FakeAsrBackend() })!
     }
 
     /// The defect: after a **failed** acquisition for a route, a physical reconnect

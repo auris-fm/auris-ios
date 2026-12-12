@@ -228,9 +228,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         setupVoiceSharingIdentityInvalidation()
         if voiceControlService == nil {
             // No ttsEngine argument: the assembly builds the local-voice router
-            // (Supertonic + system fallback) itself. Injecting an engine here, as this
-            // line once did with `AVSpeechTtsEngine()`, silently disables the local
-            // voice in production — only tests inject engines.
+            // (Supertonic + system fallback) itself — it is the only engine path.
+            // Injecting an engine here, as this line once did with `AVSpeechTtsEngine()`,
+            // silently disabled the local voice in production.
             if let service = VoiceControlAssembly().buildVoiceControlService() {
                 voiceControlService = service
                 VoiceControlService.shared = service

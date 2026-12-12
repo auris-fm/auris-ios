@@ -166,15 +166,7 @@ final class DiagnosticMicOverrideControl: XCTestCase {
         monitor.setup = .allAllowed
         monitor.conflicts = .noneBlocked
         monitor.context = .playbackActive
-        guard let service = VoiceControlAssembly().buildVoiceControlService(
-            audioSession: session,
-            conditionMonitor: monitor,
-            capture: FakeAudioCapture(),
-            inference: FakeLfmInference(),
-            modelManager: Self.offlineModelManager(),
-            asrBackend: { TranscribingAsrBackend(text: "play the latest episode") },
-            injectedExecutor: Self.offlineExecutor()
-        ) else {
+        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: session, conditionMonitor: monitor, capture: FakeAudioCapture(), inference: FakeLfmInference(), modelManager: Self.offlineModelManager(), audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(), asrBackend: { TranscribingAsrBackend(text: "play the latest episode") }, injectedExecutor: Self.offlineExecutor()) else {
             XCTFail("no service built, so this control proves nothing")
             return
         }
@@ -233,9 +225,8 @@ final class DiagnosticMicOverrideControl: XCTestCase {
             capture: FakeAudioCapture(),
             inference: FakeLfmInference(),
             modelManager: Self.offlineModelManager(),
-            asrBackend: { TranscribingAsrBackend(text: "play the latest episode") },
-            injectedExecutor: Self.offlineExecutor()
-        ) else {
+audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             asrBackend: { TranscribingAsrBackend(text: "play the latest episode") },
+            injectedExecutor: Self.offlineExecutor() ) else {
             XCTFail("no service built, so this control proves nothing")
             return nil
         }
@@ -390,8 +381,7 @@ final class DiagnosticMicOverrideControl: XCTestCase {
             // A TRANSCRIBING backend, not the empty one: an empty transcript yields no utterance,
             // so nothing is ever enqueued and sample delivery would look broken when the audio
             // actually arrived.
-            asrBackend: { TranscribingAsrBackend(text: "play the latest episode") }
-        ) else {
+audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             asrBackend: { TranscribingAsrBackend(text: "play the latest episode") } ) else {
             XCTFail("no service built, so this control proves nothing")
             return
         }
@@ -543,9 +533,8 @@ final class DiagnosticMicOverrideControl: XCTestCase {
                 capture: FakeAudioCapture(),
                 inference: FakeLfmInference(),
                 modelManager: Self.offlineModelManager(),
-                asrBackend: { TranscribingAsrBackend(text: "unused") },
-                injectedExecutor: Self.offlineExecutor()
-            ) else {
+audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),                 asrBackend: { TranscribingAsrBackend(text: "unused") },
+                injectedExecutor: Self.offlineExecutor() ) else {
                 XCTFail("premise: the service must be built")
                 return
             }
@@ -583,8 +572,7 @@ final class DiagnosticMicOverrideControl: XCTestCase {
             capture: FakeAudioCapture(),
             inference: FakeLfmInference(),
             modelManager: manager,
-            asrBackend: { TranscribingAsrBackend(text: "unused") }
-        )
+audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             asrBackend: { TranscribingAsrBackend(text: "unused") } )
         guard service != nil else {
             XCTFail("premise: the service must be built")
             return

@@ -27,14 +27,7 @@ final class BoundedCaptureRestartTests: XCTestCase {
         _ session: FakeAudioSessionControlling,
         conditionMonitor: LiveConditionMonitor? = nil
     ) -> VoiceControlService {
-        VoiceControlAssembly().buildVoiceControlService(
-            audioSession: session,
-            conditionMonitor: conditionMonitor,
-            capture: SucceedingCapture(),
-            inference: FakeLfmInference(),
-            modelManager: offlineModelManagerForTesting(),
-            asrBackend: { FakeAsrBackend() }
-        )!
+        VoiceControlAssembly().buildVoiceControlService(audioSession: session, conditionMonitor: conditionMonitor, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(), asrBackend: { FakeAsrBackend() })!
     }
 
     /// Give the real engine + monitors time to observe a stopped capture; a
@@ -246,8 +239,7 @@ extension BoundedCaptureRestartTests {
             capture: FailingCaptureWithPlaybackTeardown(monitorSession: session),
             inference: FakeLfmInference(),
             modelManager: offlineModelManagerForTesting(),
-            asrBackend: { FakeAsrBackend() }
-        )!
+audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             asrBackend: { FakeAsrBackend() } )!
         service.startIfAllowed()
 
         // The call ends (blocker clears) while the route stays put: one

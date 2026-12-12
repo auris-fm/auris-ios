@@ -24,17 +24,7 @@ final class InterruptionHandlingTests: XCTestCase {
         cloudDefaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
         addTeardownBlock { cloudDefaults.removePersistentDomain(forName: suiteName) }
         let assembly = VoiceControlAssembly(interruptionHandler: handler)
-        return assembly.buildVoiceControlService(
-            audioSession: session,
-            sessionReactivator: { [session] in try session.setSessionActive(true) },
-            conditionMonitor: eligibleConditionMonitor(),
-            capture: capture,
-            inference: FakeLfmInference(),
-            modelManager: modelManager,
-            clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
-            cloudConfig: CloudConfig(defaults: cloudDefaults),
-            asrBackend: { FakeAsrBackend() }
-        )!
+        return assembly.buildVoiceControlService(audioSession: session, sessionReactivator: { [session] in try session.setSessionActive(true) }, conditionMonitor: eligibleConditionMonitor(), capture: capture, inference: FakeLfmInference(), modelManager: modelManager, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(), cloudConfig: CloudConfig(defaults: cloudDefaults), asrBackend: { FakeAsrBackend() })!
     }
 
     func test_beganInterruption_stopsService() async {
@@ -166,9 +156,8 @@ final class InterruptionHandlingTests: XCTestCase {
             inference: FakeLfmInference(),
             modelManager: modelManager,
             clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
-            cloudConfig: CloudConfig(defaults: cloudDefaults),
-            asrBackend: { FakeAsrBackend() }
-        )!
+audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             cloudConfig: CloudConfig(defaults: cloudDefaults),
+            asrBackend: { FakeAsrBackend() } )!
         service.startIfAllowed()
 
         let listening = await waitUntil(timeout: 5) { service.isListening }
@@ -277,9 +266,8 @@ final class InterruptionHandlingTests: XCTestCase {
             inference: FakeLfmInference(),
             modelManager: modelManager,
             clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
-            cloudConfig: CloudConfig(defaults: cloudDefaults),
-            asrBackend: { FakeAsrBackend() }
-        )!
+audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             cloudConfig: CloudConfig(defaults: cloudDefaults),
+            asrBackend: { FakeAsrBackend() } )!
         service.startIfAllowed()
 
         let listening = await waitUntil(timeout: 5) { service.isListening }

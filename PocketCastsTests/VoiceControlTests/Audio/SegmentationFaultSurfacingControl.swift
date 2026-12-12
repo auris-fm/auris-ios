@@ -584,10 +584,7 @@ final class SegmentationFaultSurfacingControl: XCTestCase {
 @MainActor
 final class SegmentationFaultAudibleFeedbackControl: XCTestCase {
     func testPresentingAFaultRequestsAudibleFeedbackAndPublishesState() {
-        let service = VoiceControlAssembly().buildVoiceControlService(
-            audioSession: FakeAudioSessionControlling(),
-            capture: RecordingCapture()
-        )
+        let service = VoiceControlAssembly().buildVoiceControlService(audioSession: FakeAudioSessionControlling(), capture: RecordingCapture(), audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer())
         guard let service else { XCTFail("service could not be built")
 return }
 
@@ -612,8 +609,7 @@ return }
     func testPresentingClassifierUnavailabilityRequestsFeedbackToo() {
         let service = VoiceControlAssembly().buildVoiceControlService(
             audioSession: FakeAudioSessionControlling(),
-            capture: RecordingCapture()
-        )
+            capture: RecordingCapture(), audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer() )
         guard let service else { XCTFail("service could not be built")
 return }
         var earcons: [EarconId] = []
@@ -641,8 +637,7 @@ return }
     func testAPersistentClassifierUnavailableFaultIsAudiblyPresentedOnce() {
         let service = VoiceControlAssembly().buildVoiceControlService(
             audioSession: FakeAudioSessionControlling(),
-            capture: RecordingCapture()
-        )
+            capture: RecordingCapture(), audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer() )
         guard let service else { XCTFail("service could not be built")
 return }
         var earcons: [EarconId] = []
@@ -667,8 +662,7 @@ return }
     func testARepeatedNonPersistentFaultStillSpeaksEachTime() {
         let service = VoiceControlAssembly().buildVoiceControlService(
             audioSession: FakeAudioSessionControlling(),
-            capture: RecordingCapture()
-        )
+            capture: RecordingCapture(), audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer() )
         guard let service else { XCTFail("service could not be built")
 return }
         var earcons: [EarconId] = []

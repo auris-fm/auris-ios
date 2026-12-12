@@ -231,8 +231,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
             onInputTerminal: { [terminals] input, outcome in
                 terminals.record(input.utteranceId, outcome)
             },
-            isPlaybackActive: { false }
-        )
+            isPlaybackActive: { false } )
         if let built {
             asr = built.asrEngineForTesting
         }

@@ -113,13 +113,7 @@ final class VoiceResolvePoolStarvationReproTests: XCTestCase {
     private func makeService(
         _ session: FakeAudioSessionControlling
     ) -> VoiceControlService {
-        VoiceControlAssembly().buildVoiceControlService(
-            audioSession: session,
-            capture: SucceedingCapture(),
-            inference: FakeLfmInference(),
-            modelManager: offlineModelManagerForTesting(),
-            asrBackend: { FakeAsrBackend() }
-        )!
+        VoiceControlAssembly().buildVoiceControlService(audioSession: session, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(), asrBackend: { FakeAsrBackend() })!
     }
 
     /// THE POOL-STARVATION PROBE. Runs only under

@@ -85,7 +85,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
 
         // The REAL lookup path, assembled as the app assembles it. Traps if the optional member
         // is ever replaced by a downcast again.
-        let service = VoiceControlAssembly().buildVoiceControlService(injectedExecutor: plain)
+        let service = VoiceControlAssembly().buildVoiceControlService(audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(), injectedExecutor: plain)
         XCTAssertNotNil(service, "the assembly must build a service around a conformer with no sink")
         XCTAssertNil(service?.cloudRouteSink,
                      "the service must read the sink through the protocol member, not a downcast")

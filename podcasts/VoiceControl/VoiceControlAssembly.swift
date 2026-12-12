@@ -488,15 +488,14 @@ class VoiceControlAssembly {
         // the user had said it.
         earconPlayer.emittedPCMReference = echoReference
         earconPlayer.handoff = echoHandoff
-        // BOTH sides kept: main's tests inject a TTS engine through the parameter;
-        // production assembles the local-voice router (PR 146) when nothing is injected.
-        let ttsModelManager = TtsModelManager()
-        // THE engine, with no seam: production and tests get exactly this router
-        // (Supertonic + system fallback). There is no `ttsEngine:` parameter, so no
-        // caller can hand the app a bare engine and silently disable the local
-        // voice; tests that need a scripted speaker inject a full renderer instead
-        // (`audioFeedbackRenderer:`), which was already a test-only seam.
-        let ttsEngine: any TtsEngineProtocol = { () -> any TtsEngineProtocol in
+        // The router (Supertonic + system fallback) is built ONLY when no renderer is
+        // injected. There is no `ttsEngine:` parameter, so no caller can hand the app a
+        // bare engine and silently disable the local voice. Tests that need a scripted
+        // speaker inject a full renderer (`audioFeedbackRenderer:`), and then the assembly
+        // builds no router and no model manager at all: constructing and warming an
+        // engine nobody uses would also be wrong in production.
+        func makeRoutingTtsEngine() -> (engine: any TtsEngineProtocol, manager: TtsModelManager) {
+            let ttsModelManager = TtsModelManager()
             // ONE owner for the whole lifecycle: the engine ACTOR owns load,
             // release, install and delete; the manager is only its file/network
             // helper. The engine holds the manager strongly and the manager's
@@ -537,18 +536,27 @@ class VoiceControlAssembly {
             localVoiceEngine.setReleaseRouter { [weak routing] in
                 await routing?.releaseLocalModel()
             }
-            return routing
-        }()
-        let audioRenderer = injectedAudioFeedbackRenderer
-            ?? AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: ttsEngine)
+            return (routing, ttsModelManager)
+        }
+        // The router and its model manager exist only when no renderer is injected;
+        // a stub-renderer test builds neither (see the comment on makeRoutingTtsEngine).
+        let assembledTts: (engine: any TtsEngineProtocol, manager: TtsModelManager)?
+        let audioRenderer: AudioFeedbackRenderer
+        if let injectedAudioFeedbackRenderer {
+            audioRenderer = injectedAudioFeedbackRenderer
+            assembledTts = nil
+        } else {
+            assembledTts = makeRoutingTtsEngine()
+            audioRenderer = AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: assembledTts!.engine)
+        }
 
         // Pre-warm TTS engine so first speak has no init penalty.
         // Language matches the device locale (same as ASR pipeline).
         let language = Locale.current.language.languageCode?.identifier ?? "en"
         // Warmed off the launch path: resolving a voice reaches the system speech
         // service, so awaiting it here would hold up service construction.
-        Task { @MainActor in await ttsEngine.warmUp(language: language) }
-
+        // Warmed THROUGH the renderer, so an injected renderer warms its own engine.
+        Task { @MainActor in await audioRenderer.warmUpEngine(language: language) }
         let service = VoiceControlService(
             conditionMonitor: conditionMonitor,
             routeMonitor: routeMonitor,
@@ -572,7 +580,7 @@ class VoiceControlAssembly {
             onInputTerminal: onInputTerminal,
             parsedIntentObserverFactory: parsedIntentObserverFactory,
             preparedObserverFactory: preparedObserverFactory,
-            ttsModelManager: ttsModelManager
+            ttsModelManager: assembledTts?.manager
         )
         // An absent sharing origin disables SHARING only. Returning nil here took out the whole Voice
         // Control service — a working feature broken because an unrelated one is unconfigured, which is

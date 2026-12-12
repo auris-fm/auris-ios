@@ -652,7 +652,7 @@ final class RouteChangeTests: XCTestCase {
         session.availableAfterConfigure = [port(.bluetoothHFP, uid: "bt-mic")]
         session.selectionTakesEffect = true
 
-        let service = VoiceControlAssembly().buildVoiceControlService(audioSession: session, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
+        let service = VoiceControlAssembly().buildVoiceControlService(audioSession: session, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(), asrBackend: { FakeAsrBackend() })!
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { service.isListening }
@@ -680,7 +680,7 @@ final class RouteChangeTests: XCTestCase {
 
         let conditionMonitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal())
         let service = VoiceControlAssembly()
-            .buildVoiceControlService(audioSession: session, conditionMonitor: conditionMonitor, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
+            .buildVoiceControlService(audioSession: session, conditionMonitor: conditionMonitor, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(), asrBackend: { FakeAsrBackend() })!
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { session.configureCount >= 1 }
@@ -783,7 +783,7 @@ final class RouteChangeTests: XCTestCase {
 
         var playbackActive = false
         let service = VoiceControlAssembly()
-            .buildVoiceControlService(audioSession: session, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() }, isPlaybackActive: { playbackActive })!
+            .buildVoiceControlService(audioSession: session, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(), asrBackend: { FakeAsrBackend() }, isPlaybackActive: { playbackActive })!
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { service.isListening }
@@ -812,7 +812,7 @@ final class RouteChangeTests: XCTestCase {
         session.selectionTakesEffect = true
 
         let service = VoiceControlAssembly()
-            .buildVoiceControlService(audioSession: session, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() }, isPlaybackActive: { false })!
+            .buildVoiceControlService(audioSession: session, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(), asrBackend: { FakeAsrBackend() }, isPlaybackActive: { false })!
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { service.isListening }
@@ -840,7 +840,7 @@ final class RouteChangeTests: XCTestCase {
         session.availableAfterConfigure = []  // A exposes no external mic → the attempt fails
 
         let service = VoiceControlAssembly()
-            .buildVoiceControlService(audioSession: session, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
+            .buildVoiceControlService(audioSession: session, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(), asrBackend: { FakeAsrBackend() })!
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { session.configureCount >= 1 }
@@ -887,7 +887,7 @@ final class RouteChangeTests: XCTestCase {
         session.inputsOnClear = [port(.builtInMic, uid: "built-in")]
 
         let service = VoiceControlAssembly()
-            .buildVoiceControlService(audioSession: session, capture: FailingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
+            .buildVoiceControlService(audioSession: session, capture: FailingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(), asrBackend: { FakeAsrBackend() })!
         service.startIfAllowed()
 
         // Acquisition succeeds (exposure flips isolated), then capture start fails.
@@ -918,7 +918,7 @@ final class RouteChangeTests: XCTestCase {
         session.inputsOnClear = [port(.builtInMic, uid: "built-in")]
 
         let service = VoiceControlAssembly()
-            .buildVoiceControlService(audioSession: session, capture: FailingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
+            .buildVoiceControlService(audioSession: session, capture: FailingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(), asrBackend: { FakeAsrBackend() })!
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { session.clearCount >= 1 }
@@ -956,8 +956,7 @@ final class RouteChangeTests: XCTestCase {
                 audioSession: session,
                 capture: FailingCaptureWithPlaybackTeardown(monitorSession: session),
                 inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(),
-                asrBackend: { FakeAsrBackend() }
-            )!
+audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),                 asrBackend: { FakeAsrBackend() } )!
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { session.clearCount >= 1 }

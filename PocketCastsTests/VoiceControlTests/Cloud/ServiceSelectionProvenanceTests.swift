@@ -1764,9 +1764,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
             "A must report a TERMINAL outcome; without it the assertions below read a state the case "
                 + "does not control. Terminals seen: \(terminals)"
         )
-        // EXPLICIT ENUM ASSERTION, per input and BEFORE executor dispatch: the router PARSED this
-        // input into a `CloudRouteIntent` whose `origin` is the `.modelCall` CASE — not the
-        // `origin:` Int? generation that reaches `routeToCloud`, which is a different value.
         let parsed = try XCTUnwrap(
             parsedIntents.first as? CloudRouteIntent,
             "this input must have been parsed into a CloudRouteIntent; saw: "
@@ -1964,7 +1961,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
             "an UNRETIRED held model-chosen input must be admitted and reach the transport; if it "
                 + "does not, the refusal case above cannot be attributed to retirement"
         )
-        // EXPLICIT ENUM ASSERTION, the positive half of the pair, per input and BEFORE dispatch.
         let parsed = try XCTUnwrap(
             parsedIntents.first as? CloudRouteIntent,
             "the admitted input must have been parsed into a CloudRouteIntent; saw: "
