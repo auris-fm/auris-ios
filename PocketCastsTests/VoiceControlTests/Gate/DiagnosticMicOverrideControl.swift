@@ -279,14 +279,34 @@ final class DiagnosticMicOverrideControl: XCTestCase {
         session.outputs = [AudioPort(portType: .bluetoothA2DP, uid: "late-bt-out")]
         service.routeMonitorForTesting.refreshRoute()
 
-        let dropped = await awaitTrue(timeout: 10) {
-            service.gateState.offReason == .exposedMicrophone
-        }
-        XCTAssertTrue(
-            dropped,
+        // The drop is SYNCHRONOUS: `refreshRoute()` re-runs the gate inline, which reads
+        // `hasExternalMicrophoneCandidate` at decision time and returns `off(.exposedMicrophone)`.
+        // The off branch schedules its route acquisition as a main-actor Task, which cannot run
+        // until the test suspends — so assert with NO `await` in between. (Awaiting first let
+        // the acquisition select the HFP mic, publish `.isolated`, and settle back to
+        // `listening(wakeWord)` — the transient `off` lasted one main turn and a pool-thread
+        // first check raced it — the intermittent CI red.) A wiring-time availability
+        // read stays listening through this refresh, so this is also the line that catches it.
+        XCTAssertEqual(
+            service.gateState.offReason,
+            .exposedMicrophone,
             "a live service must drop the built-in exception the moment an external microphone "
                 + "appears; reading availability once at wiring leaves it enabled. "
-                + "state=\(service.gateState)"
+                + "state=\(service.gateState) exposure=\(service.gatePosture.micExposure)"
+        )
+
+        // The acquisition that the off branch scheduled now legitimately selects the external
+        // mic and the gate settles back to listening — on the HEADSET, not through the built-in
+        // exception. The yield makes the hand-off to the acquisition task explicit.
+        await Task.yield()
+        let settled = await awaitTrue(timeout: 10) {
+            service.isListening && service.gatePosture.micExposure == .isolated
+        }
+        XCTAssertTrue(
+            settled,
+            "after the external microphone is acquired, listening must come back on the headset "
+                + "with the exposure isolated, not through the built-in exception. "
+                + "state=\(service.gateState) exposure=\(service.gatePosture.micExposure)"
         )
     }
 
