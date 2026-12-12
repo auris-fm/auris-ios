@@ -1642,6 +1642,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let arrivalWait = AsyncStream<Void>.makeStream()
         var terminals: [VoiceControlService.InputTerminalOutcome] = []
         var parsedIntents: [any VoiceIntent] = []
+        let parsedArrived = AsyncStream<Void>.makeStream()
         let aFinished = AsyncStream<Void>.makeStream()
         let terminalWait = AsyncStream<Void>.makeStream()
 
@@ -1688,7 +1689,10 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
             // read from a shared slot and an overlapping turn cannot overwrite what it observed.
             parsedIntentObserverFactory: { input in
                 guard input.routerTranscript.contains("A question") else { return nil }
-                return { parsed in parsedIntents.append(parsed) }
+                return { parsed in
+                    parsedIntents.append(parsed)
+                    parsedArrived.continuation.yield()
+                }
             }
         ) else {
             XCTFail("the assembly built no service, so the case proves nothing")
@@ -1852,6 +1856,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         var terminals: [VoiceControlService.InputTerminalOutcome] = []
         let terminalWait = AsyncStream<Void>.makeStream()
         var parsedIntents: [any VoiceIntent] = []
+        let parsedArrived = AsyncStream<Void>.makeStream()
         let aFinished = AsyncStream<Void>.makeStream()
 
         guard let service = VoiceControlAssembly().buildVoiceControlService(
@@ -1889,7 +1894,10 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
             },
             parsedIntentObserverFactory: { input in
                 guard input.routerTranscript.contains("A question") else { return nil }
-                return { parsed in parsedIntents.append(parsed) }
+                return { parsed in
+                    parsedIntents.append(parsed)
+                    parsedArrived.continuation.yield()
+                }
             }
         ) else {
             XCTFail("the assembly built no service, so the case proves nothing")
