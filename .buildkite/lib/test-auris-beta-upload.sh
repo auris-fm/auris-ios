@@ -833,6 +833,22 @@ run_upload FAKE_DEFAULT_FILE="$TMP/fake-default"
 [[ "$out" == *"refusing to run: the default keychain is fastlane's leftover temporary keychain"* ]] || fail "refusal did not name the leaked default (got: $out)"
 report "a leaked fastlane temp default keychain is refused before the step starts"
 
+# A leftover temporary keychain FILE that is not the default (the trap
+# restored the default but its delete failed, or the default was reset by
+# hand) must not survive the start either: setup_ci would find it, unlock it
+# with the wrong password, and fail with exit 51. The step removes it and
+# carries on.
+make_upload_repo
+mkdir -p "$TMP/Library/Keychains"
+printf '%s\n' "$TMP/Library/Keychains/login.keychain-db" > "$TMP/fake-default"
+: > "$TMP/Library/Keychains/fastlane_tmp_keychain-db"
+run_upload FAKE_DEFAULT_FILE="$TMP/fake-default"
+[[ "$status" == 0 ]] || fail "a leftover temp keychain file stopped a clean run (got: $out)"
+[[ ! -e "$TMP/Library/Keychains/fastlane_tmp_keychain-db" ]] || fail "the leftover temp keychain file survived the run"
+[[ "$out" == *"removed fastlane's leftover temporary keychain"* ]] || fail "the removal was not reported (got: $out)"
+[[ "$(lanes_run)" == *"auris_beta_upload"* ]] || fail "the cleanup broke the plain run (lanes: $(lanes_run))"
+report "a leftover temp keychain file (default intact) is removed at start and the run proceeds"
+
 # A default keychain that changes DURING the step is restored and the step
 # fails: silence would let the next step sign against a throwaway keychain.
 make_upload_repo
@@ -955,7 +971,14 @@ env -i PATH="$TMP/up/bin:/usr/bin:/bin" HOME="$TMP" \
   FAKE_DEFAULT_FILE="$TMP/fake-default" \
   bash -c "cd '$TMP/up/.buildkite/commands' && exec ./auris-beta-upload.sh" > "$TMP/term-out" 2>&1 &
 steppid=$!
-sleep 2
+# Wait until the stub archive has flipped the default, so the TERM lands on a
+# mid-flight step rather than racing the preflight.
+flip=''
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  if grep -q fastlane_tmp_keychain "$TMP/fake-default" 2>/dev/null; then flip=1; break; fi
+  sleep 0.5
+done
+[[ -n "$flip" ]] || fail "the stub archive never flipped the default; the case tested nothing"
 kill -TERM "$steppid" 2>/dev/null
 # The stub bundle replaced itself with sleep; waking it lets the script's
 # pending EXIT trap run instead of waiting out the sleep.
