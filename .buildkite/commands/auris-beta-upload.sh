@@ -45,7 +45,7 @@ esac
 # start on a leaked default, and restore the recorded default no matter how
 # the step exits, failing the step when the default changed under it.
 EXPECTED_DEFAULT_KEYCHAIN=""
-if ! EXPECTED_DEFAULT_KEYCHAIN="$(security default-keychain 2>/dev/null | tr -d '"')"; then
+if ! EXPECTED_DEFAULT_KEYCHAIN="$(security default-keychain 2>/dev/null | sed -E 's/^[[:space:]]*"?([^"]*)"?[[:space:]]*$/\1/')"; then
   echo "cannot read the default keychain ('security default-keychain' failed): refusing to sign against an unverifiable keychain state"
   exit 1
 fi
@@ -72,7 +72,7 @@ if [[ -e "$LEFTOVER_KEYCHAIN" || -e "$LEFTOVER_KEYCHAIN-db" ]]; then
 fi
 restore_default_keychain() {
   local rc=$? current
-  current="$(security default-keychain 2>/dev/null | tr -d '"')" || current=unreadable
+  current="$(security default-keychain 2>/dev/null | sed -E 's/^[[:space:]]*"?([^"]*)"?[[:space:]]*$/\1/')" || current=unreadable
   if [[ "$current" != "$EXPECTED_DEFAULT_KEYCHAIN" ]]; then
     security default-keychain -s "$EXPECTED_DEFAULT_KEYCHAIN" >/dev/null 2>&1 || true
     echo "the default keychain changed during this step ($EXPECTED_DEFAULT_KEYCHAIN -> $current); restored $EXPECTED_DEFAULT_KEYCHAIN"

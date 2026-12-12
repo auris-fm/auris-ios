@@ -30,7 +30,9 @@ if [ "$1$2" = "default-keychain-s" ]; then
   printf '%s\n' "$3" > "$FAKE_DEFAULT_FILE"; exit 0
 fi
 if [ "$1" = "default-keychain" ]; then
-  if [ -n "${FAKE_DEFAULT_FILE:-}" ] && [ -s "$FAKE_DEFAULT_FILE" ]; then cat "$FAKE_DEFAULT_FILE"; else echo "$LOGIN"; fi
+  # The real command prints the path indented and quoted; emit that shape so
+  # the script's extraction is exercised against it.
+  if [ -n "${FAKE_DEFAULT_FILE:-}" ] && [ -s "$FAKE_DEFAULT_FILE" ]; then printf '    "%s"\n' "$(cat "$FAKE_DEFAULT_FILE")"; else printf '    "%s"\n' "$LOGIN"; fi
   exit 0
 fi
 if [ "$1" = "delete-keychain" ]; then
@@ -210,7 +212,9 @@ if [ "$1$2" = "default-keychain-s" ]; then
   printf '%s\n' "$3" > "$FAKE_DEFAULT_FILE"; exit 0
 fi
 if [ "$1" = "default-keychain" ]; then
-  if [ -n "${FAKE_DEFAULT_FILE:-}" ] && [ -s "$FAKE_DEFAULT_FILE" ]; then cat "$FAKE_DEFAULT_FILE"; else echo "$LOGIN"; fi
+  # The real command prints the path indented and quoted; emit that shape so
+  # the script's extraction is exercised against it.
+  if [ -n "${FAKE_DEFAULT_FILE:-}" ] && [ -s "$FAKE_DEFAULT_FILE" ]; then printf '    "%s"\n' "$(cat "$FAKE_DEFAULT_FILE")"; else printf '    "%s"\n' "$LOGIN"; fi
   exit 0
 fi
 if [ "$1" = "delete-keychain" ]; then
@@ -932,6 +936,15 @@ Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT
 teardown_fastlane_keychain!
 raise "leaked original was restored: #{Fastlane::Actions.commands}" if Fastlane::Actions.commands.any? { |c| c.include?('fastlane_tmp_keychain-db') }
 raise "expected fallback restore, got #{Fastlane::Actions.commands}" unless Fastlane::Actions.commands.first == restore
+
+# 2b. A MATCH_KEYCHAIN_NAME set by something other than setup_ci (for
+#     example a Dotenv file on a local run) names a REAL keychain: the
+#     helper must not delete or restore it.
+ENV['MATCH_KEYCHAIN_NAME'] = 'signing'
+Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT_KEYCHAIN] = "\"#{login}\""
+Fastlane::Actions.commands.clear
+teardown_fastlane_keychain!
+raise "touched a non-setup_ci keychain: #{Fastlane::Actions.commands}" unless Fastlane::Actions.commands.empty?
 
 # 3. No temporary keychain (local run, MATCH_KEYCHAIN_NAME unset): no-op.
 Fastlane::Actions.commands.clear

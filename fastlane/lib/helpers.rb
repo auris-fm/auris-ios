@@ -125,6 +125,11 @@ def teardown_fastlane_keychain!
   return if name.to_s.empty?
 
   keychain_path = File.expand_path("~/Library/Keychains/#{name}")
+  # Only ever touch the keychain setup_ci itself creates. MATCH_KEYCHAIN_NAME
+  # can also be set by something else (for example a Dotenv file on a local
+  # run); deleting that keychain would drop a real one's certificates.
+  return unless File.basename(keychain_path) == 'fastlane_tmp_keychain'
+  return if keychain_path == File.expand_path('~')
   default_db = keychain_path.end_with?('-db') ? keychain_path : "#{keychain_path}-db"
 
   original = Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT_KEYCHAIN].to_s.tr('"', '')
