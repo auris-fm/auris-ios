@@ -1015,7 +1015,7 @@ make_upload_repo
 mkdir -p "$TMP/Library/Keychains"
 printf '%s\n' "$TMP/Library/Keychains/login.keychain-db" > "$TMP/fake-default"
 : > "$TMP/Library/Keychains/fastlane_tmp_keychain-db"
-printf '#!/bin/sh\nif [ "$1" = "check" ]; then exit 0; fi\nprintf "%%s\\n" "$HOME/Library/Keychains/fastlane_tmp_keychain-db" > "$FAKE_DEFAULT_FILE"\nexit 0\n' > "$TMP/up/bin/bundle"
+printf '#!/bin/sh\nif [ "$1" = "check" ]; then exit 0; fi\nprintf "%%s\\n" "$HOME/Library/Keychains/fastlane_tmp_keychain-db" > "$FAKE_DEFAULT_FILE"\n: > "$HOME/Library/Keychains/fastlane_tmp_keychain-db"\nexit 0\n' > "$TMP/up/bin/bundle"
 chmod +x "$TMP/up/bin/bundle"
 run_upload FAKE_DEFAULT_FILE="$TMP/fake-default" FAKE_SET_FAILS=1
 [[ "$status" != 0 ]] || fail "a failed restore did not fail the step"
