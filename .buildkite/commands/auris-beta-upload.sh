@@ -74,8 +74,18 @@ restore_default_keychain() {
   local rc=$? current
   current="$(security default-keychain 2>/dev/null | sed -E 's/^[[:space:]]*"?([^"]*)"?[[:space:]]*$/\1/')" || current=unreadable
   if [[ "$current" != "$EXPECTED_DEFAULT_KEYCHAIN" ]]; then
-    security default-keychain -s "$EXPECTED_DEFAULT_KEYCHAIN" >/dev/null 2>&1 || true
-    echo "the default keychain changed during this step ($EXPECTED_DEFAULT_KEYCHAIN -> $current); restored $EXPECTED_DEFAULT_KEYCHAIN"
+    if security default-keychain -s "$EXPECTED_DEFAULT_KEYCHAIN" >/dev/null 2>&1; then
+      echo "the default keychain changed during this step ($EXPECTED_DEFAULT_KEYCHAIN -> $current); restored $EXPECTED_DEFAULT_KEYCHAIN"
+    else
+      echo "could not restore the default keychain to $EXPECTED_DEFAULT_KEYCHAIN (now: $current)"
+    fi
+    [[ $rc -eq 0 ]] && rc=1
+  fi
+  # A restore that claims success but did not take is a failure too: the next
+  # step would sign against whatever this one left as the default.
+  now="$(security default-keychain 2>/dev/null | sed -E 's/^[[:space:]]*"?([^"]*)"?[[:space:]]*$/\1/')" || now=unreadable
+  if [[ "$now" != "$EXPECTED_DEFAULT_KEYCHAIN" ]]; then
+    echo "the default keychain is still not $EXPECTED_DEFAULT_KEYCHAIN (now: $now)"
     [[ $rc -eq 0 ]] && rc=1
   fi
   # A cancelled or killed run leaves fastlane's temporary keychain behind on

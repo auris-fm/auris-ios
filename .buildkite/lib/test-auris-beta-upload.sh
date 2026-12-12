@@ -27,6 +27,7 @@ cat > "$TMP/bin/security" <<'SEC'
 #!/bin/sh
 LOGIN="$HOME/Library/Keychains/login.keychain-db"
 if [ "$1$2" = "default-keychain-s" ]; then
+  [ -n "${FAKE_SET_FAILS:-}" ] && exit 1
   printf '%s\n' "$3" > "$FAKE_DEFAULT_FILE"; exit 0
 fi
 if [ "$1" = "default-keychain" ]; then
@@ -209,6 +210,7 @@ make_upload_repo() {
 #!/bin/sh
 LOGIN="$HOME/Library/Keychains/login.keychain-db"
 if [ "$1$2" = "default-keychain-s" ]; then
+  [ -n "${FAKE_SET_FAILS:-}" ] && exit 1
   printf '%s\n' "$3" > "$FAKE_DEFAULT_FILE"; exit 0
 fi
 if [ "$1" = "default-keychain" ]; then
@@ -925,14 +927,14 @@ delete = "security delete-keychain #{tmp_delete_target.shellescape}"
 
 # 1. A clean run: restore the recorded original, then delete the temp keychain.
 ENV['MATCH_KEYCHAIN_NAME'] = 'fastlane_tmp_keychain'
-Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT_KEYCHAIN] = "\"#{login}\""
+Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT_KEYCHAIN] = "    \"#{login}\""
 teardown_fastlane_keychain!
 raise "expected restore+delete, got #{Fastlane::Actions.commands}" unless Fastlane::Actions.commands == [restore, delete]
 
 # 2. A leaked original: a run that started with the temp keychain already the
 #    default must NOT "restore" the leak; it falls back to the login keychain.
 Fastlane::Actions.commands.clear
-Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT_KEYCHAIN] = "\"#{tmp_db}\""
+Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT_KEYCHAIN] = "    \"#{tmp_db}\""
 teardown_fastlane_keychain!
 raise "leaked original was restored: #{Fastlane::Actions.commands}" if Fastlane::Actions.commands.any? { |c| c.include?('fastlane_tmp_keychain-db') }
 raise "expected fallback restore, got #{Fastlane::Actions.commands}" unless Fastlane::Actions.commands.first == restore
@@ -941,7 +943,7 @@ raise "expected fallback restore, got #{Fastlane::Actions.commands}" unless Fast
 #     example a Dotenv file on a local run) names a REAL keychain: the
 #     helper must not delete or restore it.
 ENV['MATCH_KEYCHAIN_NAME'] = 'signing'
-Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT_KEYCHAIN] = "\"#{login}\""
+Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT_KEYCHAIN] = "    \"#{login}\""
 Fastlane::Actions.commands.clear
 teardown_fastlane_keychain!
 raise "touched a non-setup_ci keychain: #{Fastlane::Actions.commands}" unless Fastlane::Actions.commands.empty?
@@ -956,7 +958,7 @@ raise "commands issued without a temp keychain: #{Fastlane::Actions.commands}" u
 #    the error handler runs this too): the delete must be skipped, not raise
 #    and hide the lane's real failure.
 ENV['MATCH_KEYCHAIN_NAME'] = 'fastlane_tmp_keychain'
-Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT_KEYCHAIN] = "\"#{login}\""
+Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT_KEYCHAIN] = "    \"#{login}\""
 File.delete(tmp_db)
 Fastlane::Actions.commands.clear
 teardown_fastlane_keychain!
@@ -1005,6 +1007,19 @@ wait "$steppid"; termstatus=$?
 [[ ! -e "$TMP/Library/Keychains/fastlane_tmp_keychain-db" ]] || fail "the SIGTERM run left the temporary keychain behind"
 grep -q "the default keychain changed during this step" "$TMP/term-out" || fail "the SIGTERM run did not report the restore (got: $(cat "$TMP/term-out"))"
 report "a cancelled (SIGTERM) run restores the default and removes the leftover temporary keychain"
+
+# A restore that itself fails must be reported as a failure, not logged as a
+# success: silence would let the next step sign against whatever this one
+# left as the default.
+make_upload_repo
+printf '%s\n' "$TMP/Library/Keychains/login.keychain-db" > "$TMP/fake-default"
+printf '#!/bin/sh\nif [ "$1" = "check" ]; then exit 0; fi\nprintf "%%s\\n" "$HOME/Library/Keychains/fastlane_tmp_keychain-db" > "$FAKE_DEFAULT_FILE"\nexit 0\n' > "$TMP/up/bin/bundle"
+chmod +x "$TMP/up/bin/bundle"
+run_upload FAKE_DEFAULT_FILE="$TMP/fake-default" FAKE_SET_FAILS=1
+[[ "$status" != 0 ]] || fail "a failed restore did not fail the step"
+[[ "$out" == *"could not restore the default keychain"* ]] || fail "the failed restore was not reported (got: $out)"
+[[ "$out" != *"restored "* ]] || fail "the failed restore was logged as a success"
+report "a failed default-keychain restore is reported as a failure and fails the step"
 
 
 echo "all auris-beta-upload self-tests passed"

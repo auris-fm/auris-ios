@@ -132,7 +132,7 @@ def teardown_fastlane_keychain!
   return if keychain_path == File.expand_path('~')
   default_db = keychain_path.end_with?('-db') ? keychain_path : "#{keychain_path}-db"
 
-  original = Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT_KEYCHAIN].to_s.tr('"', '')
+  original = Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT_KEYCHAIN].to_s.tr('"', '').strip
   original = nil if original.empty? || original.include?(name) || !File.exist?(original.end_with?('-db') ? original : "#{original}-db")
   original ||= File.expand_path('~/Library/Keychains/login.keychain-db')
 
