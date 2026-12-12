@@ -74,7 +74,9 @@ final class AssemblyModelPairInjectionTests: XCTestCase {
         let config = CloudConfig(defaults: UserDefaults(suiteName: "pair_check_\(UUID().uuidString)")!)
         let service = VoiceControlAssembly().buildVoiceControlService(
             capture: FakeAudioCapture(),
-audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             cloudConfig: config )
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
+            cloudConfig: config
+        )
         XCTAssertNotNil(service, "an independent cloudConfig must produce a built service")
         service?.stop()
     }

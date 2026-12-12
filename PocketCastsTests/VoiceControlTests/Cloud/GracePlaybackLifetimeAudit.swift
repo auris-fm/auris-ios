@@ -61,12 +61,24 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
         // the test host does not have. Constructor injection — no production test hooks.
         let controls = CloudAudioPlayerControls()
         let audioPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
-        let service = VoiceControlAssembly().buildVoiceControlService(audioSession: auditAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: FakeAudioCapture(), inference: inference, modelManager: modelManager, clientFactory: {
+        let service = VoiceControlAssembly().buildVoiceControlService(
+            audioSession: auditAudioSession(),
+            conditionMonitor: provenanceConditionMonitor(),
+            capture: FakeAudioCapture(),
+            inference: inference,
+            modelManager: modelManager,
+            clientFactory: {
                 CloudRouteClient.stubbed(
                     fixture: "event: done\ndata: {\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}\n\n",
                     audioPayloads: audio
                 ).client
-            }, audioPlayer: audioPlayer, audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(), playbackSink: playback, cloudConfig: fixtureConfig, asrBackend: { FakeAsrBackend() })
+            },
+            audioPlayer: audioPlayer,
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
+            playbackSink: playback,
+            cloudConfig: fixtureConfig,
+            asrBackend: { FakeAsrBackend() }
+        )
         guard let service else {
             XCTFail("the assembly built no service, so the audit proves nothing")
             return
@@ -209,10 +221,12 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
                 ).client
             },
             audioPlayer: audioPlayer,
-audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             playbackSink: playback,
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
+            playbackSink: playback,
             graceTimeout: 0.5,
             cloudConfig: fixtureConfig,
-            asrBackend: { FakeAsrBackend() } )
+            asrBackend: { FakeAsrBackend() }
+        )
         guard let service else {
             XCTFail("the assembly built no service, so the control proves nothing")
             return
@@ -335,10 +349,12 @@ audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             play
                 return stub.client
             },
             audioPlayer: audioPlayer,
-audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             playbackSink: playback,
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
+            playbackSink: playback,
             graceTimeout: 0.5,
             cloudConfig: fixtureConfig,
-            asrBackend: { FakeAsrBackend() } )
+            asrBackend: { FakeAsrBackend() }
+        )
         guard let service else { XCTFail("no service"); return }
         service.startIfAllowed()
         try await waitForListening(service)
@@ -485,10 +501,12 @@ audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             play
                 return stub.client
             },
             audioPlayer: audioPlayer,
-audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             playbackSink: playback,
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
+            playbackSink: playback,
             graceTimeout: 5.0,
             cloudConfig: fixtureConfig,
-            asrBackend: { FakeAsrBackend() } )
+            asrBackend: { FakeAsrBackend() }
+        )
         guard let service else { XCTFail("no service"); return }
         service.startIfAllowed()
         try await waitForListening(service)
@@ -569,10 +587,12 @@ audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             play
                 return stub.client
             },
             audioPlayer: audioPlayer,
-audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             playbackSink: playback,
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
+            playbackSink: playback,
             graceTimeout: 5.0,
             cloudConfig: fixtureConfig,
-            asrBackend: { FakeAsrBackend() } )
+            asrBackend: { FakeAsrBackend() }
+        )
         guard let service else { XCTFail("no service"); return }
         service.startIfAllowed()
         try await waitForListening(service)
@@ -726,10 +746,12 @@ audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             play
                 ).client
             },
             audioPlayer: audioPlayer,
-audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             playbackSink: playback,
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
+            playbackSink: playback,
             graceTimeout: 5.0,
             cloudConfig: fixtureConfig,
-            asrBackend: { FakeAsrBackend() } )
+            asrBackend: { FakeAsrBackend() }
+        )
         guard let service else { XCTFail("no service"); return }
         service.startIfAllowed()
         try await waitForListening(service)

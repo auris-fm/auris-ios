@@ -166,7 +166,16 @@ final class DiagnosticMicOverrideControl: XCTestCase {
         monitor.setup = .allAllowed
         monitor.conflicts = .noneBlocked
         monitor.context = .playbackActive
-        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: session, conditionMonitor: monitor, capture: FakeAudioCapture(), inference: FakeLfmInference(), modelManager: Self.offlineModelManager(), audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(), asrBackend: { TranscribingAsrBackend(text: "play the latest episode") }, injectedExecutor: Self.offlineExecutor()) else {
+        guard let service = VoiceControlAssembly().buildVoiceControlService(
+            audioSession: session,
+            conditionMonitor: monitor,
+            capture: FakeAudioCapture(),
+            inference: FakeLfmInference(),
+            modelManager: Self.offlineModelManager(),
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
+            asrBackend: { TranscribingAsrBackend(text: "play the latest episode") },
+            injectedExecutor: Self.offlineExecutor()
+        ) else {
             XCTFail("no service built, so this control proves nothing")
             return
         }
@@ -225,8 +234,10 @@ final class DiagnosticMicOverrideControl: XCTestCase {
             capture: FakeAudioCapture(),
             inference: FakeLfmInference(),
             modelManager: Self.offlineModelManager(),
-audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             asrBackend: { TranscribingAsrBackend(text: "play the latest episode") },
-            injectedExecutor: Self.offlineExecutor() ) else {
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
+            asrBackend: { TranscribingAsrBackend(text: "play the latest episode") },
+            injectedExecutor: Self.offlineExecutor()
+        ) else {
             XCTFail("no service built, so this control proves nothing")
             return nil
         }
@@ -533,8 +544,10 @@ audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             asrB
                 capture: FakeAudioCapture(),
                 inference: FakeLfmInference(),
                 modelManager: Self.offlineModelManager(),
-audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),                 asrBackend: { TranscribingAsrBackend(text: "unused") },
-                injectedExecutor: Self.offlineExecutor() ) else {
+                audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
+                asrBackend: { TranscribingAsrBackend(text: "unused") },
+                injectedExecutor: Self.offlineExecutor()
+            ) else {
                 XCTFail("premise: the service must be built")
                 return
             }
@@ -572,7 +585,9 @@ audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),                 
             capture: FakeAudioCapture(),
             inference: FakeLfmInference(),
             modelManager: manager,
-audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),             asrBackend: { TranscribingAsrBackend(text: "unused") } )
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
+            asrBackend: { TranscribingAsrBackend(text: "unused") }
+        )
         guard service != nil else {
             XCTFail("premise: the service must be built")
             return

@@ -481,6 +481,12 @@ final class TtsModelManager: ObservableObject {
             if let stagingURL {
                 discardStaging(stagingURL)
             }
+            // A delete that landed during the manifest fetch cancels it, and
+            // the throw reads as an ordinary error here — same duty as the
+            // asset loop: revocation supersedes the failure classification.
+            if Task.isCancelled || !(engineOwner?.isInstallCurrent(token) ?? false) {
+                return .revoked
+            }
             return await finishEpoch(myEpoch, .failed, error: error)
         }
     }

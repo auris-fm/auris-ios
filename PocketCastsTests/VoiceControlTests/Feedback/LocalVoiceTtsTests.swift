@@ -1681,6 +1681,36 @@ final class TtsModelManagerTests: XCTestCase {
         try await deleteFencesHeldDownload(version: "2026-05-11-093003", holdLastAsset: true)
     }
 
+    /// Delete fences the MANIFEST FETCH itself: `.downloading` publishes
+    /// before the fetch, so a delete can land there. The fetch throws the
+    /// cancellation, and the outcome must still read `revoked` — the
+    /// manifest stage has the same revocation duty the asset loop has.
+    /// (Deterministic red while the manifest catch maps every error to
+    /// `failed`, unlike the asset loop.)
+    func testDeleteFencesManifestFetchReportsRevoked() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let version = "2026-05-11-093004"
+        let (manifestJSON, _, base) = try ttsFixtureManifest(version: version)
+        defer { LoopbackDownloadServer.clearPathBodies() }
+        LoopbackDownloadServer.setPathBody(path: "/latest.json", data: Data(manifestJSON.utf8))
+        LoopbackDownloadServer.setPathDelay(path: "/latest.json", seconds: 3.0)
+        let latestURL = base.appendingPathComponent("latest.json")
+        let manager = TtsModelManager(storageDir: dir, latestURL: latestURL, releaseBase: base)
+        let ownerEngine = LocalVoiceTtsEngine(model: .supertonic, modelDirectoryProvider: { [weak manager] in manager?.supertonicModelDirectory() }, modelManager: manager, nativeFactory: { _ in FakeNativeSession() })
+        manager.setEngineOwner(ownerEngine)
+
+        let downloadTask = Task { await manager.ensureSupertonicModel() }
+        try await Self.waitUntil(timeout: 5) { manager.currentState == .downloading }
+        await manager.deleteSupertonicModel()
+
+        let result = await downloadTask.value
+        XCTAssertEqual(result, .revoked, "a delete landing during the manifest fetch must read revoked, never failed")
+        try await Self.waitUntil(timeout: 10) { manager.currentState == .idle }
+        XCTAssertNil(manager.cachedRelease())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("tts").appendingPathComponent("supertonic-3-int8").appendingPathComponent("VERSION").path),
+                       "VERSION must never be written after delete")
+    }
+
     private func deleteFencesHeldDownload(version: String, holdLastAsset: Bool) async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let (manifestJSON, _, base) = try ttsFixtureManifest(version: version)

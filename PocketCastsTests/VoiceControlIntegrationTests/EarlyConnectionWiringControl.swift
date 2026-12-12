@@ -42,7 +42,17 @@ final class EarlyConnectionWiringControl: XCTestCase {
         let cloudDefaults = UserDefaults(suiteName: defaultsSuite)!
         cloudDefaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
         addTeardownBlock { cloudDefaults.removePersistentDomain(forName: defaultsSuite) }
-        return VoiceControlAssembly().buildVoiceControlService(audioSession: session, conditionMonitor: monitor, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: modelManager, clientFactory: loopbackClient, audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(), cloudConfig: CloudConfig(defaults: cloudDefaults), asrBackend: { SuspendedAsrBackend(text: "hello") })
+        return VoiceControlAssembly().buildVoiceControlService(
+            audioSession: session,
+            conditionMonitor: monitor,
+            capture: SucceedingCapture(),
+            inference: FakeLfmInference(),
+            modelManager: modelManager,
+            clientFactory: loopbackClient,
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
+            cloudConfig: CloudConfig(defaults: cloudDefaults),
+            asrBackend: { SuspendedAsrBackend(text: "hello") }
+        )
     }
 
     /// Drains main, where the service performs the socket work. The callbacks are invoked from the

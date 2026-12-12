@@ -190,7 +190,13 @@ final class SinglePredecessorInterruptionControl: XCTestCase {
 
         let recorder = self.recorder
         let terminals = self.terminals
-        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: session, conditionMonitor: monitor, capture: FakeAudioCapture(), inference: inference, modelManager: modelManager, clientFactory: { [predecessorPark] in
+        guard let service = VoiceControlAssembly().buildVoiceControlService(
+            audioSession: session,
+            conditionMonitor: monitor,
+            capture: FakeAudioCapture(),
+            inference: inference,
+            modelManager: modelManager,
+            clientFactory: { [predecessorPark] in
                 CloudRouteClient.stubbed(
                     baseURL: "https://cloud.test",
                     fixture: fixture(),
@@ -206,10 +212,16 @@ final class SinglePredecessorInterruptionControl: XCTestCase {
                         }
                     }
                 ).client
-            }, audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(), cloudConfig: CloudConfig(defaults: UserDefaults(suiteName: self.defaultsSuite)!), asrBackend: { FakeAsrBackend() }, onInputTerminal: { input, outcome in terminals.record(input.utteranceId, outcome) }, parsedIntentObserverFactory: { [queuedClassifications] input in
+            },
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
+            cloudConfig: CloudConfig(defaults: UserDefaults(suiteName: self.defaultsSuite)!),
+            asrBackend: { FakeAsrBackend() },
+            onInputTerminal: { input, outcome in terminals.record(input.utteranceId, outcome) },
+            parsedIntentObserverFactory: { [queuedClassifications] input in
                 queuedClassifications.record(input.utteranceId ?? "-")
                 return nil
-            }) else {
+            }
+        ) else {
             XCTFail("the assembly built no service, so this case proves nothing")
             throw XCTSkip("unreachable")
         }
