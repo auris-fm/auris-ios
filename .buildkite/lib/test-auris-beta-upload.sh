@@ -160,6 +160,10 @@ provenance_case() { # $1 = on-main|off-main ; $2 = expect-pass|expect-refuse
 provenance_unreachable() {
   make_on_main_repo "$TMP/prov"
   ( cd "$TMP/prov" && git remote set-url origin "$TMP/does-not-exist.git" ) >/dev/null 2>&1
+  # The retry path pauses between attempts; stub the pause so a refusal costs
+  # no wall clock (the pattern itself is asserted in the stub-git cases).
+  printf '#!/bin/sh\necho "$*" >> "%s/unreach_sleep_calls"\n' "$TMP" > "$TMP/bin/sleep"
+  chmod +x "$TMP/bin/sleep"
   local out rc
   out=$(env -i PATH="$TMP/bin:/usr/bin:/bin" HOME="$TMP" \
         APP_STORE_CONNECT_API_KEY_KEY_ID=k APP_STORE_CONNECT_API_KEY_ISSUER_ID=i \
@@ -170,6 +174,9 @@ provenance_unreachable() {
   else
     fail "an unverifiable checkout was NOT refused (rc=$rc, got: $out)"
   fi
+  [[ "$(cat "$TMP/unreach_sleep_calls")" == "5
+5" ]] || fail "unreachable-origin retry paused the wrong number of times"
+  rm -f "$TMP/bin/sleep" "$TMP/unreach_sleep_calls"
 }
 
 provenance_case off-main expect-refuse
@@ -1087,7 +1094,8 @@ report "a transient fetch failure is retried and logged; success on attempt 3 pa
 #     fetch must not be trusted.
 make_on_main_repo "$TMP/prov"
 make_fetch_stub 3
-rm -rf "$TMP/prov/ThirdParty"
+# No llama-dir fixture here on purpose: the refusal fires at the fetch, before
+# any later gate, so --check exits on the provenance result alone.
 run_fetch_case
 [[ "$status" != 0 ]] || fail "three failed fetches did not refuse"
 [[ "$out" == *"cannot fetch origin/main"* ]] || fail "refusal message missing (got: $out)"
@@ -1111,7 +1119,7 @@ mkdir -p "$TMP/prov/ThirdParty/llama-cpp-build/ios-device/lfm"
 rm -f "$TMP/merge_base_calls"
 run_fetch_case
 [[ "$status" != 0 ]] || fail "an off-main checkout passed with stubbed fetch (got: $out)"
-[[ "$out" == *"not on main"* ]] || fail "off-main refusal message missing (got: $out)"
+[[ "$out" == *"this checkout is not on main"* ]] || fail "off-main refusal message missing (got: $out)"
 [[ "$(cat "$TMP/merge_base_calls" 2>/dev/null)" == "called" ]] || fail "expected exactly one ancestry check after the clean fetch, got: $(cat "$TMP/merge_base_calls" 2>/dev/null | tr '\n' ' ')"
 [[ ! -e "$TMP/sleep_calls" ]] || fail "slept between attempts although every fetch succeeded ($(cat "$TMP/sleep_calls" | tr '\n' ' '))"
 report "a clean fetch runs the ancestry check once, and an off-main HEAD is still refused"

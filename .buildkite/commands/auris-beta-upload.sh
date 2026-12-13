@@ -275,14 +275,16 @@ assert_on_main() {
   # WHY the fetch failed (DNS, timeout, auth); printing it is safe only because
   # this agent's origin is the plain https://github.com/... URL with no token
   # in it — if origin ever becomes a token URL, redact it BEFORE printing here.
-  local attempt err fetched=""
-  for attempt in 1 2 3; do
+  local attempt err fetched="" max_attempts=3
+  for ((attempt = 1; attempt <= max_attempts; attempt++)); do
     if err="$(git -C "$root" fetch origin main 2>&1)"; then
       fetched=1
       break
     fi
-    printf 'git fetch attempt %d/3 failed:\n%s\n' "$attempt" "$err"
-    [[ "$attempt" -lt 3 ]] && sleep 5
+    # Redact anything credential-shaped before printing (see the note below).
+    err="$(printf '%s\n' "$err" | sed -E 's#(https?://)[^/@[:space:]]+@#\1***@#g; s#(https?://)[^/@[:space:]]+:[^/@[:space:]]+@#\1***@#g')"
+    printf 'git fetch attempt %d/%d failed:\n%s\n' "$attempt" "$max_attempts" "$err"
+    [[ "$attempt" -lt "$max_attempts" ]] && sleep 5
   done
   if [[ -z "$fetched" ]]; then
     echo "cannot fetch origin/main: refusing to sign a build whose provenance cannot be verified"
