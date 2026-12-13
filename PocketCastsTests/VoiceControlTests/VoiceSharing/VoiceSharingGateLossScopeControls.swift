@@ -204,12 +204,12 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         // genuinely inside the transfer path — not the pre-entry gate, which ran before drainOnce.
         let reached = XCTestExpectation(description: "drain reached credential acquisition")
         let released = GateFlag()
-        // A bounded spin on a flag: an expectation may only be awaited once, and a hard sleep would
-        // hide a real hang behind a timeout.
+        // PARK on the flag (bounded): an expectation may only be awaited once, and a hard sleep
+        // would hide a real hang behind a timeout. Parking instead of spinning keeps this thread
+        // off the scheduler so the drain it suspends can reach the flag.
         let gate = {
             reached.fulfill()
-            let deadline = Date().addingTimeInterval(10)
-            while !released.isSet && Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
+            XCTAssertTrue(released.wait(timeout: 10), "premise: the gate was released within 10 s")
         }
         let trigger = VoiceControlAssembly().makeVoiceSharingUploadTrigger(
             queue: queue,
@@ -266,12 +266,12 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         // genuinely inside the transfer path — not the pre-entry gate, which ran before drainOnce.
         let reached = XCTestExpectation(description: "drain reached credential acquisition")
         let released = GateFlag()
-        // A bounded spin on a flag: an expectation may only be awaited once, and a hard sleep would
-        // hide a real hang behind a timeout.
+        // PARK on the flag (bounded): an expectation may only be awaited once, and a hard sleep
+        // would hide a real hang behind a timeout. Parking instead of spinning keeps this thread
+        // off the scheduler so the drain it suspends can reach the flag.
         let gate = {
             reached.fulfill()
-            let deadline = Date().addingTimeInterval(10)
-            while !released.isSet && Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
+            XCTAssertTrue(released.wait(timeout: 10), "premise: the gate was released within 10 s")
         }
         let trigger = VoiceControlAssembly().makeVoiceSharingUploadTrigger(
             queue: queue,
@@ -340,6 +340,9 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
                 self.store.setLocalOptIn(false)
             }
         }
+        // USER-INITIATED: the main thread joins this thread's completion; at the default QoS the
+        // join produced a measured priority inversion under CI load.
+        racer.qualityOfService = .userInitiated
         racer.start()
         started.wait()
 
@@ -390,11 +393,11 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         let resume = GateFlag()
         armScopeSeam { 
             paused.signal()
-            let deadline = Date().addingTimeInterval(10)
-            while !resume.isSet && Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
+            XCTAssertTrue(resume.wait(timeout: 10), "premise: the seam was released within 10 s")
         }
 
         let optOut = Thread { self.store.setLocalOptIn(false) }
+        optOut.qualityOfService = .userInitiated
         optOut.start()
         XCTAssertEqual(paused.wait(timeout: .now() + 10), .success,
                        "premise: the opt-out reached its mutation")
@@ -431,8 +434,7 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         let blocker = store.addObserver { transition in
             guard transition.state.localOptIn else { return }
             insideBlocker.signal()
-            let deadline = Date().addingTimeInterval(10)
-            while !releaseBlocker.isSet && Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
+            XCTAssertTrue(releaseBlocker.wait(timeout: 10), "premise: the blocker was released within 10 s")
         }
         defer { store.removeObserver(blocker) }
 
@@ -493,6 +495,9 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
                 self.store.setLocalOptIn(toggleBox.flip())
             }
         }
+        // USER-INITIATED: the test joins this thread right after; at the default QoS the join
+        // produced a measured priority inversion under load.
+        producer.qualityOfService = .userInitiated
         producer.start()
         Thread.sleep(forTimeInterval: 0.4)
         stop.set()
@@ -569,8 +574,24 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
     private final class GateFlag {
         private let lock = NSLock()
         private var set_ = false
+        /// Signalled by `set()`, so a waiter can PARK instead of spinning.
+        private let signal = DispatchSemaphore(value: 0)
         var isSet: Bool { lock.lock(); defer { lock.unlock() }; return set_ }
-        func set() { lock.lock(); set_ = true; lock.unlock() }
+        func set() {
+            lock.lock(); set_ = true; lock.unlock()
+            signal.signal()
+        }
+        /// Parks until the flag is set or the timeout lapses. The previous bounded
+        /// `Thread.sleep(5 ms)` spins kept the waiter runnable for the whole window,
+        /// which under CI load produced a measured priority inversion (a
+        /// user-interactive thread waiting on a default-QoS helper) and pushed these
+        /// controls past the runner's 1-minute per-test limit. Parking lets the
+        /// scheduler run the thread this flag is actually waiting for.
+        func wait(timeout: TimeInterval) -> Bool {
+            guard !isSet else { return true }
+            _ = signal.wait(timeout: .now() + timeout)
+            return isSet
+        }
     }
 
     private final class FanOutCounter { var count = 0 }
