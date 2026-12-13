@@ -269,7 +269,22 @@ assert_on_main() {
     echo "not a git checkout: refusing to sign a build whose provenance cannot be established"
     return 1
   }
-  if ! git -C "$root" fetch --quiet origin main 2>/dev/null; then
+  # A dropped connection used to waste the whole upload: a fetch failure is a
+  # refusal (this stays fail-CLOSED below), so the fetch retries up to 3
+  # attempts before giving up. git's stderr is kept in the log because it says
+  # WHY the fetch failed (DNS, timeout, auth); printing it is safe only because
+  # this agent's origin is the plain https://github.com/... URL with no token
+  # in it — if origin ever becomes a token URL, redact it BEFORE printing here.
+  local attempt err fetched=""
+  for attempt in 1 2 3; do
+    if err="$(git -C "$root" fetch origin main 2>&1)"; then
+      fetched=1
+      break
+    fi
+    printf 'git fetch attempt %d/3 failed:\n%s\n' "$attempt" "$err"
+    [[ "$attempt" -lt 3 ]] && sleep 5
+  done
+  if [[ -z "$fetched" ]]; then
     echo "cannot fetch origin/main: refusing to sign a build whose provenance cannot be verified"
     return 1
   fi

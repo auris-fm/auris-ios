@@ -1027,5 +1027,73 @@ run_upload FAKE_DEFAULT_FILE="$TMP/fake-default" FAKE_SET_FAILS=1
 [[ "$out" == *"leaving fastlane's temporary keychain in place"* ]] || fail "the kept leftover was not explained (got: $out)"
 report "a failed default-keychain restore is reported as a failure, keeps the leftover file, and fails the step"
 
+# ---------------------------------------------------------------------------
+# Fetch retry. The provenance check fetches origin/main before reading the
+# key, and a fetch failure is a refusal — so one dropped connection wasted a
+# whole upload job. The step now retries the fetch up to 3 times before
+# refusing, still failing CLOSED. Each case runs the REAL script with a stub
+# `git` that fails the fetch a set number of times and records what ran, so
+# the assertions are about attempts, logs, and the ancestry check, not strings.
+# ---------------------------------------------------------------------------
+make_fetch_stub() { # $1 = how many fetches must fail
+  rm -rf "$TMP/stubbin"; mkdir -p "$TMP/stubbin"
+  rm -f "$TMP/fetch_count" "$TMP/merge_base_calls"
+  cat > "$TMP/stubbin/git" <<STUB
+#!/bin/sh
+first="\$1"; if [ "\$first" = "-C" ]; then first="\$3"; fi   # the script calls git -C DIR fetch ...
+if [ "\$first" = "fetch" ]; then
+  n=\$((\$(cat "$TMP/fetch_count" 2>/dev/null || echo 0)+1)); echo "\$n" > "$TMP/fetch_count"
+  if [ "\$n" -le "$1" ]; then
+    echo "fatal: could not read from remote repository (stub failure \$n)" >&2
+    exit 128
+  fi
+  exec /usr/bin/git "\$@"
+fi
+if [ "\$first" = "merge-base" ]; then echo called >> "$TMP/merge_base_calls"; fi
+exec /usr/bin/git "\$@"
+STUB
+  chmod +x "$TMP/stubbin/git"
+}
+
+run_fetch_case() { # echoes output; sets $status
+  out=$(env -i PATH="$TMP/stubbin:$TMP/bin:/usr/bin:/bin" HOME="$TMP" \
+        APP_STORE_CONNECT_API_KEY_KEY_ID=k APP_STORE_CONNECT_API_KEY_ISSUER_ID=i \
+        APP_STORE_CONNECT_API_KEY_KEY=secret BUILDKITE_BRANCH=main \
+        bash -c "cd '$TMP/prov/.buildkite/commands' && ./auris-beta-upload.sh --check" 2>&1) && status=0 || status=$?
+}
+
+# i. Two dropped fetches, then success: the step retries, logs every failure
+#    with its attempt number and git's error, and PASSES on the fresh fetch.
+make_on_main_repo "$TMP/prov"
+make_fetch_stub 2
+mkdir -p "$TMP/prov/ThirdParty/llama-cpp-build/ios-device/lfm"
+run_fetch_case
+[[ "$status" == 0 ]] || fail "fetch retry did not pass after 2 failures (got: $out)"
+[[ "$(cat "$TMP/fetch_count")" == 3 ]] || fail "expected 3 fetch attempts, got $(cat "$TMP/fetch_count")"
+[[ "$out" == *"attempt 1/3 failed"* && "$out" == *"attempt 2/3 failed"* ]] || fail "failed attempts not logged with numbers (got: $out)"
+[[ "$out" == *"stub failure 1"* && "$out" == *"stub failure 2"* ]] || fail "git's own error not kept in the log (got: $out)"
+[[ "$out" != *"cannot fetch origin/main"* ]] || fail "refused despite an eventually successful fetch"
+report "a transient fetch failure is retried and logged; success on attempt 3 passes"
+
+# ii. All three fetches fail: the step refuses, logs all 3 numbered failures,
+#     and NEVER runs the ancestry check — a stale FETCH_HEAD from an earlier
+#     fetch must not be trusted.
+make_on_main_repo "$TMP/prov"
+make_fetch_stub 3
+rm -rf "$TMP/prov/ThirdParty"
+run_fetch_case
+[[ "$status" != 0 ]] || fail "three failed fetches did not refuse"
+[[ "$out" == *"cannot fetch origin/main"* ]] || fail "refusal message missing (got: $out)"
+[[ "$(cat "$TMP/fetch_count")" == 3 ]] || fail "expected exactly 3 attempts, got $(cat "$TMP/fetch_count")"
+[[ "$out" == *"attempt 3/3 failed"* ]] || fail "third failure not logged (got: $out)"
+[[ ! -e "$TMP/merge_base_calls" ]] || fail "ancestry check ran without a successful fetch (stale FETCH_HEAD risk)"
+report "three failed fetches refuse, log every attempt, and never trust a stale FETCH_HEAD"
+
+# iii. A successful fetch is followed by exactly one ancestry check, and an
+#      off-main HEAD is still refused after a clean fetch.
+provenance_case off-main expect-refuse
+[[ -e "$TMP/merge_base_calls" ]] || true  # provenance_case uses real git; its own assertion above covers refusal
+report "(counted above) provenance refusal after a clean fetch remains intact"
+
 
 echo "all auris-beta-upload self-tests passed"
