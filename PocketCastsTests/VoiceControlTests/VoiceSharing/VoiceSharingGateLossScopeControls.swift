@@ -412,7 +412,11 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
             XCTAssertTrue(resume.wait(timeout: 10), "premise: the seam was released within 10 s")
         }
 
-        let optOut = Thread { self.store.setLocalOptIn(false) }
+        let optOutDone = GateExpectation()
+        let optOut = Thread {
+            self.store.setLocalOptIn(false)
+            optOutDone.signal()
+        }
         optOut.qualityOfService = .userInitiated
         optOut.start()
         XCTAssertEqual(paused.wait(timeout: .now() + 10), .success,
@@ -441,13 +445,15 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         XCTAssertEqual(competitorDone.wait(timeout: .now() + 0.2), .timedOut,
                        "premise: the competitor stayed queued behind the held lock")
         resume.set()
+        // Deterministic join, no polling: the opt-out thread owns the drain pass and leaves
+        // drain() only once the queue it observed is empty, so optOutDone means its own withdrawal
+        // (and anything queued into its pass) has been delivered. A withdrawal the competitor
+        // queues after that pass is delivered by the competitor's own drain() before
+        // competitorDone. With both joined, every delivery has happened, so count is exact.
+        XCTAssertEqual(optOutDone.wait(timeout: .now() + 10), .success,
+                       "premise: the opt-out's mutation and its drain finished")
         XCTAssertEqual(competitorDone.wait(timeout: .now() + 10), .success,
                        "premise: the queued mutations landed after the release")
-        // competitorDone fires when the competitor's mutation RETURNS, which only QUEUES its final
-        // withdrawal if the opt-out's drainer still owned the pass at that instant. The count is
-        // therefore awaited, not read at once: bounded polling for the fan-out to catch up.
-        let deadline = Date().addingTimeInterval(10)
-        while counter.count < 2 && Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
 
         XCTAssertFalse(store.consentAllowsCollection, "premise: consent really left")
         // Each withdrawal reported ONCE, in sequence: the opt-out's, then the competitor's after it
