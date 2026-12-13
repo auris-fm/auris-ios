@@ -338,10 +338,20 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
             while !stopRacer.isSet {
                 self.store.setLocalOptIn(true)
                 self.store.setLocalOptIn(false)
+                // BREATHE: without a pause the mutation rate outruns the test thread's synchronous
+                // drain of the backlog it must swallow at registration, and the lock convoy can
+                // starve the drainer (measured: allowance of 10 minutes expired intermittently).
+                // A 1 ms breath keeps several withdrawal cycles per construction window alive —
+                // the racing premise — while the queue drains at the rate it fills.
+                Thread.sleep(forTimeInterval: 0.001)
             }
         }
-        // USER-INITIATED: the main thread joins this thread's completion; at the default QoS the
-        // join produced a measured priority inversion under CI load.
+        // USER-INITIATED, deliberately one class BELOW the test thread: the racer's tight mutation
+        // loop drains its own transitions inline, so a helper at the test thread's class starves
+        // the test thread's own synchronous drain (measured: at userInteractive the allowance of
+        // 10 minutes expired in 10 of 20 runs). userInitiated kills the inversion the original
+        // default-QoS helper produced (measured "User-interactive waiting on Default") without
+        // starving the drainer.
         racer.qualityOfService = .userInitiated
         racer.start()
         started.wait()
@@ -417,13 +427,19 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         }
         competitor.qualityOfService = .userInitiated
         competitor.start()
+        // Before release the competitors CANNOT have completed: they queue behind the lock the
+        // parked opt-out holds. Asserting it turns "no interleave happened" into a checked fact
+        // rather than an inference from the final state.
+        XCTAssertFalse(competitor.isFinished, "premise: the competitors queued, none completed")
         resume.set()
         while !optOut.isFinished { Thread.sleep(forTimeInterval: 0.01) }
         while !competitor.isFinished { Thread.sleep(forTimeInterval: 0.01) }
 
         XCTAssertFalse(store.consentAllowsCollection, "premise: consent really left")
-        XCTAssertGreaterThanOrEqual(counter.count, 1,
-                                    "a withdrawal overtaken by other mutations must still be reported")
+        // Each withdrawal reported ONCE, in sequence: the opt-out's, then the competitor's after it
+        // lands. The intervening opt-in reports nothing.
+        XCTAssertEqual(counter.count, 2,
+                       "each withdrawal must be reported exactly once, in sequence")
     }
 
     /// SUBSCRIPTION while history is still blocked. An existing observer holds
@@ -440,53 +456,54 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
                 withdrawalState: .active),
             readUnder: try XCTUnwrap(store.projectionToken()))
 
-        // A blocker registered first takes the drainer and stops mid-delivery, so history piles up
-        // behind it: a withdrawal and a re-opt-in that the newcomer must never be shown.
+        // A blocker registered first, but its park is armed only AFTER addObserver returns: the
+        // baseline it delivers synchronously must pass through untouched, or the park would swallow
+        // the test thread inside addObserver (the first attempt did exactly that and burned a 10 s
+        // deadline there, measured). From then on the FIRST delivery parks, whatever it is.
         let insideBlocker = GateExpectation()
         let releaseBlocker = GateFlag()
-        // The drainer delivers once per mutation, so the blocker fires again for the queued re-opt-in
-        // after it is released. Only the FIRST delivery holds the drainer (that is the control's
-        // premise); the later ones must pass through, or the parked wait would re-deadlock the
-        // drainer — the old spin version silently ate another 10 s deadline there (measured 20.1 s).
-        let parkArmed = OneShotGate()
+        let parkLatch = ParkLatch()
         let blocker = store.addObserver { transition in
-            guard transition.state.localOptIn, parkArmed.take() else { return }
+            guard parkLatch.take() else { return }
             insideBlocker.signal()
-            // PARKED, deliberately NOT asserted: main provably cannot reach `releaseBlocker.set()`
-            // until the drainer this park holds finishes (measured: registration blocks ~10 s behind
-            // the parked drainer, so the release deadline expires first). Asserting the release here
-            // would pin that deadlock as a failure. The park still fixes the real hazard — the old
-            // 5 ms spin kept a thread runnable for the whole window (the measured priority inversion
-            // behind the intermittent 1-minute CI kill) — and stays far inside the runner's limit.
-            _ = releaseBlocker.wait(timeout: 10)
+            XCTAssertTrue(releaseBlocker.wait(timeout: 10), "premise: the blocker was released within 10 s")
         }
         defer { store.removeObserver(blocker) }
+        parkLatch.arm()
 
-        // THE withdrawal is made durable before the newcomer exists, so the newcomer's baseline is
-        // the post-loss state and it has no loss of its own to report. The blocker is released only
-        // afterwards, which is when the queued history would be replayed to it.
-        store.setLocalOptIn(false)
-        // THE re-opt-in runs on its OWN thread: the blocker parks inside the delivery, and delivery
-        // is synchronous on the mutating thread — mutating on main here would park MAIN inside the
-        // notification and leave releaseBlocker.set() unreachable (the old spin deadline silently
-        // absorbed exactly that). On its own thread the premise is deterministic.
-        let reOptIn = Thread { self.store.setLocalOptIn(true) }
-        reOptIn.qualityOfService = .userInitiated
-        reOptIn.start()
-        let held = insideBlocker.wait(timeout: .now() + 10)
-        XCTAssertEqual(held, .success,
+        // THE mutation that parks, on a SECOND thread: delivery runs in the handler with no lock
+        // held, so this thread owns the drainer and sits inside it. (Issuing it on the test thread
+        // would park the test thread inside the notification and leave the rest unreachable.)
+        let parkedDone = GateExpectation()
+        let parker = Thread {
+            self.store.setLocalOptIn(true)
+            parkedDone.signal()
+        }
+        parker.qualityOfService = .userInitiated
+        parker.start()
+        XCTAssertEqual(insideBlocker.wait(timeout: .now() + 10), .success,
                        "premise: the blocker holds the drainer")
 
-        // THE newcomer subscribes while delivery is blocked.
+        // THE queued history is issued from the test thread while the drainer is held; all three
+        // mutations queue at once. The FIRST transition must be consent-TRUE: the coordinator starts
+        // with lastConsentTruth == false, so a "not permitted" first sight would fire the counter
+        // zero times and the final assertion would pass vacuously.
+        store.setLocalOptIn(true)
+        store.setLocalOptIn(false)
+        store.setLocalOptIn(true)
+
+        // THE newcomer subscribes while delivery is blocked. Its baseline is queued last, addressed
+        // to it alone; the queued withdrawals — captured before it existed — must never reach it.
         let coordinator = VoiceSharingCoordinator(enrollmentStore: store)
         let counter = FanOutCounter()
         let subscription = coordinator.registerGateLostHandler { counter.count += 1 }
         defer { _ = subscription }
 
+        // Release, then wait for the parked drainer to finish: the fan-out is synchronous in the
+        // handler, so once it returns the queue is empty and no settle sleep is needed.
         releaseBlocker.set()
-        // Settle: nothing more changes, so any further fan-out would come from replayed history.
-        Thread.sleep(forTimeInterval: 0.1)
-        while !reOptIn.isFinished { Thread.sleep(forTimeInterval: 0.01) }
+        XCTAssertEqual(parkedDone.wait(timeout: .now() + 10), .success,
+                       "premise: the parked drainer finished within 10 s")
 
         XCTAssertEqual(counter.count, 0,
                        "a subscriber must never be shown history from before it registered")
@@ -527,8 +544,8 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
                 self.store.setLocalOptIn(toggleBox.flip())
             }
         }
-        // USER-INITIATED: the test joins this thread right after; at the default QoS the join
-        // produced a measured priority inversion under load.
+        // Inherit the test thread's own QoS: the test joins this thread right after; at any lower
+        // class the join produced a measured priority inversion under load.
         producer.qualityOfService = .userInitiated
         producer.start()
         Thread.sleep(forTimeInterval: 0.4)
@@ -626,14 +643,16 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         }
     }
 
-    /// A latch that answers true exactly once: turns "park on the first delivery" into a
-    /// deterministic, assertable one-liner.
-    private final class OneShotGate {
+    /// A park latch that is DISARMED at first (so a synchronous baseline passes through), armed
+    /// once after registration, and answers true to exactly one later `take()`.
+    private final class ParkLatch {
         private let lock = NSLock()
-        private var open = true
+        private var armed = false
+        private var available = false
+        func arm() { lock.lock(); armed = true; available = true; lock.unlock() }
         func take() -> Bool {
             lock.lock(); defer { lock.unlock() }
-            if open { open = false; return true }
+            if armed, available { available = false; return true }
             return false
         }
     }
