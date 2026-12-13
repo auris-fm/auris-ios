@@ -1052,6 +1052,7 @@ if [ "\$first" = "fetch" ]; then
   n=\$((\$(cat "$TMP/fetch_count" 2>/dev/null || echo 0)+1)); echo "\$n" > "$TMP/fetch_count"
   if [ "\$n" -le "$1" ]; then
     echo "fatal: could not read from remote repository (stub failure \$n)" >&2
+    echo "fatal: unable to access 'https://bot:ghp_0123456789abcdef@github.com/org/repo.git/': The requested URL returned error: 403" >&2
     exit 128
   fi
   exec /usr/bin/git "\$@"
@@ -1105,6 +1106,16 @@ run_fetch_case
 [[ "$(cat "$TMP/sleep_calls")" == "5
 5" ]] || fail "expected pauses between the 3 failing attempts, got: $(cat "$TMP/sleep_calls" | tr '\n' ' ')"
 report "three failed fetches refuse, log every attempt, and never trust a stale FETCH_HEAD"
+
+# ii+1. A failed fetch whose git stderr carries a token URL: the token must
+#       never reach the log; the redacted URL shape stays legible.
+make_on_main_repo "$TMP/prov"
+make_fetch_stub 3
+run_fetch_case
+[[ "$status" != 0 ]] || fail "fetch failure case did not refuse"
+[[ "$out" == *"https://***@github.com/org/repo.git/"* ]] || fail "token URL not redacted in the log (got: $out)"
+[[ "$out" != *"ghp_0123456789abcdef"* ]] || fail "token LEAKED into the log"
+report "a token URL in git's stderr is redacted before it reaches the log"
 
 # iii. A clean fetch on an off-main checkout: the ancestry check runs exactly
 #      once against the fresh FETCH_HEAD, and the refusal still fires before

@@ -281,8 +281,10 @@ assert_on_main() {
       fetched=1
       break
     fi
-    # Redact anything credential-shaped before printing (see the note below).
-    err="$(printf '%s\n' "$err" | sed -E 's#(https?://)[^/@[:space:]]+@#\1***@#g; s#(https?://)[^/@[:space:]]+:[^/@[:space:]]+@#\1***@#g')"
+    # Redact anything before the @ of an URL before printing (see the note
+    # below): one expression covers both user@host and user:password@host,
+    # because user and password are the same character class up to the @.
+    err="$(printf '%s\n' "$err" | sed -E 's#(https?://)[^/@[:space:]]+@#\1***@#g')"
     printf 'git fetch attempt %d/%d failed:\n%s\n' "$attempt" "$max_attempts" "$err"
     [[ "$attempt" -lt "$max_attempts" ]] && sleep 5
   done
