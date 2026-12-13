@@ -75,7 +75,7 @@ jobs:
       - name: Require configured review model
         if: steps.review.outputs.run == 'true'
         env:
-          REVIEW_MODEL: ${{ secrets.ANTHROPIC_MODEL }}
+          REVIEW_MODEL: ${{ vars.ANTHROPIC_MODEL }}
         run: |
           if [ -z "$REVIEW_MODEL" ]; then
             echo '::error::ANTHROPIC_MODEL must be configured; no model substitution is permitted.'
@@ -101,8 +101,9 @@ jobs:
         id: claude-review
         uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
         env:
-          # Anthropic-compatible gateway (Auris). Sourced from secrets for uniformity.
-          ANTHROPIC_BASE_URL: ${{ secrets.ANTHROPIC_BASE_URL }}
+          # Anthropic-compatible gateway (Auris). Org-level variable so it is visible
+          # and editable without a secret round-trip.
+          ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL }}
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           # Skip Claude GitHub App install; use Actions token for GitHub API.
@@ -177,7 +178,7 @@ jobs:
             - If nothing new and nothing open, say so in one sentence and stop.
 
           claude_args: |
-            --model ${{ secrets.ANTHROPIC_MODEL }}
+            --model ${{ vars.ANTHROPIC_MODEL }}
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(cat:*),Bash(git show:*),Bash(git diff:*),Bash(gh pr view:*)"
 
       # The status records a COMPLETED review, not approval: it requires the action to
