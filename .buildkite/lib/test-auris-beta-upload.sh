@@ -160,6 +160,10 @@ provenance_case() { # $1 = on-main|off-main ; $2 = expect-pass|expect-refuse
 provenance_unreachable() {
   make_on_main_repo "$TMP/prov"
   ( cd "$TMP/prov" && git remote set-url origin "$TMP/does-not-exist.git" ) >/dev/null 2>&1
+  # The retry path pauses between attempts; stub the pause so a refusal costs
+  # no wall clock (the pattern itself is asserted in the stub-git cases).
+  printf '#!/bin/sh\necho "$*" >> "%s/unreach_sleep_calls"\n' "$TMP" > "$TMP/bin/sleep"
+  chmod +x "$TMP/bin/sleep"
   local out rc
   out=$(env -i PATH="$TMP/bin:/usr/bin:/bin" HOME="$TMP" \
         APP_STORE_CONNECT_API_KEY_KEY_ID=k APP_STORE_CONNECT_API_KEY_ISSUER_ID=i \
@@ -170,6 +174,9 @@ provenance_unreachable() {
   else
     fail "an unverifiable checkout was NOT refused (rc=$rc, got: $out)"
   fi
+  [[ "$(cat "$TMP/unreach_sleep_calls")" == "5
+5" ]] || fail "unreachable-origin retry paused the wrong number of times"
+  rm -f "$TMP/bin/sleep" "$TMP/unreach_sleep_calls"
 }
 
 provenance_case off-main expect-refuse
@@ -1026,6 +1033,107 @@ run_upload FAKE_DEFAULT_FILE="$TMP/fake-default" FAKE_SET_FAILS=1
 [[ -e "$TMP/Library/Keychains/fastlane_tmp_keychain-db" ]] || fail "the leftover file was deleted while it was still the default keychain"
 [[ "$out" == *"leaving fastlane's temporary keychain in place"* ]] || fail "the kept leftover was not explained (got: $out)"
 report "a failed default-keychain restore is reported as a failure, keeps the leftover file, and fails the step"
+
+# ---------------------------------------------------------------------------
+# Fetch retry. The provenance check fetches origin/main before reading the
+# key, and a fetch failure is a refusal — so one dropped connection wasted a
+# whole upload job. The step now retries the fetch up to 3 times before
+# refusing, still failing CLOSED. Each case runs the REAL script with a stub
+# `git` that fails the fetch a set number of times and records what ran, so
+# the assertions are about attempts, logs, and the ancestry check, not strings.
+# ---------------------------------------------------------------------------
+make_fetch_stub() { # $1 = how many fetches must fail
+  rm -rf "$TMP/stubbin"; mkdir -p "$TMP/stubbin"
+  rm -f "$TMP/fetch_count" "$TMP/merge_base_calls" "$TMP/sleep_calls"
+  cat > "$TMP/stubbin/git" <<STUB
+#!/bin/sh
+first="\$1"; if [ "\$first" = "-C" ]; then first="\$3"; fi   # the script calls git -C DIR fetch ...
+if [ "\$first" = "fetch" ]; then
+  n=\$((\$(cat "$TMP/fetch_count" 2>/dev/null || echo 0)+1)); echo "\$n" > "$TMP/fetch_count"
+  if [ "\$n" -le "$1" ]; then
+    echo "fatal: could not read from remote repository (stub failure \$n)" >&2
+    echo "fatal: unable to access 'https://bot:ghp_0123456789abcdef@github.com/org/repo.git/': The requested URL returned error: 403" >&2
+    exit 128
+  fi
+  exec /usr/bin/git "\$@"
+fi
+if [ "\$first" = "merge-base" ]; then echo called >> "$TMP/merge_base_calls"; fi
+exec /usr/bin/git "\$@"
+STUB
+  # A stub sleep: records its argument, pauses nothing. The real pauses would
+  # add ~20 s to every run of this file for no test value.
+  printf '#!/bin/sh\necho "$*" >> "%s/sleep_calls"\n' "$TMP" > "$TMP/stubbin/sleep"
+  chmod +x "$TMP/stubbin/git" "$TMP/stubbin/sleep"
+}
+
+run_fetch_case() { # echoes output; sets $status
+  out=$(env -i PATH="$TMP/stubbin:$TMP/bin:/usr/bin:/bin" HOME="$TMP" \
+        APP_STORE_CONNECT_API_KEY_KEY_ID=k APP_STORE_CONNECT_API_KEY_ISSUER_ID=i \
+        APP_STORE_CONNECT_API_KEY_KEY=secret BUILDKITE_BRANCH=main \
+        bash -c "cd '$TMP/prov/.buildkite/commands' && ./auris-beta-upload.sh --check" 2>&1) && status=0 || status=$?
+}
+
+# i. Two dropped fetches, then success: the step retries, logs every failure
+#    with its attempt number and git's error, and PASSES on the fresh fetch.
+make_on_main_repo "$TMP/prov"
+make_fetch_stub 2
+# The llama build dir satisfies the later toolchain gate so --check reaches
+# its exit with the provenance result, not the device-build complaint.
+mkdir -p "$TMP/prov/ThirdParty/llama-cpp-build/ios-device/lfm"
+run_fetch_case
+[[ "$status" == 0 ]] || fail "fetch retry did not pass after 2 failures (got: $out)"
+[[ "$(cat "$TMP/fetch_count")" == 3 ]] || fail "expected 3 fetch attempts, got $(cat "$TMP/fetch_count")"
+[[ "$out" == *"attempt 1/3 failed"* && "$out" == *"attempt 2/3 failed"* ]] || fail "failed attempts not logged with numbers (got: $out)"
+[[ "$out" == *"stub failure 1"* && "$out" == *"stub failure 2"* ]] || fail "git's own error not kept in the log (got: $out)"
+[[ "$out" != *"cannot fetch origin/main"* ]] || fail "refused despite an eventually successful fetch"
+[[ "$(cat "$TMP/sleep_calls")" == "5
+5" ]] || fail "expected pauses between attempts, got: $(cat "$TMP/sleep_calls" | tr '\n' ' ')"
+report "a transient fetch failure is retried and logged; success on attempt 3 passes"
+
+# ii. All three fetches fail: the step refuses, logs all 3 numbered failures,
+#     and NEVER runs the ancestry check — a stale FETCH_HEAD from an earlier
+#     fetch must not be trusted.
+make_on_main_repo "$TMP/prov"
+make_fetch_stub 3
+# No llama-dir fixture here on purpose: the refusal fires at the fetch, before
+# any later gate, so --check exits on the provenance result alone.
+run_fetch_case
+[[ "$status" != 0 ]] || fail "three failed fetches did not refuse"
+[[ "$out" == *"cannot fetch origin/main"* ]] || fail "refusal message missing (got: $out)"
+[[ "$(cat "$TMP/fetch_count")" == 3 ]] || fail "expected exactly 3 attempts, got $(cat "$TMP/fetch_count")"
+[[ "$out" == *"attempt 3/3 failed"* ]] || fail "third failure not logged (got: $out)"
+[[ ! -e "$TMP/merge_base_calls" ]] || fail "ancestry check ran without a successful fetch (stale FETCH_HEAD risk)"
+[[ "$(cat "$TMP/sleep_calls")" == "5
+5" ]] || fail "expected pauses between the 3 failing attempts, got: $(cat "$TMP/sleep_calls" | tr '\n' ' ')"
+report "three failed fetches refuse, log every attempt, and never trust a stale FETCH_HEAD"
+
+# ii+1. A failed fetch whose git stderr carries a token URL: the token must
+#       never reach the log; the redacted URL shape stays legible.
+make_on_main_repo "$TMP/prov"
+make_fetch_stub 3
+run_fetch_case
+[[ "$status" != 0 ]] || fail "fetch failure case did not refuse"
+[[ "$out" == *"https://***@github.com/org/repo.git/"* ]] || fail "token URL not redacted in the log (got: $out)"
+[[ "$out" != *"ghp_0123456789abcdef"* ]] || fail "token LEAKED into the log"
+report "a token URL in git's stderr is redacted before it reaches the log"
+
+# iii. A clean fetch on an off-main checkout: the ancestry check runs exactly
+#      once against the fresh FETCH_HEAD, and the refusal still fires before
+#      the key is read.
+make_on_main_repo "$TMP/prov"
+make_fetch_stub 0
+mkdir -p "$TMP/prov/ThirdParty/llama-cpp-build/ios-device/lfm"
+# A commit that exists only in the checkout: local main has diverged from
+# origin/main, which is what a PR build's checkout looks like.
+( cd "$TMP/prov" && echo unreviewed > extra.txt && git add -A >/dev/null 2>&1 \
+    && git -c commit.gpgsign=false commit --quiet -m "not on main" ) >/dev/null 2>&1
+rm -f "$TMP/merge_base_calls"
+run_fetch_case
+[[ "$status" != 0 ]] || fail "an off-main checkout passed with stubbed fetch (got: $out)"
+[[ "$out" == *"this checkout is not on main"* ]] || fail "off-main refusal message missing (got: $out)"
+[[ "$(cat "$TMP/merge_base_calls" 2>/dev/null)" == "called" ]] || fail "expected exactly one ancestry check after the clean fetch, got: $(cat "$TMP/merge_base_calls" 2>/dev/null | tr '\n' ' ')"
+[[ ! -e "$TMP/sleep_calls" ]] || fail "slept between attempts although every fetch succeeded ($(cat "$TMP/sleep_calls" | tr '\n' ' '))"
+report "a clean fetch runs the ancestry check once, and an off-main HEAD is still refused"
 
 
 echo "all auris-beta-upload self-tests passed"
