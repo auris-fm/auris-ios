@@ -409,7 +409,7 @@ def main():
     # real list rather than a synthetic entry: putting them back is the defect
     # this catches, and a synthetic entry would stay green through it.
     unlisted = (
-        "VoiceSharingGateLossScopeControls/test_iAWithdrawalOvertakenByAnotherMutationIsStillReported",
+        "VoiceSharingGateLossScopeControls/test_iAWithdrawalQueuedMutationsLandAfterAMidMutationOptOutAndTheLossIsStillReported",
         "InterruptionOrderingControl/testRefusalFirstDiscardsAndSubmitsNothing",
     )
     # The consequence is asserted on {name} ALONE, with KNOWN_FAILURES saved and
