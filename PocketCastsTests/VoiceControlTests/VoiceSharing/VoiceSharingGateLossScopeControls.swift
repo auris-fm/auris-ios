@@ -421,19 +421,33 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         // COMPETING mutations, on their OWN thread: they queue behind the store lock the paused
         // opt-out holds, and can only land after it resumes and completes. (Issuing them on the
         // main thread deadlocked behind the lock — the old version escaped via its spin deadline.)
+        let entering = GateExpectation()
+        let competitorDone = GateExpectation()
         let competitor = Thread {
+            // Signal at the DOOR of the first mutation: reaching here proves the thread is
+            // scheduled; completing despite the held lock would prove the seam left it.
+            entering.signal()
             self.store.setLocalOptIn(true)
             self.store.setLocalOptIn(false)
+            competitorDone.signal()
         }
         competitor.qualityOfService = .userInitiated
         competitor.start()
-        // Before release the competitors CANNOT have completed: they queue behind the lock the
-        // parked opt-out holds. Asserting it turns "no interleave happened" into a checked fact
-        // rather than an inference from the final state.
-        XCTAssertFalse(competitor.isFinished, "premise: the competitors queued, none completed")
+        XCTAssertEqual(entering.wait(timeout: .now() + 10), .success,
+                       "premise: the competitor reached its first mutation")
+        // The 0.2 s below is a NEGATIVE check, not a settle: while the parked opt-out holds the
+        // lock, the competitor must still be parked behind it. If the scope seam ever moved out
+        // from under the lock, the competitor would finish inside this window and this goes red.
+        XCTAssertEqual(competitorDone.wait(timeout: .now() + 0.2), .timedOut,
+                       "premise: the competitor stayed queued behind the held lock")
         resume.set()
-        while !optOut.isFinished { Thread.sleep(forTimeInterval: 0.01) }
-        while !competitor.isFinished { Thread.sleep(forTimeInterval: 0.01) }
+        XCTAssertEqual(competitorDone.wait(timeout: .now() + 10), .success,
+                       "premise: the queued mutations landed after the release")
+        // competitorDone fires when the competitor's mutation RETURNS, which only QUEUES its final
+        // withdrawal if the opt-out's drainer still owned the pass at that instant. The count is
+        // therefore awaited, not read at once: bounded polling for the fan-out to catch up.
+        let deadline = Date().addingTimeInterval(10)
+        while counter.count < 2 && Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
 
         XCTAssertFalse(store.consentAllowsCollection, "premise: consent really left")
         // Each withdrawal reported ONCE, in sequence: the opt-out's, then the competitor's after it
@@ -544,8 +558,9 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
                 self.store.setLocalOptIn(toggleBox.flip())
             }
         }
-        // Inherit the test thread's own QoS: the test joins this thread right after; at any lower
-        // class the join produced a measured priority inversion under load.
+        // USER-INITIATED, deliberately one class below the test thread (the test joins this
+        // thread): the userInteractive variant measured starvation of the test thread's drain
+        // (10 of 20 allowance expiries), while the original default produced a measured inversion.
         producer.qualityOfService = .userInitiated
         producer.start()
         Thread.sleep(forTimeInterval: 0.4)
