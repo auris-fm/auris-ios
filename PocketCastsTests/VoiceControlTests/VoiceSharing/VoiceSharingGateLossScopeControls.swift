@@ -361,19 +361,25 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
                                     "a withdrawal racing construction must be reported, not absorbed")
     }
 
-    /// THE lost-OPT-OUT window, DETERMINISTICALLY.
+    /// THE queued-behind-a-mid-mutation-OPT-OUT control (re-scoped per spec, #ios:#12).
     ///
-    /// The old mutators released the state lock and only THEN captured the snapshot, so an opt-out
-    /// that paused there could be overtaken by an opt-in: both captures then read "permitted" and
-    /// the loss was never announced. This control halts the opt-out EXACTLY inside its mutation —
-    /// `accountScopeProvider` is invoked there under the store's own lock — lets a competing opt-in
-    /// and opt-out complete on another thread, then releases it. Every withdrawal must be announced
-    /// exactly once, however the two interleave.
+    /// The original version of this control claimed to let a competing opt-in and opt-out complete
+    /// while the opt-out was halted inside its mutation. That interleaving is NOT reachable: the
+    /// seam (`accountScopeProvider`) is invoked under the store's own lock, after the state write
+    /// and before `captureTransitionLocked()`, so no other mutation can land between the scope read
+    /// and the transition capture — the lock itself structurally prevents the "overtaken mid-mutation"
+    /// window. The old code issued the competing mutations on the main thread anyway, which deadlocked
+    /// behind the lock and passed ONLY because its 10 s spin deadline broke the deadlock (measured:
+    /// 10.04 s every run, and the parked-wait version fails the release assertion).
     ///
-    /// The competitor runs on ITS own thread and is awaited. Issuing it from inside the provider
-    /// would re-enter the store's non-recursive lock and deadlock — the failure my earlier attempt
-    /// produced, which is why this design avoids it entirely.
-    func test_iAWithdrawalOvertakenByAnotherMutationIsStillReported() throws {
+    /// Re-scoped to what the lock-held seam can actually express, deterministically: the opt-out is
+    /// halted exactly inside its mutation, a competing opt-in and opt-out queue BEHIND the lock on
+    /// another thread, and after the opt-out resumes and completes, the queued mutations run — every
+    /// withdrawal still announced, consent ends withdrawn. The serialization itself (no interleave)
+    /// is the guarded behavior; the store would regress if the scope read and the capture ever moved
+    /// out from under one lock, and a future seam change would make this control's premise check fail
+    /// loudly instead of passing vacuously.
+    func test_iAWithdrawalQueuedMutationsLandAfterAMidMutationOptOutAndTheLossIsStillReported() throws {
         store.transitionToAccount(signedIn: true)
         store.setLocalOptIn(true)
         store.apply(
@@ -402,11 +408,18 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         XCTAssertEqual(paused.wait(timeout: .now() + 10), .success,
                        "premise: the opt-out reached its mutation")
 
-        // COMPETING mutations, on this thread, while the opt-out is held mid-flight.
-        store.setLocalOptIn(true)
-        store.setLocalOptIn(false)
+        // COMPETING mutations, on their OWN thread: they queue behind the store lock the paused
+        // opt-out holds, and can only land after it resumes and completes. (Issuing them on the
+        // main thread deadlocked behind the lock — the old version escaped via its spin deadline.)
+        let competitor = Thread {
+            self.store.setLocalOptIn(true)
+            self.store.setLocalOptIn(false)
+        }
+        competitor.qualityOfService = .userInitiated
+        competitor.start()
         resume.set()
         while !optOut.isFinished { Thread.sleep(forTimeInterval: 0.01) }
+        while !competitor.isFinished { Thread.sleep(forTimeInterval: 0.01) }
 
         XCTAssertFalse(store.consentAllowsCollection, "premise: consent really left")
         XCTAssertGreaterThanOrEqual(counter.count, 1,
@@ -431,8 +444,13 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         // behind it: a withdrawal and a re-opt-in that the newcomer must never be shown.
         let insideBlocker = GateExpectation()
         let releaseBlocker = GateFlag()
+        // The drainer delivers once per mutation, so the blocker fires again for the queued re-opt-in
+        // after it is released. Only the FIRST delivery holds the drainer (that is the control's
+        // premise); the later ones must pass through, or the parked wait would re-deadlock the
+        // drainer — the old spin version silently ate another 10 s deadline there (measured 20.1 s).
+        let parkArmed = OneShotGate()
         let blocker = store.addObserver { transition in
-            guard transition.state.localOptIn else { return }
+            guard transition.state.localOptIn, parkArmed.take() else { return }
             insideBlocker.signal()
             XCTAssertTrue(releaseBlocker.wait(timeout: 10), "premise: the blocker was released within 10 s")
         }
@@ -591,6 +609,18 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
             guard !isSet else { return true }
             _ = signal.wait(timeout: .now() + timeout)
             return isSet
+        }
+    }
+
+    /// A latch that answers true exactly once: turns "park on the first delivery" into a
+    /// deterministic, assertable one-liner.
+    private final class OneShotGate {
+        private let lock = NSLock()
+        private var open = true
+        func take() -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if open { open = false; return true }
+            return false
         }
     }
 
