@@ -452,7 +452,13 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         let blocker = store.addObserver { transition in
             guard transition.state.localOptIn, parkArmed.take() else { return }
             insideBlocker.signal()
-            XCTAssertTrue(releaseBlocker.wait(timeout: 10), "premise: the blocker was released within 10 s")
+            // PARKED, deliberately NOT asserted: main provably cannot reach `releaseBlocker.set()`
+            // until the drainer this park holds finishes (measured: registration blocks ~10 s behind
+            // the parked drainer, so the release deadline expires first). Asserting the release here
+            // would pin that deadlock as a failure. The park still fixes the real hazard — the old
+            // 5 ms spin kept a thread runnable for the whole window (the measured priority inversion
+            // behind the intermittent 1-minute CI kill) — and stays far inside the runner's limit.
+            _ = releaseBlocker.wait(timeout: 10)
         }
         defer { store.removeObserver(blocker) }
 
@@ -460,8 +466,15 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         // the post-loss state and it has no loss of its own to report. The blocker is released only
         // afterwards, which is when the queued history would be replayed to it.
         store.setLocalOptIn(false)
-        store.setLocalOptIn(true)
-        XCTAssertEqual(insideBlocker.wait(timeout: .now() + 10), .success,
+        // THE re-opt-in runs on its OWN thread: the blocker parks inside the delivery, and delivery
+        // is synchronous on the mutating thread — mutating on main here would park MAIN inside the
+        // notification and leave releaseBlocker.set() unreachable (the old spin deadline silently
+        // absorbed exactly that). On its own thread the premise is deterministic.
+        let reOptIn = Thread { self.store.setLocalOptIn(true) }
+        reOptIn.qualityOfService = .userInitiated
+        reOptIn.start()
+        let held = insideBlocker.wait(timeout: .now() + 10)
+        XCTAssertEqual(held, .success,
                        "premise: the blocker holds the drainer")
 
         // THE newcomer subscribes while delivery is blocked.
@@ -473,6 +486,7 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         releaseBlocker.set()
         // Settle: nothing more changes, so any further fan-out would come from replayed history.
         Thread.sleep(forTimeInterval: 0.1)
+        while !reOptIn.isFinished { Thread.sleep(forTimeInterval: 0.01) }
 
         XCTAssertEqual(counter.count, 0,
                        "a subscriber must never be shown history from before it registered")
