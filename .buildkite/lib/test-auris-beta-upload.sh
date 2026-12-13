@@ -1037,7 +1037,7 @@ report "a failed default-keychain restore is reported as a failure, keeps the le
 # ---------------------------------------------------------------------------
 make_fetch_stub() { # $1 = how many fetches must fail
   rm -rf "$TMP/stubbin"; mkdir -p "$TMP/stubbin"
-  rm -f "$TMP/fetch_count" "$TMP/merge_base_calls"
+  rm -f "$TMP/fetch_count" "$TMP/merge_base_calls" "$TMP/sleep_calls"
   cat > "$TMP/stubbin/git" <<STUB
 #!/bin/sh
 first="\$1"; if [ "\$first" = "-C" ]; then first="\$3"; fi   # the script calls git -C DIR fetch ...
@@ -1052,7 +1052,10 @@ fi
 if [ "\$first" = "merge-base" ]; then echo called >> "$TMP/merge_base_calls"; fi
 exec /usr/bin/git "\$@"
 STUB
-  chmod +x "$TMP/stubbin/git"
+  # A stub sleep: records its argument, pauses nothing. The real pauses would
+  # add ~20 s to every run of this file for no test value.
+  printf '#!/bin/sh\necho "$*" >> "%s/sleep_calls"\n' "$TMP" > "$TMP/stubbin/sleep"
+  chmod +x "$TMP/stubbin/git" "$TMP/stubbin/sleep"
 }
 
 run_fetch_case() { # echoes output; sets $status
@@ -1066,6 +1069,8 @@ run_fetch_case() { # echoes output; sets $status
 #    with its attempt number and git's error, and PASSES on the fresh fetch.
 make_on_main_repo "$TMP/prov"
 make_fetch_stub 2
+# The llama build dir satisfies the later toolchain gate so --check reaches
+# its exit with the provenance result, not the device-build complaint.
 mkdir -p "$TMP/prov/ThirdParty/llama-cpp-build/ios-device/lfm"
 run_fetch_case
 [[ "$status" == 0 ]] || fail "fetch retry did not pass after 2 failures (got: $out)"
@@ -1073,6 +1078,8 @@ run_fetch_case
 [[ "$out" == *"attempt 1/3 failed"* && "$out" == *"attempt 2/3 failed"* ]] || fail "failed attempts not logged with numbers (got: $out)"
 [[ "$out" == *"stub failure 1"* && "$out" == *"stub failure 2"* ]] || fail "git's own error not kept in the log (got: $out)"
 [[ "$out" != *"cannot fetch origin/main"* ]] || fail "refused despite an eventually successful fetch"
+[[ "$(cat "$TMP/sleep_calls")" == "5
+5" ]] || fail "expected pauses between attempts, got: $(cat "$TMP/sleep_calls" | tr '\n' ' ')"
 report "a transient fetch failure is retried and logged; success on attempt 3 passes"
 
 # ii. All three fetches fail: the step refuses, logs all 3 numbered failures,
@@ -1087,13 +1094,27 @@ run_fetch_case
 [[ "$(cat "$TMP/fetch_count")" == 3 ]] || fail "expected exactly 3 attempts, got $(cat "$TMP/fetch_count")"
 [[ "$out" == *"attempt 3/3 failed"* ]] || fail "third failure not logged (got: $out)"
 [[ ! -e "$TMP/merge_base_calls" ]] || fail "ancestry check ran without a successful fetch (stale FETCH_HEAD risk)"
+[[ "$(cat "$TMP/sleep_calls")" == "5
+5" ]] || fail "expected pauses between the 3 failing attempts, got: $(cat "$TMP/sleep_calls" | tr '\n' ' ')"
 report "three failed fetches refuse, log every attempt, and never trust a stale FETCH_HEAD"
 
-# iii. A successful fetch is followed by exactly one ancestry check, and an
-#      off-main HEAD is still refused after a clean fetch.
-provenance_case off-main expect-refuse
-[[ -e "$TMP/merge_base_calls" ]] || true  # provenance_case uses real git; its own assertion above covers refusal
-report "(counted above) provenance refusal after a clean fetch remains intact"
+# iii. A clean fetch on an off-main checkout: the ancestry check runs exactly
+#      once against the fresh FETCH_HEAD, and the refusal still fires before
+#      the key is read.
+make_on_main_repo "$TMP/prov"
+make_fetch_stub 0
+mkdir -p "$TMP/prov/ThirdParty/llama-cpp-build/ios-device/lfm"
+# A commit that exists only in the checkout: local main has diverged from
+# origin/main, which is what a PR build's checkout looks like.
+( cd "$TMP/prov" && echo unreviewed > extra.txt && git add -A >/dev/null 2>&1 \
+    && git -c commit.gpgsign=false commit --quiet -m "not on main" ) >/dev/null 2>&1
+rm -f "$TMP/merge_base_calls"
+run_fetch_case
+[[ "$status" != 0 ]] || fail "an off-main checkout passed with stubbed fetch (got: $out)"
+[[ "$out" == *"not on main"* ]] || fail "off-main refusal message missing (got: $out)"
+[[ "$(cat "$TMP/merge_base_calls" 2>/dev/null)" == "called" ]] || fail "expected exactly one ancestry check after the clean fetch, got: $(cat "$TMP/merge_base_calls" 2>/dev/null | tr '\n' ' ')"
+[[ ! -e "$TMP/sleep_calls" ]] || fail "slept between attempts although every fetch succeeded ($(cat "$TMP/sleep_calls" | tr '\n' ' '))"
+report "a clean fetch runs the ancestry check once, and an off-main HEAD is still refused"
 
 
 echo "all auris-beta-upload self-tests passed"
