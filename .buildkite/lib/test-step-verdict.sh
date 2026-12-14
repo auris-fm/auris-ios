@@ -119,9 +119,6 @@ result_case "a strict plan failure with a started runner is still the regression
 result_case "Interface Builder survivors exit non-zero, with their message" 1 0 0 0 1 "could not all be stopped"
 result_case "a fully green run announces itself" 0 0 0 0 0 "Build and full plan passed"
 
-# One combined check at the very end: the file's exit status is what
-# VERDICT_SELFTEST_STATUS captures, so a failing gate case must fail it too —
-# not just print FAIL under a last line that happens to be true.
 printf '\n%s/%s cases behaved as intended\n' "$results" "$cases"
 
 # result_bundle_gate, the exact upload decision CI runs: a red VERDICT uploads
@@ -169,4 +166,7 @@ gate_case "red strict plan uploads its bundle, dir removed" 0 0 1 no yes
 gate_case "green strict plan removes its bundle without upload" 0 0 0 no no
 
 printf '\n%s/%s gate cases behaved as intended\n' "$gate_results" "$gate_cases"
+# One combined check as the very last line: the file's exit status is what
+# VERDICT_SELFTEST_STATUS captures, so a failing gate case fails it too —
+# not just prints FAIL under a last line that happens to be true.
 [ "$gate_results" -eq "$gate_cases" ] && [ "$results" -eq "$cases" ]
