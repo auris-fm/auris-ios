@@ -1,6 +1,0 @@
-/* Voice templates (spoken feedback). Until now this language shipped no voice
-   templates; this table carries the onboarding signed-out question line
-   (onboarding.md, Signed-out questions). Other spoken keys fall back to the
-   error earcon in this language, exactly as before this file existed. */
-
-"general.sign_in_required" = "Meld je aan om vragen over afleveringen te stellen.";

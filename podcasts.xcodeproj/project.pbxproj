@@ -1720,12 +1720,6 @@
 		AB0C000000000000000008 /* yue */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = yue; path = yue.lproj/VoiceTemplates.strings; sourceTree = "<group>"; };
 		AB0C000000000000000009 /* fr-CA */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = "fr-CA"; path = "fr-CA.lproj/VoiceTemplates.strings"; sourceTree = "<group>"; };
 		AB0C00000000000000000A /* es-MX */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = "es-MX"; path = "es-MX.lproj/VoiceTemplates.strings"; sourceTree = "<group>"; };
-		AB0C00000000000000000B /* ca */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = "ca"; path = "ca.lproj/VoiceTemplates.strings"; sourceTree = "<group>"; };
-		AB0C00000000000000000C /* it */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = "it"; path = "it.lproj/VoiceTemplates.strings"; sourceTree = "<group>"; };
-		AB0C00000000000000000D /* nl */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = "nl"; path = "nl.lproj/VoiceTemplates.strings"; sourceTree = "<group>"; };
-		AB0C00000000000000000E /* pt-BR */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = "pt-BR"; path = "pt-BR.lproj/VoiceTemplates.strings"; sourceTree = "<group>"; };
-		AB0C00000000000000000F /* ru */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = "ru"; path = "ru.lproj/VoiceTemplates.strings"; sourceTree = "<group>"; };
-		AB0C000000000000000010 /* sv */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = "sv"; path = "sv.lproj/VoiceTemplates.strings"; sourceTree = "<group>"; };
 		B7E0F1A42D4A1B5600123456 /* ProfileRefreshButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileRefreshButton.swift; sourceTree = "<group>"; };
 		BD00CB2924BD20CD00A10257 /* TimeStepperCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeStepperCell.swift; sourceTree = "<group>"; };
 		BD00CB2A24BD20CD00A10257 /* TimeStepperCell.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = TimeStepperCell.xib; sourceTree = "<group>"; };
@@ -7258,12 +7252,6 @@
 				AB0C000000000000000008 /* yue */,
 				AB0C000000000000000009 /* fr-CA */,
 				AB0C00000000000000000A /* es-MX */,
-				AB0C00000000000000000B /* ca */,
-				AB0C00000000000000000C /* it */,
-				AB0C00000000000000000D /* nl */,
-				AB0C00000000000000000E /* pt-BR */,
-				AB0C00000000000000000F /* ru */,
-				AB0C000000000000000010 /* sv */,
 			);
 			name = VoiceTemplates.strings;
 			sourceTree = "<group>";
