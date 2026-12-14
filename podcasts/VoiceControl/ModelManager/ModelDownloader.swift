@@ -23,11 +23,51 @@ final class ModelDownloader {
 
     private let sessionOverride: URLSession?
 
-    init(session: URLSession? = nil) {
+    /// The transfer used by the plan-driven path (`download(files:progress:to:)`); the
+    /// background transport keeps a download running while the app is suspended.
+    private let fileTransport: ModelFileTransport?
+
+    init(session: URLSession? = nil, transport: ModelFileTransport? = nil) {
         self.sessionOverride = session
+        self.fileTransport = transport
     }
 
     private var session: URLSession { sessionOverride ?? Self.session }
+
+    /// Plan-driven download (onboarding spec): each file is fetched via the file transport
+    /// (the background session), hash-verified when pinned, and installed with an atomic
+    /// rename. Reports fractional progress across all files when a handler is given.
+    func download(
+        files: [ModelDownloadPlan.File],
+        progress: ((Double) -> Void)? = nil,
+        to directory: URL
+    ) async -> Result<Void, Error> {
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            return .failure(error)
+        }
+        let transport = fileTransport ?? BackgroundModelTransport.shared
+        for (index, file) in files.enumerated() {
+            do {
+                let tmp = try await transport.fetchToTemporary(url: file.url)
+                let finalURL = directory.appendingPathComponent(file.name)
+                if !file.sha256.isEmpty && !ModelVerifier.verify(fileAt: tmp, expectedSHA256: file.sha256) {
+                    try? FileManager.default.removeItem(at: tmp)
+                    return .failure(ModelError.downloadFailed)
+                }
+                if FileManager.default.fileExists(atPath: finalURL.path) {
+                    try FileManager.default.removeItem(at: finalURL)
+                }
+                try FileManager.default.moveItem(at: tmp, to: finalURL)
+                if !file.sha256.isEmpty { writeMarker(finalURL, sha256: file.sha256) }
+            } catch {
+                return .failure(error)
+            }
+            progress?(Double(index + 1) / Double(files.count))
+        }
+        return .success(())
+    }
 
     /// Downloads every file in `files` into `directory` (creating it if needed), applying the
     /// per-file download contract above. Short-circuits on the first failure.
