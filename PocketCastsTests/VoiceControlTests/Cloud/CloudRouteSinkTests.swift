@@ -3443,6 +3443,17 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         XCTAssertEqual(creations(), 0)
     }
 
+    /// Trailing silence opens the early connection WITHOUT an utterance id, so the
+    /// signed-out gate must live there too: signed out, no socket opens and no client
+    /// is created — otherwise the refusal at question time leaves a held connection
+    /// dangling until the next utterance replaces it.
+    func testSignedOutTrailingSilenceOpensNoEarlyConnection() async {
+        let (sink, creations) = makeSignedOutSink(isSignedOut: { true })
+        let tag = await sink.beginEarlyConnection(tag: CloudRouteSink.mintEarlyConnectionTag())
+        XCTAssertNil(tag, "signed out, trailing silence must not open an early connection")
+        XCTAssertEqual(creations(), 0, "signed out, no client may be created for an early connection")
+    }
+
     /// A signed-IN question dispatches normally: the hook never fires and the wire is used.
     func testSignedInQuestionDispatchesNormallyWithoutFiringTheHook() async {
         var hookCount = 0

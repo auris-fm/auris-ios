@@ -422,10 +422,22 @@ class VoiceControlAssembly {
                 // sign-in sheet, presented over whatever is topmost — the same pattern the
                 // podcast page uses for login-required actions. Local playback commands are
                 // never routed to this sink, so they keep working signed out.
-                isSignedOut: { ServerSettings.userId == nil },
+                // The app's sign-in truth is the syncing email, not userId: older email
+                // logins can have a nil userId until a network backfill succeeds, and those
+                // users are signed IN (reviewer, part 4 round 1).
+                isSignedOut: { !SyncManager.isUserLoggedIn() },
                 onSignInRequired: {
                     Task { @MainActor in
                         guard let top = SceneHelper.rootViewController() else { return }
+                        // Never stack a second sign-in sheet: walk the presented chain and
+                        // skip when the login landing screen is already up anywhere in it.
+                        // Type-name match because make() wraps the landing view, so the exact
+                        // generic argument of the hosting controller is not nameable here.
+                        var current: UIViewController? = top
+                        while let vc = current {
+                            if String(describing: type(of: vc)).hasPrefix("LoginLandingHostingController") { return }
+                            current = vc.presentedViewController
+                        }
                         let login = LoginCoordinator.make(traitCollection: top.traitCollection)
                         top.present(login, animated: true)
                     }

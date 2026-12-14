@@ -191,6 +191,13 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             pendingEarlyConnectionClaim = nil
             held.discardEarlyConnection(reason: "replaced by a later utterance")
         }
+        // SIGNED-OUT QUESTIONS (onboarding spec): trailing silence has no utterance id yet,
+        // so the question-time refusal cannot cover it — the gate must hold here too, or a
+        // signed-out question opens a socket that the refusal never discards.
+        guard !isSignedOut() else {
+            FileLog.shared.addMessage("[VoicePipeline] early connection skipped — signed out")
+            return nil
+        }
         guard isConfigured() else {
             FileLog.shared.addMessage("[VoicePipeline] early connection skipped — cloud not configured")
             return nil
