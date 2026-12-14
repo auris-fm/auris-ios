@@ -38,14 +38,13 @@ final class VoiceModelGateTests: XCTestCase {
         let gateDownloader = CountingDownloader(result: .success(()))
         let result = await VoiceModelGate.awaitInstalled(
             files: [modelFile],
-            dir: target.appendingPathComponent("sensevoice-model"),
-            downloader: ModelDownloader(transport: StubTransport(content: payload))
+            dir: target.appendingPathComponent("sensevoice-model")
         )
         guard case .success = result else { return XCTFail("expected success, got \(result)") }
         XCTAssertEqual(gateDownloader.startedFiles.count, 0, "the gate must be exercised through the plan, not a second fetch")
     }
 
-    func test_gate_fallsBackToDirectDownload_whenTheSchedulerFailed() async throws {
+    func test_gate_voiceStaysBlocked_afterTheSchedulerFailed() async throws {
         let target = dir
         let payload = Data("fallback".utf8)
         let modelFile = file("model.int8.onnx", payload: payload)
@@ -54,15 +53,19 @@ final class VoiceModelGateTests: XCTestCase {
         ], verifiedAfterDownload: true)
 
         let status = OnboardingDownloadStatus(modelsRoot: target)
-        await status.startWithPlan(plan, downloader: CountingDownloader(result: .failure(ModelError.downloadFailed)))
+        // Short backoff through the initializer: production keeps 3/6/12/24; same path.
+        await status.startWithPlan(
+            plan,
+            downloader: CountingDownloader(result: .failure(ModelError.downloadFailed)),
+            baseBackoffSeconds: 0
+        )
         for _ in 0..<50 where status.state == .idle { await Task.yield() }
 
         let result = await VoiceModelGate.awaitInstalled(
             files: [modelFile],
-            dir: target.appendingPathComponent("sensevoice-model"),
-            downloader: ModelDownloader(transport: StubTransport(content: payload))
+            dir: target.appendingPathComponent("sensevoice-model")
         )
-        guard case .success = result else { return XCTFail("the fallback should still install the files") }
-        XCTAssertTrue(VoiceModelGate.isInstalled(modelFile, dir: target.appendingPathComponent("sensevoice-model")))
+        guard case .failure = result else { return XCTFail("one downloader: voice stays blocked after the plan failed") }
+        XCTAssertFalse(VoiceModelGate.isInstalled(modelFile, dir: target.appendingPathComponent("sensevoice-model")))
     }
 }

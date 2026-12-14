@@ -85,14 +85,19 @@ final class OnboardingDownloadStatus: ObservableObject {
     /// Test seam: start with an explicit plan and executor.
     private var activePlan: ModelDownloadPlan?
 
-    func startWithPlan(_ plan: ModelDownloadPlan?, downloader: ModelDownloadPlanExecuting) async {
+    func startWithPlan(
+        _ plan: ModelDownloadPlan?,
+        downloader: ModelDownloadPlanExecuting,
+        baseBackoffSeconds: UInt64? = nil
+    ) async {
         guard let plan else { return }
         activePlan = plan
         let scheduler = ModelDownloadScheduler(
             plan: plan,
             downloader: downloader,
             storageDir: modelsRoot,
-            verifiedCheck: ClosureVerifiedCheck { [weak self] in self?.isReadyFromDisk() ?? false }
+            verifiedCheck: ClosureVerifiedCheck { [weak self] in self?.isReadyFromDisk() ?? false },
+            baseBackoffSecondsOverride: baseBackoffSeconds
         )
         scheduler.stateChanged = { [weak self] state in
             Task { @MainActor in self?.state = state }

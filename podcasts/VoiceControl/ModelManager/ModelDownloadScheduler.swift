@@ -78,6 +78,7 @@ final class ModelDownloadScheduler: @unchecked Sendable {
     private let clock: BackoffClocking
     private let baseBackoffSeconds: UInt64 = 3
     private let maxPlanAttempts: Int
+    private let baseBackoffSecondsOverride: UInt64?
 
     private let stateLock = NSLock()
     private var _state: State = .idle
@@ -105,6 +106,7 @@ final class ModelDownloadScheduler: @unchecked Sendable {
         verifiedCheck: ModelVerifiedChecking? = nil,
         freeSpace: ((URL) -> UInt64?)? = nil,
         clock: BackoffClocking = RealBackoffClock(),
+        baseBackoffSecondsOverride: UInt64? = nil,
         maxPlanAttempts: Int = 5
     ) {
         self.plan = plan
@@ -117,6 +119,7 @@ final class ModelDownloadScheduler: @unchecked Sendable {
         }
         self.clock = clock
         self.maxPlanAttempts = maxPlanAttempts
+        self.baseBackoffSecondsOverride = baseBackoffSecondsOverride
         // The free-space check reads the volume capacity of this directory; it must
         // exist before the first check, like ModelManager's storage setup.
         try? FileManager.default.createDirectory(at: self.storageDir, withIntermediateDirectories: true)
@@ -214,7 +217,8 @@ final class ModelDownloadScheduler: @unchecked Sendable {
                 setState(.failed(error))
                 return
             }
-            let delay = baseBackoffSeconds << UInt64(attempt - 1)
+            let base = baseBackoffSecondsOverride ?? baseBackoffSeconds
+            let delay = base << UInt64(attempt - 1)
             await clock.sleep(seconds: delay)
             guard !Task.isCancelled else { return }
             setState(.downloading)

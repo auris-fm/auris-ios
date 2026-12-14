@@ -188,7 +188,7 @@ class ModelManager: ObservableObject {
                           filename: asset.name,
                           sha256: asset.sha256)
             }
-            let gateResult = await VoiceModelGate.awaitInstalled(files: modelFiles, dir: lfmDir, downloader: downloader)
+            let gateResult = await VoiceModelGate.awaitInstalled(files: modelFiles, dir: lfmDir)
             if case .failure(let error) = gateResult {
                 return .failure(error)
             }
