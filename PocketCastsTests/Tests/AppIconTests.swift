@@ -18,4 +18,22 @@ final class AppIconTests: XCTestCase {
             XCTAssertTrue(alternates?.isEmpty ?? true, "\(key) still declares alternate icons")
         }
     }
+
+    /// The app icon must be compiled from the asset catalog appiconset, not from an
+    /// Icon Composer `.icon` file. `AppIcon.icon` used to sit ahead of the appiconset
+    /// in actool's inputs and still carried the old Pocket Casts art, silently
+    /// overriding the appiconset. Red on any tree that still has the `.icon` source
+    /// or references it from the project.
+    func testTheAppIconHasNoIconComposerSource() throws {
+        let testDir = try XCTUnwrap((#filePath as NSString).deletingLastPathComponent) // .../PocketCastsTests/Tests
+        let testsRoot = try XCTUnwrap((testDir as NSString).deletingLastPathComponent) // .../PocketCastsTests
+        let repo = try XCTUnwrap((testsRoot as NSString).deletingLastPathComponent) // checkout root
+        let iconSource = URL(fileURLWithPath: repo).appendingPathComponent("podcasts/Icons/AppIcon.icon")
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: iconSource.path),
+            "podcasts/Icons/AppIcon.icon still exists; it overrides the appiconset with stale art"
+        )
+        let project = try String(contentsOf: URL(fileURLWithPath: repo).appendingPathComponent("podcasts.xcodeproj/project.pbxproj"), encoding: .utf8)
+        XCTAssertFalse(project.contains("AppIcon.icon"), "project still references AppIcon.icon")
+    }
 }

@@ -68,10 +68,6 @@ class AppearanceViewController: PCViewController, UITableViewDataSource, UITable
         tableData[safe: section]?.count ?? 0
     }
 
-    func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
-return UITableView.automaticDimension
-    }
-
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let rowType = tableData[indexPath.section][indexPath.row]
         switch rowType {
