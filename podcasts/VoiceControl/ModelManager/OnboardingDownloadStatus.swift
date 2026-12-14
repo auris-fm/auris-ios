@@ -50,6 +50,10 @@ final class OnboardingDownloadStatus: ObservableObject {
     /// repeatedly — only the first call starts work.
     func startAtLaunch() {
         guard scheduler == nil else { return }
+        // The session must exist before the first fetch: if launch is delivering pending
+        // background-session events, the system holds the session's setup reply for the
+        // completion handler, and a fetch-time creation would deadlock against it.
+        BackgroundModelTransport.shared.representSession()
         Task {
             await self.begin()
         }
@@ -151,14 +155,28 @@ final class OnboardingDownloadStatus: ObservableObject {
             completionHandler()
             return
         }
-        backgroundCompletion = completionHandler
+        // Re-create the session FIRST (the system is holding its setup reply for the
+        // app's completion handler), then store the handler; `urlSessionDidFinishEvents`
+        // fires it. A fallback call keeps the system from waiting forever when the
+        // re-presented session has no events to deliver.
         BackgroundModelTransport.shared.representSession()
+        backgroundCompletion = completionHandler
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            self?.backgroundSessionEventsFinishedIfPending()
+        }
+    }
+
+    private func backgroundSessionEventsFinishedIfPending() {
+        guard backgroundCompletion != nil else { return }
+        FileLog.shared.addMessage("[Onboarding] background session fallback completion fired")
+        backgroundSessionEventsFinished()
     }
 
     /// Called by the transport's delegate when the re-presented session's events are done.
     func backgroundSessionEventsFinished() {
-        backgroundCompletion?()
+        let handler = backgroundCompletion
         backgroundCompletion = nil
+        handler?()
     }
 
     func installSessionDelegateBridge() {
