@@ -926,10 +926,28 @@ if [ "$STRICT_VOICE_RESOLUTION_STATUS" -ne 0 ]; then
   tail -40 "$LOG_DIR/strict-voice-resolution.log"
 fi
 
-if [ -d "$RESULT_BUNDLE" ]; then
+# The result bundle uploads ONLY on failure (spec, 2026-12-14): a green run's
+# bundle is ~70 MB nobody opens, and it rode Merlin's connection every run. The
+# .log files upload unconditionally either way. The gate is the same inputs the
+# final verdict uses — the main plan's status and the coverage guard — so a red
+# run cannot miss its bundle and a green run cannot ship one. The strict
+# voice-resolution plan has its own result bundle and keeps uploading with the
+# same gate as before (always, via the same glob) — it is small and only
+# exists when the strict plan ran.
+RESULT_BUNDLE_WANTED=0
+if [ "${TEST_STATUS:-1}" -ne 0 ] || [ "${COVERAGE_STATUS:-1}" -ne 0 ]; then
+  RESULT_BUNDLE_WANTED=1
+fi
+if [ "$RESULT_BUNDLE_WANTED" -eq 1 ] && [ -d "$RESULT_BUNDLE" ]; then
   # Zipped for upload: an .xcresult is a directory, and the artifact glob would
   # otherwise upload thousands of loose files.
   (cd "$LOG_DIR" && zip -qry "$(basename "$RESULT_BUNDLE").zip" "$(basename "$RESULT_BUNDLE")")
+elif [ "$RESULT_BUNDLE_WANTED" -eq 0 ] && [ -d "$RESULT_BUNDLE" ]; then
+  # A green run keeps nothing: the bundle was never uploaded (only the .zip
+  # matches the artifact globs) and would otherwise pile ~70 MB on the agent
+  # for every green build. The logs next to it are untouched.
+  rm -rf "$RESULT_BUNDLE"
+  echo "green run: result bundle not uploaded and removed"
 fi
 # The live log is streamed over a link that has dropped chunks, so a failure's
 # detail can be missing from what Buildkite shows. These files under artifacts are
