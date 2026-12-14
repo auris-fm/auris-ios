@@ -18,7 +18,8 @@ enum BackgroundModelFileTransport {
     static let sessionIdentifier = "fm.auris.model-downloads"
 
     static func makeSession() -> URLSession {
-        URLSession(configuration: sessionConfiguration)
+        URLSession(configuration: sessionConfiguration,
+                   delegate: BackgroundModelFileTransportDelegate(), delegateQueue: nil)
     }
 
     static var sessionConfiguration: URLSessionConfiguration {

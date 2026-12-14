@@ -22,7 +22,7 @@ final class ModelDownloadSchedulerTests: XCTestCase {
 
     // MARK: - start conditions
 
-    func test_scheduler_independentOfMicrophone_kicksDownloadAtLaunch() {
+    func test_scheduler_independentOfMicrophone_kicksDownloadAtLaunch() async {
         // The scheduler must not consult VoiceControlService or the microphone: a fresh
         // install with voice never enabled still downloads. It is constructed with a plan
         // and a downloader; no other subsystem participates.
@@ -32,7 +32,7 @@ final class ModelDownloadSchedulerTests: XCTestCase {
             downloader: downloader,
             storageDir: dir
         )
-        scheduler.startIfSupported(languageSupported: true)
+        await scheduler.startIfSupportedAndWait(languageSupported: true)
         XCTAssertEqual(downloader.startedFiles.count, 1, "one plan file downloaded at launch")
     }
 
@@ -75,7 +75,7 @@ final class ModelDownloadSchedulerTests: XCTestCase {
         XCTAssertEqual(scheduler.state, .needsFreeSpace(needed: 1_000_000))
     }
 
-    func test_scheduler_retryAfterFreeSpaceFreed_startsDownload() {
+    func test_scheduler_retryAfterFreeSpaceFreed_startsDownload() async {
         let downloader = CountingDownloader(result: .success(()))
         var space: UInt64 = 100
         let scheduler = ModelDownloadScheduler(
@@ -88,9 +88,9 @@ final class ModelDownloadSchedulerTests: XCTestCase {
         XCTAssertEqual(scheduler.state, .needsFreeSpace(needed: 1_000_000))
 
         space = 2_000_000
-        scheduler.retry()
+        await scheduler.retryAndWait()
         XCTAssertEqual(downloader.startedFiles.count, 1, "starts once the space is there")
-        XCTAssertEqual(scheduler.state, .downloading)
+        XCTAssertEqual(scheduler.state, .ready)
     }
 
     // MARK: - retries

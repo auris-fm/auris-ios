@@ -133,6 +133,17 @@ final class ModelDownloadScheduler: @unchecked Sendable {
         }
     }
 
+    /// Re-runs the start checks and awaits the full plan (including retries) — for tests
+    /// and for callers that need the final state synchronously.
+    func retryAndWait() async {
+        guard case .needsFreeSpace = state else {
+            await startIfSupportedAndWait(languageSupported: true)
+            return
+        }
+        guard canBegin() else { return }
+        await runPlan(attempt: 1)
+    }
+
     /// Same as `startIfSupported`, but awaits the full plan (including retries) — for tests
     /// and for callers that need the final state synchronously.
     func startIfSupportedAndWait(languageSupported: Bool) async {
