@@ -351,6 +351,7 @@ final class InterruptionHandlingTests: XCTestCase {
         session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
         let capture = SessionAwareCapture(monitorSession: session)
         var failReactivation = false
+        var reactivationAttempts = 0
         let handler = AudioSessionInterruptionHandler()
         let assembly = VoiceControlAssembly(interruptionHandler: handler)
         let modelManager = ModelManager(
@@ -366,6 +367,7 @@ final class InterruptionHandlingTests: XCTestCase {
             ttsEngine: StubTtsEngine(),
             audioSession: session,
             sessionReactivator: {
+                reactivationAttempts += 1
                 if failReactivation {
                     throw NSError(domain: "reactivation", code: 1,
                                   userInfo: [NSLocalizedDescriptionKey: "reactivation failed"])
@@ -394,9 +396,24 @@ final class InterruptionHandlingTests: XCTestCase {
         failReactivation = true
         postEnded(shouldResume: true)
         postRouteChange()
+        // Prove the hold path RAN before asserting the release: exactly one
+        // reactivation attempt, made while reactivation was failing. Without
+        // this the `!endedWithoutResume` wait below passes vacuously if the
+        // ended notification never reached the failing reactivation. (Waiting
+        // for the flag to be SET first cannot work here - the route change
+        // releases it before any poll can run, which is the race under test.)
         let released = await waitUntil(timeout: 5) { !handler.endedWithoutResume }
         XCTAssertTrue(released, "the unrelated emission released the hold before any poll saw it set")
         await drainMainQueue()
+        // Prove the hold path RAN (asserted after the drain, once the ended was
+        // processed): exactly one reactivation attempt, made while reactivation
+        // was failing. Without this the `!endedWithoutResume` wait above passes
+        // vacuously if the ended notification never reached the failing
+        // reactivation. (Waiting for the flag to be SET first cannot work here -
+        // the route change releases it before any poll can run, which is the
+        // race under test.)
+        XCTAssertEqual(reactivationAttempts, 1,
+                       "the ended-with-failed-reactivation path ran exactly once")
         // The release re-runs the gate through the NORMAL path with the CURRENT
         // inputs — here the armed input is still present, so the gate reopens and
         // capture restarts (the same semantics as the original test's recovery
@@ -409,6 +426,8 @@ final class InterruptionHandlingTests: XCTestCase {
                       "the release re-runs the normal path; with the input present the gate reopens")
         XCTAssertEqual(service.gateStateForTesting, "listening(wakeWord)",
                        "the gate must land off the interruption after the release, not keep the stale posture")
+        XCTAssertNotEqual(service.gateStateForTesting, "off(audioSessionInterrupted)",
+                          "explicitly not the interruption posture, so a gateDescription rename fails clearly")
     }
 
     /// Ordered main-queue drain: enqueue a marker behind everything already
