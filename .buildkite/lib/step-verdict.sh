@@ -39,6 +39,37 @@ tests_verdict() {
   return 0
 }
 
+# result_bundle_gate MAIN_BUNDLE STRICT_BUNDLE TEST_STATUS COVERAGE_STATUS STRICT_STATUS
+# The upload decision for both result bundles, shared by the pipeline step and
+# its self-test so the tested code is the code that runs. The main bundle is
+# wanted exactly when the verdict — tests_verdict, not the raw statuses — is
+# red: a coverage exit 10 beside a red xcodebuild is a green (known-failures)
+# run and must not ship a bundle. The strict voice-resolution bundle follows
+# its own plan's status. A red run zips the bundle for upload and removes the
+# directory; a green run keeps nothing. Logs are untouched either way.
+result_bundle_gate() {
+  main_bundle="$1"; strict_bundle="$2"
+  test_status="$3"; coverage_status="$4"; strict_status="$5"
+  local log_dir
+  log_dir="$(dirname "$main_bundle")"
+  if ! tests_verdict "$test_status" "$coverage_status" >/dev/null; then
+    if [ -d "$main_bundle" ]; then
+      (cd "$log_dir" && zip -qry "$(basename "$main_bundle").zip" "$(basename "$main_bundle")")
+      rm -rf "$main_bundle"
+    fi
+  elif [ -d "$main_bundle" ]; then
+    rm -rf "$main_bundle"
+    echo "green run: result bundle not uploaded and removed"
+  fi
+  if [ "$strict_status" -ne 0 ] && [ -d "$strict_bundle" ]; then
+    (cd "$log_dir" && zip -qry "$(basename "$strict_bundle").zip" "$(basename "$strict_bundle")")
+    rm -rf "$strict_bundle"
+  elif [ -d "$strict_bundle" ]; then
+    rm -rf "$strict_bundle"
+    echo "strict plan green: its result bundle not uploaded and removed"
+  fi
+}
+
 # step_result
 # The step's final block: prints the Result section and exits with the step's
 # exit code. Reads the statuses by the variable names the pipeline step sets —

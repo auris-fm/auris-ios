@@ -120,4 +120,51 @@ result_case "Interface Builder survivors exit non-zero, with their message" 1 0 
 result_case "a fully green run announces itself" 0 0 0 0 0 "Build and full plan passed"
 
 printf '\n%s/%s cases behaved as intended\n' "$results" "$cases"
+
+# result_bundle_gate, the exact upload decision CI runs: a red VERDICT uploads
+# the zip and leaves no directory; a green verdict (including a known-failures
+# run the verdict takes as green) keeps nothing; the strict bundle follows its
+# own plan's status. Built with real directories so the zip/erase behavior is
+# what is asserted.
+gate_cases=0
+gate_results=0
+gate_case() {
+  local name="$1" test_status="$2" coverage_status="$3" strict_status="$4" want_main_zip="$5" want_strict_zip="$6"
+  local dir="$(mktemp -d)"
+  local main="$dir/auris-main.xcresult" strict="$dir/auris-strict-voice-resolution.xcresult"
+  mkdir -p "$main" "$strict"
+  printf 'x' > "$main/f"; printf 'x' > "$strict/f"; printf 'x' > "$dir/leftover.log"
+  local out rc
+  out="$(result_bundle_gate "$main" "$strict" "$test_status" "$coverage_status" "$strict_status" 2>&1)"
+  rc=$?
+  gate_cases=$((gate_cases + 1))
+  local ok=yes
+  { [ "$want_main_zip" = yes ] && [ ! -f "$main.zip" ] && ok=no; }
+  { [ "$want_main_zip" = yes ] && [ -d "$main" ] && ok=no; }
+  { [ "$want_main_zip" = no ] && [ -e "$main" ] && ok=no; }
+  { [ "$want_strict_zip" = yes ] && [ ! -f "$strict.zip" ] && ok=no; }
+  { [ "$want_strict_zip" = yes ] && [ -d "$strict" ] && ok=no; }
+  { [ "$want_strict_zip" = no ] && [ -e "$strict" ] && ok=no; }
+  { [ -f "$dir/leftover.log" ] || ok=no; }
+  if [ "$ok" = yes ] && [ "$rc" -eq 0 ]; then
+    printf 'PASS  %s\n' "$name"
+    gate_results=$((gate_results + 1))
+  else
+    printf 'FAIL  %s (exit %s; main zip: %s, strict zip: %s; said: %s)\n' "$name" "$rc" \
+      "$([ -f "$main.zip" ] && echo yes || echo no)" "$([ -f "$strict.zip" ] && echo yes || echo no)" "${out:-nothing}"
+  fi
+  rm -rf "$dir"
+}
+
+echo
+echo "result_bundle_gate, the upload decision CI actually runs:"
+gate_case "red verdict uploads the main bundle, dir removed" 65 0 0 yes no
+gate_case "known-failures run (guard 10, red xcodebuild) is green: no bundle" 65 10 0 no no
+gate_case "fully green run keeps nothing" 0 0 0 no no
+gate_case "coverage rejection uploads the bundle" 0 1 0 yes no
+gate_case "red strict plan uploads its bundle, dir removed" 0 0 1 no yes
+gate_case "green strict plan removes its bundle without upload" 0 0 0 no no
+
+printf '\n%s/%s gate cases behaved as intended\n' "$gate_results" "$gate_cases"
+[ "$gate_results" -eq "$gate_cases" ]
 [ "$results" -eq "$cases" ]
