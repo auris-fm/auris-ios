@@ -50,7 +50,7 @@ struct VoiceControlSettingsView: View {
     }
 
     private func readinessText(_ condition: GateCondition) -> String {
-        condition.isAllowed ? "Ready" : "Not ready"
+        condition.isAllowed ? L10n.onboardingVoiceReady : L10n.onboardingVoiceNotReady
     }
 
     /// Onboarding part 1: the launch download's live state. Free space gets an explicit

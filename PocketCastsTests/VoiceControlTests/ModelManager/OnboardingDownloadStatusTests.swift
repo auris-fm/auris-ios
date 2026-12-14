@@ -139,9 +139,9 @@ final class OnboardingDownloadStatusTests: XCTestCase {
             manifestData: { _ in
                 calls += 1
                 throw URLError(.timedOut)
-            }
+            },
+            manifestRetryDelayNanos: 1_000_000
         )
-        status.manifestRetryDelayNanos = 1_000_000
         status.startAtLaunch()
         for _ in 0..<150 {
             try await Task.sleep(nanoseconds: 20_000_000)
@@ -159,6 +159,105 @@ final class OnboardingDownloadStatusTests: XCTestCase {
         guard case .failed = status.state else { return XCTFail("state should still be failed, got \(status.state)") }
     }
 
+    // MARK: - finish-before-store never loses the completion handler
+
+    @MainActor
+    func test_backgroundSession_eventsFinishBeforeStore_completionStillFires() async throws {
+        let status = OnboardingDownloadStatus(modelsRoot: root)
+        let fired = Locked(false)
+        status.backgroundSessionEventsFinished()
+        status.handleBackgroundSession(identifier: BackgroundModelFileTransport.sessionIdentifier) {
+            fired.set(true)
+        }
+        for _ in 0..<200 where !fired.get() { await Task.yield() }
+        XCTAssertTrue(fired.get(), "a finish landing before the store must complete the handler at store time")
+    }
+
+    @MainActor
+    func test_backgroundSession_eventsFinishAfterStore_completionFiresOnce() async throws {
+        let status = OnboardingDownloadStatus(modelsRoot: root)
+        let fired = Locked(false)
+        status.handleBackgroundSession(identifier: BackgroundModelFileTransport.sessionIdentifier) {
+            fired.set(true)
+        }
+        status.backgroundSessionEventsFinished()
+        for _ in 0..<200 where !fired.get() { await Task.yield() }
+        XCTAssertTrue(fired.get())
+    }
+
+    // MARK: - unbuildable plans fail to .failed (bad/unpinned manifest entries)
+
+    @MainActor
+    func test_begin_unpinnedAsset_stateIsFailed() async throws {
+        let json = """
+        {"version":"v9","quant":"q8","assets":{
+          "model.gguf":{"url":"https://download.auris.fm/function-call/v9/model.gguf","bytes":10,"sha256":""},
+          "classifier.bin":{"url":"https://download.auris.fm/function-call/v9/classifier.bin","bytes":5,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
+          "label_map.json":{"url":"https://download.auris.fm/function-call/v9/label_map.json","bytes":5,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}},
+         "router_input_format":"english_v1"}
+        """
+        let status = OnboardingDownloadStatus(
+            modelsRoot: root,
+            manifestData: { _ in Data(json.utf8) },
+            languageOverride: "zh"
+        )
+        await status.retryAndWait()
+        guard case .failed = status.state else {
+            return XCTFail("an unpinned asset must fail to .failed, got \(status.state)")
+        }
+    }
+
+    @MainActor
+    func test_begin_unbuildablePlan_stateIsFailed() async throws {
+        let json = """
+        {"version":"v9","quant":"q8","assets":{
+          "model.gguf":{"url":"not a url at all","bytes":10,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
+          "classifier.bin":{"url":"https://download.auris.fm/function-call/v9/classifier.bin","bytes":5,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
+          "label_map.json":{"url":"https://download.auris.fm/function-call/v9/label_map.json","bytes":5,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}},
+         "router_input_format":"english_v1"}
+        """
+        let status = OnboardingDownloadStatus(
+            modelsRoot: root,
+            manifestData: { _ in Data(json.utf8) },
+            languageOverride: "zh"
+        )
+        await status.retryAndWait()
+        guard case .failed = status.state else {
+            return XCTFail("a bad URL must fail to .failed, got \(status.state)")
+        }
+    }
+
+    // MARK: - begin() runs once even under concurrent retries
+
+    @MainActor
+    func test_retry_concurrentCalls_fetchManifestOnce() async throws {
+        let json = """
+        {"version":"v9","quant":"q8","assets":{
+          "model.gguf":{"url":"https://download.auris.fm/function-call/v9/model.gguf","bytes":10,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
+          "classifier.bin":{"url":"https://download.auris.fm/function-call/v9/classifier.bin","bytes":5,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
+          "label_map.json":{"url":"https://download.auris.fm/function-call/v9/label_map.json","bytes":5,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}},
+         "router_input_format":"english_v1"}
+        """
+        let fetches = Locked(0)
+        let status = OnboardingDownloadStatus(
+            modelsRoot: root,
+            manifestData: { _ in
+                fetches.mutate { $0 += 1 }
+                // A real fetch always suspends; force that interleaving point so the
+                // second retry really overlaps the first begin().
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                return Data(json.utf8)
+            },
+            languageOverride: "xx" // no ASR backend: the plan comes out nil, state .failed
+        )
+        async let a: Void = status.retryAndWait()
+        async let b: Void = status.retryAndWait()
+        _ = await (a, b)
+        XCTAssertEqual(fetches.get(), 1, "concurrent retries must run begin() once")
+        guard case .failed = status.state else {
+            return XCTFail("expected .failed for an unbuildable plan, got \(status.state)")
+        }
+    }
     // MARK: - helpers
 
     static func hasDeclaredSize(_ filename: String) -> Bool {
@@ -179,4 +278,16 @@ final class OnboardingDownloadStatusTests: XCTestCase {
     static func sha256Hex(_ data: Data) -> String {
         CryptoKit.SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
+}
+
+
+
+/// Minimal thread-safe box for callbacks that hop actors.
+final class Locked<Value> {
+    private var value: Value
+    private let lock = NSLock()
+    init(_ value: Value) { self.value = value }
+    func get() -> Value { lock.withLock { value } }
+    func set(_ v: Value) { lock.withLock { value = v } }
+    func mutate(_ body: (inout Value) -> Void) { lock.withLock { body(&value) } }
 }

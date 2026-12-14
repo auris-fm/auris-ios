@@ -48,6 +48,9 @@ enum OnboardingVoicePlanProvider {
             for asset in lfmRelease.requiredAssets {
                 guard let url = URL(string: asset.url), let scheme = url.scheme?.lowercased(),
                       scheme == "https" || scheme == "http" else { return nil }
+                // Every asset must carry a pinned hash: an unpinned file could never be
+                // verified, and "exists = installed" must never apply to one.
+                guard !asset.sha256.isEmpty else { return nil }
                 all.append(ModelDownloadPlan.File(
                     name: "function-call/" + asset.name,
                     bytes: UInt64(max(asset.bytes, 0)),

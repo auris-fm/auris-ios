@@ -6850,6 +6850,8 @@
 
 // Onboarding (part 1: launch model download)
 "onboarding_getting_voice_ready" = "Getting voice ready · %d%%";
+"onboarding_voice_ready" = "Ready";
+"onboarding_voice_not_ready" = "Not ready";
 "onboarding_needs_free_space" = "Needs %@ free space";
 "onboarding_download_failed" = "Download failed";
 "onboarding_retry" = "Retry";

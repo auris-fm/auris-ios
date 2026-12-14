@@ -193,16 +193,23 @@ final class ModelDownloadScheduler: @unchecked Sendable {
     }
 
     /// Atomic check-and-set: two quick Retry taps must not both pass the downloading
-    /// guard and start parallel plan runs. `_state` is mutated under the lock; the
-    /// callback fires after unlock (setState is not reentrant).
+    /// guard and start parallel plan runs. The expensive work (missing-file check, free
+    /// space) runs OUTSIDE the lock — inside it only the downloading check and the state
+    /// set, so a `state` read from main never blocks behind a full hash. The callback
+    /// fires after unlock (setState is not reentrant).
     private func canBegin() -> Bool {
+        let needed = missingFiles().reduce(0) { $0 + $1.bytes }
+        let available = freeSpaceCheck(storageDir)
+        if let available {
+            FileLog.shared.addMessage("[Onboarding] free-space check: \(available / 1_000_000) MB available, \(needed / 1_000_000) MB needed")
+        } else {
+            FileLog.shared.addMessage("[Onboarding] free-space check: unavailable, \(needed / 1_000_000) MB needed — proceeding")
+        }
         stateLock.lock()
         if case .downloading = _state {
             stateLock.unlock()
             return false
         }
-        let needed = missingFiles().reduce(0) { $0 + $1.bytes }
-        let available = freeSpaceCheck(storageDir)
         let allowed: Bool
         let newState: State
         if let available, available >= needed {
@@ -254,9 +261,13 @@ final class ModelDownloadScheduler: @unchecked Sendable {
     }
 
     private func setPercent(_ value: Int) {
-        percentChanged?(value)
         stateLock.lock()
+        guard value > _lastReportedPercent else {
+            stateLock.unlock()
+            return
+        }
         _lastReportedPercent = value
         stateLock.unlock()
+        percentChanged?(value)
     }
 }

@@ -15,6 +15,11 @@ protocol ModelFileTransport {
     /// refetched (the relaunch must not start a second fetch for bytes already streaming).
     func inFlightTaskIdentifiers(matching urls: [URL]) async -> [URL: Int]
 
+    /// Byte progress within a file: called with the URL and the bytes received so far for
+    /// that fetch (excluding any bytes a resume data carried in from an earlier attempt —
+    /// those never arrive here, so a resumed file is never counted twice).
+    var bytesProgressHandler: ((URL, Int64) -> Void)? { get set }
+
     /// Waits for the adopted task's completion through the same install-and-verify path
     /// as a normal fetch. Throws when the adopted task failed or was already gone.
     func awaitAdoptedTask(url: URL, identifier: Int) async throws -> URL
@@ -26,6 +31,11 @@ extension ModelFileTransport {
 
     func awaitAdoptedTask(url: URL, identifier: Int) async throws -> URL {
         throw ModelError.downloadFailed
+    }
+
+    var bytesProgressHandler: ((URL, Int64) -> Void)? {
+        get { nil }
+        set {} // no-op: this transport cannot report within-file progress
     }
 }
 
@@ -59,8 +69,16 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
     }
 
     private var pendings: [Int: Pending] = [:]
+    /// Results that arrived before `awaitAdoptedTask` registered (the adopted task can
+    /// finish between the `inFlightTaskIdentifiers` match and the registration, likely at
+    /// relaunch). Claimed on registration under the same lock, so nothing is dropped.
+    private var unclaimed: [Int: Result<URL, Error>] = [:]
+    private var bytesByURL: [URL: Int64] = [:]
+    private var _bytesHandler: ((URL, Int64) -> Void)?
     private let lock = NSLock()
-    private var session: URLSession?
+    /// Internal for tests: an injected session drives `liveTaskIdentifiers` without a
+    /// background session.
+    var session: URLSession?
     private var resumeDataByRequest: [URL: Data] = [:]
     var eventsFinished: (() -> Void)? {
         get { lock.withLock { _eventsFinished } }
@@ -84,6 +102,24 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
                            delegate: self, delegateQueue: nil)
         session = s
         return s
+    }
+
+    /// Byte progress within a file.
+    var bytesProgressHandler: ((URL, Int64) -> Void)? {
+        get { lock.withLock { _bytesHandler } }
+        set { lock.withLock { _bytesHandler = newValue } }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
+                    totalBytesExpectedToWrite: Int64) {
+        guard let url = downloadTask.originalRequest?.url else { return }
+        let handler: ((URL, Int64) -> Void)? = lock.withLock {
+            bytesByURL[url, default: 0] += bytesWritten
+            return _bytesHandler
+        }
+        let soFar: Int64 = lock.withLock { bytesByURL[url] ?? 0 }
+        handler?(url, soFar)
     }
 
     func fetchToTemporary(url: URL) async throws -> URL {
@@ -114,6 +150,7 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
             if let url = downloadTask.originalRequest?.url {
                 lock.lock()
                 resumeDataByRequest.removeValue(forKey: url)
+                bytesByURL.removeValue(forKey: url)
                 lock.unlock()
             }
             try? FileManager.default.removeItem(at: location)
@@ -124,10 +161,16 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
             .appendingPathComponent("model-dl-\(UUID().uuidString)")
         do {
             try FileManager.default.moveItem(at: location, to: target)
+            clearBytes(for: downloadTask.originalRequest?.url)
             finish(downloadTask.taskIdentifier, .success(target))
         } catch {
             finish(downloadTask.taskIdentifier, .failure(error))
         }
+    }
+
+    private func clearBytes(for url: URL?) {
+        guard let url else { return }
+        lock.withLock { bytesByURL.removeValue(forKey: url) }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
@@ -136,6 +179,9 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
         if let resume, let request = task.originalRequest?.url {
             lock.lock()
             resumeDataByRequest[request] = resume
+            // The retry's deltas start fresh at the resume point; keeping these bytes
+            // would count them twice.
+            bytesByURL.removeValue(forKey: request)
             lock.unlock()
         }
         finish(task.taskIdentifier, .failure(error))
@@ -163,18 +209,41 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
     }
 
     /// Registers a continuation on the adopted task; the delegate callbacks resolve it
-    /// through the same `finish` path as a fresh fetch.
+    /// through the same `finish` path as a fresh fetch. A task that finished between the
+    /// match and this call has its result parked in `unclaimed` — claimed here, so there
+    /// is no hang. A task that no longer exists at all fails at once.
     func awaitAdoptedTask(url: URL, identifier: Int) async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
             lock.lock()
+            if let parked = unclaimed.removeValue(forKey: identifier) {
+                lock.unlock()
+                continuation.resume(with: parked)
+                return
+            }
             pendings[identifier] = Pending(continuation: continuation)
             lock.unlock()
+            Task {
+                if await !self.liveTaskIdentifiers().contains(identifier) {
+                    self.finish(identifier, .failure(ModelError.downloadFailed))
+                }
+            }
+        }
+    }
+
+    /// Overridable for tests: the identifiers of tasks the system still holds.
+    func liveTaskIdentifiers() async -> Set<Int> {
+        guard let session else { return [] }
+        return await withCheckedContinuation { continuation in
+            session.getAllTasks { tasks in
+                continuation.resume(returning: Set(tasks.map(\.taskIdentifier)))
+            }
         }
     }
 
     private func finish(_ identifier: Int, _ result: Result<URL, Error>) {
         lock.lock()
         let pending = pendings.removeValue(forKey: identifier)
+        if pending == nil { unclaimed[identifier] = result }
         lock.unlock()
         switch result {
         case .success(let url): pending?.continuation.resume(returning: url)
@@ -193,6 +262,11 @@ struct BackgroundModelTransport: ModelFileTransport {
     /// The delegate is a reference type, so this works through the shared `let` struct.
     func setEventsFinishedHandler(_ handler: (() -> Void)?) {
         delegate.eventsFinished = handler
+    }
+
+    var bytesProgressHandler: ((URL, Int64) -> Void)? {
+        get { delegate.bytesProgressHandler }
+        set { delegate.bytesProgressHandler = newValue }
     }
 
     /// Re-creates (or re-attaches to) the session after a relaunch. With the same

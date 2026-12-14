@@ -114,6 +114,36 @@ final class ModelDownloaderBackgroundTests: XCTestCase {
         XCTAssertFalse(transport.leftoverTemps, "adoption leaves nothing in tmp")
     }
 
+    // MARK: - adopted task finishing before awaitAdoptedTask registers
+
+    func test_adoptedTask_finishesBeforeAwait_returnsParkedResult_noHang() async throws {
+        let delegate = BackgroundModelFileTransportDelegate()
+        // An empty ephemeral session: the live-task check sees no tasks, so the parked
+        // result / gone-task paths are exercised deterministically.
+        delegate.session = URLSession(configuration: .ephemeral)
+        let url = URL(string: "https://example.invalid/a.bin")!
+        let task = URLSession(configuration: .ephemeral).downloadTask(with: url)
+        // The adopted task completes (the delegate moves the bytes to tmp) before anyone
+        // awaits it: the result must be parked and handed over without a hang.
+        let source = FileManager.default.temporaryDirectory
+            .appendingPathComponent("adopt-src-\(UUID().uuidString)")
+        try Data("survivor".utf8).write(to: source)
+        delegate.urlSession(URLSession(configuration: .ephemeral), downloadTask: task,
+                            didFinishDownloadingTo: source)
+        let tmp = try await delegate.awaitAdoptedTask(url: url, identifier: task.taskIdentifier)
+        XCTAssertEqual(try Data(contentsOf: tmp), Data("survivor".utf8))
+    }
+
+    func test_adoptedTask_gone_failsImmediately_noHang() async throws {
+        let delegate = BackgroundModelFileTransportDelegate()
+        delegate.session = URLSession(configuration: .ephemeral)
+        do {
+            _ = try await delegate.awaitAdoptedTask(url: URL(string: "https://example.invalid/gone.bin")!, identifier: 999)
+            XCTFail("a task that no longer exists must fail, not hang")
+        } catch {
+            // expected
+        }
+    }
     // MARK: - helpers
 
     static func sha256Hex(_ data: Data) -> String {
@@ -173,3 +203,4 @@ final class StubTransport: ModelFileTransport {
         return tmp
     }
 }
+

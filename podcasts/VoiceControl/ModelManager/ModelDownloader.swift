@@ -47,7 +47,7 @@ final class ModelDownloader {
         } catch {
             return .failure(error)
         }
-        let transport = fileTransport ?? BackgroundModelTransport.shared
+        var transport = fileTransport ?? BackgroundModelTransport.shared
         // Byte-weighted progress (review finding 2): each completed file advances the
         // fraction by its declared share of the total. Completed files are skipped, so a
         // retried plan resumes at its true position and the fraction never goes back.
@@ -65,9 +65,17 @@ final class ModelDownloader {
         var doneBytes: UInt64 = files
             .filter { alreadyThere.contains($0.name) }
             .reduce(0) { $0 + $1.bytes }
-        if doneBytes > 0 {
-            progress?(Double(doneBytes) / Double(totalBytes))
+        // Byte-weighted, not per-file: the in-flight file's received bytes count too, so
+        // a 239 MB file moves the line during its download, not only at completion. The
+        // handler fires on the transport's session thread; the accounting is lock-guarded
+        // and only ever reports forward (a relaunch adopts a task whose delta restarted
+        // at zero — that must not move the line backwards).
+        let accounting = ProgressAccounting(doneBytes: doneBytes, totalBytes: totalBytes, progress: progress)
+        transport.bytesProgressHandler = { url, bytes in
+            accounting.update(url: url, bytes: bytes)
         }
+        defer { transport.bytesProgressHandler = nil }
+        accounting.seedInstalled()
         let adopted = await transport.inFlightTaskIdentifiers(matching: files.map(\.url))
         for file in files where !alreadyThere.contains(file.name) {
             do {
@@ -77,6 +85,7 @@ final class ModelDownloader {
                 } else {
                     tmp = try await transport.fetchToTemporary(url: file.url)
                 }
+                accounting.fileCompleted(url: file.url, bytes: file.bytes)
                 let finalURL = directory.appendingPathComponent(file.name)
                 if !file.sha256.isEmpty && !ModelVerifier.verify(fileAt: tmp, expectedSHA256: file.sha256) {
                     try? FileManager.default.removeItem(at: tmp)
@@ -103,13 +112,10 @@ final class ModelDownloader {
             } catch {
                 return .failure(error)
             }
-            doneBytes += file.bytes
-            progress?(Double(doneBytes) / Double(totalBytes))
+            // Completion accounting (and the report) happens in ProgressAccounting, so
+            // the in-flight bytes are moved to done instead of counted twice.
         }
-        if doneBytes < totalBytes {
-            // Every remaining file was already installed: jump straight to complete.
-            progress?(1.0)
-        }
+        accounting.markAllDone()
         return .success(())
     }
 
@@ -361,9 +367,72 @@ final class ModelDownloader {
     }
 }
 
+/// Lock-guarded sum of installed and in-flight bytes feeding one monotonic fraction.
+/// Session-thread callbacks and the fetch loop both mutate under the same lock, so the
+/// reported value never tears and never goes backwards.
+final class ProgressAccounting {
+    private let lock = NSLock()
+    private let totalBytes: UInt64
+    private let progress: ((Double) -> Void)?
+    private var doneBytes: UInt64
+    private var inflightBytes: [URL: Int64] = [:]
+    private var lastReportedBytes: UInt64
+
+    init(doneBytes: UInt64, totalBytes: UInt64, progress: ((Double) -> Void)?) {
+        self.doneBytes = doneBytes
+        self.totalBytes = max(totalBytes, 1)
+        self.progress = progress
+        self.lastReportedBytes = doneBytes
+    }
+
+    /// The initial position: already-installed files' bytes, reported once so a retried
+    /// plan starts at (or above) the last reported value.
+    func seedInstalled() {
+        guard doneBytes > 0 else { return }
+        report(doneBytes)
+    }
+
+    /// The plan finished: report exactly 100% once.
+    func markAllDone() {
+        maybeReport(totalBytes)
+    }
+
+    func update(url: URL, bytes: Int64) {
+        lock.lock()
+        inflightBytes[url] = bytes
+        let done = doneBytes + UInt64(max(0, inflightBytes.values.reduce(0, +)))
+        lock.unlock()
+        maybeReport(done)
+    }
+
+    /// A file finished: its bytes move from in-flight to done, so it is never counted
+    /// twice.
+    func fileCompleted(url: URL, bytes: UInt64) {
+        lock.lock()
+        inflightBytes.removeValue(forKey: url)
+        doneBytes += bytes
+        let done = doneBytes
+        lock.unlock()
+        maybeReport(done)
+    }
+
+    private func maybeReport(_ done: UInt64) {
+        guard done > lastReportedBytes else { return }
+        report(done)
+    }
+
+    private func report(_ done: UInt64) {
+        lock.lock()
+        lastReportedBytes = done
+        lock.unlock()
+        progress?(Double(done) / Double(totalBytes))
+    }
+}
+
 enum ModelError: Error {
     case hashMismatch
     case downloadFailed
+    case planBuildFailed
     /// The server answered with a non-2xx status; the body was never a model file.
     case httpStatus(Int)
     /// Voice start while the model is not yet disk-verified Ready. Distinct from

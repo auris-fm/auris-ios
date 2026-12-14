@@ -20,6 +20,16 @@ final class OnboardingDownloadStatus: ObservableObject {
     private let manifestURL: URL
     private let manifestParser: (String) throws -> LfmRelease
     private let manifestData: ((URL) async throws -> Data)?
+    /// Production defaults; injected only by tests.
+    private let manifestRetryDelayNanos: UInt64
+    private let transportOverride: ModelFileTransport?
+    private let languageOverride: String?
+    /// Guards `begin()` against concurrent runs: two quick Retry taps, or a tap while the
+    /// launch `begin()` is still fetching the manifest, must build one scheduler, not two.
+    private var beginInFlight = false
+    /// Set (on the main actor) when the re-presented session's events finished before
+    /// `handleBackgroundSession` stored the system's completion handler.
+    private var eventsFinishedBeforeStore = false
     private var scheduler: ModelDownloadScheduler?
 
     init(
@@ -27,12 +37,18 @@ final class OnboardingDownloadStatus: ObservableObject {
             .first!.appendingPathComponent("Auris/Models", isDirectory: true),
         manifestURL: URL = ModelManager.lfmLatestURL,
         manifestParser: @escaping (String) throws -> LfmRelease = parseLfmManifest,
-        manifestData: ((URL) async throws -> Data)? = nil
+        manifestData: ((URL) async throws -> Data)? = nil,
+        manifestRetryDelayNanos: UInt64 = 3_000_000_000,
+        transportOverride: ModelFileTransport? = nil,
+        languageOverride: String? = nil
     ) {
         self.modelsRoot = modelsRoot
         self.manifestURL = manifestURL
         self.manifestParser = manifestParser
         self.manifestData = manifestData
+        self.manifestRetryDelayNanos = manifestRetryDelayNanos
+        self.transportOverride = transportOverride
+        self.languageOverride = languageOverride
     }
 
     /// True when every plan file is on disk with a verified hash — the disk-backed Ready
@@ -42,7 +58,7 @@ final class OnboardingDownloadStatus: ObservableObject {
         return plan.files.allSatisfy { file in
             let candidate = modelsRoot.appendingPathComponent(file.name)
             guard FileManager.default.fileExists(atPath: candidate.path) else { return false }
-            return ModelVerifier.verify(fileAt: candidate, expectedSHA256: file.sha256)
+            return ModelVerifier.isReady(fileAt: candidate, expectedSHA256: file.sha256)
         }
     }
 
@@ -61,7 +77,10 @@ final class OnboardingDownloadStatus: ObservableObject {
     }
 
     private func begin() async {
-        let language = Locale.current.language.languageCode?.identifier ?? ""
+        guard !beginInFlight else { return }
+        beginInFlight = true
+        defer { beginInFlight = false }
+        let language = languageOverride ?? Locale.current.language.languageCode?.identifier ?? ""
         // The router release comes from the live manifest; a transient outage must not
         // stall the whole download. Retry, then fall back to the cached release, and only
         // fail outright when neither is available.
@@ -97,8 +116,14 @@ final class OnboardingDownloadStatus: ObservableObject {
             modelsRoot: modelsRoot,
             lfmRelease: resolved
         )
-        FileLog.shared.addMessage("[Onboarding] plan built for \(language): \(plan?.files.count ?? -1) files")
-        let missingBytes = (plan?.files ?? []).reduce(UInt64(0)) { sum, file in
+        guard let plan else {
+            let error = ModelError.planBuildFailed
+            FileLog.shared.addMessage("[Onboarding] launch download plan failed: \(error)")
+            state = .failed(error)
+            return
+        }
+        FileLog.shared.addMessage("[Onboarding] plan built for \(language): \(plan.files.count) files")
+        let missingBytes = plan.files.reduce(UInt64(0)) { sum, file in
             let candidate = modelsRoot.appendingPathComponent(file.name)
             return sum + (FileManager.default.fileExists(atPath: candidate.path) ? 0 : file.bytes)
         }
@@ -137,21 +162,19 @@ final class OnboardingDownloadStatus: ObservableObject {
         await scheduler.startIfSupportedAndWait(languageSupported: true)
     }
 
-    /// Settings' Retry button: re-runs the checks (space freed, network back).
-    /// Test seams: the manifest retry sleep and the file transport used by `begin()`.
-    var manifestRetryDelayNanos: UInt64 = 3_000_000_000
-    var transportOverride: ModelFileTransport?
-
     /// Settings' Retry button. With a scheduler (a built plan) it retries the plan; with
     /// none (the manifest failed before any scheduler existed) it re-runs `begin()` — the
     /// single path: no plan is ever started without a manifest.
     func retry() {
-        Task {
-            if let scheduler {
-                await scheduler.retryAndWait()
-            } else {
-                await self.begin()
-            }
+        Task { await retryAndWait() }
+    }
+
+    /// The awaitable body of `retry()`; internal for tests.
+    func retryAndWait() async {
+        if let scheduler {
+            await scheduler.retryAndWait()
+        } else {
+            await begin()
         }
     }
 
@@ -179,6 +202,13 @@ final class OnboardingDownloadStatus: ObservableObject {
         // app's completion handler), then store the handler; `urlSessionDidFinishEvents`
         // fires it exactly once, when the re-presented session's events are delivered.
         BackgroundModelTransport.shared.representSession()
+        // The events can finish before the handler is stored (the session delivers its
+        // pending events right after re-presentation). Never lose the handler: if the
+        // finish already happened, complete immediately.
+        if eventsFinishedBeforeStore {
+            completionHandler()
+            return
+        }
         backgroundCompletion = completionHandler
     }
 
@@ -186,8 +216,10 @@ final class OnboardingDownloadStatus: ObservableObject {
     /// Clears the handler before invoking it, so it can never call the system's
     /// completion handler twice.
     func backgroundSessionEventsFinished() {
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let handler = self.backgroundCompletion else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.eventsFinishedBeforeStore = true
+            guard let handler = self.backgroundCompletion else { return }
             self.backgroundCompletion = nil
             handler()
         }

@@ -111,6 +111,42 @@ import CryptoKit
 /// (before serving), so the second `download` call succeeds.
 /// Serves each URL its own content; fails the FIRST fetch of one URL (simulating a
 /// mid-plan failure), then serves it normally on the retry.
+
+
+/// Fires byte-progress events during fetch, like the background session's didWriteData.
+final class StubWithByteProgress: ModelFileTransport {
+    private let contents: [URL: Data]
+    private let reports: [(URL, Int64)]
+    private var handler: ((URL, Int64) -> Void)?
+    private var fired = 0
+    private let lock = NSLock()
+
+    init(contentsByURL: [URL: Data], byteReports: [(URL, Int64)], totalOverride: Int64? = nil) {
+        self.contents = contentsByURL
+        self.reports = byteReports
+    }
+
+    var bytesProgressHandler: ((URL, Int64) -> Void)? {
+        get { lock.withLock { handler } }
+        set { lock.withLock { handler = newValue } }
+    }
+
+    func fetchToTemporary(url: URL) async throws -> URL {
+        lock.lock()
+        let i = fired
+        fired += 1
+        let handler = self.handler
+        lock.unlock()
+        if i < reports.count {
+            handler?(reports[i].0, reports[i].1)
+        }
+        guard let data = contents[url] else { throw ModelError.downloadFailed }
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("stub-progress-\(UUID().uuidString).bin")
+        try data.write(to: tmp)
+        return tmp
+    }
+}
 final class StubByURL: ModelFileTransport {
     private let contents: [URL: Data]
     private let failFirstFetchOf: URL
