@@ -17,6 +17,10 @@ protocol ModelFileTransport {
 enum BackgroundModelFileTransport {
     static let sessionIdentifier = "fm.auris.model-downloads"
 
+    static func makeSession() -> URLSession {
+        URLSession(configuration: sessionConfiguration)
+    }
+
     static var sessionConfiguration: URLSessionConfiguration {
         let config = URLSessionConfiguration.background(withIdentifier: sessionIdentifier)
         config.isDiscretionary = false
@@ -114,6 +118,6 @@ struct BackgroundModelTransport: ModelFileTransport {
 
     // Exposed for tests: the session's configuration is asserted directly.
     static func makeSession() -> URLSession {
-        URLSession(configuration: sessionConfiguration)
+        BackgroundModelFileTransport.makeSession()
     }
 }
