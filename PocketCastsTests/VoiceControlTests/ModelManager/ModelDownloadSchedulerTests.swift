@@ -204,8 +204,8 @@ private final class CountingDownloader: ModelDownloadPlanExecuting {
         progressHandlerWasUsed = progress != nil
         let result = results[min(index, results.count - 1)]
         index += 1
-        if case .success = result {
-            startedFiles.append(contentsOf: files.map(\.name))
+        // Count every start, including failed attempts: the retry assertions check calls.
+        startedFiles.append(contentsOf: files.map(\.name))
             progress?(1.0)
         }
         return result
