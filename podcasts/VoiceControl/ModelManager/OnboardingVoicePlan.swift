@@ -82,6 +82,7 @@ final class LaunchModelDownload {
         guard let plan = OnboardingVoicePlanProvider.plan(languageCode: languageCode, modelsRoot: modelsRoot) else {
             return
         }
+        guard !verifiedCheck() else { return }
         let check = ClosureVerifiedCheck(check: verifiedCheck)
         let executor: ModelDownloadPlanExecuting = downloader
             ?? ModelDownloader(transport: BackgroundModelTransport.shared)
