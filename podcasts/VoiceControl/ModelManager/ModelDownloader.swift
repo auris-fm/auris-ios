@@ -356,3 +356,19 @@ enum ModelError: Error {
     case downloadFailed
     case rangeNotSatisfiable
 }
+
+// MARK: - plan execution (launch scheduler)
+
+/// Bridges the plan executor's shape onto `download(files:progress:to:)`. The launch plan
+/// installs into the shared model root; each plan file's name is its destination path
+/// relative to that root (the backend's subdirectory + filename).
+extension ModelDownloader: ModelDownloadPlanExecuting {
+    func download(
+        files: [ModelDownloadPlan.File],
+        progress: ((Double) -> Void)?
+    ) async -> Result<Void, Error> {
+        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
+            .first!.appendingPathComponent("Auris/Models", isDirectory: true)
+        return await download(files: files, progress: progress, to: root)
+    }
+}

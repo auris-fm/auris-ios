@@ -1,0 +1,113 @@
+import Foundation
+
+/// Builds the onboarding launch-download plan for the phone's voice language: exactly the
+/// assets the selected ASR backend needs (SenseVoice for en/zh/ja/ko/yue, Canary for
+/// de/es/fr), in the backend's own directories, so the recognizer later finds them verified
+/// and short-circuits. `nil` for languages without voice — nothing downloads there.
+enum OnboardingVoicePlanProvider {
+
+    /// Declared asset sizes (bytes) for the free-space gate. These mirror the published
+    /// assets; the download itself verifies the real bytes against the pinned hashes.
+    private static let declaredBytes: [String: UInt64] = [
+        // SenseVoice (sherpa-onnx sense-voice int8 model + tokens)
+        "model.int8.onnx": 239_000_000,
+        "tokens.txt": 550_000,
+        // Canary flash (encoder/decoder + spm tokens)
+        "canary-flash-encoder.onnx": 175_000_000,
+        "canary-flash-decoder.onnx": 32_000_000,
+        "spm.model": 700_000,
+    ]
+
+    static func plan(languageCode: String, modelsRoot: URL) -> ModelDownloadPlan? {
+        let backend: (dir: String, spec: ModelSpec)
+        switch languageCode {
+        case "en", "zh", "ja", "ko", "yue":
+            backend = ("sensevoice-model", SenseVoiceBackend(modelDir: "").requiredModel)
+        case "de", "es", "fr":
+            backend = ("canary-flash-model", CanaryFlashBackend(modelDir: "", srcLang: languageCode).requiredModel)
+        default:
+            return nil
+        }
+        let files = backend.spec.files.map { file in
+            // `name` is the destination path relative to the model root, so the bridge
+            // installs into the backend's own directory.
+            ModelDownloadPlan.File(
+                name: backend.dir + "/" + file.filename,
+                bytes: declaredBytes[file.filename] ?? 10_000_000,
+                url: file.url,
+                sha256: file.sha256 ?? ""
+            )
+        }
+        return ModelDownloadPlan(files: files, verifiedAfterDownload: true)
+    }
+
+    /// The eight voice languages, mirrored from `AsrBackendSelector.select`.
+    static func isVoiceLanguage(_ code: String) -> Bool {
+        ["en", "zh", "ja", "ko", "yue", "de", "es", "fr"].contains(code)
+    }
+}
+
+/// Starts the plan download at app launch — before any microphone prompt, before voice is
+/// ever enabled. Free space, retries and the Ready gate live in `ModelDownloadScheduler`;
+/// this type only decides whether and how the launch starts it.
+final class LaunchModelDownload {
+    private let languageCode: String
+    private let modelsRoot: URL
+    private let verifiedCheck: () -> Bool
+    private let downloader: ModelDownloadPlanExecuting?
+    private var scheduler: ModelDownloadScheduler?
+
+    /// True once the launch actually began a download (or left it running). Test and
+    /// diagnostics surface.
+    private(set) var didBeginDownload = false
+
+    init(
+        languageCode: String,
+        modelsRoot: URL,
+        verifiedCheck: @escaping () -> Bool,
+        downloader: ModelDownloadPlanExecuting? = nil
+    ) {
+        self.languageCode = languageCode
+        self.modelsRoot = modelsRoot
+        self.verifiedCheck = verifiedCheck
+        self.downloader = downloader
+    }
+
+    /// Starts at launch. Safe to call more than once — arms only the first time.
+    func startAndWait() async {
+        guard scheduler == nil else {
+            didBeginDownload = scheduler?.state != .idle
+            return
+        }
+        guard let plan = OnboardingVoicePlanProvider.plan(languageCode: languageCode, modelsRoot: modelsRoot) else {
+            return
+        }
+        let check = ClosureVerifiedCheck(check: verifiedCheck)
+        let executor: ModelDownloadPlanExecuting = downloader
+            ?? ModelDownloader(transport: BackgroundModelTransport.shared)
+        let scheduler = ModelDownloadScheduler(
+            plan: plan,
+            downloader: executor,
+            storageDir: modelsRoot,
+            verifiedCheck: check
+        )
+        self.scheduler = scheduler
+        // A begin is a real attempt: language supported, plan exists, models not verified.
+        // (The plan itself may then fail on space or network; that is the scheduler's state.)
+        didBeginDownload = true
+        await scheduler.startIfSupportedAndWait(languageSupported: true)
+    }
+
+    func stop() {
+        scheduler?.cancel()
+    }
+
+    var schedulerState: ModelDownloadScheduler.State? {
+        scheduler?.state
+    }
+}
+
+private struct ClosureVerifiedCheck: ModelVerifiedChecking {
+    let check: () -> Bool
+    func isVerified() -> Bool { check() }
+}

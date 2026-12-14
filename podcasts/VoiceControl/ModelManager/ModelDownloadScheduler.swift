@@ -159,6 +159,12 @@ final class ModelDownloadScheduler: @unchecked Sendable {
         await runPlan(attempt: 1)
     }
 
+    /// Stops an in-flight plan (launch teardown). An interrupted download resumes on the
+    /// next launch — the transport keeps its own resume data.
+    func cancel() {
+        startTask?.cancel()
+    }
+
     /// Re-runs the start checks after the user fixes an obstacle (e.g. freed up space).
     func retry() {
         guard case .needsFreeSpace = state else {
