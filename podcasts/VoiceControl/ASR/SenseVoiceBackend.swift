@@ -153,8 +153,9 @@ final class SenseVoiceBackend: AsrBackend {
     /// `ModelDownloader` so the spec's download contract applies (resumable + atomic rename,
     /// SHA-256 verification against each file's pin).
     private func downloadModels() async throws {
-        // `download(files:to:)` short-circuits on first failure and creates the directory.
-        let result = await ModelDownloader().download(files: requiredModel.files, to: URL(fileURLWithPath: modelDir))
+        // Voice never downloads on its own: when the launch plan owns these files, wait
+        // for it; the direct download is only the fallback when it does not cover them.
+        let result = await VoiceModelGate.awaitInstalled(files: requiredModel.files, dir: URL(fileURLWithPath: modelDir))
         if case .failure(let error) = result {
             throw error
         }
