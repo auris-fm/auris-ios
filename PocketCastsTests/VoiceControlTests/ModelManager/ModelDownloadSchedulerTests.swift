@@ -206,8 +206,7 @@ private final class CountingDownloader: ModelDownloadPlanExecuting {
         index += 1
         // Count every start, including failed attempts: the retry assertions check calls.
         startedFiles.append(contentsOf: files.map(\.name))
-            progress?(1.0)
-        }
+        progress?(1.0)
         return result
     }
 }
