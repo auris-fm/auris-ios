@@ -660,7 +660,6 @@ public enum AnalyticsEvent: String {
     case settingsAppearanceThemeChanged
     case settingsAppearanceLightThemeChanged
     case settingsAppearanceDarkThemeChanged
-    case settingsAppearanceAppIconChanged
     case settingsAppearanceRefreshAllArtworkTapped
     case settingsAppearanceUseEmbeddedArtworkToggled
     case settingsAppearanceUseDarkUpNextToggled
@@ -868,7 +867,6 @@ public enum AnalyticsEvent: String {
     case notAllowedToRateScreenDismissed
 
     // MARK: - Patron
-    case patronWelcomeAppIconChanged
 
     // MARK: - What's New
     case whatsnewShown

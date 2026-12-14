@@ -4835,7 +4835,6 @@
 				FFFCD23E2C7768F900A345ED /* Referrals.xcassets */,
 				8BE85CA72876258300AEB5FF /* Acknowledgments */,
 				BD7EA4CE1E52C2800014EAC5 /* Animations */,
-				C7D813A72A0D4E3E007F715F /* Icons */,
 				BDBD53FA17019B2A0048C8C5 /* InfoPlist.strings */,
 				46FBD8B9276A874F00867746 /* Intents.intentdefinition */,
 				BD663F9217E1FBA600D48373 /* Push Sounds */,
@@ -5094,13 +5093,6 @@
 				C7C4F9B52A4BAD57002822DD /* HeadphoneSettingsViewController.swift */,
 			);
 			name = Bookmarks;
-			sourceTree = "<group>";
-		};
-		C7D813A72A0D4E3E007F715F /* Icons */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = Icons;
 			sourceTree = "<group>";
 		};
 		C7FAFF592941839A00329B40 /* Cancel */ = {

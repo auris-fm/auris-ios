@@ -425,7 +425,6 @@ enum PlusUpgradeViewSource: String {
     case files
     case folders
     case themes
-    case icons
     case watch
     case unknown
     case endOfYear
@@ -479,8 +478,6 @@ enum PlusUpgradeViewSource: String {
             return L10n.paywallDynamicHeadlineThemes
         case .watch:
             return L10n.paywallDynamicHeadlineWatch
-        case .icons:
-            return L10n.paywallDynamicHeadlineIcons
         case .files:
             return L10n.paywallDynamicHeadlineFiles
         case .bannerAd:
