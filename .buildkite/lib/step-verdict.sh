@@ -48,8 +48,8 @@ tests_verdict() {
 # its own plan's status. A red run zips the bundle for upload and removes the
 # directory; a green run keeps nothing. Logs are untouched either way.
 result_bundle_gate() {
-  main_bundle="$1"; strict_bundle="$2"
-  test_status="$3"; coverage_status="$4"; strict_status="$5"
+  local main_bundle="$1" strict_bundle="$2"
+  local test_status="$3" coverage_status="$4" strict_status="$5"
   local log_dir
   log_dir="$(dirname "$main_bundle")"
   if ! tests_verdict "$test_status" "$coverage_status" >/dev/null; then
