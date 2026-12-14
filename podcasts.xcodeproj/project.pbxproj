@@ -780,7 +780,6 @@
 		DC78A07ABF8335E251AEB862 /* wakeword in Resources */ = {isa = PBXBuildFile; fileRef = D99A81818908CF52FD1AB6B3 /* wakeword */; };
 		B1A0C0DE00000000000000A2 /* vad in Resources */ = {isa = PBXBuildFile; fileRef = B1A0C0DE00000000000000A1 /* vad */; };
 		CF99C0A0A56B724361E9DC58 /* PlayerContainerViewController+LargeScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7F24D7D9960020B7503731 /* PlayerContainerViewController+LargeScreen.swift */; };
-		D8252F26A2EEF70089B127AF /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 45F868EA6CEB3ADD85102ADC /* AppIcon.icon */; };
 		E3F37446291F0DD1005916ED /* Chapters.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3F37445291F0DD1005916ED /* Chapters.swift */; };
 		E3F37447291F0DD1005916ED /* Chapters.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3F37445291F0DD1005916ED /* Chapters.swift */; };
 		E5A9E099D92DAA8B082904B9 /* BuildFile in Embed Frameworks */ = {isa = PBXBuildFile; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -1512,7 +1511,6 @@
 		40FFCDAE22FA817300395CA5 /* ThemeAbstractCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeAbstractCell.swift; sourceTree = "<group>"; };
 		40FFCDAF22FA817300395CA5 /* ThemeAbstractCell.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = ThemeAbstractCell.xib; sourceTree = "<group>"; };
 		45ECEF7B27E910E300C65030 /* PocketCastsTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PocketCastsTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		45F868EA6CEB3ADD85102ADC /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		460C375426D831E3008B3609 /* en */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		461C46C6274D80990003D3A9 /* LocalizationHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationHelpers.swift; sourceTree = "<group>"; };
 		462EE0B427024FF3003D67DC /* ApiCredentials.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ApiCredentials.swift; sourceTree = "<group>"; };
@@ -5105,7 +5103,6 @@
 		C7D813A72A0D4E3E007F715F /* Icons */ = {
 			isa = PBXGroup;
 			children = (
-				45F868EA6CEB3ADD85102ADC /* AppIcon.icon */,
 			);
 			path = Icons;
 			sourceTree = "<group>";
@@ -5794,7 +5791,6 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				D8252F26A2EEF70089B127AF /* AppIcon.icon in Resources */,
 				40B26ABF213BB29200386173 /* FeaturedTableViewCell.xib in Resources */,
 				BDBD53FC17019B2A0048C8C5 /* InfoPlist.strings in Resources */,
 				BDFB53C82362A2570001806E /* NowPlayingPlayerItemViewController.xib in Resources */,
