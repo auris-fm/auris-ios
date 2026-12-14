@@ -76,7 +76,7 @@ final class ModelDownloaderBackgroundTests: XCTestCase {
     // MARK: - helpers
 
     static func sha256Hex(_ data: Data) -> String {
-        String(CryptoKit.SHA256.hash(data: data).map { String(format: "%02x", $0) })
+        CryptoKit.SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 }
 
