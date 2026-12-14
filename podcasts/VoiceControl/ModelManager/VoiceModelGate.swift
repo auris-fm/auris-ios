@@ -1,25 +1,22 @@
 import Foundation
 
-/// Voice never downloads on its own (onboarding review, blocker 1 second half): when the
-/// launch plan covers a backend's files, the backend waits for the launch scheduler's
-/// outcome instead of issuing its own fetch. Only when the files are still missing after
-/// the scheduler settled — plan absent, scheduler failed, or a non-plan path — does the
-/// direct download fallback run.
+/// Voice never downloads on its own (onboarding review, blocker 1 second half): the
+/// launch scheduler is the only downloader. A voice start performs a pure disk check —
+/// success when every file is already disk-verified Ready, an instant `voiceNotReady`
+/// failure otherwise. No waiting, no fallback fetch, no direct install.
 enum VoiceModelGate {
 
-    /// Returns success only when every file is already disk-verified Ready — checked
-    /// synchronously, never waiting, never fetching. Voice does not participate in the
-    /// download (the spec's "Model download" is the one launch scheduler): a voice start
-    /// while not Ready returns blocked at once, and after repeated failures Settings →
-    /// Voice Control shows the error with a Retry button.
-    static func awaitInstalled(
+    /// Pure disk check: success only when every file is already disk-verified Ready.
+    /// Checked synchronously, never waiting, never fetching — the spec's single
+    /// downloader is the launch scheduler, and voice does not participate in it.
+    static func installedState(
         files: [ModelFile],
         dir: URL
     ) async -> Result<Void, Error> {
         if files.allSatisfy({ Self.isInstalled($0, dir: dir) }) {
             return .success(())
         }
-        return .failure(ModelError.downloadFailed)
+        return .failure(ModelError.voiceNotReady)
     }
 
     static func isInstalled(_ file: ModelFile, dir: URL) -> Bool {

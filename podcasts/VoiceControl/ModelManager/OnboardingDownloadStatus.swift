@@ -53,9 +53,7 @@ final class OnboardingDownloadStatus: ObservableObject {
         // The session must exist before the first fetch: if launch is delivering pending
         // background-session events, the system holds the session's setup reply for the
         // completion handler, and a fetch-time creation would deadlock against it.
-        FileLog.shared.addMessage("[Onboarding] startAtLaunch: eager session + begin")
         BackgroundModelTransport.shared.representSession()
-        FileLog.shared.addMessage("[Onboarding] session re-presented")
         Task {
             await self.begin()
         }
@@ -99,6 +97,14 @@ final class OnboardingDownloadStatus: ObservableObject {
             lfmRelease: resolved
         )
         FileLog.shared.addMessage("[Onboarding] plan built for \(language): \(plan?.files.count ?? -1) files")
+        let missingBytes = (plan?.files ?? []).reduce(UInt64(0)) { sum, file in
+            let candidate = modelsRoot.appendingPathComponent(file.name)
+            return sum + (FileManager.default.fileExists(atPath: candidate.path) ? 0 : file.bytes)
+        }
+        if missingBytes > 0 {
+            let free = (try? URL(fileURLWithPath: modelsRoot.path).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? 0) ?? 0
+            FileLog.shared.addMessage("[Onboarding] free-space gate: \(free / 1_000_000) MB free, \(missingBytes / 1_000_000) MB missing")
+        }
         await startWithPlan(plan, downloader: ModelDownloader(transport: BackgroundModelTransport.shared))
         FileLog.shared.addMessage("[Onboarding] launch plan settled in state \(String(describing: scheduler?.state))")
     }
@@ -160,26 +166,20 @@ final class OnboardingDownloadStatus: ObservableObject {
         }
         // Re-create the session FIRST (the system is holding its setup reply for the
         // app's completion handler), then store the handler; `urlSessionDidFinishEvents`
-        // fires it. A fallback call keeps the system from waiting forever when the
-        // re-presented session has no events to deliver.
+        // fires it exactly once, when the re-presented session's events are delivered.
         BackgroundModelTransport.shared.representSession()
         backgroundCompletion = completionHandler
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
-            self?.backgroundSessionEventsFinishedIfPending()
-        }
     }
 
-    private func backgroundSessionEventsFinishedIfPending() {
-        guard backgroundCompletion != nil else { return }
-        FileLog.shared.addMessage("[Onboarding] background session fallback completion fired")
-        backgroundSessionEventsFinished()
-    }
-
-    /// Called by the transport's delegate when the re-presented session's events are done.
+    /// Called (hopped to the main queue) when the re-presented session's events are done.
+    /// Clears the handler before invoking it, so it can never call the system's
+    /// completion handler twice.
     func backgroundSessionEventsFinished() {
-        let handler = backgroundCompletion
-        backgroundCompletion = nil
-        handler?()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let handler = self.backgroundCompletion else { return }
+            self.backgroundCompletion = nil
+            handler()
+        }
     }
 
     func installSessionDelegateBridge() {

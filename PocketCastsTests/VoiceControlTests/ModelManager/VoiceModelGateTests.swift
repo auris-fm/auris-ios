@@ -29,7 +29,7 @@ final class VoiceModelGateTests: XCTestCase {
         try payload.write(to: target.appendingPathComponent("model.int8.onnx"))
 
         let started = Date()
-        let result = await VoiceModelGate.awaitInstalled(files: [modelFile], dir: target)
+        let result = await VoiceModelGate.installedState(files: [modelFile], dir: target)
         guard case .success = result else { return XCTFail("installed files read as Ready") }
         XCTAssertLessThan(Date().timeIntervalSince(started), 1.0, "no waiting: Ready is a disk check")
     }
@@ -40,7 +40,7 @@ final class VoiceModelGateTests: XCTestCase {
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
 
         let started = Date()
-        let result = await VoiceModelGate.awaitInstalled(files: [modelFile], dir: target)
+        let result = await VoiceModelGate.installedState(files: [modelFile], dir: target)
         guard case .failure = result else { return XCTFail("missing files must block voice") }
         XCTAssertLessThan(Date().timeIntervalSince(started), 1.0, "blocked at once, with no waiting and no download")
     }

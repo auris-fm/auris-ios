@@ -70,10 +70,15 @@ final class ModelDownloader {
                 }
                 // Plan files are named "subdir/file" under the root; a fresh root has
                 // no subdirectories yet, so create the destination's parent before the move.
-                try FileManager.default.createDirectory(
-                    at: finalURL.deletingLastPathComponent(),
-                    withIntermediateDirectories: true
-                )
+                do {
+                    try FileManager.default.createDirectory(
+                        at: finalURL.deletingLastPathComponent(),
+                        withIntermediateDirectories: true
+                    )
+                } catch {
+                    try? FileManager.default.removeItem(at: tmp)
+                    return .failure(error)
+                }
                 if FileManager.default.fileExists(atPath: finalURL.path) {
                     try FileManager.default.removeItem(at: finalURL)
                 }
@@ -377,6 +382,10 @@ final class ModelDownloader {
 enum ModelError: Error {
     case hashMismatch
     case downloadFailed
+    /// Voice start while the model is not yet disk-verified Ready. Distinct from
+    /// `downloadFailed`: during a normal onboarding download this is the expected
+    /// transient state ("getting voice ready"), not an error the user must retry.
+    case voiceNotReady
     case rangeNotSatisfiable
 }
 

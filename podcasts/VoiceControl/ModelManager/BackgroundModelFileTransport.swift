@@ -29,7 +29,6 @@ enum BackgroundModelFileTransport {
         config.timeoutIntervalForRequest = 60
         return config
     }
-
 }
 
 /// The background-session transport. Transfers are download tasks (background sessions do

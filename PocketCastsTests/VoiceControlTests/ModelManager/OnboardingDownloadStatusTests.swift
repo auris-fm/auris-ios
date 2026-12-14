@@ -74,17 +74,55 @@ final class OnboardingDownloadStatusTests: XCTestCase {
     func test_backgroundSessionRelaunch_completesOnlyAfterOurEvents() {
         let status = OnboardingDownloadStatus(modelsRoot: root)
         var completed = false
+        let finished = expectation(description: "system completion fires")
         status.handleBackgroundSession(
             identifier: BackgroundModelFileTransport.sessionIdentifier,
-            completionHandler: { completed = true }
+            completionHandler: {
+                completed = true
+                finished.fulfill()
+            }
         )
         XCTAssertFalse(completed, "our session's completion waits for the events")
         status.backgroundSessionEventsFinished()
-        XCTAssertTrue(completed)
+        waitForExpectations(timeout: 2) { _ in
+            XCTAssertTrue(completed, "after the session's events are done, the system's handler fires")
+        }
 
         var foreignCompleted = false
         status.handleBackgroundSession(identifier: "com.other.session", completionHandler: { foreignCompleted = true })
         XCTAssertTrue(foreignCompleted, "someone else's session completes immediately")
+    }
+
+    func test_backgroundSessionRelaunch_systemHandlerInvokedExactlyOnce_underConcurrentFinish() {
+        let status = OnboardingDownloadStatus(modelsRoot: root)
+        let exp = expectation(description: "system completion")
+        exp.assertForOverFulfill = true
+        let lock = NSLock()
+        var calls = 0
+        var handlerThread: Thread?
+        status.handleBackgroundSession(
+            identifier: BackgroundModelFileTransport.sessionIdentifier,
+            completionHandler: {
+                lock.lock()
+                calls += 1
+                handlerThread = Thread.current
+                lock.unlock()
+                exp.fulfill()
+            }
+        )
+        let group = DispatchGroup()
+        for _ in 0..<2 {
+            group.enter()
+            DispatchQueue.global().async {
+                status.backgroundSessionEventsFinished()
+                group.leave()
+            }
+        }
+        group.wait()
+        waitForExpectations(timeout: 2)
+        XCTAssertEqual(calls, 1, "the system's completion handler must fire exactly once")
+        XCTAssertEqual(handlerThread, Thread.main,
+                       "the completion must be invoked on a single fixed thread (main), so concurrent finish paths can never overlap")
     }
 
     // MARK: - helpers

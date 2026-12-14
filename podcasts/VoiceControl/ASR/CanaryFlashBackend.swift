@@ -162,7 +162,7 @@ final class CanaryFlashBackend: AsrBackend {
     private func downloadModels() async throws {
         // Voice never downloads on its own: when the launch plan owns these files, wait
         // for it; the direct download is only the fallback when it does not cover them.
-        let result = await VoiceModelGate.awaitInstalled(files: requiredModel.files, dir: URL(fileURLWithPath: modelDir))
+        let result = await VoiceModelGate.installedState(files: requiredModel.files, dir: URL(fileURLWithPath: modelDir))
         if case .failure(let error) = result {
             throw error
         }

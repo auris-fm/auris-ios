@@ -206,7 +206,9 @@ final class ModelDownloadScheduler: @unchecked Sendable {
 
     private func runPlan(attempt: Int) async {
         let result = await executor.download(files: plan.files, progress: { [weak self] fraction in
-            self?.setPercent(Int((fraction * 100).rounded()))
+            let percent = Int((fraction * 100).rounded())
+            FileLog.shared.addMessage("[Onboarding] progress \(percent)%")
+            self?.setPercent(percent)
         })
         switch result {
         case .success:
