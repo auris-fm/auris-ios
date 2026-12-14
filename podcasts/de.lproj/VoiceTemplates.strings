@@ -45,3 +45,8 @@
    (docs/specs/cloud-assistant.md#error-codes).
    Never mentions records or storage. */
 "cloud_error_corrupt_record" = "Entschuldigung, ich habe den Überblick über unser Gespräch verloren. Bitte frag noch einmal, dann beginnt ein neues.";
+
+/* Onboarding (onboarding.md, Signed-out questions): a signed-out question gets the
+   sign-in line plus the sign-in sheet instead of the bare error earcon. Spoken, so
+   wording matches the other app's signed-out answer. */
+"general.sign_in_required" = "Melde dich an, um Fragen zu Folgen zu stellen.";

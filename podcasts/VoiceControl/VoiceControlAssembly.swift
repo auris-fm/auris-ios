@@ -17,6 +17,10 @@ class VoiceControlAssembly {
     /// Constructor dependency (default: a fresh handler for production), so a
     /// control can observe hold state on the very handler the service uses.
     let interruptionHandler: AudioSessionInterruptionHandler
+    /// Presents the sign-in sheet for signed-out questions (never stacks one). A property,
+    /// not a closure literal, so the SAME presenter instance backs every build and its
+    /// last-presented sheet tracking survives rebuilds.
+    let signInSheetPresenter = SignInSheetPresenter()
     /// The client factory the assembly used, retained so the acceptance operator entry submits through
     /// the SAME client the sink was built with rather than constructing a second one. Set when the
     /// service is built; production and tests both flow through it.
@@ -418,6 +422,17 @@ class VoiceControlAssembly {
             statsQuerySink: StatsQuerySink(dataManager: .shared),
             cloudRouteSink: CloudRouteSink(
                 clientFactory: acceptanceClientFactoryForBuild(injectedClientFactory),
+                // SIGNED-OUT QUESTIONS (onboarding spec): the live sign-in read plus the
+                // sign-in sheet, presented over whatever is topmost — the same pattern the
+                // podcast page uses for login-required actions. Local playback commands are
+                // never routed to this sink, so they keep working signed out.
+                // The app's sign-in truth is the syncing email, not userId: older email
+                // logins can have a nil userId until a network backfill succeeds, and those
+                // users are signed IN (reviewer, part 4 round 1).
+                isSignedOut: { !SyncManager.isUserLoggedIn() },
+                onSignInRequired: { [signInSheetPresenter] in
+                    signInSheetPresenter.presentSignInSheet()
+                },
                 // PARITY WINDOW (Android parity): the straggler window reads the engine's
                 // latest-started speech epoch DIRECTLY at render, so a speech that started
                 // just before the render is in the armed value even if its onset callback
