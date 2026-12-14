@@ -165,6 +165,37 @@ gate_case "coverage rejection uploads the bundle" 0 1 0 yes no
 gate_case "red strict plan uploads its bundle, dir removed" 0 0 1 no yes
 gate_case "green strict plan removes its bundle without upload" 0 0 0 no no
 
+# A zip that writes a partial archive and then fails: no .zip may survive
+# (the artifact glob would upload it), the directory is kept, the failure is
+# logged, and the gate itself still returns 0 so the verdict is untouched.
+echo
+echo "result_bundle_gate with a failing zip stub:"
+stub_dir="$(mktemp -d)"
+cat > "$stub_dir/zip" <<'STUB'
+#!/usr/bin/env bash
+# mimic a disk-full/killed zip: create the archive, then fail
+: > "${@: -1}.zip" 2>/dev/null || : > ./partial.zip
+exit 12
+STUB
+chmod +x "$stub_dir/zip"
+fdir="$(mktemp -d)"
+fmain="$fdir/auris-main.xcresult"; fstrict="$fdir/auris-strict-voice-resolution.xcresult"
+mkdir -p "$fmain" "$fstrict"; printf x > "$fmain/f"; printf x > "$fstrict/f"
+gate_cases=$((gate_cases + 1))
+out="$(PATH="$stub_dir:$PATH" result_bundle_gate "$fmain" "$fstrict" 65 0 0 2>&1)"
+grc=$?
+if [ "$grc" -eq 0 ] && [ ! -e "$fmain.zip" ] && [ -d "$fmain" ] \
+   && [ ! -e "$fstrict.zip" ] && [ ! -d "$fstrict" ] \
+   && printf '%s' "$out" | grep -q "zip of auris-main.xcresult failed"; then
+  printf 'PASS  failing zip: no archive kept, directory kept, logged, exit 0\n'
+  gate_results=$((gate_results + 1))
+else
+  printf 'FAIL  failing zip (exit %s; main zip: %s, dir: %s; strict zip: %s, dir: %s; said: %s)\n' "$grc" \
+    "$([ -e "$fmain.zip" ] && echo yes || echo no)" "$([ -d "$fmain" ] && echo yes || echo no)" \
+    "$([ -e "$fstrict.zip" ] && echo yes || echo no)" "$([ -d "$fstrict" ] && echo yes || echo no)" "${out:-nothing}"
+fi
+rm -rf "$stub_dir" "$fdir"
+
 printf '\n%s/%s gate cases behaved as intended\n' "$gate_results" "$gate_cases"
 # One combined check as the very last line: the file's exit status is what
 # VERDICT_SELFTEST_STATUS captures, so a failing gate case fails it too —

@@ -59,6 +59,10 @@ result_bundle_gate() {
     if (cd "$log_dir" && zip -qry "$(basename "$1").zip" "$(basename "$1")"); then
       rm -rf "$1"
     else
+      # A killed or disk-full zip can leave a partial archive that the
+      # artifact glob would upload as the result; remove it and keep only
+      # the directory for inspection.
+      rm -f "$1.zip"
       echo "zip of $(basename "$1") failed; the bundle directory is kept for inspection"
     fi
   }
