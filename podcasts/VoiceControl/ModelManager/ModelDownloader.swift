@@ -68,6 +68,12 @@ final class ModelDownloader {
                     try? FileManager.default.removeItem(at: tmp)
                     return .failure(ModelError.downloadFailed)
                 }
+                // Plan files are named "subdir/file" under the root; a fresh root has
+                // no subdirectories yet, so create the destination's parent before the move.
+                try FileManager.default.createDirectory(
+                    at: finalURL.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
                 if FileManager.default.fileExists(atPath: finalURL.path) {
                     try FileManager.default.removeItem(at: finalURL)
                 }

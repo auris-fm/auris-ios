@@ -53,7 +53,9 @@ final class OnboardingDownloadStatus: ObservableObject {
         // The session must exist before the first fetch: if launch is delivering pending
         // background-session events, the system holds the session's setup reply for the
         // completion handler, and a fetch-time creation would deadlock against it.
+        FileLog.shared.addMessage("[Onboarding] startAtLaunch: eager session + begin")
         BackgroundModelTransport.shared.representSession()
+        FileLog.shared.addMessage("[Onboarding] session re-presented")
         Task {
             await self.begin()
         }
@@ -76,6 +78,7 @@ final class OnboardingDownloadStatus: ObservableObject {
                 }
                 guard let json = String(data: raw, encoding: .utf8) else { throw LfmManifestError.invalidJSON }
                 release = try manifestParser(json)
+                FileLog.shared.addMessage("[Onboarding] manifest ok on attempt \(attempt)")
                 break
             } catch {
                 lastError = error
@@ -90,14 +93,14 @@ final class OnboardingDownloadStatus: ObservableObject {
             await MainActor.run { self.state = .failed(error) }
             return
         }
-        await startWithPlan(
-            OnboardingVoicePlanProvider.plan(
-                languageCode: language,
-                modelsRoot: modelsRoot,
-                lfmRelease: resolved
-            ),
-            downloader: ModelDownloader(transport: BackgroundModelTransport.shared)
+        let plan = OnboardingVoicePlanProvider.plan(
+            languageCode: language,
+            modelsRoot: modelsRoot,
+            lfmRelease: resolved
         )
+        FileLog.shared.addMessage("[Onboarding] plan built for \(language): \(plan?.files.count ?? -1) files")
+        await startWithPlan(plan, downloader: ModelDownloader(transport: BackgroundModelTransport.shared))
+        FileLog.shared.addMessage("[Onboarding] launch plan settled in state \(String(describing: scheduler?.state))")
     }
 
     /// Test seam: start with an explicit plan and executor.

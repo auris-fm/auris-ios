@@ -52,6 +52,26 @@ final class ModelDownloaderBackgroundTests: XCTestCase {
         XCTAssertTrue(ModelVerifier.verify(fileAt: final, expectedSHA256: sha), "hash verified after the move")
     }
 
+    func test_download_createsMissingSubdirectories_forSubdirNamedPlanFiles() async throws {
+        // Plan files are named "subdir/file" under the model root (onboarding spec).
+        // A fresh root has no subdirectories, yet the install must not fail on the move.
+        let payload = Data("nested".utf8)
+        let transport = StubTransport(content: payload)
+        let downloader = ModelDownloader(transport: transport)
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BgDownloadSubdirTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let url = URL(string: "https://example.invalid/model.bin")!
+        let result = await downloader.download(
+            files: [ModelDownloadPlan.File(name: "sensevoice-model/model.bin", bytes: UInt64(payload.count), url: url, sha256: "")],
+            to: dir
+        )
+        guard case .success = result else { return XCTFail("expected success, got \(result)") }
+        let final = dir.appendingPathComponent("sensevoice-model/model.bin")
+        XCTAssertEqual(try Data(contentsOf: final), payload, "the file lands inside the newly created subdirectory")
+    }
+
     func test_download_transportFailure_propagatesWithoutLeavingFinalFile() async throws {
         let transport = StubTransport(error: ModelError.downloadFailed)
         let downloader = ModelDownloader(transport: transport)
