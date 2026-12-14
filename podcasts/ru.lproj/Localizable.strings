@@ -207,48 +207,10 @@
 Загрузите приложение, чтобы получить всё!</string>
     <key>app_clip_placholder_title</key>
     <string>К сожалению, не удалось найти этот выпуск</string>
-    <key>app_icon_classic</key>
-    <string>Классический</string>
-    <key>app_icon_dark</key>
-    <string>Тёмный</string>
-    <key>app_icon_default</key>
-    <string>По умолчанию</string>
-    <key>app_icon_electric_blue</key>
-    <string>Electric Blue</string>
-    <key>app_icon_electric_pink</key>
-    <string>Electric Pink</string>
-    <key>app_icon_halloween</key>
-    <string>Хэллоуин</string>
-    <key>app_icon_indigo</key>
-    <string>Indigo</string>
-    <key>app_icon_patron_chrome</key>
-    <string>Patron: хромированный</string>
-    <key>app_icon_patron_dark</key>
-    <string>Patron: темный</string>
-    <key>app_icon_patron_glow</key>
-    <string>Patron: сияющий</string>
-    <key>app_icon_patron_round</key>
-    <string>Patron: круглый</string>
-    <key>app_icon_plus</key>
-    <string>Plus</string>
-    <key>app_icon_pocket_cats</key>
-    <string>Pocket Cats</string>
-    <key>app_icon_radioactivity</key>
-    <string>Radioactivity</string>
-    <key>app_icon_red_velvet</key>
-    <string>Red Velvet</string>
-    <key>app_icon_rose</key>
-    <string>Rosé</string>
-    <key>app_icon_round_dark</key>
-    <string>Round Dark</string>
-    <key>app_icon_round_light</key>
-    <string>Round Light</string>
     <key>app_share_text</key>
     <string>Привет! Вот ссылка для загрузки приложения Pocket Casts. Мне оно нравится, рекомендую.</string>
     <key>app_version</key>
     <string>Версия %1$@ (%2$@)</string>
-    <key>appearance_app_icon_header</key>
-    <string>Значок приложения</string>
     <key>appearance_artwork_header</key>
     <string>Тема подкаста</string>
     <key>appearance_dark_theme</key>
@@ -517,8 +479,6 @@ Pocket Casts Plus</string>
     <string>Благодарим за то, что вы с нами с самого начала! Если вам нравится наше приложение, мы будем рады получить ваш отзыв.</string>
     <key>champion_title</key>
     <string>Вы просто чемпион Pocket Casts!</string>
-    <key>change_app_icon</key>
-    <string>Изменить значок приложения</string>
     <key>change_bookmark_subtitle</key>
     <string>Измените название этой закладки</string>
     <key>change_bookmark_title</key>
@@ -1966,16 +1926,6 @@ Pocket Casts на полную мощность.</string>
     <string>Станьте пользователем Patron и получите доступ ко всем возможностям Pocket Casts</string>
     <key>patron_subscribe_to</key>
     <string>Подписаться на Patron</string>
-    <key>patron_thank_you</key>
-    <string>Спасибо за вашу поддержку!</string>
-    <key>patron_unlock_instructions</key>
-    <string>Удерживайте кнопку разблокировки, чтобы получить токены как знак нашей благодарности.</string>
-    <key>patron_unlock_release</key>
-    <string>Отпустите, чтобы разблокировать</string>
-    <key>patron_unlock_word</key>
-    <string>разблокировать</string>
-    <key>patron_unlocking</key>
-    <string>Разблокировка</string>
     <key>pause</key>
     <string>Пауза</string>
     <key>paywall_dynamic_headline_banner_ad</key>

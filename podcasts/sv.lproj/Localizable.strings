@@ -207,48 +207,10 @@ Men det finns mycket mer på Pocket Casts.
 Ladda ner appen för att få den fullständiga upplevelsen.</string>
     <key>app_clip_placholder_title</key>
     <string>Tyvärr kunde vi inte hitta det avsnittet</string>
-    <key>app_icon_classic</key>
-    <string>Klassisk</string>
-    <key>app_icon_dark</key>
-    <string>Mörk</string>
-    <key>app_icon_default</key>
-    <string>Standard</string>
-    <key>app_icon_electric_blue</key>
-    <string>Elektrisk blå</string>
-    <key>app_icon_electric_pink</key>
-    <string>Elektrisk rosa</string>
-    <key>app_icon_halloween</key>
-    <string>Halloween</string>
-    <key>app_icon_indigo</key>
-    <string>Indigo</string>
-    <key>app_icon_patron_chrome</key>
-    <string>Patron Chrome</string>
-    <key>app_icon_patron_dark</key>
-    <string>Patron mörk</string>
-    <key>app_icon_patron_glow</key>
-    <string>Patron Glow</string>
-    <key>app_icon_patron_round</key>
-    <string>Patron rund</string>
-    <key>app_icon_plus</key>
-    <string>Plus</string>
-    <key>app_icon_pocket_cats</key>
-    <string>Pocket Cats</string>
-    <key>app_icon_radioactivity</key>
-    <string>Radioaktiv grön</string>
-    <key>app_icon_red_velvet</key>
-    <string>Röd sammet</string>
-    <key>app_icon_rose</key>
-    <string>Rosé</string>
-    <key>app_icon_round_dark</key>
-    <string>Rund mörk</string>
-    <key>app_icon_round_light</key>
-    <string>Rund ljus</string>
     <key>app_share_text</key>
     <string>Hej! Här är en länk för att ladda ner Pocket Casts-appen. Jag tycker att den är jättebra och tänkte att du också skulle gilla den.</string>
     <key>app_version</key>
     <string>Version %1$@ (%2$@)</string>
-    <key>appearance_app_icon_header</key>
-    <string>App-ikon</string>
     <key>appearance_artwork_header</key>
     <string>Podcastomslag</string>
     <key>appearance_dark_theme</key>
@@ -517,8 +479,6 @@ Låt oss hjälpa dig först</string>
     <string>Tack för att du varit med oss sedan starten. Om du tycker om att använda vår app vill vi gärna höra din feedback.</string>
     <key>champion_title</key>
     <string>Du är en sann förespråkare för Pocket Casts.</string>
-    <key>change_app_icon</key>
-    <string>Ändra appikon</string>
     <key>change_bookmark_subtitle</key>
     <string>Ändra rubriken som identifierar detta bokmärke</string>
     <key>change_bookmark_title</key>
@@ -1966,16 +1926,6 @@ UPPDATERINGAR</string>
     <string>Bli Patron-medlem och lås upp alla Pocket Casts-funktioner</string>
     <key>patron_subscribe_to</key>
     <string>Prenumerera på Patron</string>
-    <key>patron_thank_you</key>
-    <string>Tack för ditt stöd.</string>
-    <key>patron_unlock_instructions</key>
-    <string>Håll in upplåsningsknappen nedan för att få några tecken på vår uppskattning.</string>
-    <key>patron_unlock_release</key>
-    <string>Släpp för att låsa upp</string>
-    <key>patron_unlock_word</key>
-    <string>lås upp</string>
-    <key>patron_unlocking</key>
-    <string>Låser upp</string>
     <key>pause</key>
     <string>Pause</string>
     <key>paywall_dynamic_headline_banner_ad</key>

@@ -86,13 +86,7 @@ class PlusPurchaseModel: PlusPricingInfoModel, OnboardingModel {
 
         let navigationController = parentController as? UINavigationController
 
-        let controller: UIViewController?
-        if SubscriptionHelper.activeTier == .patron {
-            controller = PatronWelcomeViewModel.make(in: navigationController)
-        } else {
-            controller = nil
-        }
-
+        let controller: UIViewController? = nil
         let presentNextBlock: () -> Void = {
             guard let controller else {
                 navigationController?.dismiss(animated: true)

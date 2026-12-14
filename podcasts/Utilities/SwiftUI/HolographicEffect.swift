@@ -138,7 +138,8 @@ struct HolographicEffect_Previews: PreviewProvider {
 
                 Text("Glossy Effect")
                 GlossyEffect {
-                    Image("AppIcon-Default")
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 40))
                         .cornerRadius(20)
                         .shadow(radius: 5)
                 }

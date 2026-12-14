@@ -37,6 +37,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         ImageManager.readDisplayScale()
         ImageManager.setUpMemoryStorage()
 
+        // The alternate app icons were removed: anyone who picked one falls back to the
+        // default icon. setAlternateIconName(nil) persists immediately, so this runs once
+        // per launch until the stored choice is cleared.
+        if UIApplication.shared.alternateIconName != nil {
+            UIApplication.shared.setAlternateIconName(nil)
+        }
+
         #if DEBUG
         QALaunchHooks.prepareForLaunch()
         #endif

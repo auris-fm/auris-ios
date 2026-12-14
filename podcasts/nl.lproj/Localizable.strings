@@ -205,48 +205,10 @@ Maar Pocket Casts heeft nog veel meer te bieden.
 Download de app voor de volledige ervaring!</string>
     <key>app_clip_placholder_title</key>
     <string>Helaas, we konden die aflevering niet vinden</string>
-    <key>app_icon_classic</key>
-    <string>Klassiek</string>
-    <key>app_icon_dark</key>
-    <string>Donker</string>
-    <key>app_icon_default</key>
-    <string>Standaard</string>
-    <key>app_icon_electric_blue</key>
-    <string>Elektrisch blauw</string>
-    <key>app_icon_electric_pink</key>
-    <string>Elektrisch roze</string>
-    <key>app_icon_halloween</key>
-    <string>Halloween</string>
-    <key>app_icon_indigo</key>
-    <string>Indigo</string>
-    <key>app_icon_patron_chrome</key>
-    <string>Patron chroom</string>
-    <key>app_icon_patron_dark</key>
-    <string>Patron donker</string>
-    <key>app_icon_patron_glow</key>
-    <string>Patron gloeiend</string>
-    <key>app_icon_patron_round</key>
-    <string>Patron rond</string>
-    <key>app_icon_plus</key>
-    <string>Plus</string>
-    <key>app_icon_pocket_cats</key>
-    <string>Pocket Cats</string>
-    <key>app_icon_radioactivity</key>
-    <string>Radioactiviteit</string>
-    <key>app_icon_red_velvet</key>
-    <string>Rood fluweel</string>
-    <key>app_icon_rose</key>
-    <string>Rosé</string>
-    <key>app_icon_round_dark</key>
-    <string>Rond donker</string>
-    <key>app_icon_round_light</key>
-    <string>Rond licht</string>
     <key>app_share_text</key>
     <string>Hallo! Alsjeblieft, een downloadlink voor de Pocket Casts-app. Ik vind hem geweldig en ik dacht, jij vast ook.</string>
     <key>app_version</key>
     <string>Versie %1$@ (%2$@)</string>
-    <key>appearance_app_icon_header</key>
-    <string>App-pictogram</string>
     <key>appearance_artwork_header</key>
     <string>Podcast-artwork</string>
     <key>appearance_dark_theme</key>
@@ -513,8 +475,6 @@ Laat ons eerst helpen</string>
     <string>Bedankt dat je al sinds het begin op ons vertrouwt! Als je onze app graag gebruikt, horen wij graag je feedback.</string>
     <key>champion_title</key>
     <string>Je bent een echte Pocket Casts-kampioen!</string>
-    <key>change_app_icon</key>
-    <string>App-pictogram veranderen</string>
     <key>change_bookmark_subtitle</key>
     <string>Wijzig de titel die deze bladwijzer identificeert</string>
     <key>change_bookmark_title</key>
@@ -1962,16 +1922,6 @@ UPDATES</string>
     <string>Word Patron-lid en profiteer van alle Pocket Casts-functies</string>
     <key>patron_subscribe_to</key>
     <string>Abonneren op Patron</string>
-    <key>patron_thank_you</key>
-    <string>Bedankt voor je ondersteuning!</string>
-    <key>patron_unlock_instructions</key>
-    <string>Houd de onderstaande ontgrendelknop in om een paar cadeautjes van ons te krijgen.</string>
-    <key>patron_unlock_release</key>
-    <string>Laat los om te ontgrendelen</string>
-    <key>patron_unlock_word</key>
-    <string>ontgrendelen</string>
-    <key>patron_unlocking</key>
-    <string>Ontgrendelen</string>
     <key>pause</key>
     <string>Pauzeren</string>
     <key>paywall_dynamic_headline_banner_ad</key>

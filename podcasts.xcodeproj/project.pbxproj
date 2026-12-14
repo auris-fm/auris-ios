@@ -235,8 +235,6 @@
 		40FFCDA822FA756300395CA5 /* Appearance.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 40FFCDA722FA756300395CA5 /* Appearance.xcassets */; };
 		40FFCDB022FA817300395CA5 /* ThemeAbstractCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40FFCDAE22FA817300395CA5 /* ThemeAbstractCell.swift */; };
 		40FFCDB122FA817300395CA5 /* ThemeAbstractCell.xib in Resources */ = {isa = PBXBuildFile; fileRef = 40FFCDAF22FA817300395CA5 /* ThemeAbstractCell.xib */; };
-		40FFCDB622FBA9C600395CA5 /* IconSelectorCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40FFCDB422FBA9C600395CA5 /* IconSelectorCell.swift */; };
-		40FFCDB722FBA9C600395CA5 /* IconSelectorCell.xib in Resources */ = {isa = PBXBuildFile; fileRef = 40FFCDB522FBA9C600395CA5 /* IconSelectorCell.xib */; };
 		460C375326D831E3008B3609 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 460C375526D831E3008B3609 /* Localizable.strings */; };
 		461C46C7274D80990003D3A9 /* LocalizationHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 461C46C6274D80990003D3A9 /* LocalizationHelpers.swift */; };
 		461C46CE274D9E400003D3A9 /* LocalizationHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 461C46C6274D80990003D3A9 /* LocalizationHelpers.swift */; };
@@ -1513,8 +1511,6 @@
 		40FFCDA722FA756300395CA5 /* Appearance.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Appearance.xcassets; sourceTree = "<group>"; };
 		40FFCDAE22FA817300395CA5 /* ThemeAbstractCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeAbstractCell.swift; sourceTree = "<group>"; };
 		40FFCDAF22FA817300395CA5 /* ThemeAbstractCell.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = ThemeAbstractCell.xib; sourceTree = "<group>"; };
-		40FFCDB422FBA9C600395CA5 /* IconSelectorCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconSelectorCell.swift; sourceTree = "<group>"; };
-		40FFCDB522FBA9C600395CA5 /* IconSelectorCell.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = IconSelectorCell.xib; sourceTree = "<group>"; };
 		45ECEF7B27E910E300C65030 /* PocketCastsTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PocketCastsTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		45F868EA6CEB3ADD85102ADC /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		460C375426D831E3008B3609 /* en */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -3455,8 +3451,6 @@
 				BD1EBD6C1CB7770B004F83D6 /* AppearanceViewController.swift */,
 				BD1EBD6D1CB7770B004F83D6 /* AppearanceViewController.xib */,
 				BD90134E275F3346004AC104 /* ThemeSelectorView.swift */,
-				40FFCDB422FBA9C600395CA5 /* IconSelectorCell.swift */,
-				40FFCDB522FBA9C600395CA5 /* IconSelectorCell.xib */,
 				40FFCDAE22FA817300395CA5 /* ThemeAbstractCell.swift */,
 				40FFCDAF22FA817300395CA5 /* ThemeAbstractCell.xib */,
 				406568ED232A090A0004281C /* ThemeableAccessibilityCollectionView.swift */,
@@ -5953,7 +5947,6 @@
 				BDBE35DE211D735E00C334B8 /* PlayerCell.xib in Resources */,
 				403946ED2285898400F55162 /* CustomStorageColorCell.xib in Resources */,
 				BDE292E523680D6100A4EEAE /* EffectsViewController.xib in Resources */,
-				40FFCDB722FBA9C600395CA5 /* IconSelectorCell.xib in Resources */,
 				40930E4D22D6EFCC00B9313C /* player_play_white_button.json in Resources */,
 				BD14E794214642B80082FD5F /* VideoViewController.xib in Resources */,
 				4067563224D7B163003684FC /* CategorySponsoredCell.xib in Resources */,
@@ -6483,7 +6476,6 @@
 				9AB28FEE2EC79935006086F9 /* NewPlaylistCellViewModel.swift in Sources */,
 				46C3D552275EA16200DDE116 /* SingleEpisodeViewController.swift in Sources */,
 				F57BAC672C00CD9C007B24BD /* URLSession+Episode.swift in Sources */,
-				40FFCDB622FBA9C600395CA5 /* IconSelectorCell.swift in Sources */,
 				407B9B6223875AA1008E7CA8 /* UpNextViewController+Table.swift in Sources */,
 				40FE395F229CF424004526CD /* UserEpisode+Formatting.swift in Sources */,
 				C713D4FB2A04C90500A78468 /* SubscriptionBadge.swift in Sources */,
@@ -8130,7 +8122,6 @@
 			baseConfigurationReferenceAnchor = 3F7463D02F55488A004C7FF6 /* config */;
 			baseConfigurationReferenceRelativePath = PocketCasts.app.xcconfig;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Classic AppIcon-Dark AppIcon-Default AppIcon-Electric-Blue AppIcon-Electric-Pink AppIcon-Halloween AppIcon-Indigo AppIcon-Patron-Chrome AppIcon-Patron-Dark AppIcon-Patron-Glow AppIcon-Patron-Round AppIcon-Plus AppIcon-Pocket-Cats AppIcon-Pride AppIcon-Radioactive AppIcon-Red-Velvet AppIcon-Round AppIcon-Round-Dark AppIcon-Round-Pink";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = podcasts/podcasts.prototype.entitlements;
@@ -8419,7 +8410,6 @@
 			baseConfigurationReferenceAnchor = 3F7463D02F55488A004C7FF6 /* config */;
 			baseConfigurationReferenceRelativePath = PocketCasts.app.xcconfig;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Classic AppIcon-Dark AppIcon-Default AppIcon-Electric-Blue AppIcon-Electric-Pink AppIcon-Halloween AppIcon-Indigo AppIcon-Patron-Chrome AppIcon-Patron-Dark AppIcon-Patron-Glow AppIcon-Patron-Round AppIcon-Plus AppIcon-Pocket-Cats AppIcon-Pride AppIcon-Radioactive AppIcon-Red-Velvet AppIcon-Round AppIcon-Round-Dark AppIcon-Round-Pink";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = podcasts/podcastsDebug.entitlements;
@@ -8457,7 +8447,6 @@
 			baseConfigurationReferenceAnchor = 3F7463D02F55488A004C7FF6 /* config */;
 			baseConfigurationReferenceRelativePath = PocketCasts.app.xcconfig;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Classic AppIcon-Dark AppIcon-Default AppIcon-Electric-Blue AppIcon-Electric-Pink AppIcon-Halloween AppIcon-Indigo AppIcon-Patron-Chrome AppIcon-Patron-Dark AppIcon-Patron-Glow AppIcon-Patron-Round AppIcon-Plus AppIcon-Pocket-Cats AppIcon-Pride AppIcon-Radioactive AppIcon-Red-Velvet AppIcon-Round AppIcon-Round-Dark AppIcon-Round-Pink";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = podcasts/podcasts.entitlements;
