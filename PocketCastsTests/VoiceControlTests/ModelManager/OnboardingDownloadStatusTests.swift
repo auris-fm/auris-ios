@@ -23,6 +23,7 @@ final class OnboardingDownloadStatusTests: XCTestCase {
         return try parseLfmManifest(json)
     }
 
+    @MainActor
     func test_plan_includesTheRouterLfmFiles() throws {
         let plan = try XCTUnwrap(OnboardingVoicePlanProvider.plan(languageCode: "zh", modelsRoot: root, lfmRelease: release()))
         let names = plan.files.map(\.name)
@@ -31,6 +32,7 @@ final class OnboardingDownloadStatusTests: XCTestCase {
         XCTAssertGreaterThan(plan.totalBytes, 400_000_000, "the free-space gate sees the full ~486 MB")
     }
 
+    @MainActor
     func test_declaredSizes_coverEveryPinnedBackendFile() throws {
         for language in ["en", "zh", "ja", "ko", "yue"] {
             let backend = SenseVoiceBackend(modelDir: "").requiredModel
@@ -46,6 +48,7 @@ final class OnboardingDownloadStatusTests: XCTestCase {
         }
     }
 
+    @MainActor
     func test_diskBackedReady_survivesRestart_withoutDownloading() async throws {
         let target = root
         let payload = Data("seeded-router".utf8)
@@ -71,6 +74,7 @@ final class OnboardingDownloadStatusTests: XCTestCase {
         XCTAssertTrue(status.isReadyFromDisk())
     }
 
+    @MainActor
     func test_backgroundSessionRelaunch_completesOnlyAfterOurEvents() {
         let status = OnboardingDownloadStatus(modelsRoot: root)
         var completed = false
@@ -93,6 +97,7 @@ final class OnboardingDownloadStatusTests: XCTestCase {
         XCTAssertTrue(foreignCompleted, "someone else's session completes immediately")
     }
 
+    @MainActor
     func test_backgroundSessionRelaunch_systemHandlerInvokedExactlyOnce_underConcurrentFinish() {
         let status = OnboardingDownloadStatus(modelsRoot: root)
         let exp = expectation(description: "system completion")
@@ -123,6 +128,35 @@ final class OnboardingDownloadStatusTests: XCTestCase {
         XCTAssertEqual(calls, 1, "the system's completion handler must fire exactly once")
         XCTAssertEqual(handlerThread, Thread.main,
                        "the completion must be invoked on a single fixed thread (main), so concurrent finish paths can never overlap")
+    }
+
+    @MainActor
+    func test_retry_afterManifestFailure_reRunsBegin() async throws {
+        let root = self.root
+        var calls = 0
+        let status = OnboardingDownloadStatus(
+            modelsRoot: root,
+            manifestData: { _ in
+                calls += 1
+                throw URLError(.timedOut)
+            }
+        )
+        status.manifestRetryDelayNanos = 1_000_000
+        status.startAtLaunch()
+        for _ in 0..<150 {
+            try await Task.sleep(nanoseconds: 20_000_000)
+            if case .failed = status.state { break }
+        }
+        guard case .failed = status.state else { return XCTFail("expected failed state, got \(status.state)") }
+        let afterFirstBegin = calls
+        XCTAssertGreaterThanOrEqual(afterFirstBegin, 3, "the first begin exhausted its manifest attempts")
+        status.retry()
+        for _ in 0..<150 where calls < afterFirstBegin + 3 {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertGreaterThanOrEqual(calls, afterFirstBegin + 3,
+                                    "retry with no scheduler re-runs begin (three fresh manifest attempts)")
+        guard case .failed = status.state else { return XCTFail("state should still be failed, got \(status.state)") }
     }
 
     // MARK: - helpers

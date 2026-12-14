@@ -6,6 +6,20 @@ import XCTest
 /// microphone permission and of voice ever being enabled.
 final class OnboardingVoicePlanTests: XCTestCase {
 
+    func test_plan_invalidManifestURL_failsInsteadOfCrashing() throws {
+        let json = """
+        {"version":"v9","quant":"q8","assets":{
+          "model.gguf":{"url":"not a url at all","bytes":1000,"sha256":"abc"},
+          "classifier.bin":{"url":"https://download.auris.fm/c.bin","bytes":1000,"sha256":"abd"},
+          "label_map.json":{"url":"https://download.auris.fm/l.json","bytes":1000,"sha256":"abe"}},
+         "router_input_format":"english_v1"}
+        """
+        let release = try parseLfmManifest(json)
+        let plan = OnboardingVoicePlanProvider.plan(languageCode: "en", modelsRoot: FileManager.default.temporaryDirectory, lfmRelease: release)
+        XCTAssertNil(plan, "a bad server URL must fail the plan, never crash the launch")
+    }
+
+
     private var modelsRoot: URL {
         FileManager.default.temporaryDirectory
             .appendingPathComponent("VoicePlanTests-\(UUID().uuidString)", isDirectory: true)

@@ -93,6 +93,27 @@ final class ModelDownloaderBackgroundTests: XCTestCase {
                        "a failed transfer leaves no final file")
     }
 
+    func test_download_adoptsAliveTask_noSecondFetch() async throws {
+        let payload = Data("survivor".utf8)
+        let sha = Self.sha256Hex(payload)
+        let transport = AdoptingTransport(content: payload, url: URL(string: "https://example.invalid/a.bin")!)
+        let downloader = ModelDownloader(transport: transport)
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BgAdoptTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let result = await downloader.download(
+            files: [ModelDownloadPlan.File(name: "a.bin", bytes: UInt64(payload.count), url: transport.url, sha256: sha)],
+            to: dir
+        )
+        guard case .success = result else { return XCTFail("expected success, got \(result)") }
+        XCTAssertTrue(transport.fetchCalls.isEmpty,
+                      "a surviving task is adopted, never fetched a second time")
+        XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("a.bin")), payload,
+                       "the adopted task's bytes install once")
+        XCTAssertFalse(transport.leftoverTemps, "adoption leaves nothing in tmp")
+    }
+
     // MARK: - helpers
 
     static func sha256Hex(_ data: Data) -> String {
@@ -101,6 +122,36 @@ final class ModelDownloaderBackgroundTests: XCTestCase {
 }
 
 import CryptoKit
+
+/// Serves one URL from an "in-flight" adopted task; any other URL is a bug (second fetch).
+final class AdoptingTransport: ModelFileTransport {
+    let url: URL
+    private let content: Data
+    private(set) var fetchCalls: [URL] = []
+    private(set) var leftoverTemps = false
+
+    init(content: Data, url: URL) {
+        self.content = content
+        self.url = url
+    }
+
+    func inFlightTaskIdentifiers(matching urls: [URL]) async -> [URL: Int] {
+        urls.contains(url) ? [url: 7] : [:]
+    }
+
+    func awaitAdoptedTask(url: URL, identifier: Int) async throws -> URL {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("adopted-\(UUID().uuidString).bin")
+        try content.write(to: tmp)
+        return tmp
+    }
+
+    func fetchToTemporary(url: URL) async throws -> URL {
+        fetchCalls.append(url)
+        leftoverTemps = true
+        throw ModelError.downloadFailed
+    }
+}
 
 /// Records the requested URL and serves fixed content (or a fixed error).
 final class StubTransport: ModelFileTransport {

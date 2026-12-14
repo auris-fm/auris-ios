@@ -188,20 +188,34 @@ final class ModelDownloadScheduler: @unchecked Sendable {
         plan.files.filter { file in
             let candidate = storageDir.appendingPathComponent(file.name)
             guard FileManager.default.fileExists(atPath: candidate.path) else { return true }
-            return file.sha256.isEmpty || !ModelVerifier.verify(fileAt: candidate, expectedSHA256: file.sha256)
+            return !ModelVerifier.isReady(fileAt: candidate, expectedSHA256: file.sha256)
         }
     }
 
+    /// Atomic check-and-set: two quick Retry taps must not both pass the downloading
+    /// guard and start parallel plan runs. `_state` is mutated under the lock; the
+    /// callback fires after unlock (setState is not reentrant).
     private func canBegin() -> Bool {
-        if case .downloading = state { return false }
-        let needed = missingFiles().reduce(0) { $0 + $1.bytes }
-        let available = freeSpaceCheck(storageDir)
-        guard let available, available >= needed else {
-            setState(.needsFreeSpace(needed: needed))
+        stateLock.lock()
+        if case .downloading = _state {
+            stateLock.unlock()
             return false
         }
-        setState(.downloading)
-        return true
+        let needed = missingFiles().reduce(0) { $0 + $1.bytes }
+        let available = freeSpaceCheck(storageDir)
+        let allowed: Bool
+        let newState: State
+        if let available, available >= needed {
+            allowed = true
+            newState = .downloading
+        } else {
+            allowed = false
+            newState = .needsFreeSpace(needed: needed)
+        }
+        _state = newState
+        stateLock.unlock()
+        stateChanged?(newState)
+        return allowed
     }
 
     private func runPlan(attempt: Int) async {

@@ -7,6 +7,7 @@ import PocketCastsUtils
 /// permission, and publishes the state the "Getting voice ready · N%" line and the Voice
 /// Control settings screen render. Also re-presents the background session after a relaunch
 /// so a download that outlived the process finishes and verifies.
+@MainActor
 final class OnboardingDownloadStatus: ObservableObject {
 
     static let shared = OnboardingDownloadStatus()
@@ -81,7 +82,7 @@ final class OnboardingDownloadStatus: ObservableObject {
             } catch {
                 lastError = error
                 FileLog.shared.addMessage("[Onboarding] manifest fetch attempt \(attempt) failed: \(error)")
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                try? await Task.sleep(nanoseconds: manifestRetryDelayNanos)
             }
         }
         let resolved = release ?? ModelManager().cachedLfmRelease()
@@ -105,7 +106,7 @@ final class OnboardingDownloadStatus: ObservableObject {
             let free = (try? URL(fileURLWithPath: modelsRoot.path).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? 0) ?? 0
             FileLog.shared.addMessage("[Onboarding] free-space gate: \(free / 1_000_000) MB free, \(missingBytes / 1_000_000) MB missing")
         }
-        await startWithPlan(plan, downloader: ModelDownloader(transport: BackgroundModelTransport.shared))
+        await startWithPlan(plan, downloader: ModelDownloader(transport: transportOverride ?? BackgroundModelTransport.shared))
         FileLog.shared.addMessage("[Onboarding] launch plan settled in state \(String(describing: scheduler?.state))")
     }
 
@@ -137,10 +138,20 @@ final class OnboardingDownloadStatus: ObservableObject {
     }
 
     /// Settings' Retry button: re-runs the checks (space freed, network back).
+    /// Test seams: the manifest retry sleep and the file transport used by `begin()`.
+    var manifestRetryDelayNanos: UInt64 = 3_000_000_000
+    var transportOverride: ModelFileTransport?
+
+    /// Settings' Retry button. With a scheduler (a built plan) it retries the plan; with
+    /// none (the manifest failed before any scheduler existed) it re-runs `begin()` — the
+    /// single path: no plan is ever started without a manifest.
     func retry() {
         Task {
-            guard let scheduler else { return }
-            await scheduler.retryAndWait()
+            if let scheduler {
+                await scheduler.retryAndWait()
+            } else {
+                await self.begin()
+            }
         }
     }
 

@@ -52,17 +52,31 @@ final class ModelDownloader {
         // fraction by its declared share of the total. Completed files are skipped, so a
         // retried plan resumes at its true position and the fraction never goes back.
         let totalBytes = max(files.reduce(0) { $0 + $1.bytes }, 1)
-        var doneBytes: UInt64 = 0
         let alreadyThere: Set<String> = Set(
             files.filter { file in
                 let candidate = directory.appendingPathComponent(file.name)
                 guard FileManager.default.fileExists(atPath: candidate.path) else { return false }
-                return !file.sha256.isEmpty && ModelVerifier.verify(fileAt: candidate, expectedSHA256: file.sha256)
+                return ModelVerifier.isReady(fileAt: candidate, expectedSHA256: file.sha256)
             }.map(\.name)
         )
+        // A retried plan starts at its true position: the bytes already on disk count
+        // toward the fraction, and the start value is reported once up front so the line
+        // never goes backwards.
+        var doneBytes: UInt64 = files
+            .filter { alreadyThere.contains($0.name) }
+            .reduce(0) { $0 + $1.bytes }
+        if doneBytes > 0 {
+            progress?(Double(doneBytes) / Double(totalBytes))
+        }
+        let adopted = await transport.inFlightTaskIdentifiers(matching: files.map(\.url))
         for file in files where !alreadyThere.contains(file.name) {
             do {
-                let tmp = try await transport.fetchToTemporary(url: file.url)
+                let tmp: URL
+                if let identifier = adopted[file.url] {
+                    tmp = try await transport.awaitAdoptedTask(url: file.url, identifier: identifier)
+                } else {
+                    tmp = try await transport.fetchToTemporary(url: file.url)
+                }
                 let finalURL = directory.appendingPathComponent(file.name)
                 if !file.sha256.isEmpty && !ModelVerifier.verify(fileAt: tmp, expectedSHA256: file.sha256) {
                     try? FileManager.default.removeItem(at: tmp)
@@ -83,7 +97,9 @@ final class ModelDownloader {
                     try FileManager.default.removeItem(at: finalURL)
                 }
                 try FileManager.default.moveItem(at: tmp, to: finalURL)
-                if !file.sha256.isEmpty { writeMarker(finalURL, sha256: file.sha256) }
+                if !file.sha256.isEmpty {
+                    ModelVerifier.writeMarker(finalURL, sha256: file.sha256)
+                }
             } catch {
                 return .failure(error)
             }
@@ -162,40 +178,6 @@ final class ModelDownloader {
         return hasher.finalize().compactMap { String(format: "%02x", $0) }.joined()
     }
 
-    /// A verified-file marker: the pin, size and modification date at the moment the file
-    /// passed its hash check. On later starts a matching marker skips the full hash — hashing
-    /// 239 MB on every launch would add seconds to the first voice start. Any difference (or a
-    /// missing marker) falls back to the full streamed hash.
-    private struct VerifiedMarker: Codable {
-        let sha256: String
-        let size: Int
-        let mtime: TimeInterval
-    }
-
-    private func markerURL(for finalURL: URL) -> URL {
-        finalURL.appendingPathExtension("verified")
-    }
-
-    private func markerMatches(_ finalURL: URL, sha256: String) -> Bool {
-        guard let data = try? Data(contentsOf: markerURL(for: finalURL)),
-              let marker = try? JSONDecoder().decode(VerifiedMarker.self, from: data),
-              marker.sha256 == sha256,
-              let attrs = try? FileManager.default.attributesOfItem(atPath: finalURL.path),
-              let size = attrs[.size] as? Int, size == marker.size,
-              let mtime = attrs[.modificationDate] as? Date,
-              abs(mtime.timeIntervalSince1970 - marker.mtime) < 1 else { return false }
-        return true
-    }
-
-    private func writeMarker(_ finalURL: URL, sha256: String) {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: finalURL.path),
-              let size = attrs[.size] as? Int,
-              let mtime = attrs[.modificationDate] as? Date else { return }
-        let marker = VerifiedMarker(sha256: sha256, size: size, mtime: mtime.timeIntervalSince1970)
-        if let data = try? JSONEncoder().encode(marker) {
-            try? data.write(to: markerURL(for: finalURL), options: .atomic)
-        }
-    }
 
     /// Reads `finalURL` and checks it against `sha256` when a hash is pinned. An un-pinned
     /// asset cannot be verified, so it reports valid. A matching verified-marker skips the
@@ -206,7 +188,7 @@ final class ModelDownloader {
 
     private func checkExistingFile(_ finalURL: URL, sha256: String) -> ExistingCheck {
         if sha256.isEmpty { return .verified }
-        if markerMatches(finalURL, sha256: sha256) { return .verified }
+        if ModelVerifier.hasMatchingMarker(finalURL, sha256: sha256) { return .verified }
         let start = Date()
         let computed = streamedSHA256(of: finalURL)
         let elapsed = Date().timeIntervalSince(start)
@@ -217,7 +199,7 @@ final class ModelDownloader {
             FileLog.shared.addMessage("[ModelDownloader] pin mismatch for \(finalURL.lastPathComponent): expected \(sha256), computed \(computed)")
             return .mismatch
         }
-        writeMarker(finalURL, sha256: sha256)
+        ModelVerifier.writeMarker(finalURL, sha256: sha256)
         return .verified
     }
 
@@ -243,7 +225,7 @@ final class ModelDownloader {
                 return .failure(ModelError.downloadFailed)
             case .mismatch:
                 // The marker describes the OLD file; it must not sit next to its replacement.
-                try? FileManager.default.removeItem(at: markerURL(for: finalURL))
+                try? FileManager.default.removeItem(at: ModelVerifier.markerURL(for: finalURL))
                 try? FileManager.default.removeItem(at: finalURL)
             }
         }
@@ -301,14 +283,14 @@ final class ModelDownloader {
             }
 
             // Atomic rename. Any stale marker goes first so it never describes the new file.
-            try? FileManager.default.removeItem(at: markerURL(for: finalURL))
+            try? FileManager.default.removeItem(at: ModelVerifier.markerURL(for: finalURL))
             if FileManager.default.fileExists(atPath: finalURL.path) {
                 try FileManager.default.removeItem(at: finalURL)
             }
             try FileManager.default.moveItem(at: tmpURL, to: finalURL)
             // The bytes were just hashed above, so the marker is written right here — the
             // first start after install adds no extra hash.
-            if !sha256.isEmpty { writeMarker(finalURL, sha256: sha256) }
+            if !sha256.isEmpty { ModelVerifier.writeMarker(finalURL, sha256: sha256) }
             return .success(())
         } catch {
             return .failure(error)
@@ -382,6 +364,8 @@ final class ModelDownloader {
 enum ModelError: Error {
     case hashMismatch
     case downloadFailed
+    /// The server answered with a non-2xx status; the body was never a model file.
+    case httpStatus(Int)
     /// Voice start while the model is not yet disk-verified Ready. Distinct from
     /// `downloadFailed`: during a normal onboarding download this is the expected
     /// transient state ("getting voice ready"), not an error the user must retry.

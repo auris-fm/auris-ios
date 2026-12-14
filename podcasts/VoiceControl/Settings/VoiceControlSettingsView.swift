@@ -2,6 +2,9 @@ import SwiftUI
 
 struct VoiceControlSettingsView: View {
     @ObservedObject var service: VoiceControlService
+    // The onboarding rows must re-render as the launch download progresses; reading the
+    // shared status through the body alone never subscribes to its @Published state.
+    @ObservedObject private var onboardingStatus = OnboardingDownloadStatus.shared
 
     var body: some View {
         List {
@@ -54,22 +57,21 @@ struct VoiceControlSettingsView: View {
     /// ask with a Retry; failures offer Retry; progress shows one overall percentage.
     @ViewBuilder
     private func onboardingStatusRows() -> some View {
-        let status = OnboardingDownloadStatus.shared
-        switch status.state {
+        switch onboardingStatus.state {
         case .downloading:
-            statusRow(label: Text("Getting voice ready"), value: "\(status.percent)%")
+            statusRow(label: Text("Getting voice ready"), value: "\(onboardingStatus.percent)%")
         case .needsFreeSpace(let needed):
             let size = ByteCountFormatter.string(fromByteCount: Int64(needed), countStyle: .file)
             HStack {
                 Text("Needs \(size) free space")
                 Spacer()
-                Button("Retry") { status.retry() }
+                Button("Retry") { onboardingStatus.retry() }
             }
         case .failed:
             HStack {
                 Text("Download failed")
                 Spacer()
-                Button("Retry") { status.retry() }
+                Button("Retry") { onboardingStatus.retry() }
             }
         default:
             EmptyView()

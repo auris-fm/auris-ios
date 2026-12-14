@@ -31,7 +31,7 @@ enum OnboardingVoicePlanProvider {
         default:
             return nil
         }
-        let files = backend.spec.files.map { file in
+        var all = backend.spec.files.map { file in
             // `name` is the destination path relative to the model root, so the bridge
             // installs into the backend's own directory.
             ModelDownloadPlan.File(
@@ -41,19 +41,19 @@ enum OnboardingVoicePlanProvider {
                 sha256: file.sha256 ?? ""
             )
         }
-        var all = files
         if let lfmRelease {
             // The router rides the same plan (spec: router + recognizer assets): its files
-            // land in the function-call directory ModelManager reads.
-            let lfmDir = modelsRoot.appendingPathComponent("function-call", isDirectory: true)
-            _ = lfmDir
-            all += lfmRelease.requiredAssets.map { asset in
-                ModelDownloadPlan.File(
+            // land in the function-call directory ModelManager reads. A bad server URL
+            // fails the plan — never a crash on every launch.
+            for asset in lfmRelease.requiredAssets {
+                guard let url = URL(string: asset.url), let scheme = url.scheme?.lowercased(),
+                      scheme == "https" || scheme == "http" else { return nil }
+                all.append(ModelDownloadPlan.File(
                     name: "function-call/" + asset.name,
                     bytes: UInt64(max(asset.bytes, 0)),
-                    url: URL(string: asset.url)!,
+                    url: url,
                     sha256: asset.sha256
-                )
+                ))
             }
         }
         return ModelDownloadPlan(files: all, verifiedAfterDownload: true)

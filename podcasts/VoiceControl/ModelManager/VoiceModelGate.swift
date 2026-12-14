@@ -21,7 +21,7 @@ enum VoiceModelGate {
 
     static func isInstalled(_ file: ModelFile, dir: URL) -> Bool {
         let candidate = dir.appendingPathComponent(file.filename)
-        guard FileManager.default.fileExists(atPath: candidate.path), let sha = file.sha256 else { return false }
-        return ModelVerifier.verify(fileAt: candidate, expectedSHA256: sha)
+        guard let sha = file.sha256 else { return false }
+        return ModelVerifier.isReady(fileAt: candidate, expectedSHA256: sha)
     }
 }

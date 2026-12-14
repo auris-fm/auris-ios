@@ -9,6 +9,24 @@ protocol ModelFileTransport {
     /// Throws when the transfer fails; resume data (if any) is owned by the implementation,
     /// which retries on its own before surfacing the error.
     func fetchToTemporary(url: URL) async throws -> URL
+
+    /// Reports currently-alive tasks whose request URL matches one of `urls`, mapped to
+    /// their transport identifiers. A download that outlives the process is adopted, not
+    /// refetched (the relaunch must not start a second fetch for bytes already streaming).
+    func inFlightTaskIdentifiers(matching urls: [URL]) async -> [URL: Int]
+
+    /// Waits for the adopted task's completion through the same install-and-verify path
+    /// as a normal fetch. Throws when the adopted task failed or was already gone.
+    func awaitAdoptedTask(url: URL, identifier: Int) async throws -> URL
+}
+
+/// Default implementations: a transport with no surviving-task support adopts nothing.
+extension ModelFileTransport {
+    func inFlightTaskIdentifiers(matching urls: [URL]) async -> [URL: Int] { [:] }
+
+    func awaitAdoptedTask(url: URL, identifier: Int) async throws -> URL {
+        throw ModelError.downloadFailed
+    }
 }
 
 /// The shared configuration for the model-download background session. One identifier, so
@@ -72,7 +90,8 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
         let session = makeSession()
         let task: URLSessionDownloadTask
         lock.lock()
-        let saved = resumeDataByRequest[url]
+        // Remove the entry as it is consumed: one stale entry must not fail every retry.
+        let saved = resumeDataByRequest.removeValue(forKey: url)
         lock.unlock()
         if let saved {
             task = session.downloadTask(withResumeData: saved)
@@ -89,6 +108,18 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                     didFinishDownloadingTo location: URL) {
+        // An HTTP error body is not a model file: fail with the real status instead of
+        // reporting a hash mismatch downstream.
+        if let http = downloadTask.response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            if let url = downloadTask.originalRequest?.url {
+                lock.lock()
+                resumeDataByRequest.removeValue(forKey: url)
+                lock.unlock()
+            }
+            try? FileManager.default.removeItem(at: location)
+            finish(downloadTask.taskIdentifier, .failure(ModelError.httpStatus(http.statusCode)))
+            return
+        }
         let target = FileManager.default.temporaryDirectory
             .appendingPathComponent("model-dl-\(UUID().uuidString)")
         do {
@@ -108,6 +139,37 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
             lock.unlock()
         }
         finish(task.taskIdentifier, .failure(error))
+    }
+
+    // MARK: - surviving-task adoption
+
+    /// Maps alive download tasks matching `urls` to their identifiers. Called once at
+    /// relaunch, before the plan fetches; a match means the bytes are already streaming.
+    func inFlightTaskIdentifiers(matching urls: [URL]) async -> [URL: Int] {
+        let session = makeSession()
+        let set = Set(urls)
+        return await withCheckedContinuation { continuation in
+            session.getAllTasks { tasks in
+                var found: [URL: Int] = [:]
+                for task in tasks {
+                    guard let download = task as? URLSessionDownloadTask,
+                          download.state == .running,
+                          let url = download.originalRequest?.url, set.contains(url) else { continue }
+                    found[url] = task.taskIdentifier
+                }
+                continuation.resume(returning: found)
+            }
+        }
+    }
+
+    /// Registers a continuation on the adopted task; the delegate callbacks resolve it
+    /// through the same `finish` path as a fresh fetch.
+    func awaitAdoptedTask(url: URL, identifier: Int) async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
+            lock.lock()
+            pendings[identifier] = Pending(continuation: continuation)
+            lock.unlock()
+        }
     }
 
     private func finish(_ identifier: Int, _ result: Result<URL, Error>) {
@@ -137,6 +199,14 @@ struct BackgroundModelTransport: ModelFileTransport {
     /// identifier the system hands the surviving tasks to the delegate again.
     func representSession() {
         _ = delegate.makeSession()
+    }
+
+    func inFlightTaskIdentifiers(matching urls: [URL]) async -> [URL: Int] {
+        await delegate.inFlightTaskIdentifiers(matching: urls)
+    }
+
+    func awaitAdoptedTask(url: URL, identifier: Int) async throws -> URL {
+        try await delegate.awaitAdoptedTask(url: url, identifier: identifier)
     }
 
     func fetchToTemporary(url: URL) async throws -> URL {

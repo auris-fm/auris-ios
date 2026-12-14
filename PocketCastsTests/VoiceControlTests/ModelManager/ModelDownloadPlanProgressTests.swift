@@ -44,6 +44,36 @@ final class ModelDownloadPlanProgressTests: XCTestCase {
         XCTAssertEqual(seen.last, 100)
     }
 
+    func test_progress_retry_firstReportAtOrAboveEarlierMax() async throws {
+        // Three files; the first run installs the largest (60%) then fails; the retry's
+        // first report must be at or above the earlier maximum, never back at 20%.
+        let big = Data(repeating: UInt8(97), count: 6_000)
+        let b = Data(repeating: UInt8(98), count: 2_000)
+        let c = Data(repeating: UInt8(99), count: 2_000)
+        let transport = StubByURL(contentsByURL: [
+            URL(string: "https://example.invalid/a")!: big,
+            URL(string: "https://example.invalid/b")!: b,
+            URL(string: "https://example.invalid/c")!: c,
+        ], failFirstFetchOf: URL(string: "https://example.invalid/b")!)
+        let downloader = ModelDownloader(transport: transport)
+        let files = [
+            ModelDownloadPlan.File(name: "a.bin", bytes: 6_000, url: URL(string: "https://example.invalid/a")!, sha256: Self.sha256Hex(big)),
+            ModelDownloadPlan.File(name: "b.bin", bytes: 2_000, url: URL(string: "https://example.invalid/b")!, sha256: Self.sha256Hex(b)),
+            ModelDownloadPlan.File(name: "c.bin", bytes: 2_000, url: URL(string: "https://example.invalid/c")!, sha256: Self.sha256Hex(c)),
+        ]
+        var firstRun: [Int] = []
+        _ = await downloader.download(files: files, progress: { firstRun.append(Int(($0 * 100).rounded())) }, to: dir)
+        XCTAssertEqual(firstRun, [60], "the first run reports the largest file's share then fails")
+
+        var secondRun: [Int] = []
+        let result = await downloader.download(files: files, progress: { secondRun.append(Int(($0 * 100).rounded())) }, to: dir)
+        guard case .success = result else { return XCTFail("expected the retry to succeed") }
+        XCTAssertFalse(secondRun.isEmpty)
+        XCTAssertGreaterThanOrEqual(secondRun.first!, 60,
+                                    "the retry's first report accounts for the already-installed 60%")
+        XCTAssertEqual(secondRun.last, 100)
+    }
+
     func test_freeSpace_gate_countsOnlyFilesStillMissing() async throws {
         let payload = Data("already-here".utf8)
         let sha = Self.sha256Hex(payload)
@@ -79,20 +109,51 @@ import CryptoKit
 
 /// Serves each requested URL the next content; throws `errorBefore` on the first request
 /// (before serving), so the second `download` call succeeds.
+/// Serves each URL its own content; fails the FIRST fetch of one URL (simulating a
+/// mid-plan failure), then serves it normally on the retry.
+final class StubByURL: ModelFileTransport {
+    private let contents: [URL: Data]
+    private let failFirstFetchOf: URL
+    private var failedAlready = false
+
+    init(contentsByURL: [URL: Data], failFirstFetchOf: URL) {
+        self.contents = contentsByURL
+        self.failFirstFetchOf = failFirstFetchOf
+    }
+
+    func fetchToTemporary(url: URL) async throws -> URL {
+        if url == failFirstFetchOf && !failedAlready {
+            failedAlready = true
+            throw ModelError.downloadFailed
+        }
+        guard let data = contents[url] else { throw ModelError.downloadFailed }
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("stub-url-\(UUID().uuidString).bin")
+        try data.write(to: tmp)
+        return tmp
+    }
+}
+
 final class StubTransportSequence: ModelFileTransport {
     private let contents: [Data]
     private let errorBefore: Error?
+    private let errorAtIndex: Int?
     private var served = 0
 
-    init(contents: [Data], errorBefore: Error? = nil) {
+    init(contents: [Data], errorBefore: Error? = nil, errorAtIndex: Int? = nil) {
         self.contents = contents
         self.errorBefore = errorBefore
+        self.errorAtIndex = errorAtIndex
     }
 
     func fetchToTemporary(url: URL) async throws -> URL {
         if let errorBefore, served == 0 {
             served += 1
             throw errorBefore
+        }
+        if let errorAtIndex, served == errorAtIndex {
+            served += 1
+            throw ModelError.downloadFailed
         }
         let data = contents[min(served, contents.count - 1)]
         served += 1
