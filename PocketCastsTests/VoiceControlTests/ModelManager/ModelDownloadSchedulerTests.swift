@@ -183,7 +183,7 @@ final class ModelDownloadSchedulerTests: XCTestCase {
 // MARK: - stubs
 
 /// Counts `download(files:)` calls; records the file names actually requested.
-private final class CountingDownloader: ModelDownloadPlanExecuting {
+final class CountingDownloader: ModelDownloadPlanExecuting {
     private let results: [Result<Void, Error>]
     private var index = 0
     private(set) var startedFiles: [String] = []

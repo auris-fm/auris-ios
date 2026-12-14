@@ -56,7 +56,7 @@ final class OnboardingVoicePlanTests: XCTestCase {
         )
         await starter.startAndWait()
         XCTAssertTrue(starter.didBeginDownload, "the download runs from launch alone")
-        XCTAssertEqual(starter.schedulerState, .ready)
+        XCTAssertEqual(starter.schedulerState, ModelDownloadScheduler.State.ready)
         starter.stop()
     }
 
