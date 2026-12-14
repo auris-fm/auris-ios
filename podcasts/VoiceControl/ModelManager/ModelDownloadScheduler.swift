@@ -1,0 +1,205 @@
+import Foundation
+import PocketCastsUtils
+
+/// What gets downloaded at first launch, in one unit: the plan's files, their sizes, and
+/// whether the result counts as "verified models" for the Ready gate.
+struct ModelDownloadPlan {
+    struct File {
+        let name: String
+        let bytes: UInt64
+        let url: URL
+        let sha256: String
+    }
+
+    let files: [File]
+    var totalBytes: UInt64 { files.reduce(0) { $0 + $1.bytes } }
+    let verifiedAfterDownload: Bool
+}
+
+/// The download executor the scheduler drives. `ModelDownloader` conforms by wrapping a
+/// `ModelDownloadPlan` into per-file downloads with fractional progress.
+protocol ModelDownloadPlanExecuting {
+    func download(
+        files: [ModelDownloadPlan.File],
+        progress: ((Double) -> Void)?
+    ) async -> Result<Void, Error>
+}
+
+/// Answers "are the models verified?" so the scheduler never redownloads a good install.
+protocol ModelVerifiedChecking {
+    func isVerified() -> Bool
+}
+
+/// Sleeps between retry attempts; a protocol so tests can record instead of wait.
+protocol BackoffClocking {
+    func sleep(seconds: UInt64) async
+}
+
+struct RealBackoffClock: BackoffClocking {
+    func sleep(seconds: UInt64) async {
+        try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+    }
+}
+
+/// The launch-time model download per the onboarding spec: it starts at first launch on
+/// voice-supported languages — before any screen asks for anything, whether or not voice is
+/// enabled, and never behind the microphone permission. It refuses to start when the free
+/// space does not cover the plan's total size, retries a failed plan on its own with doubling
+/// backoff (no process restart needed), and reports progress as a percent of the total bytes
+/// for the "Getting voice ready · N%" line and the Settings states.
+final class ModelDownloadScheduler: @unchecked Sendable {
+
+    enum State: Equatable {
+        case idle
+        case downloading
+        case needsFreeSpace(needed: UInt64)
+        case failed(Error)
+        case ready
+
+        static func == (lhs: State, rhs: State) -> Bool {
+            switch (lhs, rhs) {
+            case (.idle, .idle), (.downloading, .downloading), (.ready, .ready):
+                return true
+            case let (.needsFreeSpace(a), .needsFreeSpace(b)):
+                return a == b
+            case let (.failed(a), .failed(b)):
+                return String(describing: a) == String(describing: b)
+            default:
+                return false
+            }
+        }
+    }
+
+    private let plan: ModelDownloadPlan
+    private let executor: ModelDownloadPlanExecuting
+    private let storageDir: URL
+    private let verifiedCheck: ModelVerifiedChecking?
+    private let freeSpaceCheck: (URL) -> UInt64?
+    private let clock: BackoffClocking
+    private let baseBackoffSeconds: UInt64 = 3
+    private let maxPlanAttempts: Int
+
+    private let stateLock = NSLock()
+    private var _state: State = .idle
+    private var _lastReportedPercent = 0
+    private var startTask: Task<Void, Never>?
+
+    /// The current state, safe to read from any thread.
+    var state: State {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return _state
+    }
+
+    /// The last progress percentage reported (0–100), for the "Getting voice ready · N%" line.
+    var lastReportedPercent: Int {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return _lastReportedPercent
+    }
+
+    init(
+        plan: ModelDownloadPlan,
+        downloader: ModelDownloadPlanExecuting,
+        storageDir: URL,
+        verifiedCheck: ModelVerifiedChecking? = nil,
+        freeSpace: ((URL) -> UInt64?)? = nil,
+        clock: BackoffClocking = RealBackoffClock(),
+        maxPlanAttempts: Int = 5
+    ) {
+        self.plan = plan
+        self.executor = downloader
+        self.storageDir = storageDir
+        self.verifiedCheck = verifiedCheck
+        self.freeSpaceCheck = freeSpace ?? { url in
+            let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            return values?.volumeAvailableCapacityForImportantUsage.map { UInt64(max(0, $0)) }
+        }
+        self.clock = clock
+        self.maxPlanAttempts = maxPlanAttempts
+    }
+
+    /// Starts the download if the phone's language has voice support and the models are not
+    /// already verified. Safe to call repeatedly; only the first effective call starts work.
+    func startIfSupported(languageSupported: Bool) {
+        guard languageSupported else { return }
+        if let verifiedCheck, verifiedCheck.isVerified() {
+            setState(.ready)
+            return
+        }
+        guard canBegin() else { return }
+        startTask = Task { [weak self] in
+            await self?.runPlan(attempt: 1)
+        }
+    }
+
+    /// Same as `startIfSupported`, but awaits the full plan (including retries) — for tests
+    /// and for callers that need the final state synchronously.
+    func startIfSupportedAndWait(languageSupported: Bool) async {
+        guard languageSupported else { return }
+        if let verifiedCheck, verifiedCheck.isVerified() {
+            setState(.ready)
+            return
+        }
+        guard canBegin() else { return }
+        await runPlan(attempt: 1)
+    }
+
+    /// Re-runs the start checks after the user fixes an obstacle (e.g. freed up space).
+    func retry() {
+        guard case .needsFreeSpace = state else {
+            startIfSupported(languageSupported: true)
+            return
+        }
+        guard canBegin() else { return }
+        startTask = Task { [weak self] in
+            await self?.runPlan(attempt: 1)
+        }
+    }
+
+    /// Free-space gate: the downloader writes each file once and renames it, so the free
+    /// space must cover the plan's total size before the first byte is fetched.
+    private func canBegin() -> Bool {
+        if case .downloading = state { return false }
+        let available = freeSpaceCheck(storageDir)
+        guard let available, available >= plan.totalBytes else {
+            setState(.needsFreeSpace(needed: plan.totalBytes))
+            return false
+        }
+        setState(.downloading)
+        return true
+    }
+
+    private func runPlan(attempt: Int) async {
+        let result = await executor.download(files: plan.files, progress: { [weak self] fraction in
+            self?.setPercent(Int((fraction * 100).rounded()))
+        })
+        switch result {
+        case .success:
+            setPercent(100)
+            setState(.ready)
+        case .failure(let error):
+            if attempt >= maxPlanAttempts {
+                setState(.failed(error))
+                return
+            }
+            let delay = baseBackoffSeconds << UInt64(attempt - 1)
+            await clock.sleep(seconds: delay)
+            guard !Task.isCancelled else { return }
+            setState(.downloading)
+            await runPlan(attempt: attempt + 1)
+        }
+    }
+
+    private func setState(_ new: State) {
+        stateLock.lock()
+        _state = new
+        stateLock.unlock()
+    }
+
+    private func setPercent(_ value: Int) {
+        stateLock.lock()
+        _lastReportedPercent = value
+        stateLock.unlock()
+    }
+}
