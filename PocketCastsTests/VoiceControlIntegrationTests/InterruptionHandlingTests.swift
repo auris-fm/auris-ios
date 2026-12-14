@@ -396,12 +396,6 @@ final class InterruptionHandlingTests: XCTestCase {
         failReactivation = true
         postEnded(shouldResume: true)
         postRouteChange()
-        // Prove the hold path RAN before asserting the release: exactly one
-        // reactivation attempt, made while reactivation was failing. Without
-        // this the `!endedWithoutResume` wait below passes vacuously if the
-        // ended notification never reached the failing reactivation. (Waiting
-        // for the flag to be SET first cannot work here - the route change
-        // releases it before any poll can run, which is the race under test.)
         let released = await waitUntil(timeout: 5) { !handler.endedWithoutResume }
         XCTAssertTrue(released, "the unrelated emission released the hold before any poll saw it set")
         await drainMainQueue()
