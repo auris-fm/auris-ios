@@ -290,6 +290,14 @@ final class InterruptionHandlingTests: XCTestCase {
         let configuresAtListen = session.configureCount
         XCTAssertGreaterThanOrEqual(configuresAtListen, 1,
                                     "the initial arm went through the acquisition path")
+        // The natural BK 659 race: the intent router's FIRST `ensureReady()` resolved
+        // AFTER the interruption ended, so its ModelsReady emission landed inside the
+        // ended→poll window and released the hold before the flag was ever observed.
+        // Settle the router before the interruption so the window is empty by
+        // construction; the forced version of that emission is pinned by
+        // test_aHoldReleasedByALateEmissionLeavesTheGateOffTheInterruption.
+        let routerReady = await waitUntil(timeout: 5) { service.intentRouterIsReadyForTesting }
+        XCTAssertTrue(routerReady, "precondition: the router's ModelsReady settled before the interruption")
 
         postInterruption(.began)
         let stopped = await waitUntil(timeout: 5) { !service.isListening }
