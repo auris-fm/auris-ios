@@ -17,6 +17,16 @@ import XCTest
 /// unknown language is OMITTED (never "en", never the locale), and a translated-only turn sends
 /// the available English text without fabricating an original.
 final class SourceLanguageHandoffControls: XCTestCase {
+
+    override func setUp() {
+        super.setUp()
+        Self.signInForCloudQuestionSuites()
+    }
+
+    override func tearDown() {
+        Self.signOutAfterCloudQuestionSuites()
+        super.tearDown()
+    }
     // MARK: - Harness
 
     private struct HandoffCase {

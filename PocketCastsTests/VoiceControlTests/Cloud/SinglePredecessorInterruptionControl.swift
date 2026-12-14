@@ -71,6 +71,8 @@ final class SinglePredecessorInterruptionControl: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        // Cloud questions need a signed-in process (see CloudQuestionSuiteSignIn).
+        Self.signInForCloudQuestionSuites()
         // RESET FIRST: `CloudRouteTestURLProtocol` is process-global, so a previous case's stubbed
         // fixture otherwise leaks into this one (measured: the refusal case's `invalid_request`
         // arriving during the undelivered case, which produced a spurious "interrupt sent").
@@ -84,6 +86,7 @@ final class SinglePredecessorInterruptionControl: XCTestCase {
     }
 
     override func tearDown() {
+        Self.signOutAfterCloudQuestionSuites()
         let services = Self.startedServices
         Self.startedServices.removeAll()
         VoiceControlTestObservers.dispatchOwnership = nil
