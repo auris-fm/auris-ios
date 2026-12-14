@@ -4536,3 +4536,9 @@ Je kan nu dus met een gerust hart de lay-out van de pagina podcasts gaan aanpass
     <string>Dit vind je misschien ook leuk</string>
   </dict>
 </plist>
+
+// Onboarding (part 1: launch model download)
+"onboarding_getting_voice_ready" = "Spraak wordt voorbereid · %d%%";
+"onboarding_needs_free_space" = "%@ vrije ruimte nodig";
+"onboarding_download_failed" = "Download mislukt";
+"onboarding_retry" = "Opnieuw";

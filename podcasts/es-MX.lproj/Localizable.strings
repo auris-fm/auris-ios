@@ -4544,3 +4544,9 @@ Con esta función, el trabajo que has hecho para organizar tu página de podcast
     <string>Puede que te guste</string>
   </dict>
 </plist>
+
+// Onboarding (part 1: launch model download)
+"onboarding_getting_voice_ready" = "Preparando la voz · %d%%";
+"onboarding_needs_free_space" = "Falta espacio libre de %@";
+"onboarding_download_failed" = "Error de descarga";
+"onboarding_retry" = "Reintentar";

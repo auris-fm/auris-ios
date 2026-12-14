@@ -179,11 +179,22 @@ final class ModelDownloadScheduler: @unchecked Sendable {
 
     /// Free-space gate: the downloader writes each file once and renames it, so the free
     /// space must cover the plan's total size before the first byte is fetched.
+    /// Space is measured against the files still missing on disk (review finding 5):
+    /// a resumed plan that already has the router asset must not demand room for it twice.
+    private func missingFiles() -> [ModelDownloadPlan.File] {
+        plan.files.filter { file in
+            let candidate = storageDir.appendingPathComponent(file.name)
+            guard FileManager.default.fileExists(atPath: candidate.path) else { return true }
+            return file.sha256.isEmpty || !ModelVerifier.verify(fileAt: candidate, expectedSHA256: file.sha256)
+        }
+    }
+
     private func canBegin() -> Bool {
         if case .downloading = state { return false }
+        let needed = missingFiles().reduce(0) { $0 + $1.bytes }
         let available = freeSpaceCheck(storageDir)
-        guard let available, available >= plan.totalBytes else {
-            setState(.needsFreeSpace(needed: plan.totalBytes))
+        guard let available, available >= needed else {
+            setState(.needsFreeSpace(needed: needed))
             return false
         }
         setState(.downloading)
@@ -211,13 +222,19 @@ final class ModelDownloadScheduler: @unchecked Sendable {
         }
     }
 
+    /// Observability for UI (Settings, the ready line). Called on state/percent changes.
+    var stateChanged: ((State) -> Void)?
+    var percentChanged: ((Int) -> Void)?
+
     private func setState(_ new: State) {
+        stateChanged?(new)
         stateLock.lock()
         _state = new
         stateLock.unlock()
     }
 
     private func setPercent(_ value: Int) {
+        percentChanged?(value)
         stateLock.lock()
         _lastReportedPercent = value
         stateLock.unlock()

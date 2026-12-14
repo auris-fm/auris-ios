@@ -237,7 +237,7 @@ private struct StubVerifiedCheck: ModelVerifiedChecking {
     func isVerified() -> Bool { verified }
 }
 
-private final class StubBackoffClock: BackoffClocking, @unchecked Sendable {
+final class StubBackoffClock: BackoffClocking, @unchecked Sendable {
     private(set) var delays: [UInt64] = []
     private var pendings: [Task<Void, Never>] = []
     private let lock = NSLock()

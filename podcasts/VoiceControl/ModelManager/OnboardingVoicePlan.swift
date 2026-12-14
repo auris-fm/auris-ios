@@ -13,12 +13,15 @@ enum OnboardingVoicePlanProvider {
         "model.int8.onnx": 239_000_000,
         "tokens.txt": 550_000,
         // Canary flash (encoder/decoder + spm tokens)
-        "canary-flash-encoder.onnx": 175_000_000,
-        "canary-flash-decoder.onnx": 32_000_000,
-        "spm.model": 700_000,
+        "encoder.int8.onnx": 175_000_000,
+        "decoder.int8.onnx": 32_000_000,
     ]
 
-    static func plan(languageCode: String, modelsRoot: URL) -> ModelDownloadPlan? {
+    static func plan(
+        languageCode: String,
+        modelsRoot: URL,
+        lfmRelease: LfmRelease? = nil
+    ) -> ModelDownloadPlan? {
         let backend: (dir: String, spec: ModelSpec)
         switch languageCode {
         case "en", "zh", "ja", "ko", "yue":
@@ -38,7 +41,22 @@ enum OnboardingVoicePlanProvider {
                 sha256: file.sha256 ?? ""
             )
         }
-        return ModelDownloadPlan(files: files, verifiedAfterDownload: true)
+        var all = files
+        if let lfmRelease {
+            // The router rides the same plan (spec: router + recognizer assets): its files
+            // land in the function-call directory ModelManager reads.
+            let lfmDir = modelsRoot.appendingPathComponent("function-call", isDirectory: true)
+            _ = lfmDir
+            all += lfmRelease.requiredAssets.map { asset in
+                ModelDownloadPlan.File(
+                    name: "function-call/" + asset.name,
+                    bytes: UInt64(max(asset.bytes, 0)),
+                    url: URL(string: asset.url)!,
+                    sha256: asset.sha256
+                )
+            }
+        }
+        return ModelDownloadPlan(files: all, verifiedAfterDownload: true)
     }
 
     /// The eight voice languages, mirrored from `AsrBackendSelector.select`.
@@ -108,7 +126,8 @@ final class LaunchModelDownload {
     }
 }
 
-private struct ClosureVerifiedCheck: ModelVerifiedChecking {
+/// One shared closure adapter — used by the launch starter and the status owner.
+struct ClosureVerifiedCheck: ModelVerifiedChecking {
     let check: () -> Bool
     func isVerified() -> Bool { check() }
 }

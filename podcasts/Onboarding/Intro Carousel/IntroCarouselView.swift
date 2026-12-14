@@ -116,6 +116,7 @@ struct IntroCarouselView: View {
 
     var body: some View {
         VStack(spacing: 36) {
+            VoiceReadyLine()
             StoriesView(
                 dataSource: IntroCarouselDataSource(items: carouselItems, theme: theme),
                 configuration: configuration

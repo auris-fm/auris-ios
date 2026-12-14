@@ -4542,3 +4542,9 @@ Vous pouvez donc avoir l’esprit tranquille, sachant que le dur labeur consacr�
     <string>Vous pourriez aimer</string>
   </dict>
 </plist>
+
+// Onboarding (part 1: launch model download)
+"onboarding_getting_voice_ready" = "Préparation de la voix · %d%%";
+"onboarding_needs_free_space" = "Il faut %@ d'espace libre";
+"onboarding_download_failed" = "Échec du téléchargement";
+"onboarding_retry" = "Réessayer";

@@ -1,0 +1,110 @@
+import CryptoKit
+import XCTest
+@testable import podcasts
+
+/// Review-blocker coverage for part 1's push: the router LFM rides the plan, every file
+/// has a declared size, Ready is disk-backed, and the background-session relaunch
+/// contract holds.
+final class OnboardingDownloadStatusTests: XCTestCase {
+
+    private var root: URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("StatusTests-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    private func release(modelBytes: Int64 = 247_000_000) throws -> LfmRelease {
+        let json = """
+        {"version":"v9","quant":"q8","assets":{
+          "model.gguf":{"url":"https://download.auris.fm/function-call/v9/model.gguf","bytes":\(modelBytes),"sha256":"\(Self.sha256Hex(Data("router".utf8)))"},
+          "classifier.bin":{"url":"https://download.auris.fm/function-call/v9/classifier.bin","bytes":2000000,"sha256":"\(Self.sha256Hex(Data("classifier".utf8)))"},
+          "label_map.json":{"url":"https://download.auris.fm/function-call/v9/label_map.json","bytes":30000,"sha256":"\(Self.sha256Hex(Data("labels".utf8)))"}},
+         "router_input_format":"english_v1"}
+        """
+        return try parseLfmManifest(json)
+    }
+
+    func test_plan_includesTheRouterLfmFiles() throws {
+        let plan = try XCTUnwrap(OnboardingVoicePlanProvider.plan(languageCode: "zh", modelsRoot: root, lfmRelease: release()))
+        let names = plan.files.map(\.name)
+        XCTAssertTrue(names.contains("function-call/model.gguf"), "the router rides the launch plan")
+        XCTAssertTrue(names.contains("sensevoice-model/model.int8.onnx"))
+        XCTAssertGreaterThan(plan.totalBytes, 400_000_000, "the free-space gate sees the full ~486 MB")
+    }
+
+    func test_declaredSizes_coverEveryPinnedBackendFile() throws {
+        for language in ["en", "zh", "ja", "ko", "yue"] {
+            let backend = SenseVoiceBackend(modelDir: "").requiredModel
+            for file in backend.files {
+                XCTAssertTrue(Self.hasDeclaredSize(file.filename), "no declared size for \(file.filename) (\(language))")
+            }
+        }
+        for language in ["de", "es", "fr"] {
+            let backend = CanaryFlashBackend(modelDir: "", srcLang: language).requiredModel
+            for file in backend.files {
+                XCTAssertTrue(Self.hasDeclaredSize(file.filename), "no declared size for \(file.filename) (\(language))")
+            }
+        }
+    }
+
+    func test_diskBackedReady_survivesRestart_withoutDownloading() async throws {
+        let target = root
+        let payload = Data("seeded-router".utf8)
+        let sha = Self.sha256Hex(payload)
+        let plan = ModelDownloadPlan(files: [
+            ModelDownloadPlan.File(
+                name: "function-call/model.gguf",
+                bytes: UInt64(payload.count),
+                url: URL(string: "https://example.invalid/model.gguf")!,
+                sha256: sha
+            ),
+        ], verifiedAfterDownload: true)
+        try FileManager.default.createDirectory(at: target.appendingPathComponent("function-call"), withIntermediateDirectories: true)
+        try payload.write(to: target.appendingPathComponent("function-call/model.gguf"))
+
+        let status = OnboardingDownloadStatus(modelsRoot: target)
+        let downloader = CountingDownloader(result: .success(()))
+        await status.startWithPlan(plan, downloader: downloader)
+        // @Published state lands on the main actor; give it a beat, then settle.
+        for _ in 0..<50 where status.state == .idle { await Task.yield() }
+        XCTAssertEqual(downloader.startedFiles.count, 0, "a seeded, verified plan never downloads")
+        XCTAssertEqual(status.state, .ready, "Ready comes from disk, not from a fresh download")
+        XCTAssertTrue(status.isReadyFromDisk())
+    }
+
+    func test_backgroundSessionRelaunch_completesOnlyAfterOurEvents() {
+        let status = OnboardingDownloadStatus(modelsRoot: root)
+        var completed = false
+        status.handleBackgroundSession(
+            identifier: BackgroundModelFileTransport.sessionIdentifier,
+            completionHandler: { completed = true }
+        )
+        XCTAssertFalse(completed, "our session's completion waits for the events")
+        status.backgroundSessionEventsFinished()
+        XCTAssertTrue(completed)
+
+        var foreignCompleted = false
+        status.handleBackgroundSession(identifier: "com.other.session", completionHandler: { foreignCompleted = true })
+        XCTAssertTrue(foreignCompleted, "someone else's session completes immediately")
+    }
+
+    // MARK: - helpers
+
+    static func hasDeclaredSize(_ filename: String) -> Bool {
+        // Mirrors OnboardingVoicePlanProvider.declaredBytes via the public plan builders.
+        for language in ["en", "de"] {
+            guard let plan = OnboardingVoicePlanProvider.plan(
+                languageCode: language,
+                modelsRoot: FileManager.default.temporaryDirectory,
+                lfmRelease: nil
+            ) else { continue }
+            if plan.files.contains(where: { $0.name.hasSuffix("/" + filename) && $0.bytes != 10_000_000 }) {
+                return true
+            }
+        }
+        return false
+    }
+
+    static func sha256Hex(_ data: Data) -> String {
+        CryptoKit.SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+}

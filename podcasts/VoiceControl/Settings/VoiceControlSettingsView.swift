@@ -21,6 +21,7 @@ struct VoiceControlSettingsView: View {
             }
 
             Section {
+                onboardingStatusRows()
                 statusRow(label: "Wake Word Model", value: readinessText(service.gatePosture.setup.modelsReady))
                 // iOS exposes one combined readiness condition for the speech stack; there is no
                 // separate published backend flag, so this reports the condition the app actually
@@ -49,6 +50,32 @@ struct VoiceControlSettingsView: View {
         condition.isAllowed ? "Ready" : "Not ready"
     }
 
+    /// Onboarding part 1: the launch download's live state. Free space gets an explicit
+    /// ask with a Retry; failures offer Retry; progress shows one overall percentage.
+    @ViewBuilder
+    private func onboardingStatusRows() -> some View {
+        let status = OnboardingDownloadStatus.shared
+        switch status.state {
+        case .downloading:
+            statusRow(label: Text("Getting voice ready"), value: "\(status.percent)%")
+        case .needsFreeSpace(let needed):
+            let size = ByteCountFormatter.string(fromByteCount: Int64(needed), countStyle: .file)
+            HStack {
+                Text("Needs \(size) free space")
+                Spacer()
+                Button("Retry") { status.retry() }
+            }
+        case .failed:
+            HStack {
+                Text("Download failed")
+                Spacer()
+                Button("Retry") { status.retry() }
+            }
+        default:
+            EmptyView()
+        }
+    }
+
     @ViewBuilder
     private var statusBadge: some View {
         let posture = service.gatePosture
@@ -57,12 +84,20 @@ struct VoiceControlSettingsView: View {
     }
 
     private func statusRow(label: String, value: String) -> some View {
+        statusRow(label: Text(label), value: value)
+    }
+
+    private func statusRow(label: Text, value: String) -> some View {
+        statusRow(label: label, valueText: Text(value))
+    }
+
+    private func statusRow(label: Text, valueText: Text) -> some View {
         HStack {
-            Text(label)
+            label
                 .font(.caption)
                 .foregroundColor(.secondary)
             Spacer()
-            Text(value)
+            valueText
                 .font(.caption)
         }
     }

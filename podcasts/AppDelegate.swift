@@ -58,6 +58,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         }
 
         setupSecrets()
+        // Onboarding part 1: the background model download starts on the launch path,
+        // not from voice arming.
+        startOnboardingModelDownload()
         addAnalyticsObservers()
         setupAnalytics()
 
@@ -290,6 +293,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+        if identifier == BackgroundModelFileTransport.sessionIdentifier {
+            // Ours: re-present the session, complete when its events are delivered.
+            OnboardingDownloadStatus.shared.handleBackgroundSession(identifier: identifier, completionHandler: completionHandler)
+            return
+        }
         backgroundSessionCompletionHandler = completionHandler
     }
 
@@ -562,5 +570,16 @@ struct SentryLogger: ErrorLogger {
     #if os(iOS)
     CrashLoggingAdapter.shared?.crashLogging?.logError(error, tags: context ?? [:], level: .warning)
     #endif
+    }
+}
+
+// MARK: - Onboarding launch download (part 1)
+
+extension AppDelegate {
+    /// Starts the model download at launch — before any microphone prompt, independent of
+    /// voice ever being enabled (onboarding spec part 1).
+    func startOnboardingModelDownload() {
+        OnboardingDownloadStatus.shared.installSessionDelegateBridge()
+        OnboardingDownloadStatus.shared.startAtLaunch()
     }
 }

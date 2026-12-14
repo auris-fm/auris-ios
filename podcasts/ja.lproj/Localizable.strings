@@ -4544,3 +4544,9 @@ Pocket Casts は間違いなく、ポッドキャストを聴くための最高�
     <string>おすすめ</string>
   </dict>
 </plist>
+
+// Onboarding (part 1: launch model download)
+"onboarding_getting_voice_ready" = "音声を準備しています · %d%%";
+"onboarding_needs_free_space" = "空き容量 %@ が必要です";
+"onboarding_download_failed" = "ダウンロードに失敗しました";
+"onboarding_retry" = "再試行";

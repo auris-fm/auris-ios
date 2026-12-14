@@ -4544,3 +4544,9 @@ Pocket Casts。</string>
     <string>您可能会喜欢</string>
   </dict>
 </plist>
+
+// Onboarding (part 1: launch model download)
+"onboarding_getting_voice_ready" = "正在准备语音 · %d%%";
+"onboarding_needs_free_space" = "需要 %@ 可用空间";
+"onboarding_download_failed" = "下载失败";
+"onboarding_retry" = "重试";

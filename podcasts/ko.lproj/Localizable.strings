@@ -1,0 +1,5 @@
+// Onboarding (part 1: launch model download)
+"onboarding_getting_voice_ready" = "음성 준비 중 · %d%%";
+"onboarding_needs_free_space" = "%@ 공간 필요";
+"onboarding_download_failed" = "다운로드 실패";
+"onboarding_retry" = "재시도";

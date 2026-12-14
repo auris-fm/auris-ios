@@ -4544,3 +4544,9 @@ Pocket Casts на полную мощность.</string>
     <string>Вам может понравиться</string>
   </dict>
 </plist>
+
+// Onboarding (part 1: launch model download)
+"onboarding_getting_voice_ready" = "Подготовка голоса · %d%%";
+"onboarding_needs_free_space" = "Требуется %@ свободного места";
+"onboarding_download_failed" = "Ошибка загрузки";
+"onboarding_retry" = "Повторить";

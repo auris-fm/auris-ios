@@ -84,7 +84,7 @@ class ModelManager: ObservableObject {
     static let lfmClassifierFilename = "classifier.bin"
     static let lfmLabelMapFilename = "label_map.json"
     private static let lfmManifestFilename = "manifest.json"
-    private static let lfmLatestURL = URL(string: "https://download.auris.fm/function-call/latest.json")!
+    static let lfmLatestURL = URL(string: "https://download.auris.fm/function-call/latest.json")!
 
     private let downloader: ModelDownloader
     private let storageDir: URL
@@ -95,6 +95,7 @@ class ModelManager: ObservableObject {
     var lfmClassifierFile: URL { lfmDir.appendingPathComponent(Self.lfmClassifierFilename) }
     var lfmLabelMapFile: URL { lfmDir.appendingPathComponent(Self.lfmLabelMapFilename) }
     private var lfmManifestFile: URL { lfmDir.appendingPathComponent(Self.lfmManifestFilename) }
+    var lfmManifestURL: URL { lfmManifestFile }
 
     init(
         storageDir: URL? = nil,

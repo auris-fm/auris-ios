@@ -4544,3 +4544,9 @@ Detta innebär att du kan koppla av med vetskapen om att allt det hårda arbete 
     <string>Du kanske gillar</string>
   </dict>
 </plist>
+
+// Onboarding (part 1: launch model download)
+"onboarding_getting_voice_ready" = "Förbereder rösten · %d%%";
+"onboarding_needs_free_space" = "Kräver %@ ledigt utrymme";
+"onboarding_download_failed" = "Nedladdningen misslyckades";
+"onboarding_retry" = "Försök igen";

@@ -4544,3 +4544,9 @@ D. h., deine Podcasts-Seite mit allen Anordnungen, die du vorgenommen hast, wir
     <string>Das gefällt dir vielleicht</string>
   </dict>
 </plist>
+
+// Onboarding (part 1: launch model download)
+"onboarding_getting_voice_ready" = "Sprachsteuerung wird vorbereitet · %d%%";
+"onboarding_needs_free_space" = "Es wird %@ freier Speicherplatz benötigt";
+"onboarding_download_failed" = "Download fehlgeschlagen";
+"onboarding_retry" = "Erneut versuchen";

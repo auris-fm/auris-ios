@@ -4544,3 +4544,9 @@ Então, pode ficar tranquilo porque enquanto você organiza sua página de podca
     <string>Talvez você goste</string>
   </dict>
 </plist>
+
+// Onboarding (part 1: launch model download)
+"onboarding_getting_voice_ready" = "Preparando a voz · %d%%";
+"onboarding_needs_free_space" = "Needs %@ free space";
+"onboarding_download_failed" = "Falha no download";
+"onboarding_retry" = "Tentar novamente";

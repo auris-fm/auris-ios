@@ -44,18 +44,32 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
     private let lock = NSLock()
     private var session: URLSession?
     private var resumeDataByRequest: [URL: Data] = [:]
+    var eventsFinished: (() -> Void)? {
+        get { lock.withLock { _eventsFinished } }
+        set { lock.withLock { _eventsFinished = newValue } }
+    }
+    private var _eventsFinished: (() -> Void)?
 
+    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        let handler = lock.withLock { _eventsFinished }
+        handler?()
+    }
+
+    /// The single session for this delegate. Re-creating it with the same identifier
+    /// re-attaches to the system's copy of the session, which is how a relaunch after the
+    /// app was killed picks up an in-flight background download.
     func makeSession() -> URLSession {
+        lock.lock()
+        defer { lock.unlock() }
+        if let session { return session }
         let s = URLSession(configuration: BackgroundModelFileTransport.sessionConfiguration,
                            delegate: self, delegateQueue: nil)
-        lock.lock()
         session = s
-        lock.unlock()
         return s
     }
 
     func fetchToTemporary(url: URL) async throws -> URL {
-        guard let session else { throw ModelError.downloadFailed }
+        let session = makeSession()
         let task: URLSessionDownloadTask
         lock.lock()
         let saved = resumeDataByRequest[url]
@@ -111,7 +125,19 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
 struct BackgroundModelTransport: ModelFileTransport {
     static let shared = BackgroundModelTransport()
     private let delegate = BackgroundModelFileTransportDelegate()
-    private lazy var session: URLSession = delegate.makeSession()
+
+    /// Set by `OnboardingDownloadStatus` so the AppDelegate's background-session
+    /// completion handler fires once the re-presented session's events are delivered.
+    /// The delegate is a reference type, so this works through the shared `let` struct.
+    func setEventsFinishedHandler(_ handler: (() -> Void)?) {
+        delegate.eventsFinished = handler
+    }
+
+    /// Re-creates (or re-attaches to) the session after a relaunch. With the same
+    /// identifier the system hands the surviving tasks to the delegate again.
+    func representSession() {
+        _ = delegate.makeSession()
+    }
 
     func fetchToTemporary(url: URL) async throws -> URL {
         try await delegate.fetchToTemporary(url: url)

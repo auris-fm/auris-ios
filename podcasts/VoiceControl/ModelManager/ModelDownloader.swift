@@ -48,7 +48,19 @@ final class ModelDownloader {
             return .failure(error)
         }
         let transport = fileTransport ?? BackgroundModelTransport.shared
-        for (index, file) in files.enumerated() {
+        // Byte-weighted progress (review finding 2): each completed file advances the
+        // fraction by its declared share of the total. Completed files are skipped, so a
+        // retried plan resumes at its true position and the fraction never goes back.
+        let totalBytes = max(files.reduce(0) { $0 + $1.bytes }, 1)
+        var doneBytes: UInt64 = 0
+        let alreadyThere: Set<String> = Set(
+            files.filter { file in
+                let candidate = directory.appendingPathComponent(file.name)
+                guard FileManager.default.fileExists(atPath: candidate.path) else { return false }
+                return !file.sha256.isEmpty && ModelVerifier.verify(fileAt: candidate, expectedSHA256: file.sha256)
+            }.map(\.name)
+        )
+        for file in files where !alreadyThere.contains(file.name) {
             do {
                 let tmp = try await transport.fetchToTemporary(url: file.url)
                 let finalURL = directory.appendingPathComponent(file.name)
@@ -64,7 +76,12 @@ final class ModelDownloader {
             } catch {
                 return .failure(error)
             }
-            progress?(Double(index + 1) / Double(files.count))
+            doneBytes += file.bytes
+            progress?(Double(doneBytes) / Double(totalBytes))
+        }
+        if doneBytes < totalBytes {
+            // Every remaining file was already installed: jump straight to complete.
+            progress?(1.0)
         }
         return .success(())
     }

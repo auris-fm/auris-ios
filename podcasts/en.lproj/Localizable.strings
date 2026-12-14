@@ -6847,3 +6847,9 @@
 
 "voice_sharing_disclosure_title" = "Share voice recordings with auris";
 "voice_sharing_disclosure_body" = "With your permission, auris shares voice recordings, your spoken text and the actions you take with our team so we can improve speech recognition. Background speech captured during a voice conversation may be included. Recordings are kept for one year and then deleted. You can withdraw at any time in Settings, and you can delete your recordings separately at any time.";
+
+// Onboarding (part 1: launch model download)
+"onboarding_getting_voice_ready" = "Getting voice ready · %d%%";
+"onboarding_needs_free_space" = "Needs %@ free space";
+"onboarding_download_failed" = "Download failed";
+"onboarding_retry" = "Retry";

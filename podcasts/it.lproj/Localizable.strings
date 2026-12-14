@@ -4544,3 +4544,9 @@ Ciò significa che puoi stare più tranquillo sapendo che il duro lavoro che hai
     <string>Potrebbe piacerti</string>
   </dict>
 </plist>
+
+// Onboarding (part 1: launch model download)
+"onboarding_getting_voice_ready" = "Preparazione vocale · %d%%";
+"onboarding_needs_free_space" = "Servono %@ di spazio libero";
+"onboarding_download_failed" = "Download non riuscito";
+"onboarding_retry" = "Riprova";
