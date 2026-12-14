@@ -15,8 +15,9 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
         case voiceControl
         case developer, beta
 
-        /// Whether the section should be displayed or not
-        var visible: Bool {
+        /// Whether the section should be displayed or not. The locale is injected so
+        /// tests can pin row visibility without depending on the device language.
+        func isVisible(locale: Locale = .current) -> Bool {
             switch self {
             case .watch:
                 return WCSession.isSupported()
@@ -26,7 +27,7 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
                 // hide the row otherwise instead of showing one that taps through to a
                 // silent return. Same check `AsrBackendSelector.select` applies, so the
                 // two cannot drift apart.
-                return AsrBackendSelector.supports(locale: .current)
+                return AsrBackendSelector.supports(locale: locale)
 
             case .pocketCastsPlus:
                 return !SubscriptionHelper.hasActiveSubscription()
@@ -248,7 +249,7 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
 
     private func reloadTable() {
         tableData = allSections.compactMap {
-            $0.filter(\.visible).nilIfEmpty()
+            $0.filter { $0.isVisible() }.nilIfEmpty()
         }
 
         settingsTable.reloadData()

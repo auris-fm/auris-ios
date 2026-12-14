@@ -2,13 +2,25 @@ import Foundation
 
 class AsrBackendSelector {
 
-    /// Whether the spec's language matrix has an ASR backend for this locale. Pure — no
-    /// backend is constructed. The Settings row gates its visibility on this same check,
-    /// so unsupported languages never see a dead Voice Control entry; selection fails
+    /// The spec's language matrix — the SINGLE table. Both `supports` (Settings row
+    /// visibility) and `select` (activation) read it, so the two cannot drift apart.
+    private enum BackendKind {
+        case senseVoice
+        case canaryFlash
+    }
+
+    private static let matrix: [String: BackendKind] = [
+        "zh": .senseVoice, "ja": .senseVoice, "ko": .senseVoice, "yue": .senseVoice, "en": .senseVoice,
+        "de": .canaryFlash, "es": .canaryFlash, "fr": .canaryFlash,
+    ]
+
+    /// Whether the matrix has an ASR backend for this locale. Pure — no backend is
+    /// constructed. The Settings row gates its visibility on this same check, so
+    /// unsupported languages never see a dead Voice Control entry; selection fails
     /// closed at activation time.
     static func supports(locale: Locale) -> Bool {
         guard let languageCode = locale.language.languageCode?.identifier else { return false }
-        return ["zh", "ja", "ko", "yue", "en", "de", "es", "fr"].contains(languageCode)
+        return matrix[languageCode] != nil
     }
 
     /// Selects the ASR backend by the device's OS locale, per the spec's matrix
@@ -18,23 +30,19 @@ class AsrBackendSelector {
     /// otherwise -> nil (unsupported locale). There is no separate activation flag; the
     /// locale matrix is always live.
     func select(locale: Locale) -> AsrBackend? {
-        guard Self.supports(locale: locale),
-              let lang = locale.language.languageCode?.identifier else {
+        guard let lang = locale.language.languageCode?.identifier,
+              let kind = Self.matrix[lang] else {
             return nil
         }
         let modelsRoot = modelsRootURL.path
-        switch lang {
-        case "zh", "ja", "ko", "yue":
+        switch kind {
+        case .senseVoice:
             return SenseVoiceBackend(modelDir: (modelsRoot as NSString).appendingPathComponent("sensevoice-model"))
-        case "de", "es", "fr":
+        case .canaryFlash:
             return CanaryFlashBackend(
                 modelDir: (modelsRoot as NSString).appendingPathComponent("canary-flash-model"),
                 srcLang: lang
             )
-        case "en":
-            return SenseVoiceBackend(modelDir: (modelsRoot as NSString).appendingPathComponent("sensevoice-model"))
-        default:
-            return nil
         }
     }
 

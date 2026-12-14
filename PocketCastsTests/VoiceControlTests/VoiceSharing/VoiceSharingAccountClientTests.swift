@@ -1126,14 +1126,19 @@ extension VoiceSharingAccountModelTests {
 }
 
 final class VoiceSharingAccountNavigationTests: XCTestCase {
-    /// The Settings → Voice Control row shows in EVERY build. The old compile-time surface
-    /// switch hid it in non-staging builds, which left production installs no way to turn
-    /// voice on at all. The switch no longer exists, so the row is unconditionally visible;
-    /// this pins that in whatever configuration the suite is built in.
+    /// The Settings row list omits `.voiceControl` where the ASR language matrix has no
+    /// backend and includes it where it does (zh/ja/ko/yue/en/de/es/fr). The locale is
+    /// injected: the device language must not decide the outcome.
     @MainActor
-    func test_voiceControlSettingsRowIsVisibleInEveryBuild() {
-        XCTAssertTrue(SettingsViewController.TableRow.voiceControl.visible,
-                      "the Voice Control row must not be gated by any build flag")
+    func test_voiceControlSettingsRowFollowsTheAsrLanguageMatrix() {
+        for supported in ["en", "zh", "ja", "ko", "yue", "de", "es", "fr", "zh_CN"] {
+            XCTAssertTrue(SettingsViewController.TableRow.voiceControl.isVisible(locale: Locale(identifier: supported)),
+                          "\(supported) has an ASR backend, so the row must be visible")
+        }
+        for unsupported in ["ar", "ru", "pt", "nl"] {
+            XCTAssertFalse(SettingsViewController.TableRow.voiceControl.isVisible(locale: Locale(identifier: unsupported)),
+                           "\(unsupported) has no ASR backend, so the row must be hidden")
+        }
     }
 
     /// The compile-time surface switch is gone — the sharing section is available
