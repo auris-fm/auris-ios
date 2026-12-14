@@ -418,6 +418,18 @@ class VoiceControlAssembly {
             statsQuerySink: StatsQuerySink(dataManager: .shared),
             cloudRouteSink: CloudRouteSink(
                 clientFactory: acceptanceClientFactoryForBuild(injectedClientFactory),
+                // SIGNED-OUT QUESTIONS (onboarding spec): the live sign-in read plus the
+                // sign-in sheet, presented over whatever is topmost — the same pattern the
+                // podcast page uses for login-required actions. Local playback commands are
+                // never routed to this sink, so they keep working signed out.
+                isSignedOut: { ServerSettings.userId == nil },
+                onSignInRequired: {
+                    Task { @MainActor in
+                        guard let top = SceneHelper.rootViewController() else { return }
+                        let login = LoginCoordinator.make(traitCollection: top.traitCollection)
+                        top.present(login, animated: true)
+                    }
+                },
                 // PARITY WINDOW (Android parity): the straggler window reads the engine's
                 // latest-started speech epoch DIRECTLY at render, so a speech that started
                 // just before the render is in the armed value even if its onset callback

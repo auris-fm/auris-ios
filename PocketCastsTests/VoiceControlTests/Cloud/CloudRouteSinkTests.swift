@@ -3343,6 +3343,121 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     }
 
 
+
+    // MARK: - Signed-out questions (onboarding spec)
+
+    /// Builds a template bundle whose VoiceTemplates carries ONLY the given key, so the
+    /// spoken-template resolution in the signed-out path is assertable without shipping
+    /// test fixtures inside the app bundle.
+    private func makeTemplateBundle(_ key: String, _ value: String) -> Bundle {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let lproj = dir.appendingPathComponent("en.lproj")
+        try? FileManager.default.createDirectory(at: lproj, withIntermediateDirectories: true)
+        let content = "\"\(key)\" = \"\(value)\";\n"
+        try? content.write(to: lproj.appendingPathComponent("VoiceTemplates.strings"), atomically: true, encoding: .utf8)
+        return Bundle(path: dir.path)!
+    }
+
+    private func makeSignedOutSink(
+        isSignedOut: @escaping () -> Bool,
+        onSignInRequired: (() -> Void)? = nil,
+        templates: SpokenTemplateResolver = SpokenTemplateResolver()
+    ) -> (sink: CloudRouteSink, creations: () -> Int) {
+        let cloudConfig = CloudConfig(defaults: defaults)
+        var creations = 0
+        let sink = CloudRouteSink(
+            clientFactory: {
+                creations += 1
+                let built = CloudRouteClient.stubbed(
+                    baseURL: cloudConfig.baseUrl,
+                    fixture: Self.injectOperationIdentity(self.nextFixture())
+                )
+                self.capturedTask = built.task
+                return built.client
+            },
+            isSignedOut: isSignedOut,
+            onSignInRequired: onSignInRequired,
+            isConfigured: { !cloudConfig.baseUrl.isEmpty },
+            audioPlayer: nil,
+            playbackSink: playback,
+            fingerprintMapper: mapper,
+            playbackPositionMs: { self.playback.positionMs },
+            cloudPlaybackContextState: contextState,
+            analytics: voiceAnalytics,
+            spokenTemplates: templates,
+            conversationManager: testConversationManager()
+        )
+        return (sink, { creations })
+    }
+
+    /// A signed-out QUESTION is refused with the sign-in line, fires the sign-in hook ONCE,
+    /// and never reaches the wire: no client is created, no conversation is prepared. This is
+    /// the onboarding spec's "sign in to ask about episodes" answer replacing the bare error.
+    func testSignedOutQuestionSpeaksTheSignInLineFiresTheHookAndNeverTouchesTheWire() async {
+        let templates = SpokenTemplateResolver(
+            localeBundle: makeTemplateBundle("general.sign_in_required", "Sign in to ask about episodes")
+        )
+        var hookCount = 0
+        let (sink, creations) = makeSignedOutSink(
+            isSignedOut: { true },
+            onSignInRequired: { hookCount += 1 },
+            templates: templates
+        )
+        let result = await sink.routeToCloud(
+            request: "how long does a habit take to stick", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-so-1")
+        guard case .spoken(let line) = result.response else {
+            XCTFail("the sign-in LINE must be spoken, got \(result.response)")
+            return
+        }
+        XCTAssertEqual(line, "Sign in to ask about episodes")
+        XCTAssertEqual(result.outcome, .refused)
+        XCTAssertEqual(hookCount, 1, "the sign-in sheet hook fires exactly once per signed-out question")
+        XCTAssertEqual(creations(), 0, "a refused signed-out question must not create a client or touch the wire")
+    }
+
+    /// Without the user's locale carrying the line, the channel falls back to the error earcon
+    /// per the spoken-template rule — the hook still fires, so the sheet still shows.
+    func testSignedOutQuestionWithoutTranslationKeepsTheErrorEarconButFiresTheHook() async {
+        var hookCount = 0
+        // An explicit template bundle WITHOUT the key models a locale whose translation has
+        // not shipped (the production resolver reads only the locale bundle, no en fallback).
+        let templates = SpokenTemplateResolver(
+            localeBundle: makeTemplateBundle("general.some_other_key", "unused")
+        )
+        let (sink, creations) = makeSignedOutSink(
+            isSignedOut: { true },
+            onSignInRequired: { hookCount += 1 },
+            templates: templates
+        )
+        let result = await sink.routeToCloud(
+            request: "how long does a habit take to stick", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-so-2")
+        guard case .earcon(let earcon) = result.response else {
+            XCTFail("the untranslated locale must keep the error earcon, got \(result.response)")
+            return
+        }
+        XCTAssertEqual(earcon, .error)
+        XCTAssertEqual(result.outcome, .refused)
+        XCTAssertEqual(hookCount, 1)
+        XCTAssertEqual(creations(), 0)
+    }
+
+    /// A signed-IN question dispatches normally: the hook never fires and the wire is used.
+    func testSignedInQuestionDispatchesNormallyWithoutFiringTheHook() async {
+        var hookCount = 0
+        let (sink, creations) = makeSignedOutSink(
+            isSignedOut: { false },
+            onSignInRequired: { hookCount += 1 }
+        )
+        let result = await sink.routeToCloud(
+            request: "how long does a habit take to stick", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-so-3")
+        XCTAssertNotEqual(result.outcome, .refused, "a signed-in question must not be refused by the gate")
+        XCTAssertEqual(hookCount, 0)
+        XCTAssertGreaterThan(creations(), 0, "the question must reach the wire")
+    }
+
     private func makeSink(
         rendersStructuredResults: Bool = false,
         routeHint: CloudRouteHint? = nil,

@@ -306,6 +306,8 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// taken or closed; the utterance that owns it is pinned separately at admission.
     private var earlyRouteTag: String?
 
+    private let isSignedOut: () -> Bool
+    private let onSignInRequired: (() -> Void)?
     private let isConfigured: () -> Bool
     /// Prepares the conversation identity for each turn.
     private let conversationManager: CloudConversationManager
@@ -726,6 +728,11 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     // any context.
     nonisolated init(
         clientFactory: @escaping () -> CloudRouteClient = CloudRouteSink.productionClientFactory(),
+        // SIGNED-OUT QUESTIONS (onboarding spec): a question needs an account, so a signed-out
+        // turn is refused with the sign-in line plus the sign-in sheet instead of the bare
+        // error earcon. Local playback commands never reach this sink, so only questions gate.
+        isSignedOut: @escaping () -> Bool = { false },
+        onSignInRequired: (() -> Void)? = nil,
         isConfigured: @escaping () -> Bool = { !CloudConfig.shared.baseUrl.isEmpty },
         audioPlayer: CloudAudioPlayer? = nil,
         playbackManager: PlaybackManager? = nil,
@@ -795,6 +802,8 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         self.dispatchAdmissionBoundary = dispatchAdmissionBoundary
         self.speechEpochOfSpeechInFlight = speechEpochOfSpeechInFlight
         self.clientFactory = clientFactory
+        self.isSignedOut = isSignedOut
+        self.onSignInRequired = onSignInRequired
         self.isConfigured = isConfigured
         self.conversationManager = conversationManager
         self.conversationSelectionProvider = conversationSelectionProvider
@@ -1261,6 +1270,21 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // never lets the turn reach the wire under a fabricated identity.
         guard let utteranceId else {
             return CloudRouteResult(response: .silent, outcome: .refused)
+        }
+        // SIGNED-OUT QUESTIONS (onboarding spec): a question needs an account, so a signed-out
+        // turn is refused here — BEFORE prepare and before the wire — with the sign-in LINE
+        // spoken in the user's own locale (untranslated locales keep the error earcon per the
+        // spoken-template rule) and the sign-in SHEET presented through the injected hook.
+        // Local playback commands never reach this sink, so only questions are gated.
+        if isSignedOut() {
+            let line = spokenTemplates.resolveForUserLocale("general.sign_in_required")
+            // The sink is MainActor-isolated, so the hook runs on the main actor directly —
+            // no hop, no deferred presentation.
+            onSignInRequired?()
+            return CloudRouteResult(
+                response: line.isEmpty ? .earcon(.error) : .spoken(line),
+                outcome: .refused
+            )
         }
         guard isConfigured() else {
             // Same rule as the error path: a client-authored message is spoken
