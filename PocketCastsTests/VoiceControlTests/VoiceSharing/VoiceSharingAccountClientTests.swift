@@ -1126,18 +1126,17 @@ extension VoiceSharingAccountModelTests {
 }
 
 final class VoiceSharingAccountNavigationTests: XCTestCase {
-    /// #core:#151: the Settings → Voice Control row shows in EVERY build. The old
-    /// compile-time surface switch hid it outside staging, which is why Merlin's iPad
-    /// (production 8.26) had no way to turn voice on at all. The switch no longer exists,
-    /// so the row is unconditionally visible; this pins that in whatever configuration
-    /// the suite is built in.
+    /// The Settings → Voice Control row shows in EVERY build. The old compile-time surface
+    /// switch hid it in non-staging builds, which left production installs no way to turn
+    /// voice on at all. The switch no longer exists, so the row is unconditionally visible;
+    /// this pins that in whatever configuration the suite is built in.
     @MainActor
     func test_voiceControlSettingsRowIsVisibleInEveryBuild() {
         XCTAssertTrue(SettingsViewController.TableRow.voiceControl.visible,
                       "the Voice Control row must not be gated by any build flag")
     }
 
-    /// #core:#151: the compile-time surface switch is gone — the sharing section is available
+    /// The compile-time surface switch is gone — the sharing section is available
     /// in EVERY build exactly when the account can act (consent/enrollment), and sign-in is
     /// the factory's only remaining presentation gate. This is the "shows in a non-staging
     /// configuration" invariant: nothing here reads a build flag, so it holds in staging and
@@ -1162,8 +1161,8 @@ final class VoiceSharingAccountNavigationTests: XCTestCase {
         harness.seed(enrolled: true)
         var built = 0
         let makeModel = { built += 1; return harness.model() }
-        // The only presentation gates left are sign-in and the configured origin (#core:#151
-        // removed the compile-time surface switch), so only sign-in can refuse here.
+        // The only presentation gates left are sign-in and the configured origin (the
+        // compile-time surface switch is removed), so only sign-in can refuse here.
         XCTAssertNil(AccountViewController.makeVoiceSharingController(signedIn: { false }, accountModel: makeModel))
         XCTAssertEqual(built, 0)
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

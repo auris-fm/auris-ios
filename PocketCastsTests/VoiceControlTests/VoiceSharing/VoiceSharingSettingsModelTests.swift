@@ -31,10 +31,9 @@ final class VoiceSharingSettingsModelTests: XCTestCase {
                                   coherenceAccount: { "account-a" })
     }
 
-    /// The surface's availability is a BUILD-CONFIGURATION fact, so the assertion has to match the
-    /// The compile-time surface switch is GONE (#core:#151, Merlin's ruling): the sharing
-    /// surface shows in every build, so there is nothing left to pin per-configuration.
-    /// The opt-in and every policy/enrollment/allowance check keep their own tests.
+    /// The compile-time surface switch is GONE: the sharing surface shows in every build,
+    /// so there is nothing left to pin per-configuration. The opt-in and every
+    /// policy/enrollment/allowance check keep their own tests.
     func test_surfaceSwitchIsRemoved() async {
         // The types must no longer exist to consult: compiles only when the switch is gone.
         _ = VoiceSharingSettingsModel.self

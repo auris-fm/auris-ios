@@ -2,7 +2,7 @@ import Foundation
 import Combine
 import PocketCastsUtils
 
-/// The Voice Sharing settings surface, BUILT disabled (round 69).
+/// The Voice Sharing settings surface.
 ///
 /// What this exists to make impossible: a settings screen that can turn collection on by itself.
 /// Every control here is either a local, non-authorizing preference or a read-only projection of

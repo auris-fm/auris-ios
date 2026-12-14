@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Voice Sharing settings — BUILT disabled.
+/// Voice Sharing settings.
 ///
 /// Renders the sharing sections. The sections are available in every build; consent
 /// (the account's live authorization) and the server-side eligibility checks gate them.
