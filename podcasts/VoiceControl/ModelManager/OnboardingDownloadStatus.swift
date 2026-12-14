@@ -57,29 +57,43 @@ final class OnboardingDownloadStatus: ObservableObject {
 
     private func begin() async {
         let language = Locale.current.language.languageCode?.identifier ?? ""
-        let manager = ModelManager()
-        do {
-            let raw: Data
-            if let provider = manifestData {
-                raw = try await provider(manifestURL)
-            } else {
-                raw = try await URLSession.shared.data(from: manifestURL).0
+        // The router release comes from the live manifest; a transient outage must not
+        // stall the whole download. Retry, then fall back to the cached release, and only
+        // fail outright when neither is available.
+        var release: LfmRelease?
+        var lastError: Error?
+        for attempt in 1...3 {
+            do {
+                let raw: Data
+                if let provider = manifestData {
+                    raw = try await provider(manifestURL)
+                } else {
+                    raw = try await URLSession.shared.data(from: manifestURL).0
+                }
+                guard let json = String(data: raw, encoding: .utf8) else { throw LfmManifestError.invalidJSON }
+                release = try manifestParser(json)
+                break
+            } catch {
+                lastError = error
+                FileLog.shared.addMessage("[Onboarding] manifest fetch attempt \(attempt) failed: \(error)")
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
             }
-            guard let json = String(data: raw, encoding: .utf8) else { throw LfmManifestError.invalidJSON }
-            let release = try manifestParser(json)
-            await startWithPlan(
-                OnboardingVoicePlanProvider.plan(
-                    languageCode: language,
-                    modelsRoot: modelsRoot,
-                    lfmRelease: release
-                ),
-                downloader: ModelDownloader(transport: BackgroundModelTransport.shared)
-            )
-            _ = manager // reserved for later settings actions
-        } catch {
+        }
+        let resolved = release ?? ModelManager().cachedLfmRelease()
+        guard let resolved else {
+            let error = lastError ?? LfmManifestError.invalidJSON
             FileLog.shared.addMessage("[Onboarding] launch download plan failed: \(error)")
             await MainActor.run { self.state = .failed(error) }
+            return
         }
+        await startWithPlan(
+            OnboardingVoicePlanProvider.plan(
+                languageCode: language,
+                modelsRoot: modelsRoot,
+                lfmRelease: resolved
+            ),
+            downloader: ModelDownloader(transport: BackgroundModelTransport.shared)
+        )
     }
 
     /// Test seam: start with an explicit plan and executor.

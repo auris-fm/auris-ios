@@ -86,8 +86,6 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        // Cloud questions need a signed-in process (see CloudQuestionSuiteSignIn).
-        Self.signInForCloudQuestionSuites()
         VoiceControlTestObservers.dispatchOwnership = { [dispatches] value in dispatches.record(value, .routed) }
         VoiceControlTestObservers.followUpTaken = { [bridgeTakes] value in bridgeTakes.record(value, .routed) }
         firstTurnLatch = HoldLatch()
@@ -104,7 +102,6 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     private static var startedServices: [VoiceControlService] = []
 
     override func tearDown() {
-        Self.signOutAfterCloudQuestionSuites()
         for service in Self.startedServices { service.stop() }
         Self.startedServices.removeAll()
         VoiceControlTestObservers.dispatchOwnership = nil

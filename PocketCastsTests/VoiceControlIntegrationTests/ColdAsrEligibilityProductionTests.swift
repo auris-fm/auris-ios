@@ -76,15 +76,12 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        // Cloud questions need a signed-in process (see CloudQuestionSuiteSignIn).
-        Self.signInForCloudQuestionSuites()
         suiteName = "cold_asr_eligibility_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
     }
 
     override func tearDown() {
-        Self.signOutAfterCloudQuestionSuites()
         UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName)
         super.tearDown()
     }

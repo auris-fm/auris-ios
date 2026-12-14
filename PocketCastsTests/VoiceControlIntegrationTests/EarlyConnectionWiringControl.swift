@@ -14,16 +14,6 @@ import AVFoundation
 @MainActor
 final class EarlyConnectionWiringControl: XCTestCase {
 
-    override func setUp() {
-        super.setUp()
-        Self.signInForCloudQuestionSuites()
-    }
-
-    override func tearDown() {
-        Self.signOutAfterCloudQuestionSuites()
-        super.tearDown()
-    }
-
     private func port(_ type: AVAudioSession.Port, uid: String) -> AudioPort {
         AudioPort(portType: type, uid: uid)
     }

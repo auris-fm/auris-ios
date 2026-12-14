@@ -64,15 +64,12 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        // Cloud questions need a signed-in process (see CloudQuestionSuiteSignIn).
-        Self.signInForCloudQuestionSuites()
         suiteName = "service_selection_provenance_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
     }
 
     override func tearDown() {
-        Self.signOutAfterCloudQuestionSuites()
         // STOP EVERY SERVICE THIS CLASS STARTED (diagnosis of the intermittent families).
         //
         // 21 cases start a service and only one ever stopped it, so each case left a live
