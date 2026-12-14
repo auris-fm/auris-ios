@@ -110,7 +110,7 @@ final class ModelDownloadSchedulerTests: XCTestCase {
         try await clock.flushPending()
         XCTAssertEqual(downloader.startedFiles.count, 2, "the failed plan retries on its own")
         XCTAssertEqual(scheduler.state, .ready)
-        XCTAssertEqual(clock.delays, [3, 6], "backoff doubles between attempts")
+        XCTAssertEqual(clock.delays, [3], "one backoff before the retrying attempt succeeds")
     }
 
     func test_scheduler_persistentFailure_surfacesErrorState() async throws {
