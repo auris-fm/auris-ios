@@ -319,16 +319,6 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
         XCTAssertNotNil(weakModel)
         XCTAssertNotNil(weakTrigger)
         XCTAssertNotNil(weakLifetime)
-        // The surface flag follows the BUILD condition — a
-        // STAGING build compiles it ON. Asserting one fixed value here contradicted the staging
-        // configuration this suite runs under; the lifecycle claims below do not depend on the
-        // surface either way, so the premise only pins the compilation condition.
-        #if STAGING
-        XCTAssertTrue(VoiceSharingSettingsModel.surfaceEnabled,
-                      "premise: this suite runs under a STAGING build")
-        #else
-        XCTAssertFalse(VoiceSharingSettingsModel.surfaceEnabled)
-        #endif
         store.setLocalOptIn(true)
         // The enrollment observer refreshes from a Task, so the publication is OWED rather than
         // synchronous. Waiting for it is the control; asserting straight after the mutation measured
@@ -413,7 +403,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
                 sharingEnabled: { [weak self] in self?.gateOpen ?? false },
                 now: Date.init)
             let t = VoiceSharingUploadTrigger(
-                uploader: uploader, surfaceEnabled: { true },
+                uploader: uploader,
                 isAuthorized: { [weak self] in self?.gateOpen ?? false })
             trigger = t
             weakTrigger = t
@@ -558,7 +548,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
             let trigger = assembly.makeVoiceSharingUploadTrigger(
                 queue: queue, isAuthorized: { [weak self] in self?.gateOpen ?? false }, currentIdentity: identity,
                 baseURLProvider: { endpoint }, tokenProvider: tokens, session: session, clock: { now },
-                surfaceEnabled: { true })
+)
             weakTrigger = trigger
             let model = VoiceSharingSettingsModel(
                 queue: queue, isCollectionPermitted: { [weak self] in self?.gateOpen ?? false },
@@ -656,8 +646,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
         XCTAssertTrue(entriesAfterWithdrawal.isEmpty,
                       "a recording refused for lack of consent is not retained")
         service = nil
-        // `surfaceEnabled` follows the BUILD condition (a staging build compiles the surface ON), so
-        // it says nothing about this control's subject. The claims above are about the upload path.
+
     }
 
     /// Waits for a condition that work OFF the calling thread is going to satisfy. The production

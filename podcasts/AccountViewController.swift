@@ -182,12 +182,13 @@ extension AccountViewController {
     /// Row selection rechecks permission before constructing account dependencies; never builds voice/queue.
     @MainActor
     static func makeVoiceSharingController(
-        surfaceEnabled: @escaping () -> Bool = { VoiceSharingSettingsModel.surfaceEnabled },
         signedIn: () -> Bool = { SyncManager.isUserLoggedIn() },
         accountModel: (() -> VoiceSharingAccountModel)? = nil,
         localModel: () -> VoiceSharingSettingsModel? = { VoiceControlService.shared?.voiceSharingLifetime?.settingsModel }
     ) -> VoiceSharingAccountController? {
-        guard surfaceEnabled(), signedIn() else { return nil }
+        // The compile-time surface switch is gone (#core:#151): sign-in and the configured
+        // Auris origin are the only presentation gates left.
+        guard signedIn() else { return nil }
         let local = localModel()
         // SPEC ruling: Voice Sharing uses the Auris provider on every build where sharing
         // is enabled, independent of the assistant's routing flag and the cutover gate. Missing
@@ -203,6 +204,6 @@ extension AccountViewController {
             // enrollment could never start. The token is the exact server-supported string.
             disclosureVersion: VoiceSharingDisclosure.productionVersion,
             purgeLocal: local.map { model in { await model.deletePendingRecordingsOnThisDevice() } })
-        return VoiceSharingAccountController(accountModel: account, localModel: local, surfaceEnabled: surfaceEnabled)
+        return VoiceSharingAccountController(accountModel: account, localModel: local)
     }
 }

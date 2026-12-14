@@ -24,10 +24,11 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
             case .pocketCastsPlus:
                 return !SubscriptionHelper.hasActiveSubscription()
 
-            case .voiceControl:
-                // Same compile-time surface gate the sharing screen uses: no entry rather than a
-                // dead row when the feature is not built in.
-                return VoiceSharingSettingsModel.surfaceEnabled
+            // The Voice Control row opens the whole Voice Control screen (enable, models,
+            // status), so it shows in EVERY build: the old compile-time surface switch hid
+            // it outside staging, which left production installs no way to turn voice on at
+            // all ( Merlin's iPad, #core:#151 ). Voice sharing keeps its own consent and
+            // server-side eligibility checks inside the screen.
 
             default:
                 return true

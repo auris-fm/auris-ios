@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Voice Sharing settings — BUILT disabled.
 ///
-/// Renders nothing unless `VoiceSharingSettingsModel.surfaceEnabled` is true (compiled `false`).
+/// Renders the sharing sections; the old compile-time surface switch is gone (#core:#151).
 /// No control here can enable collection: toggles that exist are local preferences, deletion routes
 /// through the queue's owner-wide purge, and every state value is a READ-only projection.
 ///
@@ -25,7 +25,7 @@ struct VoiceSharingSettingsView: View {
 
     var body: some View {
         Group {
-            if model.isSurfaceEnabled {
+            if true { // the compile-time surface switch is gone (#core:#151); consent gates the rest
                 subscription
             } else {
                 // The disabled surface has no UI at all rather than a greyed-out shell: a shell
@@ -179,16 +179,17 @@ struct VoiceSharingSettingsView: View {
 struct VoiceSharingAccountSections: View {
     @ObservedObject var accountModel: VoiceSharingAccountModel
     let localModel: VoiceSharingSettingsModel?
-    let surfaceEnabled: () -> Bool
     let originatingSession: String?
     init(accountModel: VoiceSharingAccountModel, localModel: VoiceSharingSettingsModel?,
-         surfaceEnabled: @escaping () -> Bool, originatingSession: String? = nil) {
+         originatingSession: String? = nil) {
         self.accountModel = accountModel
         self.localModel = localModel
-        self.surfaceEnabled = surfaceEnabled
         self.originatingSession = originatingSession ?? accountModel.accountActionSession
     }
-    private var controlsAvailable: Bool { surfaceEnabled() && accountModel.canAct(in: originatingSession) }
+    private var controlsAvailable: Bool { accountModel.canAct(in: originatingSession) }
+    /// Test accessor (#core:#151 removal): the sections' availability now depends ONLY on the
+    /// account being able to act — no compile-time switch can hide them in any build.
+    var controlsAvailableForTesting: Bool { controlsAvailable }
     @State private var disclosureConfirmation = false
     @State private var deletionConfirmation = false
 
@@ -422,13 +423,11 @@ struct VoiceSharingAccountSections: View {
 struct VoiceSharingAccountView: View {
     @ObservedObject var accountModel: VoiceSharingAccountModel
     let localModel: VoiceSharingSettingsModel?
-    let surfaceEnabled: () -> Bool
     let originatingSession: String?
 
-    init(accountModel: VoiceSharingAccountModel, localModel: VoiceSharingSettingsModel?, surfaceEnabled: @escaping () -> Bool) {
+    init(accountModel: VoiceSharingAccountModel, localModel: VoiceSharingSettingsModel?) {
         self.accountModel = accountModel
         self.localModel = localModel
-        self.surfaceEnabled = surfaceEnabled
         self.originatingSession = accountModel.accountActionSession
     }
 
@@ -437,16 +436,16 @@ struct VoiceSharingAccountView: View {
     var sectionsForTesting: VoiceSharingAccountSections {
         VoiceSharingAccountSections(
             accountModel: accountModel, localModel: localModel,
-            surfaceEnabled: surfaceEnabled, originatingSession: originatingSession)
+            originatingSession: originatingSession)
     }
 
     var body: some View {
         Group {
-            if surfaceEnabled() && accountModel.canAct(in: originatingSession) {
+            if accountModel.canAct(in: originatingSession) {
                 List {
                     VoiceSharingAccountSections(
                         accountModel: accountModel, localModel: localModel,
-                        surfaceEnabled: surfaceEnabled, originatingSession: originatingSession)
+                        originatingSession: originatingSession)
                 }
             } else {
                 Text(L10n.voiceSharingAccountUnavailable)
@@ -460,10 +459,10 @@ struct VoiceSharingAccountView: View {
 final class VoiceSharingAccountController: PCHostingController<VoiceSharingAccountView> {
     let accountModel: VoiceSharingAccountModel
     let localModel: VoiceSharingSettingsModel?
-    init(accountModel: VoiceSharingAccountModel, localModel: VoiceSharingSettingsModel?, surfaceEnabled: @escaping () -> Bool) {
+    init(accountModel: VoiceSharingAccountModel, localModel: VoiceSharingSettingsModel?) {
         self.accountModel = accountModel
         self.localModel = localModel
-        super.init(rootView: VoiceSharingAccountView(accountModel: accountModel, localModel: localModel, surfaceEnabled: surfaceEnabled))
+        super.init(rootView: VoiceSharingAccountView(accountModel: accountModel, localModel: localModel))
     }
     @MainActor dynamic required init?(coder aDecoder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
@@ -474,9 +473,8 @@ private struct VoiceSharingAccountLocalView: View {
     @ObservedObject var accountModel: VoiceSharingAccountModel
     let localModel: VoiceSharingSettingsModel
     let originatingSession: String?
-    let surfaceEnabled: () -> Bool
     var body: some View {
-        if surfaceEnabled() && accountModel.canAct(in: originatingSession) {
+        if accountModel.canAct(in: originatingSession) {
             VoiceSharingSettingsView(model: localModel)
         } else { Text(L10n.voiceSharingAccountUnavailable) }
     }

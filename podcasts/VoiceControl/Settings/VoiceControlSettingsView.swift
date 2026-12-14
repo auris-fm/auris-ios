@@ -189,16 +189,13 @@ struct VoiceSharingSectionHost: View {
 
 
     var body: some View {
-        if VoiceSharingSettingsModel.surfaceEnabled {
-            // @ObservedObject expects the object to already exist; the view struct here holds
-            // @StateObject upstream, so wrap in a minimal observed passthrough is unnecessary:
-            // construct the section view against the state-owned model.
-            VoiceSharingAccountSections(
-                accountModel: account,
-                localModel: localModel,
-                surfaceEnabled: { VoiceSharingSettingsModel.surfaceEnabled },
-                originatingSession: account.accountActionSession)
-        }
+        // The sharing sections show in every build (Merlin's ruling, #core:#151): the
+        // compile-time surface switch is gone. Consent and server-side eligibility still
+        // gate everything inside them.
+        VoiceSharingAccountSections(
+            accountModel: account,
+            localModel: localModel,
+            originatingSession: account.accountActionSession)
     }
 
 

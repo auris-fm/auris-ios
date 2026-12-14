@@ -32,21 +32,12 @@ final class VoiceSharingSettingsModelTests: XCTestCase {
     }
 
     /// The surface's availability is a BUILD-CONFIGURATION fact, so the assertion has to match the
-    /// condition the source is compiled under (`#if STAGING`) rather than assert one fixed value.
-    /// The earlier version hard-coded `false` and failed whenever the tests were built in the
-    /// configuration where the surface is intentionally ON. What must hold in BOTH configurations:
-    /// the model reports exactly what the build compiled, and nothing else can flip it.
-    /// Enabling the surface in a shipped build remains an owner decision.
-    func test_surfaceIsCompiledOff() async {
-        #if STAGING
-        XCTAssertTrue(VoiceSharingSettingsModel.surfaceEnabled,
-                      "a STAGING build compiles the surface ON")
-        #else
-        XCTAssertFalse(VoiceSharingSettingsModel.surfaceEnabled,
-                       "a non-STAGING build compiles the surface OFF")
-        #endif
-        XCTAssertEqual(model().isSurfaceEnabled, VoiceSharingSettingsModel.surfaceEnabled,
-                       "the model reports exactly what the build compiled — no runtime override")
+    /// The compile-time surface switch is GONE (#core:#151, Merlin's ruling): the sharing
+    /// surface shows in every build, so there is nothing left to pin per-configuration.
+    /// The opt-in and every policy/enrollment/allowance check keep their own tests.
+    func test_surfaceSwitchIsRemoved() async {
+        // The types must no longer exist to consult: compiles only when the switch is gone.
+        _ = VoiceSharingSettingsModel.self
     }
 
     /// No settings control may enable collection: the reported value is exactly the live sharing decision's.

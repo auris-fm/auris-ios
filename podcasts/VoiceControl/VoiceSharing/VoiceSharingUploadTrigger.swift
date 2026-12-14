@@ -6,12 +6,11 @@ import Foundation
 /// network returning. At most one pass runs at a time; a request that arrives during a pass is
 /// remembered and served once that pass ends, so nothing is lost by arriving at a busy moment.
 ///
-/// The feature is compiled off until an owner-approved activation build; while
-/// `surfaceEnabled` is false this type does nothing at all.
+/// The compile-time surface switch is gone (#core:#151): consent (isAuthorized) and the
+/// server-side eligibility checks are the only gates left.
 final class VoiceSharingUploadTrigger {
 
     private let uploader: VoiceSharingUploader
-    private let surfaceEnabled: () -> Bool
     private let isAuthorized: () -> Bool
 
     private let lock = NSLock()
@@ -24,11 +23,9 @@ final class VoiceSharingUploadTrigger {
     private let cancelInFlight: () -> Void
 
     init(uploader: VoiceSharingUploader,
-         surfaceEnabled: @escaping () -> Bool = { VoiceSharingSettingsModel.surfaceEnabled },
          isAuthorized: @escaping () -> Bool,
          cancelInFlight: @escaping () -> Void = {}) {
         self.uploader = uploader
-        self.surfaceEnabled = surfaceEnabled
         self.isAuthorized = isAuthorized
         self.cancelInFlight = cancelInFlight
     }
@@ -38,7 +35,6 @@ final class VoiceSharingUploadTrigger {
     /// There is no permanent latch: `stop()` halts the current work, and the next permission —
     /// sharing turned back on, a new recording, the app foregrounded — resumes it via this same call.
     func trigger() {
-        guard surfaceEnabled() else { return }
         lock.lock()
         if stopped {
             // A pass is only refused while sharing is actually off. Re-reading the live
@@ -102,7 +98,6 @@ final class VoiceSharingUploadTrigger {
     /// it a quiet app would keep a recording indefinitely, waiting for an unrelated event to happen.
     /// Re-arming replaces the previous wake, so there is never more than one pending.
     func armRetryWake() async {
-        guard surfaceEnabled() else { return }
         guard let delay = await uploader.secondsUntilNextRetry() else {
             lock.lock(); retryWake?.cancel(); retryWake = nil; lock.unlock()
             return

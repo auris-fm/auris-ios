@@ -1126,6 +1126,38 @@ extension VoiceSharingAccountModelTests {
 }
 
 final class VoiceSharingAccountNavigationTests: XCTestCase {
+    /// #core:#151: the Settings → Voice Control row shows in EVERY build. The old
+    /// compile-time surface switch hid it outside staging, which is why Merlin's iPad
+    /// (production 8.26) had no way to turn voice on at all. The switch no longer exists,
+    /// so the row is unconditionally visible; this pins that in whatever configuration
+    /// the suite is built in.
+    @MainActor
+    func test_voiceControlSettingsRowIsVisibleInEveryBuild() {
+        XCTAssertTrue(SettingsViewController.TableRow.voiceControl.visible,
+                      "the Voice Control row must not be gated by any build flag")
+    }
+
+    /// #core:#151: the compile-time surface switch is gone — the sharing section is available
+    /// in EVERY build exactly when the account can act (consent/enrollment), and sign-in is
+    /// the factory's only remaining presentation gate. This is the "shows in a non-staging
+    /// configuration" invariant: nothing here reads a build flag, so it holds in staging and
+    /// production alike.
+    @MainActor
+    func test_sharingSectionShowsInEveryBuildExactlyWhenTheAccountCanAct() throws {
+        let harness = SharingAccountModelHarness()
+        defer { harness.close() }
+        harness.seed(enrolled: true)
+        let model = harness.model()
+        let view = VoiceSharingAccountView(accountModel: model, localModel: nil)
+        XCTAssertTrue(view.sectionsForTesting.controlsAvailableForTesting,
+                      "an acting account sees the sharing sections in every build")
+        let outside = VoiceSharingAccountSections(
+            accountModel: model, localModel: nil,
+            originatingSession: "a-session-the-account-cannot-act-in")
+        XCTAssertFalse(outside.controlsAvailableForTesting,
+                       "consent/enrollment still gates the sections — removal of the switch did not open them")
+    }
+
     @MainActor
     func test_factoryGatesBeforeConstructionAndRetainsExactInjectedModels() throws {
         let harness = SharingAccountModelHarness()
@@ -1133,11 +1165,9 @@ final class VoiceSharingAccountNavigationTests: XCTestCase {
         harness.seed(enrolled: true)
         var built = 0
         let makeModel = { built += 1; return harness.model() }
-        // Both gates are named explicitly: the factory's default surface flag reads the real app
-        // surface, which is enabled in this build, so leaving it out tests nothing.
-        XCTAssertNil(AccountViewController.makeVoiceSharingController(
-            surfaceEnabled: { false }, signedIn: { true }, accountModel: makeModel))
-        XCTAssertNil(AccountViewController.makeVoiceSharingController(surfaceEnabled: { true }, signedIn: { false }, accountModel: makeModel))
+        // The only presentation gates left are sign-in and the configured origin (#core:#151
+        // removed the compile-time surface switch), so only sign-in can refuse here.
+        XCTAssertNil(AccountViewController.makeVoiceSharingController(signedIn: { false }, accountModel: makeModel))
         XCTAssertEqual(built, 0)
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -1146,7 +1176,7 @@ final class VoiceSharingAccountNavigationTests: XCTestCase {
         var account: VoiceSharingAccountModel? = harness.model()
         weak var weakAccount = account
         weak var weakLocal = local
-        var controller = try XCTUnwrap(AccountViewController.makeVoiceSharingController(surfaceEnabled: { true }, signedIn: { true }, accountModel: { account! }, localModel: { local })) as VoiceSharingAccountController?
+        var controller = try XCTUnwrap(AccountViewController.makeVoiceSharingController(signedIn: { true }, accountModel: { account! }, localModel: { local })) as VoiceSharingAccountController?
         XCTAssertTrue(controller?.accountModel === account)
         XCTAssertTrue(controller?.localModel === local)
         account = nil
@@ -1164,17 +1194,14 @@ final class VoiceSharingAccountNavigationTests: XCTestCase {
         defer { harness.close() }
         harness.seed()
         let model = harness.model()
-        var enabled = true
-        let view = VoiceSharingAccountView(accountModel: model, localModel: nil, surfaceEnabled: { enabled })
+        let view = VoiceSharingAccountView(accountModel: model, localModel: nil)
         view.sectionsForTesting.enroll(confirmed: false)
         view.sectionsForTesting.deleteAccepted(confirmed: false)
         XCTAssertTrue(VoiceSharingStubProtocol.seenRequests.isEmpty)
         XCTAssertFalse(harness.store.currentState.localOptIn)
-        enabled = false
         view.sectionsForTesting.enroll(confirmed: true)
         view.sectionsForTesting.deleteAccepted(confirmed: true)
         XCTAssertTrue(VoiceSharingStubProtocol.seenRequests.isEmpty)
-        enabled = true
         harness.switchAccount(nil)
         await model.refresh()
         XCTAssertFalse(model.accountControlsAvailable)
@@ -1190,7 +1217,7 @@ final class VoiceSharingAccountNavigationTests: XCTestCase {
         harness.seed(enrolled: true)
         VoiceSharingStubProtocol.replies["GET " + VoiceSharingAccountClient.projectionPath] = .init(status: 200, body: projection(enrolled: true, epoch: "old-epoch", withdrawal: "active"))
         let model = harness.model(version: nil)
-        let controller = try XCTUnwrap(AccountViewController.makeVoiceSharingController(surfaceEnabled: { true }, signedIn: { true }, accountModel: { model }, localModel: { nil }))
+        let controller = try XCTUnwrap(AccountViewController.makeVoiceSharingController(signedIn: { true }, accountModel: { model }, localModel: { nil }))
         let navigation = UINavigationController(rootViewController: controller)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first { $0.isKeyWindow }
@@ -1235,7 +1262,7 @@ extension VoiceSharingAccountNavigationTests {
         defer { harness.close() }
         harness.seed()
         let model = harness.model()
-        let screenA = VoiceSharingAccountView(accountModel: model, localModel: nil, surfaceEnabled: { true })
+        let screenA = VoiceSharingAccountView(accountModel: model, localModel: nil)
         let queuedEnrollment = screenA.sectionsForTesting.enroll(confirmed: true)
         let queuedDeletion = screenA.sectionsForTesting.deleteAccepted(confirmed: true)
         // Still on the same actor turn: queued action Tasks have not started.
