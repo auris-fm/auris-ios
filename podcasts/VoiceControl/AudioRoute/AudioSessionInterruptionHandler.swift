@@ -21,6 +21,7 @@ class AudioSessionInterruptionHandler: ObservableObject {
         guard endedWithoutResume else { return }
         endedWithoutResume = false
         isInterrupted = false
+        FileLog.shared.addMessage("[VoicePipeline] Ended-without-resume hold released by a gate emission")
     }
 
     private var cancellables = Set<AnyCancellable>()
