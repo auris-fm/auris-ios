@@ -186,7 +186,7 @@ extension AccountViewController {
         accountModel: (() -> VoiceSharingAccountModel)? = nil,
         localModel: () -> VoiceSharingSettingsModel? = { VoiceControlService.shared?.voiceSharingLifetime?.settingsModel }
     ) -> VoiceSharingAccountController? {
-        // The compile-time surface switch is gone (#core:#151): sign-in and the configured
+        // Sign-in and the configured
         // Auris origin are the only presentation gates left.
         guard signedIn() else { return nil }
         let local = localModel()

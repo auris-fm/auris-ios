@@ -6,8 +6,7 @@ import Foundation
 /// network returning. At most one pass runs at a time; a request that arrives during a pass is
 /// remembered and served once that pass ends, so nothing is lost by arriving at a busy moment.
 ///
-/// The compile-time surface switch is gone (#core:#151): consent (isAuthorized) and the
-/// server-side eligibility checks are the only gates left.
+/// Consent (isAuthorized) and the server-side eligibility checks are the only gates.
 final class VoiceSharingUploadTrigger {
 
     private let uploader: VoiceSharingUploader

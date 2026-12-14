@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Voice Sharing settings — BUILT disabled.
 ///
-/// Renders the sharing sections; the old compile-time surface switch is gone (#core:#151).
+/// Renders the sharing sections. The sections are available in every build; consent
+/// (the account's live authorization) and the server-side eligibility checks gate them.
 /// No control here can enable collection: toggles that exist are local preferences, deletion routes
 /// through the queue's owner-wide purge, and every state value is a READ-only projection.
 ///
@@ -24,16 +25,7 @@ struct VoiceSharingSettingsView: View {
     @State private var showingDeleteConfirmation = false
 
     var body: some View {
-        Group {
-            if true { // the compile-time surface switch is gone (#core:#151); consent gates the rest
-                subscription
-            } else {
-                // The disabled surface has no UI at all rather than a greyed-out shell: a shell
-                // invites "why can't I use this" support load for a feature the owner has not
-                // activated.
-                EmptyView()
-            }
-        }
+        subscription
     }
 
     /// The model owns the change detection; the view just mirrors the published value.
@@ -187,9 +179,6 @@ struct VoiceSharingAccountSections: View {
         self.originatingSession = originatingSession ?? accountModel.accountActionSession
     }
     private var controlsAvailable: Bool { accountModel.canAct(in: originatingSession) }
-    /// Test accessor (#core:#151 removal): the sections' availability now depends ONLY on the
-    /// account being able to act — no compile-time switch can hide them in any build.
-    var controlsAvailableForTesting: Bool { controlsAvailable }
     @State private var disclosureConfirmation = false
     @State private var deletionConfirmation = false
 
@@ -207,7 +196,7 @@ struct VoiceSharingAccountSections: View {
     ///
     /// ONE switch, its purpose sentence, the full disclosure, and a separate delete action.
     /// Plan rows, membership internals, queue counts and routine refresh/retry controls are
-    /// deliberately absent: they were the crowded surface Merlin asked to have simplified, and
+    /// deliberately absent: they were the crowded surface the simplified screen dropped, and
     /// the spec places them out of scope here.
     ///
     /// The switch is a *preference*, never a claim: it reflects the last projection the client

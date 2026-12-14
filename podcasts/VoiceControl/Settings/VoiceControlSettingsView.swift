@@ -189,7 +189,7 @@ struct VoiceSharingSectionHost: View {
 
 
     var body: some View {
-        // The sharing sections show in every build (Merlin's ruling, #core:#151): the
+        // The sharing sections show in every build: the
         // compile-time surface switch is gone. Consent and server-side eligibility still
         // gate everything inside them.
         VoiceSharingAccountSections(

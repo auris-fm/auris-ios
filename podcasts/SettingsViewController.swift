@@ -25,9 +25,7 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
                 return !SubscriptionHelper.hasActiveSubscription()
 
             // The Voice Control row opens the whole Voice Control screen (enable, models,
-            // status), so it shows in EVERY build: the old compile-time surface switch hid
-            // it outside staging, which left production installs no way to turn voice on at
-            // all ( Merlin's iPad, #core:#151 ). Voice sharing keeps its own consent and
+            // status), so it shows in every build. Voice sharing keeps its own consent and
             // server-side eligibility checks inside the screen.
 
             default:

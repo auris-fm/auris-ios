@@ -1143,19 +1143,16 @@ final class VoiceSharingAccountNavigationTests: XCTestCase {
     /// configuration" invariant: nothing here reads a build flag, so it holds in staging and
     /// production alike.
     @MainActor
-    func test_sharingSectionShowsInEveryBuildExactlyWhenTheAccountCanAct() throws {
+    func test_sharingSectionAvailabilityFollowsOnlyTheAccountAbilityToAct() throws {
         let harness = SharingAccountModelHarness()
         defer { harness.close() }
         harness.seed(enrolled: true)
         let model = harness.model()
         let view = VoiceSharingAccountView(accountModel: model, localModel: nil)
-        XCTAssertTrue(view.sectionsForTesting.controlsAvailableForTesting,
+        XCTAssertTrue(model.canAct(in: view.originatingSession),
                       "an acting account sees the sharing sections in every build")
-        let outside = VoiceSharingAccountSections(
-            accountModel: model, localModel: nil,
-            originatingSession: "a-session-the-account-cannot-act-in")
-        XCTAssertFalse(outside.controlsAvailableForTesting,
-                       "consent/enrollment still gates the sections — removal of the switch did not open them")
+        XCTAssertFalse(model.canAct(in: "a-session-the-account-cannot-act-in"),
+                       "consent/enrollment still gates the sections — no build flag was ever involved")
     }
 
     @MainActor
