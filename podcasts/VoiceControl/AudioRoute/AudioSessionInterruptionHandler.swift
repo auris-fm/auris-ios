@@ -17,11 +17,17 @@ class AudioSessionInterruptionHandler: ObservableObject {
     /// emission arrives that is still closed by the interruption but whose
     /// interruption has already ended without resume. The `isInterrupted` flip
     /// re-runs the gate through the normal path.
-    func releaseEndedWithoutResumeHold() {
+    ///
+    /// `releasedBy` identifies the triggering emission and the gate state at
+    /// release time, so a log can attribute the release to its emission. The
+    /// flip's re-entrant gate emission logs its own `Gate:` transition — if no
+    /// such line follows this one, the re-entrant delivery was dropped, which
+    /// is the stale-posture shape BK 659 hinted at.
+    func releaseEndedWithoutResumeHold(releasedBy: String) {
         guard endedWithoutResume else { return }
         endedWithoutResume = false
         isInterrupted = false
-        FileLog.shared.addMessage("[VoicePipeline] Ended-without-resume hold released by a gate emission")
+        FileLog.shared.addMessage("[VoicePipeline] Ended-without-resume hold released (\(releasedBy)); next applied gate follows")
     }
 
     private var cancellables = Set<AnyCancellable>()

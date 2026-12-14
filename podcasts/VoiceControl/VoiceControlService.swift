@@ -553,7 +553,9 @@ class VoiceControlService: ObservableObject {
         // acting on its already-stale snapshot.
         if gate.posture.offReason == .audioSessionInterrupted,
            interruptionHandler.endedWithoutResume {
-            interruptionHandler.releaseEndedWithoutResumeHold()
+            interruptionHandler.releaseEndedWithoutResumeHold(
+                releasedBy: "gate emission \(gateDescription(gate.state)); gateState before: \(gateDescription(gateState))"
+            )
             return
         }
         let previous = gateState
