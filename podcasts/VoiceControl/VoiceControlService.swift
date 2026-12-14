@@ -554,10 +554,7 @@ class VoiceControlService: ObservableObject {
         if gate.posture.offReason == .audioSessionInterrupted,
            interruptionHandler.endedWithoutResume {
             interruptionHandler.releaseEndedWithoutResumeHold(
-                releasedBy: "micExposure=\(gate.posture.micExposure), "
-                    + "setup=\(gate.posture.setup), "
-                    + "context=\(gate.posture.context), "
-                    + "gracePeriod=\(gate.posture.gracePeriodActive)"
+                releasedBy: "posture \(gatePosture) → \(gate.posture)"
             )
             return
         }

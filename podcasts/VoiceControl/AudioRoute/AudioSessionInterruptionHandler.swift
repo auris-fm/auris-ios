@@ -18,10 +18,9 @@ class AudioSessionInterruptionHandler: ObservableObject {
     /// interruption has already ended without resume. The `isInterrupted` flip
     /// re-runs the gate through the normal path.
     ///
-    /// `releasedBy` carries the fields that DIFFER between emissions (mic
-    /// exposure, route, models ready), so a log can attribute the release to
-    /// its triggering emission. Whether the re-entrant gate delivery lands is
-    /// visible only from the applied state itself.
+    /// `releasedBy` carries the whole stored posture and the emitting
+    /// posture, so the changed field — if any — is visible in the log, and so
+    /// is "nothing changed".
     func releaseEndedWithoutResumeHold(releasedBy: String) {
         guard endedWithoutResume else { return }
         endedWithoutResume = false
