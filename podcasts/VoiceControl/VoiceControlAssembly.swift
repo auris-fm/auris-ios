@@ -17,6 +17,10 @@ class VoiceControlAssembly {
     /// Constructor dependency (default: a fresh handler for production), so a
     /// control can observe hold state on the very handler the service uses.
     let interruptionHandler: AudioSessionInterruptionHandler
+    /// Presents the sign-in sheet for signed-out questions (never stacks one). A property,
+    /// not a closure literal, so the SAME presenter instance backs every build and its
+    /// last-presented sheet tracking survives rebuilds.
+    let signInSheetPresenter = SignInSheetPresenter()
     /// The client factory the assembly used, retained so the acceptance operator entry submits through
     /// the SAME client the sink was built with rather than constructing a second one. Set when the
     /// service is built; production and tests both flow through it.
@@ -426,21 +430,8 @@ class VoiceControlAssembly {
                 // logins can have a nil userId until a network backfill succeeds, and those
                 // users are signed IN (reviewer, part 4 round 1).
                 isSignedOut: { !SyncManager.isUserLoggedIn() },
-                onSignInRequired: {
-                    Task { @MainActor in
-                        guard let top = SceneHelper.rootViewController() else { return }
-                        // Never stack a second sign-in sheet: walk the presented chain and
-                        // skip when the login landing screen is already up anywhere in it.
-                        // Type-name match because make() wraps the landing view, so the exact
-                        // generic argument of the hosting controller is not nameable here.
-                        var current: UIViewController? = top
-                        while let vc = current {
-                            if String(describing: type(of: vc)).hasPrefix("LoginLandingHostingController") { return }
-                            current = vc.presentedViewController
-                        }
-                        let login = LoginCoordinator.make(traitCollection: top.traitCollection)
-                        top.present(login, animated: true)
-                    }
+                onSignInRequired: { [signInSheetPresenter] in
+                    signInSheetPresenter.presentSignInSheet()
                 },
                 // PARITY WINDOW (Android parity): the straggler window reads the engine's
                 // latest-started speech epoch DIRECTLY at render, so a speech that started
