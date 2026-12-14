@@ -52,18 +52,24 @@ result_bundle_gate() {
   local test_status="$3" coverage_status="$4" strict_status="$5"
   local log_dir
   log_dir="$(dirname "$main_bundle")"
-  if ! tests_verdict "$test_status" "$coverage_status" >/dev/null; then
-    if [ -d "$main_bundle" ]; then
-      (cd "$log_dir" && zip -qry "$(basename "$main_bundle").zip" "$(basename "$main_bundle")")
-      rm -rf "$main_bundle"
+  # A failed zip must not abort the step under its errexit before the Result
+  # block runs: log it, keep the directory (its .log siblings and the Result
+  # section stay reachable), and let the verdict decide the exit.
+  gate_zip() {
+    if (cd "$log_dir" && zip -qry "$(basename "$1").zip" "$(basename "$1")"); then
+      rm -rf "$1"
+    else
+      echo "zip of $(basename "$1") failed; the bundle directory is kept for inspection"
     fi
+  }
+  if ! tests_verdict "$test_status" "$coverage_status" >/dev/null; then
+    [ -d "$main_bundle" ] && gate_zip "$main_bundle"
   elif [ -d "$main_bundle" ]; then
     rm -rf "$main_bundle"
     echo "green run: result bundle not uploaded and removed"
   fi
   if [ "$strict_status" -ne 0 ] && [ -d "$strict_bundle" ]; then
-    (cd "$log_dir" && zip -qry "$(basename "$strict_bundle").zip" "$(basename "$strict_bundle")")
-    rm -rf "$strict_bundle"
+    gate_zip "$strict_bundle"
   elif [ -d "$strict_bundle" ]; then
     rm -rf "$strict_bundle"
     echo "strict plan green: its result bundle not uploaded and removed"

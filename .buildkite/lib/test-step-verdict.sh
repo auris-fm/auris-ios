@@ -141,10 +141,10 @@ gate_case() {
   local ok=yes
   { [ "$want_main_zip" = yes ] && [ ! -f "$main.zip" ] && ok=no; }
   { [ "$want_main_zip" = yes ] && [ -d "$main" ] && ok=no; }
-  { [ "$want_main_zip" = no ] && [ -e "$main" ] && ok=no; }
+  { [ "$want_main_zip" = no ] && { [ -e "$main" ] || [ -f "$main.zip" ]; } && ok=no; }
   { [ "$want_strict_zip" = yes ] && [ ! -f "$strict.zip" ] && ok=no; }
   { [ "$want_strict_zip" = yes ] && [ -d "$strict" ] && ok=no; }
-  { [ "$want_strict_zip" = no ] && [ -e "$strict" ] && ok=no; }
+  { [ "$want_strict_zip" = no ] && { [ -e "$strict" ] || [ -f "$strict.zip" ]; } && ok=no; }
   { [ -f "$dir/leftover.log" ] || ok=no; }
   if [ "$ok" = yes ] && [ "$rc" -eq 0 ]; then
     printf 'PASS  %s\n' "$name"
