@@ -104,7 +104,7 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
 
 /// `ModelFileTransport` backed by the background session above.
 struct BackgroundModelTransport: ModelFileTransport {
-    static let shared = BackgroundModelFileTransport()
+    static let shared = BackgroundModelTransport()
     private let delegate = BackgroundModelFileTransportDelegate()
     private lazy var session: URLSession = delegate.makeSession()
 
