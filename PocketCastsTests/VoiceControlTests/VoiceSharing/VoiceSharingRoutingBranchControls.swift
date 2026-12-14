@@ -547,8 +547,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
             weakAssembly = assembly
             let trigger = assembly.makeVoiceSharingUploadTrigger(
                 queue: queue, isAuthorized: { [weak self] in self?.gateOpen ?? false }, currentIdentity: identity,
-                baseURLProvider: { endpoint }, tokenProvider: tokens, session: session, clock: { now },
-)
+                baseURLProvider: { endpoint }, tokenProvider: tokens, session: session, clock: { now })
             weakTrigger = trigger
             let model = VoiceSharingSettingsModel(
                 queue: queue, isCollectionPermitted: { [weak self] in self?.gateOpen ?? false },

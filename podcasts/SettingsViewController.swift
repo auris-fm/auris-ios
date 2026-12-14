@@ -21,6 +21,13 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
             case .watch:
                 return WCSession.isSupported()
 
+            case .voiceControl:
+                // The screen can only work where the ASR language matrix has a backend;
+                // hide the row otherwise instead of showing one that taps through to a
+                // silent return. Same check `AsrBackendSelector.select` applies, so the
+                // two cannot drift apart.
+                return AsrBackendSelector.supports(locale: .current)
+
             case .pocketCastsPlus:
                 return !SubscriptionHelper.hasActiveSubscription()
 

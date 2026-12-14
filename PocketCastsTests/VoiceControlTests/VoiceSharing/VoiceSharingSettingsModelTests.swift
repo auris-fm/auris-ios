@@ -10,7 +10,6 @@ import XCTest
 final class VoiceSharingSettingsModelTests: XCTestCase {
     private var root: URL!
     private var queue: VoiceSharingQueue!
-
     override func setUpWithError() throws {
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("vssettings-\(UUID().uuidString)")
@@ -29,14 +28,6 @@ final class VoiceSharingSettingsModelTests: XCTestCase {
                                   isAccountEnrolled: { nil },
                                   isLocallyOptedIn: { nil },
                                   coherenceAccount: { "account-a" })
-    }
-
-    /// The compile-time surface switch is GONE: the sharing surface shows in every build,
-    /// so there is nothing left to pin per-configuration. The opt-in and every
-    /// policy/enrollment/allowance check keep their own tests.
-    func test_surfaceSwitchIsRemoved() async {
-        // The types must no longer exist to consult: compiles only when the switch is gone.
-        _ = VoiceSharingSettingsModel.self
     }
 
     /// No settings control may enable collection: the reported value is exactly the live sharing decision's.
