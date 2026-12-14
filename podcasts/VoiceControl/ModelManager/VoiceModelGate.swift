@@ -7,29 +7,19 @@ import Foundation
 /// direct download fallback run.
 enum VoiceModelGate {
 
-    /// Returns success once every file is installed (verified on disk). When the launch
-    /// plan owns these files there is exactly one downloader (the launch scheduler, per
-    /// the spec's "Model download"): the gate waits for its outcome and never fetches.
-    /// Voice stays blocked until Ready — after repeated failures, Settings → Voice Control
-    /// shows the error with a Retry button.
+    /// Returns success only when every file is already disk-verified Ready — checked
+    /// synchronously, never waiting, never fetching. Voice does not participate in the
+    /// download (the spec's "Model download" is the one launch scheduler): a voice start
+    /// while not Ready returns blocked at once, and after repeated failures Settings →
+    /// Voice Control shows the error with a Retry button.
     static func awaitInstalled(
         files: [ModelFile],
         dir: URL
     ) async -> Result<Void, Error> {
-        let status = OnboardingDownloadStatus.shared
-        if status.covers(files: files, under: dir) {
-            await status.waitUntilSettled()
-            if files.allSatisfy({ Self.isInstalled($0, dir: dir) }) {
-                return .success(())
-            }
-            return .failure(ModelError.downloadFailed)
+        if files.allSatisfy({ Self.isInstalled($0, dir: dir) }) {
+            return .success(())
         }
-        // No launch plan covers these files (non-plan path): install them directly.
-        let downloader = ModelDownloader()
-        let planFiles = files.map {
-            ModelDownloadPlan.File(name: $0.filename, bytes: 0, url: $0.url, sha256: $0.sha256 ?? "")
-        }
-        return await downloader.download(files: planFiles, to: dir)
+        return .failure(ModelError.downloadFailed)
     }
 
     static func isInstalled(_ file: ModelFile, dir: URL) -> Bool {

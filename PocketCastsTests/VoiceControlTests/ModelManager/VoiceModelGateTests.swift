@@ -2,9 +2,10 @@ import CryptoKit
 import XCTest
 @testable import podcasts
 
-/// Blocker 1, second half: the voice path must not download on its own. When the launch
-/// plan owns a backend's files, `VoiceModelGate` waits for the scheduler instead of
-/// fetching; only a settled-and-incomplete plan falls back to a direct download.
+/// Blocker 1, final shape: voice has exactly one downloader (the launch scheduler) and
+/// never participates in it. A voice start checks disk-verified Ready and returns blocked
+/// at once when it isn't Ready — no waiting, no fetching. And every file a backend can
+/// load is in the launch plan for its language.
 final class VoiceModelGateTests: XCTestCase {
 
     private var dir: URL {
@@ -20,52 +21,46 @@ final class VoiceModelGateTests: XCTestCase {
         )
     }
 
-    func test_gate_doesNotFetch_whenTheSchedulerInstallsTheFiles() async throws {
-        let target = dir
-        let payload = Data("plan-owned".utf8)
+    func test_voiceStart_whenReady_returnsSuccessWithoutAnyDownload() async throws {
+        let target = dir.appendingPathComponent("sensevoice-model")
+        let payload = Data("ready-on-disk".utf8)
         let modelFile = file("model.int8.onnx", payload: payload)
-        let plan = ModelDownloadPlan(files: [
-            ModelDownloadPlan.File(name: "sensevoice-model/model.int8.onnx", bytes: UInt64(payload.count), url: modelFile.url, sha256: modelFile.sha256!),
-        ], verifiedAfterDownload: true)
-        try FileManager.default.createDirectory(at: target.appendingPathComponent("sensevoice-model"), withIntermediateDirectories: true)
-        try payload.write(to: target.appendingPathComponent("sensevoice-model/model.int8.onnx"))
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        try payload.write(to: target.appendingPathComponent("model.int8.onnx"))
 
-        let status = OnboardingDownloadStatus(modelsRoot: target)
-        let downloader = CountingDownloader(result: .success(()))
-        await status.startWithPlan(plan, downloader: downloader)
-        for _ in 0..<50 where status.state == .idle { await Task.yield() }
-
-        let gateDownloader = CountingDownloader(result: .success(()))
-        let result = await VoiceModelGate.awaitInstalled(
-            files: [modelFile],
-            dir: target.appendingPathComponent("sensevoice-model")
-        )
-        guard case .success = result else { return XCTFail("expected success, got \(result)") }
-        XCTAssertEqual(gateDownloader.startedFiles.count, 0, "the gate must be exercised through the plan, not a second fetch")
+        let started = Date()
+        let result = await VoiceModelGate.awaitInstalled(files: [modelFile], dir: target)
+        guard case .success = result else { return XCTFail("installed files read as Ready") }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1.0, "no waiting: Ready is a disk check")
     }
 
-    func test_gate_voiceStaysBlocked_afterTheSchedulerFailed() async throws {
-        let target = dir
-        let payload = Data("fallback".utf8)
-        let modelFile = file("model.int8.onnx", payload: payload)
-        let plan = ModelDownloadPlan(files: [
-            ModelDownloadPlan.File(name: "sensevoice-model/model.int8.onnx", bytes: UInt64(payload.count), url: modelFile.url, sha256: "deadbeef"),
-        ], verifiedAfterDownload: true)
+    func test_voiceStart_whenNotReady_returnsBlockedAtOnce_zeroDownloads() async throws {
+        let target = dir.appendingPathComponent("sensevoice-model")
+        let modelFile = file("model.int8.onnx", payload: Data("missing".utf8))
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
 
-        let status = OnboardingDownloadStatus(modelsRoot: target)
-        // Short backoff through the initializer: production keeps 3/6/12/24; same path.
-        await status.startWithPlan(
-            plan,
-            downloader: CountingDownloader(result: .failure(ModelError.downloadFailed)),
-            baseBackoffSeconds: 0
-        )
-        for _ in 0..<50 where status.state == .idle { await Task.yield() }
+        let started = Date()
+        let result = await VoiceModelGate.awaitInstalled(files: [modelFile], dir: target)
+        guard case .failure = result else { return XCTFail("missing files must block voice") }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1.0, "blocked at once, with no waiting and no download")
+    }
 
-        let result = await VoiceModelGate.awaitInstalled(
-            files: [modelFile],
-            dir: target.appendingPathComponent("sensevoice-model")
-        )
-        guard case .failure = result else { return XCTFail("one downloader: voice stays blocked after the plan failed") }
-        XCTAssertFalse(VoiceModelGate.isInstalled(modelFile, dir: target.appendingPathComponent("sensevoice-model")))
+    func test_everyBackendFileIsInTheLaunchPlan_forItsLanguage() throws {
+        for language in ["en", "zh", "ja", "ko", "yue"] {
+            let backend = SenseVoiceBackend(modelDir: "").requiredModel
+            let plan = try XCTUnwrap(OnboardingVoicePlanProvider.plan(languageCode: language, modelsRoot: FileManager.default.temporaryDirectory))
+            let planNames = Set(plan.files.map { ($0.name as NSString).lastPathComponent })
+            for file in backend.files {
+                XCTAssertTrue(planNames.contains(file.filename), "\(file.filename) missing from the \(language) plan")
+            }
+        }
+        for language in ["de", "es", "fr"] {
+            let backend = CanaryFlashBackend(modelDir: "", srcLang: language).requiredModel
+            let plan = try XCTUnwrap(OnboardingVoicePlanProvider.plan(languageCode: language, modelsRoot: FileManager.default.temporaryDirectory))
+            let planNames = Set(plan.files.map { ($0.name as NSString).lastPathComponent })
+            for file in backend.files {
+                XCTAssertTrue(planNames.contains(file.filename), "\(file.filename) missing from the \(language) plan")
+            }
+        }
     }
 }

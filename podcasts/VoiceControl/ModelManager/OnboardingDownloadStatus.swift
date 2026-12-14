@@ -117,33 +117,6 @@ final class OnboardingDownloadStatus: ObservableObject {
         }
     }
 
-    /// True when the active (or cached) launch plan carries these files. The backend's
-    /// dir path ends with the plan's subdirectory, so relative names line up.
-    func covers(files: [ModelFile], under dir: URL) -> Bool {
-        guard let plan = activePlan ?? cachedPlan(),
-              let subdirectory = plan.files.first?.name.split(separator: "/").first
-        else { return false }
-        let rootPath = modelsRoot.standardizedFileURL.path
-        let dirPath = dir.standardizedFileURL.path
-        guard dirPath == rootPath.appending("/" + subdirectory) else { return false }
-        let planNames = Set(plan.files.map { ($0.name as NSString).lastPathComponent })
-        return files.allSatisfy { planNames.contains($0.filename) }
-    }
-
-    /// Suspends until the scheduler reaches a terminal state; returns at once when no
-    /// scheduler is running (nothing to wait for).
-    func waitUntilSettled() async {
-        guard let scheduler else { return }
-        while true {
-            switch scheduler.state {
-            case .downloading, .needsFreeSpace:
-                try? await Task.sleep(nanoseconds: 500_000_000)
-            default:
-                return
-            }
-        }
-    }
-
     /// The plan as it would be built now, from the cached router manifest when present.
     func cachedPlan() -> ModelDownloadPlan? {
         let language = Locale.current.language.languageCode?.identifier ?? ""
