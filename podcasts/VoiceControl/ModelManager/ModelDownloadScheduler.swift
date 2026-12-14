@@ -117,6 +117,9 @@ final class ModelDownloadScheduler: @unchecked Sendable {
         }
         self.clock = clock
         self.maxPlanAttempts = maxPlanAttempts
+        // The free-space check reads the volume capacity of this directory; it must
+        // exist before the first check, like ModelManager's storage setup.
+        try? FileManager.default.createDirectory(at: self.storageDir, withIntermediateDirectories: true)
     }
 
     /// Starts the download if the phone's language has voice support and the models are not

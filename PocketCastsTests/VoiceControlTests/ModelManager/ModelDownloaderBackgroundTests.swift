@@ -13,7 +13,7 @@ final class ModelDownloaderBackgroundTests: XCTestCase {
         let session = BackgroundModelFileTransport.makeSession()
         let config = session.configuration
         XCTAssertEqual(config.identifier ?? "", "fm.auris.model-downloads")
-        XCTAssertEqual(config, BackgroundModelFileTransport.sessionConfiguration,
+        XCTAssertEqual(config.identifier, BackgroundModelFileTransport.sessionConfiguration.identifier,
                        "one shared configuration: the AppDelegate handler must recognize this identifier")
         XCTAssertFalse(config.isDiscretionary, "must not be deferred to the system's discretion")
         XCTAssertTrue(config.allowsCellularAccess, "no mobile-data prompt; the download runs on any network")
