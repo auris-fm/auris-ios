@@ -577,15 +577,8 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
     }
 
     func showPromotionPage(promoCode: String?) {
-        switchToTab(.profile)
-        if let navController = selectedViewController as? UINavigationController {
-            navController.popToRootViewController(animated: false)
-
-            if let profileVC = navController.topViewController as? ProfileViewController {
-                profileVC.presentedViewController?.dismiss(animated: true, completion: nil)
-                profileVC.promoCode = promoCode
-            }
-        }
+        // Promo codes are not offered in Auris (accounts plan): the redeem
+        // route lands here and does nothing.
     }
 
     func showPromotionFinishedAcknowledge() {
@@ -618,9 +611,7 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
     }
 
     func showApproveDevice(code: String?) {
-        guard let controller = view.window?.rootViewController else { return }
-        let vc = ThemedHostingController(rootView: DeviceApproveView(userCode: code, model: DeviceApproveViewModel(presentingViewController: controller)))
-        controller.present(vc, animated: true)
+        // Device sign-in is not offered in Auris (accounts plan).
     }
 
     func navigateToFilterTab() {

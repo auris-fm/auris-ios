@@ -296,17 +296,8 @@ extension AppDelegate {
             return true
         }
 
-        // Promotion Codes:
-        JLRoutes.global().addRoute("/redeem/promo/*") { [weak self] parameters -> Bool in
-            guard self != nil else { return false }
-            var promoCode: String?
-            if let pathComponents = parameters[JLRouteWildcardComponentsKey] as? [String], !pathComponents.isEmpty {
-                promoCode = pathComponents[0]
-            }
-
-            NavigationManager.shared.navigateTo(NavigationManager.showPromotionPageKey, data: [NavigationManager.promotionInfoKey: promoCode as Any])
-            return true
-        }
+        // Promotion codes are not offered in Auris (accounts plan): the old
+        // /redeem/promo route is gone and answers nothing.
 
         // Supporter Podcasts
         JLRoutes.global().addRoute("/premium/podcast/*") { [weak self] parameters -> Bool in
@@ -402,7 +393,6 @@ extension AppDelegate {
         setupNewFeaturesRoutes()
         setupProfileRoutes()
         setupTestFlightIAPRoutes()
-        setupTVPairingRoutes()
     }
 
     func setupOnboardingRoutes() {
@@ -471,18 +461,6 @@ extension AppDelegate {
                 return true
             }
             NavigationManager.shared.navigateTo(NavigationManager.settingsProfileKey, data: [NavigationManager.profileRowKey: row])
-            return true
-        }
-    }
-
-    func setupTVPairingRoutes() {
-        JLRoutes.global().addRoute("/pair") { [weak self] parameters -> Bool in
-            guard self != nil else {
-                return true
-            }
-            let userCode = parameters["user_code"] as? String
-
-            NavigationManager.shared.navigateTo(NavigationManager.deviceApprovePageKey, data: [NavigationManager.deviceApproveCodeKey: userCode as Any])
             return true
         }
     }

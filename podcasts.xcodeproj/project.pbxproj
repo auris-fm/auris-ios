@@ -91,11 +91,6 @@
 		4011B93C2164546E00661A7D /* FilterEditOptionsViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = 4011B93A2164546E00661A7D /* FilterEditOptionsViewController.xib */; };
 		4011B9432164641800661A7D /* EditFilterNameCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4011B9412164641800661A7D /* EditFilterNameCell.swift */; };
 		4011B9442164641800661A7D /* EditFilterNameCell.xib in Resources */ = {isa = PBXBuildFile; fileRef = 4011B9422164641800661A7D /* EditFilterNameCell.xib */; };
-		40164A6723D696E00043907B /* PromotionViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40164A6523D696E00043907B /* PromotionViewController.swift */; };
-		40164A6823D696E00043907B /* PromotionViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = 40164A6623D696E00043907B /* PromotionViewController.xib */; };
-		40164A6B23DAAF8B0043907B /* PromotionAcknowledgementViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40164A6923DAAF8B0043907B /* PromotionAcknowledgementViewController.swift */; };
-		40164A6C23DAAF8B0043907B /* PromotionAcknowledgementViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = 40164A6A23DAAF8B0043907B /* PromotionAcknowledgementViewController.xib */; };
-		40164A6E23E19C9A0043907B /* ProfileViewController+Promotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40164A6D23E19C9A0043907B /* ProfileViewController+Promotion.swift */; };
 		401EBA6923725C6400899F93 /* UpNextNowPlayingCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 401EBA6723725C6400899F93 /* UpNextNowPlayingCell.swift */; };
 		401EBA6A23725C6400899F93 /* UpNextNowPlayingCell.xib in Resources */ = {isa = PBXBuildFile; fileRef = 401EBA6823725C6400899F93 /* UpNextNowPlayingCell.xib */; };
 		4022A4C0236BA15800900734 /* SleepTimerViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4022A4BE236BA15800900734 /* SleepTimerViewController.swift */; };
@@ -974,8 +969,6 @@
 		FF32F3E92FAB86C700226E58 /* PlayerColorHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD2F3B9F2366C01400416633 /* PlayerColorHelper.swift */; };
 		FF32F3EB2FAB972700226E58 /* AuthenticationHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4647623028F70CD0006D005A /* AuthenticationHelper.swift */; };
 		FF40C0662C65175B003A9D93 /* TranscriptErrorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF40C0652C65175B003A9D93 /* TranscriptErrorView.swift */; };
-		FF46FCFF2FDB25E3004FCE17 /* DeviceApproveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF46FCFE2FDB25DC004FCE17 /* DeviceApproveView.swift */; };
-		FF46FD032FDB28F4004FCE17 /* DeviceApprove.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = FF46FD022FDB28F4004FCE17 /* DeviceApprove.xcassets */; };
 		FF49232D2F9BCC9500E68E0C /* XcodeTarget_Pocket Casts TV App in Frameworks */ = {isa = PBXBuildFile; productRef = FF49232C2F9BCC9500E68E0C /* XcodeTarget_Pocket Casts TV App */; };
 		FF492A7A2F9BDA9A00E68E0C /* Constants.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDF15A4D1B54E8F0000EC323 /* Constants.swift */; };
 		FF49FEAC2F9BBC9A00E68E0C /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 460C375526D831E3008B3609 /* Localizable.strings */; };
@@ -1363,11 +1356,6 @@
 		4011B93A2164546E00661A7D /* FilterEditOptionsViewController.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = FilterEditOptionsViewController.xib; sourceTree = "<group>"; };
 		4011B9412164641800661A7D /* EditFilterNameCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditFilterNameCell.swift; sourceTree = "<group>"; };
 		4011B9422164641800661A7D /* EditFilterNameCell.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = EditFilterNameCell.xib; sourceTree = "<group>"; };
-		40164A6523D696E00043907B /* PromotionViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromotionViewController.swift; sourceTree = "<group>"; };
-		40164A6623D696E00043907B /* PromotionViewController.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = PromotionViewController.xib; sourceTree = "<group>"; };
-		40164A6923DAAF8B0043907B /* PromotionAcknowledgementViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromotionAcknowledgementViewController.swift; sourceTree = "<group>"; };
-		40164A6A23DAAF8B0043907B /* PromotionAcknowledgementViewController.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = PromotionAcknowledgementViewController.xib; sourceTree = "<group>"; };
-		40164A6D23E19C9A0043907B /* ProfileViewController+Promotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProfileViewController+Promotion.swift"; sourceTree = "<group>"; };
 		401EBA6723725C6400899F93 /* UpNextNowPlayingCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpNextNowPlayingCell.swift; sourceTree = "<group>"; };
 		401EBA6823725C6400899F93 /* UpNextNowPlayingCell.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = UpNextNowPlayingCell.xib; sourceTree = "<group>"; };
 		4022A4BE236BA15800900734 /* SleepTimerViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepTimerViewController.swift; sourceTree = "<group>"; };
@@ -2111,8 +2099,6 @@
 		FF32F3E02FAB846400226E58 /* PlaylistArchiveViewCellPlaceholder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistArchiveViewCellPlaceholder.swift; sourceTree = "<group>"; };
 		FF32F3E42FAB850E00226E58 /* PlaylistHeaderViewCellPlaceholder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistHeaderViewCellPlaceholder.swift; sourceTree = "<group>"; };
 		FF40C0652C65175B003A9D93 /* TranscriptErrorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptErrorView.swift; sourceTree = "<group>"; };
-		FF46FCFE2FDB25DC004FCE17 /* DeviceApproveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceApproveView.swift; sourceTree = "<group>"; };
-		FF46FD022FDB28F4004FCE17 /* DeviceApprove.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = DeviceApprove.xcassets; sourceTree = "<group>"; };
 		FF4A73D52C8745D200587128 /* ReferralSendPassView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferralSendPassView.swift; sourceTree = "<group>"; };
 		FF4A73D72C87694300587128 /* ReferralCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferralCardView.swift; sourceTree = "<group>"; };
 		FF4A73D92C876D5E00587128 /* ReferralSendPassVC.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferralSendPassVC.swift; sourceTree = "<group>"; };
@@ -3364,10 +3350,6 @@
 				400A3EF822703D54007361C7 /* AccountUpdatedViewController.swift */,
 				400A3EF922703D54007361C7 /* AccountUpdatedViewController.xib */,
 				400A3F022277CB3A007361C7 /* NewEmailViewController.xib */,
-				40164A6523D696E00043907B /* PromotionViewController.swift */,
-				40164A6623D696E00043907B /* PromotionViewController.xib */,
-				40164A6923DAAF8B0043907B /* PromotionAcknowledgementViewController.swift */,
-				40164A6A23DAAF8B0043907B /* PromotionAcknowledgementViewController.xib */,
 				408529A5247CA913007FE8AA /* Paid Podcasts */,
 				40251CE822BB0F5900551C51 /* Acknowledge Modals */,
 				91319B0A2C171F69000220A4 /* GravatarSafariViewController.swift */,
@@ -3955,7 +3937,6 @@
 		BD2A49EE1701AA8500C2F192 /* User Interface */ = {
 			isa = PBXGroup;
 			children = (
-				FF46FCFD2FDB25CD004FCE17 /* DeviceApprove */,
 				3F5850042F5689C2005A3593 /* Podcasts */,
 				3F584FFA2F5687F9005A3593 /* Common Components */,
 				3F584FF32F56869B005A3593 /* Folders */,
@@ -4245,7 +4226,6 @@
 				BD8139D01FB95C3900DBF0EC /* ProfileViewController.swift */,
 				FF9ED3542C86010F00B6E630 /* TipView.swift */,
 				BD8139D11FB95C3900DBF0EC /* ProfileViewController.xib */,
-				40164A6D23E19C9A0043907B /* ProfileViewController+Promotion.swift */,
 			);
 			name = Profile;
 			sourceTree = "<group>";
@@ -4787,7 +4767,6 @@
 			children = (
 				BDBD53F917019B2A0048C8C5 /* podcasts-Info.plist */,
 				40FFCDA722FA756300395CA5 /* Appearance.xcassets */,
-				FF46FD022FDB28F4004FCE17 /* DeviceApprove.xcassets */,
 				BD0D7AF31F6BC564006B673F /* AppIcon.xcassets */,
 				C7360CB72A42128300456930 /* Bookmarks.xcassets */,
 				BDEED1531EB06E26003FE87D /* Carplay.xcassets */,
@@ -5132,14 +5111,6 @@
 				FF5381A52C90A06400829525 /* ReferralsClaimBannerTableCell.swift */,
 			);
 			path = Banner;
-			sourceTree = "<group>";
-		};
-		FF46FCFD2FDB25CD004FCE17 /* DeviceApprove */ = {
-			isa = PBXGroup;
-			children = (
-				FF46FCFE2FDB25DC004FCE17 /* DeviceApproveView.swift */,
-			);
-			path = DeviceApprove;
 			sourceTree = "<group>";
 		};
 		FF4A73D42C8745AE00587128 /* Referrals */ = {
@@ -5817,11 +5788,8 @@
 				40542E2C2265604700046330 /* AccountViewController.xib in Resources */,
 				BD8139D31FB95C3900DBF0EC /* ProfileViewController.xib in Resources */,
 				8BA55A1728CA92A7002BECC5 /* PrivacySettingsViewController.xib in Resources */,
-				40164A6C23DAAF8B0043907B /* PromotionAcknowledgementViewController.xib in Resources */,
-				FF46FD032FDB28F4004FCE17 /* DeviceApprove.xcassets in Resources */,
 				4084263B2138DBF90076D82E /* DiscoverFeaturedView.xib in Resources */,
 				BD98C5501BA8058800E85D3B /* PodcastHeaderListViewController.xib in Resources */,
-				40164A6823D696E00043907B /* PromotionViewController.xib in Resources */,
 				8B15E7222AD050EF0077F45A /* DMSans.ttf in Resources */,
 				4007B051230E201A008DDCF5 /* WhatsNewDetailViewController.xib in Resources */,
 				BD1F07FA1BAAA6F0007A768D /* CategoryPodcastsViewController.xib in Resources */,
@@ -6290,7 +6258,6 @@
 				8BB4AA632BD17EC10091480A /* FadeOutManager.swift in Sources */,
 				C713D4F82A04C90500A78468 /* ProfileHeaderViewModel.swift in Sources */,
 				BDB5F0C7204504E900437669 /* MultipleActionView.swift in Sources */,
-				40164A6723D696E00043907B /* PromotionViewController.swift in Sources */,
 				BD93FDA920159B6B00F6EF55 /* PlaylistsViewController+Table.swift in Sources */,
 				FCE96E142D922FEF00AC50E3 /* HowToShareMenuImageView.swift in Sources */,
 				BD95ED661BAFA228004335B0 /* CountrySummaryViewController.swift in Sources */,
@@ -6465,7 +6432,6 @@
 				C713D4F52A04C90500A78468 /* ProfileImage.swift in Sources */,
 				466DE3F6278794D50046F722 /* EpisodeListTableViewCell.swift in Sources */,
 				9AD809AF2EA12D940050649B /* PlaylistDetailFetchOperation.swift in Sources */,
-				FF46FCFF2FDB25E3004FCE17 /* DeviceApproveView.swift in Sources */,
 				BD585C232047B9A400AC842C /* SharedItemImporter.swift in Sources */,
 				8B87C47C29F0129A00257B96 /* EpisodeArtwork.swift in Sources */,
 				4041FEA1218AA5EC0089D4A1 /* SiriShortcutAddCell.swift in Sources */,
@@ -6517,7 +6483,6 @@
 				BDDC1C652394B7F800F2D723 /* UpNextViewController+Swipe.swift in Sources */,
 				0CB804A62FB50B31007D0402 /* PlayerZoomAnimator.swift in Sources */,
 				8BD5A4E42A1E844D00F473C6 /* StatusPageView.swift in Sources */,
-				40164A6E23E19C9A0043907B /* ProfileViewController+Promotion.swift in Sources */,
 				C76400552A0EDFB90092A74B /* UserInfo.swift in Sources */,
 				F54E721F2CA749AA00CD5C86 /* DiscoverCollectionViewController+Categories.swift in Sources */,
 				46C3D556275EA6C400DDE116 /* DiscoverEpisodeViewModel.swift in Sources */,
@@ -6666,7 +6631,6 @@
 				BD2F3BAD2366CA5600416633 /* NowPlayingPlayerItemViewController+Seek.swift in Sources */,
 				9A1F6F502DBAB70200ADF727 /* CancelSubscriptionWinbackOfferView.swift in Sources */,
 				BD2F3BA02366C01400416633 /* PlayerColorHelper.swift in Sources */,
-				40164A6B23DAAF8B0043907B /* PromotionAcknowledgementViewController.swift in Sources */,
 				10756F852C5944660089D34F /* Podcast+Sortable.swift in Sources */,
 				FF0998322CEC026D00C1647B /* ManageDownloadsModalView.swift in Sources */,
 				8B484EF528D23BEF001AFA97 /* PlaybackTimeHelper.swift in Sources */,

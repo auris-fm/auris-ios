@@ -76,13 +76,6 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
         }
     }
 
-    var promoCode: String? {
-        didSet {
-            showPromotionViewController(promoCode: promoCode)
-        }
-    }
-
-    var promoRedeemedMessage: String?
     private let settingsCellId = "SettingsCell"
     private let endOfYearPromptCell = "EndOfYearPromptCell"
 
@@ -193,11 +186,6 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
         addCustomObserver(.referralURLChanged, selector: #selector(refreshReferrals))
 
         addCustomObserver(Constants.Notifications.tappedOnSelectedTab, selector: #selector(checkForScrollTap(_:)))
-        if promoRedeemedMessage != nil {
-            updateDisplayedData()
-            showPromotionRedeemedAcknowledgement()
-            promoRedeemedMessage = nil
-        }
 
         if EndOfYear.isEligible {
             NotificationCenter.postOnMainThread(notification: Constants.Notifications.profileSeen)
@@ -524,7 +512,8 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
 
     private func refreshTableData() {
         var data: [[ProfileViewController.TableRow]]
-        data = [[.allStats, .downloaded, .uploadedFiles, .starred, .bookmarks, .listeningHistory, .help]]
+        // Uploaded files are not offered in Auris (accounts plan).
+        data = [[.allStats, .downloaded, .starred, .bookmarks, .listeningHistory, .help]]
 
         if EndOfYear.isEndOfYearActive, EndOfYear.isEligible {
             data[0].insert(.endOfYearPrompt, at: 0)
@@ -532,10 +521,6 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
 
         if FeatureFlag.kidsProfile.enabled && !Settings.shouldHideBanner {
             data[0].insert(.kidsProfile, at: 0)
-        }
-
-        if ReferralsCoordinator.shared.isReferralAvailableToClaim {
-            data[0].insert(.referralsClaim, at: 0)
         }
 
         if informationalBannerCoordinator.shouldShowBanner() {
