@@ -81,7 +81,6 @@
 		4007B060230E3A81008DDCF5 /* WhatsNewStructs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4007B05F230E3A81008DDCF5 /* WhatsNewStructs.swift */; };
 		400A3EFA22703D54007361C7 /* AccountUpdatedViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400A3EF822703D54007361C7 /* AccountUpdatedViewController.swift */; };
 		400A3EFB22703D54007361C7 /* AccountUpdatedViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = 400A3EF922703D54007361C7 /* AccountUpdatedViewController.xib */; };
-		400A3F032277CB3A007361C7 /* NewEmailViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400A3F012277CB3A007361C7 /* NewEmailViewController.swift */; };
 		400A3F042277CB3A007361C7 /* NewEmailViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = 400A3F022277CB3A007361C7 /* NewEmailViewController.xib */; };
 		400AB2FD220BA3050003EE21 /* UploadedViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400AB2FB220BA3050003EE21 /* UploadedViewController.swift */; };
 		400AB2FE220BA3050003EE21 /* UploadedViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = 400AB2FC220BA3050003EE21 /* UploadedViewController.xib */; };
@@ -1358,7 +1357,6 @@
 		4007B05F230E3A81008DDCF5 /* WhatsNewStructs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewStructs.swift; sourceTree = "<group>"; };
 		400A3EF822703D54007361C7 /* AccountUpdatedViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AccountUpdatedViewController.swift; path = podcasts/AccountUpdatedViewController.swift; sourceTree = SOURCE_ROOT; };
 		400A3EF922703D54007361C7 /* AccountUpdatedViewController.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = AccountUpdatedViewController.xib; path = podcasts/AccountUpdatedViewController.xib; sourceTree = SOURCE_ROOT; };
-		400A3F012277CB3A007361C7 /* NewEmailViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NewEmailViewController.swift; path = podcasts/NewEmailViewController.swift; sourceTree = SOURCE_ROOT; };
 		400A3F022277CB3A007361C7 /* NewEmailViewController.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = NewEmailViewController.xib; path = podcasts/NewEmailViewController.xib; sourceTree = SOURCE_ROOT; };
 		400AB2FB220BA3050003EE21 /* UploadedViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = UploadedViewController.swift; path = podcasts/UploadedViewController.swift; sourceTree = SOURCE_ROOT; };
 		400AB2FC220BA3050003EE21 /* UploadedViewController.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = UploadedViewController.xib; sourceTree = "<group>"; };
@@ -3373,7 +3371,6 @@
 				407CD7282266DF510033C18E /* CancelInfoViewController.xib */,
 				400A3EF822703D54007361C7 /* AccountUpdatedViewController.swift */,
 				400A3EF922703D54007361C7 /* AccountUpdatedViewController.xib */,
-				400A3F012277CB3A007361C7 /* NewEmailViewController.swift */,
 				400A3F022277CB3A007361C7 /* NewEmailViewController.xib */,
 				4029E3DE2292686C0003BEEB /* ChangeEmailViewController.swift */,
 				4029E3DF2292686C0003BEEB /* ChangeEmailViewController.xib */,
@@ -6443,7 +6440,6 @@
 				9A66BE612E96879A007516A5 /* PlaylistDetailViewModel+Archive.swift in Sources */,
 				9A156AB32CF8BEE3007BA8D9 /* CancelSubscriptionPlanRow.swift in Sources */,
 				0C52E9EE2FFD8DB600C2B9D1 /* OrphanedEpisodesListView.swift in Sources */,
-				400A3F032277CB3A007361C7 /* NewEmailViewController.swift in Sources */,
 				BDF9DDDB1B8AD29C00E77B35 /* TimeSliderLayer.swift in Sources */,
 				BDB1E4ED1B8C5BCF009AD30F /* FeaturedSummaryViewController.swift in Sources */,
 				BDD3018E1EFB9574004A9972 /* WatchConstants.swift in Sources */,

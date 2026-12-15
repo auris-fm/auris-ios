@@ -87,7 +87,7 @@ private struct LoginLandingContent: View {
                         }
                     HStack(spacing: 0) {
                         Spacer()
-                        LoginButtons(coordinator: coordinator, shouldShowLogin: !coordinator.isOnboarding)
+                        LoginButtons(coordinator: coordinator)
                         Spacer()
                     }
                     .padding(.horizontal, Config.padding)
@@ -311,21 +311,15 @@ private struct LoginPodcastCover: View {
 private struct LoginButtons: View {
     @EnvironmentObject var theme: Theme
     let coordinator: LoginCoordinator
-    let shouldShowLogin: Bool
 
     var body: some View {
         VStack(spacing: 16) {
             SocialLoginButtons(coordinator: coordinator)
 
-            Button(L10n.loginLandingSignUpWithEmail) {
-                coordinator.signUpTapped()
+            // The single email path: code sign-in, no separate sign-up, no password.
+            Button(L10n.loginLandingContinueWithEmail) {
+                coordinator.loginTapped()
             }.buttonStyle(RoundedButtonStyle(theme: theme, maxContentSizeCategory: .accessibilityMedium))
-
-            if shouldShowLogin {
-                Button(L10n.accountLogin) {
-                    coordinator.loginTapped()
-                }.buttonStyle(SimpleTextButtonStyle(theme: theme, maxContentSizeCategory: .accessibilityMedium))
-            }
         }
     }
 }

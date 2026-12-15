@@ -64,11 +64,13 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
         DataManager.shared.copyAllData()
 
         alert?.hideAlert(true, completion: {
-            // Start the full sync
-            let controller = SyncSigninViewController()
-            controller.loginAgain = true
+            // Start the full sync: the single sign-in screen, through the
+            // onboarding login coordinator (syncReason is already .login).
             SceneHelper.rootViewController()?.dismiss(animated: true)
-            SceneHelper.rootViewController()?.present(controller, animated: true, completion: nil)
+            if let root = SceneHelper.rootViewController() {
+                let controller = LoginCoordinator.make(continuePurchasing: nil, isOnboarding: false, traitCollection: root.traitCollection)
+                root.present(controller, animated: true)
+            }
         })
     }
 
