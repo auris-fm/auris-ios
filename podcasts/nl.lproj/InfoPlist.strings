@@ -10,7 +10,7 @@
     <key>NSLocalNetworkUsageDescription</key>
     <string>Auris gebruikt deze om Google Cast-apparaten binnen je netwerk te vinden. Als je deze functie niet gebruikt, kan je altijd nee zeggen.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Auris heeft toegang nodig tot je microfoon om Google Cast-apparaten in de buurt te kunnen detecteren.</string>
+    <string>Auris luistert naar je spraakverzoeken terwijl er iets speelt. Spraak wordt op je apparaat herkend; opnames worden alleen gedeeld als je Stemopnames delen inschakelt.</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
     <string>Auris heeft toestemming nodig om deze afbeelding op te slaan in je fotobibliotheek.</string>
     <key>NSPhotoLibraryUsageDescription</key>

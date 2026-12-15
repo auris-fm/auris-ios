@@ -174,6 +174,32 @@ final class AppNameRenameTests: XCTestCase {
                       "interface files and plists still say \"Pocket Casts\" (only \"Pocket Casts Plus\" is held):\n" + failures.joined(separator: "\n"))
     }
 
+    /// The microphone prompt must never claim recordings are "never recorded
+    /// or shared": with Share voice recordings on, that is false (found while
+    /// drafting the privacy policy, #core:#158). Checks the plist and every
+    /// localized InfoPlist copy.
+    func test_noMicPromptClaimsRecordingsAreNeverShared() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // .../Tests/Rename
+            .deletingLastPathComponent() // .../Tests
+            .deletingLastPathComponent() // PocketCastsTests
+            .deletingLastPathComponent() // repo root
+        var failures: [String] = []
+        let forbidden = ["never recorded or shared", "processed entirely on-device"]
+        for file in [root.appendingPathComponent("podcasts/podcasts-Info.plist")]
+            + FileManager.default.enumerator(at: root.appendingPathComponent("podcasts"), includingPropertiesForKeys: nil)!
+                .allObjects
+                .compactMap({ $0 as? URL })
+                .filter({ $0.lastPathComponent == "InfoPlist.strings" }) {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for phrase in forbidden where text.lowercased().contains(phrase) {
+                failures.append("\(file.lastPathComponent): \(phrase)")
+            }
+        }
+        XCTAssertTrue(failures.isEmpty,
+                      "the mic prompt still claims audio is never recorded or shared:\n" + failures.joined(separator: "\n"))
+    }
+
     /// Every user-visible string-table value that says "Pocket Casts" must sit
     /// on the explicit keep list. Note import_instructions_apple_podcasts_steps:
     /// it quotes the name of the Shortcuts artifact users install, which is

@@ -8,7 +8,7 @@ NSBluetoothAlwaysUsageDescription = "Auris needs to access your bluetooth in ord
 NSLocalNetworkUsageDescription = "Auris uses this to find Google Cast devices on your network. If you don't use this feature feel free to say no.";
 
 /* A message that tells the user why the app is requesting access to the device’s microphone. */
-NSMicrophoneUsageDescription = "Auris needs to access your microphone in order to detect nearby Google Cast devices.";
+NSMicrophoneUsageDescription = "Auris listens for your voice requests while something is playing. Speech is recognized on your device; recordings are shared only if you turn on Share voice recordings.";
 
 /* A message that tells the user why the app is requesting access to the user’s photo library. */
 NSPhotoLibraryUsageDescription = "Auris needs permission to save this image to your photo library.";

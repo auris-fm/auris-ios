@@ -10,7 +10,7 @@
     <key>NSLocalNetworkUsageDescription</key>
     <string>Hiermit erkennt Auris Google Cast-Geräte in deinem Netzwerk. Wenn du diese Funktion nicht verwendest, brauchst du nicht zustimmen.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Auris benötigt Zugriff auf dein Mikrofon, um Google Cast-Geräte in der Nähe zu erkennen.</string>
+    <string>Auris hört auf deine Sprachbefehle, während etwas abgespielt wird. Spracherkennung erfolgt auf deinem Gerät; Aufnahmen werden nur geteilt, wenn du „Sprachaufnahmen teilen“ aktivierst.</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
     <string>Auris benötigt die Berechtigung, um dieses Bild in deiner Foto-Bibliothek zu speichern.</string>
     <key>NSPhotoLibraryUsageDescription</key>
