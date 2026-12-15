@@ -22,11 +22,11 @@ final class AppNameRenameTests: XCTestCase {
         "accessibility_profile_settings", "account_signed_out_alert_message",
         "account_title", "account_welcome", "app_clip_placholder_message",
         "app_share_text", "appearance_embedded_artwork_subtitle",
-        
+
         "cancel_confirm_item_uploads",
-        "cancel_confirm_item_web_player", 
-        
-        
+        "cancel_confirm_item_web_player",
+
+
         "create_account_app_store_error_message",
         "eac_informational_view_modal_description",
         "file_upload_no_files_description", "generated_transcripts_overlay_title",
