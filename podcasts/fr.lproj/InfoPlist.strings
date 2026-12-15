@@ -10,7 +10,7 @@
     <key>NSLocalNetworkUsageDescription</key>
     <string>Auris l’utilise afin de trouver les appareils Google Cast de votre réseau. N’hésitez pas à refuser si vous n’utilisez pas cette fonctionnalité.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Auris a besoin d’accéder à votre microphone pour détecter les appareils Google Cast à proximité.</string>
+    <string>Auris écoute vos requêtes vocales via vos écouteurs lorsque l’app est ouverte ou qu’un épisode est chargé. La reconnaissance vocale se fait sur votre appareil ; les enregistrements ne sont partagés que si vous activez « Share voice recordings ».</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
     <string>Auris nécessite une autorisation pour sauvegarder cette image dans votre bibliothèque de photos.</string>
     <key>NSPhotoLibraryUsageDescription</key>
