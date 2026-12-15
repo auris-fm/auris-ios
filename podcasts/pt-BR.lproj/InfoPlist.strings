@@ -1,19 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!--Warning: Auto-generated file, do not edit.-->
 <plist version="1.0">
-  <dict>
-    <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>O Auris precisa acessar seu Bluetooth para detectar dispositivos Google Cast próximos.</string>
-    <key>NSCameraUsageDescription</key>
-    <string>Isso permite que você adicione imagens personalizadas aos seus arquivos</string>
-    <key>NSLocalNetworkUsageDescription</key>
-    <string>O Auris usa isso para encontrar dispositivos Google Cast em sua rede. Se você não usa essa funcionalidade, sinta-se à vontade para dizer não.</string>
-    <key>NSMicrophoneUsageDescription</key>
-    <string>O Auris ouve seus pedidos de voz enquanto algo está tocando. A fala é reconhecida no seu dispositivo; as gravações são compartilhadas apenas se você ativar "Share voice recordings".</string>
-    <key>NSPhotoLibraryAddUsageDescription</key>
-    <string>O Auris precisa de permissão para salvar essa imagem em sua biblioteca de fotos.</string>
-    <key>NSPhotoLibraryUsageDescription</key>
-    <string>O Auris precisa de permissão para salvar essa imagem em sua biblioteca de fotos.</string>
-  </dict>
+<dict>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>O Auris precisa acessar seu Bluetooth para detectar dispositivos Google Cast próximos.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Isso permite que você adicione imagens personalizadas aos seus arquivos</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>O Auris usa isso para encontrar dispositivos Google Cast em sua rede. Se você não usa essa funcionalidade, sinta-se à vontade para dizer não.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Auris ouve seus pedidos de voz pelos seus fones enquanto o app está aberto ou um episódio está carregado. A fala é reconhecida no seu dispositivo; as gravações são compartilhadas apenas se você ativar "Share voice recordings".</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>O Auris precisa de permissão para salvar essa imagem em sua biblioteca de fotos.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>O Auris precisa de permissão para salvar essa imagem em sua biblioteca de fotos.</string>
+</dict>
 </plist>
