@@ -187,9 +187,11 @@ final class AppNameRenameTests: XCTestCase {
         var failures: [String] = []
         let forbidden = ["never recorded or shared", "processed entirely on-device"]
         // The prompt quotes the Share-voice-recordings switch; quote and switch
-        // must be the app's own label so the two can't drift apart. The label
-        // is localized in English only today, so every locale quotes this.
-        let label = try XCTUnwrap(
+        // must be the app's own label so the two can't drift apart. Each locale
+        // is checked against its own label value, falling back to English where
+        // the switch is not localized yet — translating the switch later forces
+        // the prompt copy to change with it.
+        let fallbackLabel = try XCTUnwrap(
             Self.localizableString(root: root, locale: "en", key: "voice_sharing_account_enroll"),
             "the Share voice recordings label is missing from en.lproj")
         for file in [root.appendingPathComponent("podcasts/podcasts-Info.plist")]
@@ -201,9 +203,12 @@ final class AppNameRenameTests: XCTestCase {
             for phrase in forbidden where text.lowercased().contains(phrase) {
                 failures.append("\(file.lastPathComponent): \(phrase)")
             }
-            if Self.hasMicEntry(text), !text.contains(label) {
-                let locale = file.deletingLastPathComponent().lastPathComponent
-                failures.append("\(locale): mic prompt does not quote the \(label) label")
+            if Self.hasMicEntry(text) {
+                let locale = file.deletingLastPathComponent().lastPathComponent.replacingOccurrences(of: ".lproj", with: "")
+                let expected = Self.localizableString(root: root, locale: locale == "podcasts" ? "en" : locale, key: "voice_sharing_account_enroll") ?? fallbackLabel
+                if !text.contains(expected) {
+                    failures.append("\(locale): mic prompt does not quote the switch label \(expected)")
+                }
             }
         }
         XCTAssertTrue(failures.isEmpty,
@@ -215,8 +220,9 @@ final class AppNameRenameTests: XCTestCase {
     }
 
     /// Reads one key from a locale's Localizable.strings (old-style `key = "value";`).
+    /// Locale may also be "podcasts" (the plist path); that reads English.
     private static func localizableString(root: URL, locale: String, key: String) -> String? {
-        let url = root.appendingPathComponent("podcasts/\(locale).lproj/Localizable.strings")
+        let url = root.appendingPathComponent("podcasts/\(locale == "podcasts" ? "en" : locale).lproj/Localizable.strings")
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
         for line in text.split(separator: "\n") {
             guard line.hasPrefix("\"\(key)\" = ") else { continue }
