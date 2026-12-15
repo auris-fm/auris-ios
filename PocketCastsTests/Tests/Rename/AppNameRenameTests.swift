@@ -26,7 +26,6 @@ final class AppNameRenameTests: XCTestCase {
         "cancel_confirm_item_uploads",
         "cancel_confirm_item_web_player",
 
-
         "create_account_app_store_error_message",
         "eac_informational_view_modal_description",
         "file_upload_no_files_description", "generated_transcripts_overlay_title",
