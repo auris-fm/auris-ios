@@ -204,8 +204,10 @@ final class OnboardingDownloadStatus: ObservableObject {
         BackgroundModelTransport.shared.representSession()
         // The events can finish before the handler is stored (the session delivers its
         // pending events right after re-presentation). Never lose the handler: if the
-        // finish already happened, complete immediately.
+        // finish already happened, complete immediately — and consume the flag, so a
+        // LATER wake's events are still waited for.
         if eventsFinishedBeforeStore {
+            eventsFinishedBeforeStore = false
             completionHandler()
             return
         }
@@ -218,8 +220,13 @@ final class OnboardingDownloadStatus: ObservableObject {
     func backgroundSessionEventsFinished() {
         Task { @MainActor [weak self] in
             guard let self else { return }
-            self.eventsFinishedBeforeStore = true
-            guard let handler = self.backgroundCompletion else { return }
+            // Only park the flag when nobody is waiting: if a stored handler is here, it
+            // IS this wake's completion — fire it and leave the flag false, so the next
+            // wake still waits for its own events.
+            guard let handler = self.backgroundCompletion else {
+                self.eventsFinishedBeforeStore = true
+                return
+            }
             self.backgroundCompletion = nil
             handler()
         }

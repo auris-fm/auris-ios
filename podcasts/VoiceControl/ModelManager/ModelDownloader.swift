@@ -80,7 +80,12 @@ final class ModelDownloader {
         for file in files where !alreadyThere.contains(file.name) {
             do {
                 let tmp: URL
-                if let identifier = adopted[file.url] {
+                // A download that finished while the app was dead arrives as a parked
+                // result redelivered by identifier — matched here by URL, so the bytes
+                // are installed without a second fetch.
+                if let parked = await transport.claimFinishedDownload(url: file.url) {
+                    tmp = parked
+                } else if let identifier = adopted[file.url] {
                     tmp = try await transport.awaitAdoptedTask(url: file.url, identifier: identifier)
                 } else {
                     tmp = try await transport.fetchToTemporary(url: file.url)
@@ -116,6 +121,8 @@ final class ModelDownloader {
             // the in-flight bytes are moved to done instead of counted twice.
         }
         accounting.markAllDone()
+        // Nothing claimed a parked temp? Delete it — never leak 239 MB in tmp.
+        await transport.discardUnclaimedResults()
         return .success(())
     }
 
@@ -417,15 +424,18 @@ final class ProgressAccounting {
     }
 
     private func maybeReport(_ done: UInt64) {
-        guard done > lastReportedBytes else { return }
-        report(done)
+        // Compare-and-set in ONE lock section: the session thread and the fetch loop can
+        // both report, and an older value must never win.
+        let fire: Bool = lock.withLock {
+            guard done > lastReportedBytes else { return false }
+            lastReportedBytes = done
+            return true
+        }
+        if fire { progress?(Double(done) / Double(totalBytes)) }
     }
 
     private func report(_ done: UInt64) {
-        lock.lock()
-        lastReportedBytes = done
-        lock.unlock()
-        progress?(Double(done) / Double(totalBytes))
+        maybeReport(done)
     }
 }
 

@@ -117,10 +117,9 @@ final class ModelDownloaderBackgroundTests: XCTestCase {
     // MARK: - adopted task finishing before awaitAdoptedTask registers
 
     func test_adoptedTask_finishesBeforeAwait_returnsParkedResult_noHang() async throws {
-        let delegate = BackgroundModelFileTransportDelegate()
         // An empty ephemeral session: the live-task check sees no tasks, so the parked
         // result / gone-task paths are exercised deterministically.
-        delegate.session = URLSession(configuration: .ephemeral)
+        let delegate = BackgroundModelFileTransportDelegate(session: URLSession(configuration: .ephemeral))
         let url = URL(string: "https://example.invalid/a.bin")!
         let task = URLSession(configuration: .ephemeral).downloadTask(with: url)
         // The adopted task completes (the delegate moves the bytes to tmp) before anyone
@@ -135,8 +134,7 @@ final class ModelDownloaderBackgroundTests: XCTestCase {
     }
 
     func test_adoptedTask_gone_failsImmediately_noHang() async throws {
-        let delegate = BackgroundModelFileTransportDelegate()
-        delegate.session = URLSession(configuration: .ephemeral)
+        let delegate = BackgroundModelFileTransportDelegate(session: URLSession(configuration: .ephemeral))
         do {
             _ = try await delegate.awaitAdoptedTask(url: URL(string: "https://example.invalid/gone.bin")!, identifier: 999)
             XCTFail("a task that no longer exists must fail, not hang")
@@ -144,6 +142,108 @@ final class ModelDownloaderBackgroundTests: XCTestCase {
             // expected
         }
     }
+    // MARK: - a download that finished while the app was dead installs once, zero fetches
+
+    func test_finishedWhileDead_parkedByURL_claimedBeforeFetch_noTmpLeak() async throws {
+        let delegate = BackgroundModelFileTransportDelegate(session: URLSession(configuration: .ephemeral))
+        let url = URL(string: "https://example.invalid/dead.bin")!
+        let task = URLSession(configuration: .ephemeral).downloadTask(with: url)
+        // The system redelivers the finished task's bytes on re-presentation — nobody is
+        // awaiting, so the result is parked. It must be claimable by URL.
+        let source = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dead-src-\(UUID().uuidString)")
+        try Data("dead-finished".utf8).write(to: source)
+        delegate.urlSession(URLSession(configuration: .ephemeral), downloadTask: task,
+                            didFinishDownloadingTo: source)
+        let parked = await delegate.claimFinishedDownload(url: url)
+        let file = try XCTUnwrap(parked, "the finished download must be parked by URL")
+        XCTAssertEqual(try Data(contentsOf: file), Data("dead-finished".utf8))
+        // A second, never-claimed parked download: end-of-plan cleanup removes its temp.
+        let url2 = URL(string: "https://example.invalid/never-claimed.bin")!
+        let task2 = URLSession(configuration: .ephemeral).downloadTask(with: url2)
+        let source2 = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dead-src2-\(UUID().uuidString)")
+        try Data("never-claimed".utf8).write(to: source2)
+        delegate.urlSession(URLSession(configuration: .ephemeral), downloadTask: task2,
+                            didFinishDownloadingTo: source2)
+        // Park task2 again via a fresh delivery (the claim above only consumed `url`).
+        let source3 = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dead-src3-\(UUID().uuidString)")
+        try Data("never-claimed".utf8).write(to: source3)
+        let task3 = URLSession(configuration: .ephemeral).downloadTask(with: url2)
+        delegate.urlSession(URLSession(configuration: .ephemeral), downloadTask: task3,
+                            didFinishDownloadingTo: source3)
+        await delegate.discardUnclaimedResults()
+        let afterDiscard = await delegate.claimFinishedDownload(url: url2)
+        XCTAssertNil(afterDiscard, "discard clears unclaimed parked results")
+        // Claiming consumes: a second claim of the first URL is nil.
+        let again = await delegate.claimFinishedDownload(url: url)
+        XCTAssertNil(again, "claiming consumes the parked result")
+    }
+
+    final class ParkedTransport: ModelFileTransport {
+        let parked: [URL: URL]
+        private(set) var fetchCalls: [URL] = []
+        private(set) var discarded = false
+        let lock = NSLock()
+
+        init(parked: [URL: URL]) { self.parked = parked }
+
+        func fetchToTemporary(url: URL) async throws -> URL {
+            lock.withLock { fetchCalls.append(url) }
+            throw ModelError.downloadFailed
+        }
+
+        func claimFinishedDownload(url: URL) async -> URL? {
+            lock.withLock { parked[url] }
+        }
+
+        func discardUnclaimedResults() async {
+            lock.withLock { discarded = true }
+        }
+    }
+
+    func test_download_claimsParkedFinishedDownload_noSecondFetch() async throws {
+        let a = Data(repeating: 0xA1, count: 1000)
+        let url = URL(string: "https://example.invalid/parked.bin")!
+        let parkedTmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("parked-\(UUID().uuidString).bin")
+        try a.write(to: parkedTmp)
+        let transport = ParkedTransport(parked: [url: parkedTmp])
+        let target = FileManager.default.temporaryDirectory
+            .appendingPathComponent("parked-target-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        let downloader = ModelDownloader(transport: transport)
+        let result = await downloader.download(
+            files: [ModelDownloadPlan.File(name: "parked.bin", bytes: 1000, url: url, sha256: Self.sha256Hex(a))],
+            progress: nil,
+            to: target
+        )
+        guard case .success = result else { return XCTFail("expected success, got \(result)") }
+        XCTAssertTrue(transport.lock.withLock { transport.fetchCalls }.isEmpty,
+                      "a finished download is claimed, never fetched a second time")
+        XCTAssertTrue(transport.discarded, "the plan ends with unclaimed-temp cleanup")
+    }
+
+    // MARK: - the liveness check must not defeat a racing completion
+
+    func test_staleLivenessFailure_doesNotDefeatParkedSuccess() async throws {
+        let delegate = BackgroundModelFileTransportDelegate(session: URLSession(configuration: .ephemeral))
+        let url = URL(string: "https://example.invalid/race.bin")!
+        let task = URLSession(configuration: .ephemeral).downloadTask(with: url)
+        // The completion arrives with no waiter registered: parked as a success.
+        let source = FileManager.default.temporaryDirectory
+            .appendingPathComponent("race-src-\(UUID().uuidString)")
+        try Data("race".utf8).write(to: source)
+        delegate.urlSession(URLSession(configuration: .ephemeral), downloadTask: task,
+                            didFinishDownloadingTo: source)
+        // A liveness failure firing for the same task afterwards must not erase the
+        // parked success (item 5: the check loses to a completion).
+        delegate.failIfStillPending(task.taskIdentifier, ModelError.downloadFailed)
+        let tmp = try await delegate.awaitAdoptedTask(url: url, identifier: task.taskIdentifier)
+        XCTAssertEqual(try Data(contentsOf: tmp), Data("race".utf8))
+    }
+
     // MARK: - helpers
 
     static func sha256Hex(_ data: Data) -> String {

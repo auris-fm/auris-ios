@@ -258,6 +258,30 @@ final class OnboardingDownloadStatusTests: XCTestCase {
             return XCTFail("expected .failed for an unbuildable plan, got \(status.state)")
         }
     }
+    @MainActor
+    func test_backgroundSession_twoWakeCycles_flagIsConsumed() async throws {
+        let status = OnboardingDownloadStatus(modelsRoot: root)
+        // Cycle 1: events finish before the store — the handler fires immediately.
+        let fired1 = Locked(false)
+        status.backgroundSessionEventsFinished()
+        status.handleBackgroundSession(identifier: BackgroundModelFileTransport.sessionIdentifier) {
+            fired1.set(true)
+        }
+        for _ in 0..<200 where !fired1.get() { await Task.yield() }
+        XCTAssertTrue(fired1.get(), "cycle 1: finish-before-store completes at store time")
+
+        // Cycle 2: the handler is stored first — it must fire only after THIS wake's
+        // events finish. A stale flag must not complete it early.
+        let fired2 = Locked(false)
+        status.handleBackgroundSession(identifier: BackgroundModelFileTransport.sessionIdentifier) {
+            fired2.set(true)
+        }
+        XCTAssertFalse(fired2.get(), "cycle 2 must wait for its own events, not a stale flag")
+        status.backgroundSessionEventsFinished()
+        for _ in 0..<200 where !fired2.get() { await Task.yield() }
+        XCTAssertTrue(fired2.get())
+    }
+
     // MARK: - helpers
 
     static func hasDeclaredSize(_ filename: String) -> Bool {

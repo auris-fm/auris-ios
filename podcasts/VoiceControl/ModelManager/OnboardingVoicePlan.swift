@@ -31,16 +31,25 @@ enum OnboardingVoicePlanProvider {
         default:
             return nil
         }
-        var all = backend.spec.files.map { file in
-            // `name` is the destination path relative to the model root, so the bridge
-            // installs into the backend's own directory.
-            ModelDownloadPlan.File(
-                name: backend.dir + "/" + file.filename,
-                bytes: declaredBytes[file.filename] ?? 10_000_000,
-                url: file.url,
-                sha256: file.sha256 ?? ""
-            )
-        }
+        // Every plan asset must carry a pinned hash (spec ruling): an unpinned file
+        // could never be verified and would count as installed by mere existence.
+        let backendFiles: [ModelDownloadPlan.File]? = {
+            var mapped: [ModelDownloadPlan.File?] = backend.spec.files.map { file in
+                guard let sha = file.sha256, !sha.isEmpty else { return nil }
+                // `name` is the destination path relative to the model root, so the
+                // bridge installs into the backend's own directory.
+                return ModelDownloadPlan.File(
+                    name: backend.dir + "/" + file.filename,
+                    bytes: declaredBytes[file.filename] ?? 10_000_000,
+                    url: file.url,
+                    sha256: sha
+                )
+            }
+            guard mapped.allSatisfy({ $0 != nil }) else { return nil }
+            return mapped.compactMap { $0 }
+        }()
+        guard let backendFiles, !backendFiles.isEmpty else { return nil }
+        var all = backendFiles
         if let lfmRelease {
             // The router rides the same plan (spec: router + recognizer assets): its files
             // land in the function-call directory ModelManager reads. A bad server URL
