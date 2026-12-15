@@ -207,48 +207,10 @@
 下载应用程序，获取完整体验！</string>
     <key>app_clip_placholder_title</key>
     <string>很抱歉，我们找不到该剧集</string>
-    <key>app_icon_classic</key>
-    <string>Classic</string>
-    <key>app_icon_dark</key>
-    <string>Dark</string>
-    <key>app_icon_default</key>
-    <string>Default</string>
-    <key>app_icon_electric_blue</key>
-    <string>Electric Blue</string>
-    <key>app_icon_electric_pink</key>
-    <string>Electric Pink</string>
-    <key>app_icon_halloween</key>
-    <string>万圣节</string>
-    <key>app_icon_indigo</key>
-    <string>Indigo</string>
-    <key>app_icon_patron_chrome</key>
-    <string>Patron 铬黄色</string>
-    <key>app_icon_patron_dark</key>
-    <string>Patron 深色</string>
-    <key>app_icon_patron_glow</key>
-    <string>Patron 亮色</string>
-    <key>app_icon_patron_round</key>
-    <string>Patron 圆形</string>
-    <key>app_icon_plus</key>
-    <string>Plus</string>
-    <key>app_icon_pocket_cats</key>
-    <string>Pocket Cats</string>
-    <key>app_icon_radioactivity</key>
-    <string>Radioactivity</string>
-    <key>app_icon_red_velvet</key>
-    <string>Red Velvet</string>
-    <key>app_icon_rose</key>
-    <string>Rosé</string>
-    <key>app_icon_round_dark</key>
-    <string>Round Dark</string>
-    <key>app_icon_round_light</key>
-    <string>Round Light</string>
     <key>app_share_text</key>
     <string>嘿！ 这是下载 Pocket Casts 应用的链接。我非常喜欢这个应用，希望您也喜欢。</string>
     <key>app_version</key>
     <string>版本 %1$@ (%2$@)</string>
-    <key>appearance_app_icon_header</key>
-    <string>App 图标</string>
     <key>appearance_artwork_header</key>
     <string>播客插图</string>
     <key>appearance_dark_theme</key>
@@ -517,8 +479,6 @@ Pocket Casts Plus</string>
     <string>感谢您从一开始就与我们同在！ 如果您喜欢使用我们的应用程序，我们很乐意听取您的反馈意见。</string>
     <key>champion_title</key>
     <string>您是 Pocket Casts 真正的拥护者！</string>
-    <key>change_app_icon</key>
-    <string>更改应用图标</string>
     <key>change_bookmark_subtitle</key>
     <string>更改识别此书签的标题</string>
     <key>change_bookmark_title</key>
@@ -1966,16 +1926,6 @@ Pocket Casts。</string>
     <string>成为 Patron 会员并解锁所有 Pocket Casts 功能</string>
     <key>patron_subscribe_to</key>
     <string>订阅 Patron</string>
-    <key>patron_thank_you</key>
-    <string>感谢您的支持！</string>
-    <key>patron_unlock_instructions</key>
-    <string>按住下面的解锁按钮，可以获得我们的一些感谢礼物。</string>
-    <key>patron_unlock_release</key>
-    <string>释放以解锁</string>
-    <key>patron_unlock_word</key>
-    <string>解锁</string>
-    <key>patron_unlocking</key>
-    <string>正在解锁</string>
     <key>pause</key>
     <string>暂停</string>
     <key>paywall_dynamic_headline_banner_ad</key>

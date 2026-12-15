@@ -9,7 +9,6 @@ enum SharedConstants {
         public static let topFilterName = "topFilterTitle"
         public static let topFilterItems = "topFilterItems"
         public static let isPlaying = "isPlaying"
-        public static let appIcon = "appIcon"
 
         public static var defaults: UserDefaults {
             UserDefaults(suiteName: groupContainerId) ?? .standard

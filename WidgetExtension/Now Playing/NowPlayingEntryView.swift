@@ -40,9 +40,10 @@ struct NowPlayingWidgetEntryView: View {
             switch family {
             case .systemSmall:
                 ZStack {
-                    Image(CommonWidgetHelper.loadAppIconName())
+                    Image("logo-transparent")
                         .resizable()
                         .backwardWidgetAccentedDesaturatedRenderingMode()
+                        .padding(14)
                 }
                 .widgetURL(URL(string: "pktc://last_opened"))
                 .clearBackground()

@@ -207,48 +207,10 @@
 アプリをダウンロードしてフル活用しましょう !</string>
     <key>app_clip_placholder_title</key>
     <string>対象のエピソードは見つかりませんでした</string>
-    <key>app_icon_classic</key>
-    <string>クラシック</string>
-    <key>app_icon_dark</key>
-    <string>ダーク</string>
-    <key>app_icon_default</key>
-    <string>デフォルト</string>
-    <key>app_icon_electric_blue</key>
-    <string>鮮やかなブルー</string>
-    <key>app_icon_electric_pink</key>
-    <string>鮮やかなピンク</string>
-    <key>app_icon_halloween</key>
-    <string>Halloween</string>
-    <key>app_icon_indigo</key>
-    <string>インディゴ</string>
-    <key>app_icon_patron_chrome</key>
-    <string>Patron クロム</string>
-    <key>app_icon_patron_dark</key>
-    <string>Patron ダーク</string>
-    <key>app_icon_patron_glow</key>
-    <string>Patron グロー</string>
-    <key>app_icon_patron_round</key>
-    <string>Patron ラウンド</string>
-    <key>app_icon_plus</key>
-    <string>Plus</string>
-    <key>app_icon_pocket_cats</key>
-    <string>Pocket Cats</string>
-    <key>app_icon_radioactivity</key>
-    <string>放射能</string>
-    <key>app_icon_red_velvet</key>
-    <string>レッドベルベット</string>
-    <key>app_icon_rose</key>
-    <string>ロゼ</string>
-    <key>app_icon_round_dark</key>
-    <string>ラウンドダーク</string>
-    <key>app_icon_round_light</key>
-    <string>ラウンドライト</string>
     <key>app_share_text</key>
     <string>注目! このリンクから Pocket Casts アプリをダウンロードできます。とても楽しく、どなたにも気に入ってもらえると思います。</string>
     <key>app_version</key>
     <string>バージョン%1$@ (%2$@)</string>
-    <key>appearance_app_icon_header</key>
-    <string>アプリアイコン</string>
     <key>appearance_artwork_header</key>
     <string>ポッドキャストのアートワーク</string>
     <key>appearance_dark_theme</key>
@@ -517,8 +479,6 @@ Pocket Casts Plus</string>
     <string>最初からご利用いただきありがとうございます ! アプリを気に入っていただけましたら、ぜひフィードバックをお寄せください。</string>
     <key>champion_title</key>
     <string>あなたは Pocket Casts の真のサポーターです !</string>
-    <key>change_app_icon</key>
-    <string>アプリアイコンを変更</string>
     <key>change_bookmark_subtitle</key>
     <string>このブックマークを特定するタイトルを変更します</string>
     <key>change_bookmark_title</key>
@@ -1966,16 +1926,6 @@ Pocket Casts を最大限に活用しましょう。</string>
     <string>Patron のメンバーになると、すべての Pocket Casts 機能を利用できるようになります</string>
     <key>patron_subscribe_to</key>
     <string>Patron に登録</string>
-    <key>patron_thank_you</key>
-    <string>ご支援いただきありがとうございます。</string>
-    <key>patron_unlock_instructions</key>
-    <string>下のロック解除ボタンを長押しすると、お礼のトークンをいくつか受け取ることができます。</string>
-    <key>patron_unlock_release</key>
-    <string>リリースしてロックを解除</string>
-    <key>patron_unlock_word</key>
-    <string>ロック解除</string>
-    <key>patron_unlocking</key>
-    <string>ロックを解除中</string>
     <key>pause</key>
     <string>一時停止</string>
     <key>paywall_dynamic_headline_banner_ad</key>

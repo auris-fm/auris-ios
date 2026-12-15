@@ -37,6 +37,20 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         ImageManager.readDisplayScale()
         ImageManager.setUpMemoryStorage()
 
+        // The alternate app icons were removed: anyone who picked one falls back to the
+        // default icon on their next foreground launch (the system shows its own
+        // confirmation alert). Background launches can be refused, so the attempt is
+        // retried on every launch until it succeeds; the completion logs the outcome.
+        if UIApplication.shared.alternateIconName != nil {
+            UIApplication.shared.setAlternateIconName(nil) { error in
+                if let error {
+                    FileLog.shared.addMessage("resetting removed alternate app icon failed: \(error)")
+                } else {
+                    FileLog.shared.addMessage("reset removed alternate app icon to default")
+                }
+            }
+        }
+
         #if DEBUG
         QALaunchHooks.prepareForLaunch()
         #endif

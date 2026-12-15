@@ -207,48 +207,10 @@ Mas há muito mais no Pocket Casts.
 Faça download do aplicativo para ter uma experiência completa!</string>
     <key>app_clip_placholder_title</key>
     <string>Não foi possível encontrar esse episódio</string>
-    <key>app_icon_classic</key>
-    <string>Classic</string>
-    <key>app_icon_dark</key>
-    <string>Dark</string>
-    <key>app_icon_default</key>
-    <string>Padrão</string>
-    <key>app_icon_electric_blue</key>
-    <string>Electric Blue</string>
-    <key>app_icon_electric_pink</key>
-    <string>Electric Pink</string>
-    <key>app_icon_halloween</key>
-    <string>Halloween</string>
-    <key>app_icon_indigo</key>
-    <string>Indigo</string>
-    <key>app_icon_patron_chrome</key>
-    <string>Patron cromado</string>
-    <key>app_icon_patron_dark</key>
-    <string>Patron escuro</string>
-    <key>app_icon_patron_glow</key>
-    <string>Patron brilhante</string>
-    <key>app_icon_patron_round</key>
-    <string>Patron redondo</string>
-    <key>app_icon_plus</key>
-    <string>Plus</string>
-    <key>app_icon_pocket_cats</key>
-    <string>Pocket Cats</string>
-    <key>app_icon_radioactivity</key>
-    <string>Radioactivity</string>
-    <key>app_icon_red_velvet</key>
-    <string>Red Velvet</string>
-    <key>app_icon_rose</key>
-    <string>Rosé</string>
-    <key>app_icon_round_dark</key>
-    <string>Round Dark</string>
-    <key>app_icon_round_light</key>
-    <string>Round Light</string>
     <key>app_share_text</key>
     <string>Oi! Este é um link para fazer download do aplicativo do Pocket Casts. Eu estou gostando muito de usá-lo e acho que talvez você goste também.</string>
     <key>app_version</key>
     <string>Versão %1$@ (%2$@)</string>
-    <key>appearance_app_icon_header</key>
-    <string>Ícone do app</string>
     <key>appearance_artwork_header</key>
     <string>Arte do podcast</string>
     <key>appearance_dark_theme</key>
@@ -517,8 +479,6 @@ Deixe a gente ajudar você primeiro</string>
     <string>Obrigado por estar conosco desde o início! Se você gosta de usar nosso aplicativo, não deixe de compartilhar seu feedback conosco.</string>
     <key>champion_title</key>
     <string>Você está entre os maiores incentivadores do Pocket Casts.</string>
-    <key>change_app_icon</key>
-    <string>Alterar ícone do aplicativo</string>
     <key>change_bookmark_subtitle</key>
     <string>Altere o título que identifica este favorito</string>
     <key>change_bookmark_title</key>
@@ -1966,16 +1926,6 @@ ATUALIZAÇÕES</string>
     <string>Seja um membro do Patron e aproveite todas as funcionalidades do Pocket Casts</string>
     <key>patron_subscribe_to</key>
     <string>Assinar o Patron</string>
-    <key>patron_thank_you</key>
-    <string>Obrigado pelo apoio!</string>
-    <key>patron_unlock_instructions</key>
-    <string>Pressione o botão Desbloquear abaixo para receber alguns símbolos da nossa gratidão.</string>
-    <key>patron_unlock_release</key>
-    <string>Solte para desbloquear</string>
-    <key>patron_unlock_word</key>
-    <string>desbloquear</string>
-    <key>patron_unlocking</key>
-    <string>Desbloqueando</string>
     <key>pause</key>
     <string>Pausar</string>
     <key>paywall_dynamic_headline_banner_ad</key>

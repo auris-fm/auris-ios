@@ -188,64 +188,45 @@
 "app_badge" = "App Badge";
 
 /* The name for the Classic App Icon */
-"app_icon_classic" = "Classic";
 
 /* The name for the Dark App Icon */
-"app_icon_dark" = "Dark";
 
 /* The name for the Default App Icon */
-"app_icon_default" = "Default";
 
 /* The name for the Electric Blue App Icon */
-"app_icon_electric_blue" = "Electric Blue";
 
 /* The name for the Electric Pink App Icon */
-"app_icon_electric_pink" = "Electric Pink";
 
 /* The name for the Indigo App Icon */
-"app_icon_indigo" = "Indigo";
 
 /* The name for the Pocket Casts Plus App Icon */
-"app_icon_plus" = "Plus";
 
 /* The name for the Pocket Cats App Icon. The name for this one is meant to be a play on the App name Pocket Casts and the icon includes a cat image. */
-"app_icon_pocket_cats" = "Pocket Cats";
 
 /* The name for the Radioactivity App Icon */
-"app_icon_radioactivity" = "Radioactivity";
 
 /* The name for the Red Velvet App Icon */
-"app_icon_red_velvet" = "Red Velvet";
 
 /* The name for the Rosé App Icon */
-"app_icon_rose" = "Rosé";
 
 /* The name for the Round Dark App Icon */
-"app_icon_round_dark" = "Round Dark";
 
 /* The name for the Round Light App Icon */
-"app_icon_round_light" = "Round Light";
 
 /* Halloween app icon name */
-"app_icon_halloween" = "Halloween";
 
 /* The name for the Patron Chrome App Icon - Do not translate Patron */
-"app_icon_patron_chrome" = "Patron Chrome";
 
 /* The name for the Patron Round App Icon - Do not translate Patron */
-"app_icon_patron_round" = "Patron Round";
 
 /* The name for the Patron Glow App Icon - Do not translate Patron */
-"app_icon_patron_glow" = "Patron Glow";
 
 /* The name for the Patron Dark App Icon - Do not translate Patron */
-"app_icon_patron_dark" = "Patron Dark";
 
 /* App version label in the about controller. `%1$@` is a placeholder for the version number and %2$@ is a placeholder for the build number */
 "app_version" = "Version %1$@ (%2$@)";
 
 /* Section header for the appearance settings related to app icons. */
-"appearance_app_icon_header" = "App Icon";
 
 /* Section header for the appearance settings related to artwork. */
 "appearance_artwork_header" = "Podcast Artwork";
@@ -4457,22 +4438,16 @@
 "renew_subscription" = "Renew your Subscription";
 
 /* Button label that changes the users chosen app icon */
-"change_app_icon" = "Change App Icon";
 
 /* Title of a label that thanks the user for their purchase */
-"patron_thank_you" = "Thank you for your support!";
 
 /* Label that instructs the user to hold a button to unlock some gifts */
-"patron_unlock_instructions" = "Hold the unlock button below to receive some tokens of our appreciation.";
 
 /* The word unlock that is used to highlight the word unlock in the */
-"patron_unlock_word" = "unlock";
 
 /* A button label that indicates a feature is being unlocked */
-"patron_unlocking" = "Unlocking";
 
 /* A button label that informs the user to release a button press to finish */
-"patron_unlock_release" = "Release to Unlock";
 
 /* The string for the act of Copy (from Copy & Paste) */
 "copy" = "Copy";

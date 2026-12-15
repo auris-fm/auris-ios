@@ -86,27 +86,8 @@ class PlusPurchaseModel: PlusPricingInfoModel, OnboardingModel {
 
         let navigationController = parentController as? UINavigationController
 
-        let controller: UIViewController?
-        if SubscriptionHelper.activeTier == .patron {
-            controller = PatronWelcomeViewModel.make(in: navigationController)
-        } else {
-            controller = nil
-        }
-
         let presentNextBlock: () -> Void = {
-            guard let controller else {
-                navigationController?.dismiss(animated: true)
-                return
-            }
-
-            guard let navigationController else {
-                // Present the welcome flow
-                parentController.present(controller, animated: true)
-                return
-            }
-
-            // Reset the nav flow to only show the welcome controller
-            navigationController.setViewControllers([controller], animated: true)
+            navigationController?.dismiss(animated: true)
         }
 
         // Dismiss the current flow

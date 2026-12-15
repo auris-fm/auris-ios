@@ -207,48 +207,10 @@ Tap the button below to sign into your Pocket Casts account again.</string>
 下載應用程式，享受完整體驗！</string>
     <key>app_clip_placholder_title</key>
     <string>抱歉，找不到該單集</string>
-    <key>app_icon_classic</key>
-    <string>經典</string>
-    <key>app_icon_dark</key>
-    <string>深色</string>
-    <key>app_icon_default</key>
-    <string>預設</string>
-    <key>app_icon_electric_blue</key>
-    <string>電光藍</string>
-    <key>app_icon_electric_pink</key>
-    <string>電光粉</string>
-    <key>app_icon_halloween</key>
-    <string>萬聖節</string>
-    <key>app_icon_indigo</key>
-    <string>靛藍色</string>
-    <key>app_icon_patron_chrome</key>
-    <string>Patron Chrome</string>
-    <key>app_icon_patron_dark</key>
-    <string>Patron Dark</string>
-    <key>app_icon_patron_glow</key>
-    <string>Patron Glow</string>
-    <key>app_icon_patron_round</key>
-    <string>Patron Round</string>
-    <key>app_icon_plus</key>
-    <string>Plus</string>
-    <key>app_icon_pocket_cats</key>
-    <string>Pocket Cats</string>
-    <key>app_icon_radioactivity</key>
-    <string>放射線</string>
-    <key>app_icon_red_velvet</key>
-    <string>紅絲絨</string>
-    <key>app_icon_rose</key>
-    <string>玫瑰</string>
-    <key>app_icon_round_dark</key>
-    <string>圓形深色</string>
-    <key>app_icon_round_light</key>
-    <string>圓形淺色</string>
     <key>app_share_text</key>
     <string>嗨！ 在此提供下載 Pocket Casts 應用程式的連結。我很喜歡這個應用程式，相信你也會喜歡它。</string>
     <key>app_version</key>
     <string>版本 %1$@ (%2$@)</string>
-    <key>appearance_app_icon_header</key>
-    <string>應用程式圖示</string>
     <key>appearance_artwork_header</key>
     <string>Podcast 封面作品</string>
     <key>appearance_dark_theme</key>
@@ -517,8 +479,6 @@ Pocket Casts Plus</string>
     <string>感謝你從一開始就選擇我們！ 若你滿意我們的應用程式，我們很樂意聽聽你的意見回饋。</string>
     <key>champion_title</key>
     <string>你是 Pocket Casts 真正的支持者！</string>
-    <key>change_app_icon</key>
-    <string>變更應用程式圖示</string>
     <key>change_bookmark_subtitle</key>
     <string>變更識別此書籤的名稱</string>
     <key>change_bookmark_title</key>
@@ -1966,16 +1926,6 @@ Pocket Casts Plus</string>
     <string>成為 Patron 會員並解鎖所有 Pocket Casts 功能</string>
     <key>patron_subscribe_to</key>
     <string>訂閱 Patron</string>
-    <key>patron_thank_you</key>
-    <string>感謝你的支持！</string>
-    <key>patron_unlock_instructions</key>
-    <string>按住解鎖按鈕即可收到我們的答謝之禮。</string>
-    <key>patron_unlock_release</key>
-    <string>放開以解鎖</string>
-    <key>patron_unlock_word</key>
-    <string>解鎖</string>
-    <key>patron_unlocking</key>
-    <string>正在解鎖</string>
     <key>pause</key>
     <string>暫停</string>
     <key>paywall_dynamic_headline_banner_ad</key>

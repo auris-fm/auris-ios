@@ -207,48 +207,10 @@ Però hi ha molt més a Pocket Casts.
 Descarrega l'app per a una experiència completa!</string>
     <key>app_clip_placholder_title</key>
     <string>Ho sentim, no hem pogut trobar aquest episodi</string>
-    <key>app_icon_classic</key>
-    <string>Clàssic</string>
-    <key>app_icon_dark</key>
-    <string>Fosc</string>
-    <key>app_icon_default</key>
-    <string>Predeterminat</string>
-    <key>app_icon_electric_blue</key>
-    <string>Blau elèctric</string>
-    <key>app_icon_electric_pink</key>
-    <string>Rosat elèctric</string>
-    <key>app_icon_halloween</key>
-    <string>Halloween</string>
-    <key>app_icon_indigo</key>
-    <string>Índigo</string>
-    <key>app_icon_patron_chrome</key>
-    <string>Patron Cromat</string>
-    <key>app_icon_patron_dark</key>
-    <string>Patron Fosc</string>
-    <key>app_icon_patron_glow</key>
-    <string>Patron Clar</string>
-    <key>app_icon_patron_round</key>
-    <string>Patron Rodó</string>
-    <key>app_icon_plus</key>
-    <string>Plus</string>
-    <key>app_icon_pocket_cats</key>
-    <string>Pocket Cats</string>
-    <key>app_icon_radioactivity</key>
-    <string>Radioactivitat</string>
-    <key>app_icon_red_velvet</key>
-    <string>Vellut vermell</string>
-    <key>app_icon_rose</key>
-    <string>Rosat</string>
-    <key>app_icon_round_dark</key>
-    <string>Arrodonit fosc</string>
-    <key>app_icon_round_light</key>
-    <string>Arrodonit clar</string>
     <key>app_share_text</key>
     <string>Hola! A continuació trobaràs un enllaç per a descarregar Pocket Casts. Aquesta aplicació m'està agradant molt i crec que a tu també et pot interessar.</string>
     <key>app_version</key>
     <string>Versió %1$@ (%2$@)</string>
-    <key>appearance_app_icon_header</key>
-    <string>Icona de l'aplicació</string>
     <key>appearance_artwork_header</key>
     <string>Caràtules del pòdcast</string>
     <key>appearance_dark_theme</key>
@@ -517,8 +479,6 @@ Deixa'ns ajudar-te primer</string>
     <string>Gràcies per estar amb nosaltres des del principi! Si t'agrada fer servir la nostra app, ens encantaria saber la teva opinió.</string>
     <key>champion_title</key>
     <string>Ets un veritable campió de Pocket Casts!</string>
-    <key>change_app_icon</key>
-    <string>Canvia la icona de l'app</string>
     <key>change_bookmark_subtitle</key>
     <string>Canvia el títol que identifica aquest marcador</string>
     <key>change_bookmark_title</key>
@@ -1960,16 +1920,6 @@ ACTUALITZACIONS</string>
     <string>Converteix-te en membre Patron i gaudeix de totes les funcions de Pocket Casts</string>
     <key>patron_subscribe_to</key>
     <string>Subscriu-te a Patron</string>
-    <key>patron_thank_you</key>
-    <string>Gràcies per la teva ajuda!</string>
-    <key>patron_unlock_instructions</key>
-    <string>Mantén premut el botó de desbloqueig que hi ha a continuació per a rebre algunes mostres del nostre agraïment.</string>
-    <key>patron_unlock_release</key>
-    <string>Prem per a desbloquejar</string>
-    <key>patron_unlock_word</key>
-    <string>desbloqueja</string>
-    <key>patron_unlocking</key>
-    <string>Desbloquejant</string>
     <key>pause</key>
     <string>Pausa</string>
     <key>paywall_dynamic_headline_banner_ad</key>
