@@ -39,9 +39,6 @@ class NavigationManager {
     static let subscriptionRequiredPageKey = "subscrptionRequiredPage"
 
     static let showPlusMarketingPageKey = "showPlusMarketingPage"
-    static let showPromotionPageKey = "showPromotionPage"
-    static let promotionInfoKey = "promotionInfoKey"
-    static let showPromotionFinishedPageKey = "showPromotionFinishedPage"
 
     static let supporterSignInKey = "supporterSignInKey"
     static let supporterPodcastInfo = "supporterPodcastInfo"
@@ -216,15 +213,7 @@ class NavigationManager {
             }
             mainController?.showRedeemGuestPass(url: url)
         }
-        else if place == NavigationManager.showPromotionPageKey {
-            var promoCode: String?
-            if let data, let promoString = data[NavigationManager.promotionInfoKey] as? String {
-                promoCode = promoString
-            }
-            mainController?.showPromotionPage(promoCode: promoCode)
-        } else if place == NavigationManager.showPromotionFinishedPageKey {
-            mainController?.showPromotionFinishedAcknowledge()
-        } else if place == NavigationManager.supporterSignInKey {
+        else if place == NavigationManager.supporterSignInKey {
             if let data {
                 if let podcastInfo = data[NavigationManager.supporterPodcastInfo] as? PodcastInfo {
                     mainController?.showSupporterSignIn(podcastInfo: podcastInfo)

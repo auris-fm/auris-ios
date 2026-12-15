@@ -576,17 +576,6 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
         showInSafariViewController(urlString: ServerConstants.Urls.plusInfo)
     }
 
-    func showPromotionPage(promoCode: String?) {
-        // Promo codes are not offered in Auris (accounts plan): the redeem
-        // route lands here and does nothing.
-    }
-
-    func showPromotionFinishedAcknowledge() {
-        let promoFinishedVC = PromotionFinishedViewController()
-        let controller = view.window?.rootViewController
-        controller?.present(SJUIUtils.popupNavController(for: promoFinishedVC), animated: true, completion: nil)
-    }
-
     func showPrivacyPolicy() {
         showInSafariViewController(urlString: ServerConstants.Urls.privacyPolicy)
     }
@@ -938,14 +927,6 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
         }
     }
 
-    private func checkPromotionFinishedAcknowledged() {
-        let promoFinishedAcknowledged = Settings.promotionFinishedAcknowledged
-        let giftDays = SubscriptionHelper.subscriptionGiftDays()
-        let timeToSubscriptionExpiry = SubscriptionHelper.timeToSubscriptionExpiry() ?? 0
-        if giftDays > 0, !promoFinishedAcknowledged, timeToSubscriptionExpiry < 0 { NavigationManager.shared.navigateTo(NavigationManager.showPromotionFinishedPageKey, data: nil)
-        }
-    }
-
     // There are different areas of the app that relies on presenting VCs from the tab bar
     // However, sometimes the tab bar is already displaying the player.
     // This code simple checks if the tab bar is already presenting something and, if yes,
@@ -1091,7 +1072,6 @@ private extension MainTabBarController {
 private extension MainTabBarController {
     func showLaunchPromptsIfNeeded(isFirstAppearance: Bool) {
         checkSubscriptionStatusChanged()
-        checkPromotionFinishedAcknowledged()
         checkWhatsNewAcknowledged()
 
         // Show any app launch announcements/prompts only once
