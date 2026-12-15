@@ -79,7 +79,7 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
     private let settingsCellId = "SettingsCell"
     private let endOfYearPromptCell = "EndOfYearPromptCell"
 
-    enum TableRow { case informationalBanner, kidsProfile, referralsClaim, allStats, downloaded, starred, listeningHistory, help, uploadedFiles, endOfYearPrompt, bookmarks, playback2026Banner }
+    enum TableRow { case informationalBanner, kidsProfile, allStats, downloaded, starred, listeningHistory, help, endOfYearPrompt, bookmarks }
 
     private lazy var informationalBannerCoordinator: InformationalBannerViewCoordinator = {
         let viewModel = InformationalBannerViewModel(bannerType: .profile)
@@ -90,7 +90,6 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
         didSet {
             profileTable.register(UINib(nibName: "TopLevelSettingsCell", bundle: nil), forCellReuseIdentifier: settingsCellId)
             profileTable.register(EndOfYearPromptCell.self, forCellReuseIdentifier: endOfYearPromptCell)
-            profileTable.register(Playback2026BannerCell.self, forCellReuseIdentifier: Playback2026BannerCell.identifier)
             profileTable.register(KidsProfileBannerTableCell.self, forCellReuseIdentifier: KidsProfileBannerTableCell.identifier)
             profileTable.register(ReferralsClaimBannerTableCell.self, forCellReuseIdentifier: ReferralsClaimBannerTableCell.identifier)
             profileTable.register(InformationalProfileBannerCell.self, forCellReuseIdentifier: InformationalProfileBannerCell.identifier)
@@ -162,7 +161,6 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
 
         updateDisplayedData()
         updateWhatsNewButton()
-        checkPlayback2026Eligibility()
 
         Analytics.track(.profileShown)
     }
@@ -253,16 +251,6 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
 
             self.isRefreshAnimating = false
             self.updateLastRefreshDetails()
-            self.checkPlayback2026Eligibility()
-        }
-    }
-
-    private func checkPlayback2026Eligibility() {
-        guard Playback2026.isAvailable, !Playback2026.isEligible else { return }
-        Task {
-            if await Playback2026.checkEligibility() {
-                updateDisplayedData()
-            }
         }
     }
 
@@ -328,10 +316,6 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
             return tableView.dequeueReusableCell(withIdentifier: endOfYearPromptCell, for: indexPath) as! EndOfYearPromptCell
         }
 
-        guard row != .playback2026Banner else {
-            return tableView.dequeueReusableCell(withIdentifier: Playback2026BannerCell.identifier, for: indexPath) as! Playback2026BannerCell
-        }
-
         if row == .informationalBanner {
             let cell = tableView.dequeueReusableCell(withIdentifier: InformationalProfileBannerCell.identifier, for: indexPath) as! InformationalProfileBannerCell
             cell.onCloseBannerTap = { [weak self] cell in
@@ -359,11 +343,6 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
             return cell
         }
 
-        if row == .referralsClaim {
-            let cell = tableView.dequeueReusableCell(withIdentifier: ReferralsClaimBannerTableCell.identifier, for: indexPath) as! ReferralsClaimBannerTableCell
-            return cell
-        }
-
         let cell = tableView.dequeueReusableCell(withIdentifier: settingsCellId, for: indexPath) as! TopLevelSettingsCell
 
         cell.settingsImage.tintColor = ThemeColor.primaryIcon01()
@@ -373,21 +352,14 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
         switch row {
         case .informationalBanner:
             return InformationalProfileBannerCell()
-        case .playback2026Banner:
-            return Playback2026BannerCell()
         case .kidsProfile:
             return KidsProfileBannerTableCell()
-        case .referralsClaim:
-            return ReferralsClaimBannerTableCell()
         case .allStats:
             cell.settingsImage.image = UIImage(named: "profile-stats")
             cell.settingsLabel.text = L10n.settingsStats
         case .downloaded:
             cell.settingsImage.image = UIImage(named: "profile-download")
             cell.settingsLabel.text = L10n.downloads
-        case .uploadedFiles:
-            cell.settingsImage.image = UIImage(named: "profile_files")
-            cell.settingsLabel.text = L10n.files
         case .starred:
             cell.settingsImage.image = UIImage(named: "profile-star")
             cell.settingsLabel.text = L10n.statusStarred
@@ -417,14 +389,8 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
         if row == .kidsProfile {
             Analytics.track(.kidsProfileBannerSeen)
         }
-        if row == .referralsClaim {
-            Analytics.track(.referralPassBannerShown)
-        }
         if row == .endOfYearPrompt {
             Analytics.track(.endOfYearProfileCardShown, properties: ["current_year": EndOfYear.currentYear.literalValue])
-        }
-        if row == .playback2026Banner {
-            Playback2026Analytics.track(.endOfYearProfileCardShown)
         }
     }
 
@@ -453,20 +419,12 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
         switch row {
         case .kidsProfile, .informationalBanner:
             break
-        case .referralsClaim:
-            dismiss(animated: true)
-            ReferralsCoordinator.shared.startClaimFlow(from: self) { [weak self] in
-                self?.profileTable.reloadData()
-            }
         case .allStats:
             let statsViewController = StatsViewController()
             navigationController?.pushViewController(statsViewController, animated: true)
         case .downloaded:
             let downloadController = DownloadsViewController()
             navigationController?.pushViewController(downloadController, animated: true)
-        case .uploadedFiles:
-            let uploadedController = UploadedViewController()
-            navigationController?.pushViewController(uploadedController, animated: true)
         case .starred:
             let starredController = StarredViewController()
             navigationController?.pushViewController(starredController, animated: true)
@@ -490,9 +448,6 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
         case .bookmarks:
             let bookmarksController = BookmarksProfileListController()
             navigationController?.pushViewController(bookmarksController, animated: true)
-        case .playback2026Banner:
-            Playback2026Analytics.track(.endOfYearProfileCardTapped)
-            Playback2026.start(from: self, source: .profile)
         }
     }
 
@@ -525,10 +480,6 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
 
         if informationalBannerCoordinator.shouldShowBanner() {
             data[0].insert(.informationalBanner, at: 0)
-        }
-
-        if Playback2026.isAvailable, Playback2026.isEligible {
-            data[0].insert(.playback2026Banner, at: 0)
         }
 
         tableData = data

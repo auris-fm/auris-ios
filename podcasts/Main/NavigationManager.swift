@@ -298,8 +298,7 @@ class NavigationManager {
             mainController?.navigateToProfile(row: .allStats, animated: animated)
         case NavigationManager.profileRowDownloadsKey:
             mainController?.navigateToProfile(row: .downloaded, animated: animated)
-        case NavigationManager.profileRowFilesKey:
-            mainController?.navigateToProfile(row: .uploadedFiles, animated: animated)
+        // The files row is not offered in Auris (accounts plan).
         case NavigationManager.profileRowStarredKey:
             mainController?.navigateToProfile(row: .starred, animated: animated)
         case NavigationManager.profileRowBookmarksKey:

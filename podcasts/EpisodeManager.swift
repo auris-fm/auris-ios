@@ -274,9 +274,8 @@ class EpisodeManager: NSObject {
             PlaybackManager.shared.nowPlayingStarredChanged()
         }
 
-        if updateSyncStatus {
-            ApiServerHandler.shared.saveStarred(episode: episode)
-        }
+        // The star reaches the server through the next /api/v1/sync episode
+        // record; updateSyncStatus already marked it unsynced.
 
         NotificationCenter.postOnMainThread(notification: Constants.Notifications.episodeStarredChanged, object: episode.uuid)
 

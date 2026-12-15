@@ -57,7 +57,9 @@ class RefreshOperation: Operation, @unchecked Sendable {
                 NotificationCenter.default.post(name: ServerNotifications.syncStarted, object: nil)
                 let syncStartDate = Date()
 
-                if SubscriptionHelper.hasActiveSubscription() { addTimedOperation(RetrieveCustomFilesTask()) }
+                // Files, history, named settings and subscription status are
+                // not part of Auris (accounts/sync plans): their refresh
+                // operations are gone. Stats are device-only too.
                 let syncTask = SyncTask()
                 let upNextAndSyncTasks = Self.upNextAndSyncTasks(
                     upNextSyncTask: UpNextSyncTask(),
@@ -68,19 +70,6 @@ class RefreshOperation: Operation, @unchecked Sendable {
                 for task in upNextAndSyncTasks {
                     addTimedOperation(task)
                 }
-
-                addTimedOperation(SyncHistoryTask())
-
-                addTimedOperation(SyncSettingsTask())
-
-                #if !os(watchOS)
-                    ServerSettings.iapUnverifiedPurchaseReceiptDate() == nil ? addTimedOperation(SubscriptionStatusTask()) : addTimedOperation(PurchaseReceiptTask())
-                #endif
-
-                #if !os(watchOS)
-                    // update our local copy of the remote stats. Doesn't really matter if this fails or succeeds
-                    StatsManager.shared.loadRemoteStats(completion: nil)
-                #endif
 
                 apiQueue.waitUntilAllOperationsAreFinished()
 
