@@ -165,8 +165,7 @@ struct VoiceControlSettingsView: View {
 
 /// Owns the sharing account model for the lifetime of the Voice Control screen and renders the
 /// sharing rows as plain sections (no List of its own) inside the screen's single List.
-/// Omitted entirely when sharing is compiled off or the local settings lifetime is absent —
-/// ordinary Voice Control settings still open and work signed out.
+/// Ordinary Voice Control settings still open and work signed out.
 @MainActor
 struct VoiceSharingSectionHost: View {
     @StateObject private var account: VoiceSharingAccountModel
@@ -189,16 +188,13 @@ struct VoiceSharingSectionHost: View {
 
 
     var body: some View {
-        if VoiceSharingSettingsModel.surfaceEnabled {
-            // @ObservedObject expects the object to already exist; the view struct here holds
-            // @StateObject upstream, so wrap in a minimal observed passthrough is unnecessary:
-            // construct the section view against the state-owned model.
-            VoiceSharingAccountSections(
-                accountModel: account,
-                localModel: localModel,
-                surfaceEnabled: { VoiceSharingSettingsModel.surfaceEnabled },
-                originatingSession: account.accountActionSession)
-        }
+        // The sharing sections show in every build: the
+        // compile-time surface switch is gone. Consent and server-side eligibility still
+        // gate everything inside them.
+        VoiceSharingAccountSections(
+            accountModel: account,
+            localModel: localModel,
+            originatingSession: account.accountActionSession)
     }
 
 

@@ -239,8 +239,8 @@ class VoiceControlAssembly {
         // PRODUCTION wire (spec 18:38Z): the real transport (bearer credential + the configured
         // endpoint, fail-closed on either) feeding the uploader feeding the serialized scheduler.
         // The whole chain sits behind the live authorization gate, so nothing here can mint a
-        // request without eligibility AND a credential — and the surface itself is still compiled
-        // OFF (VoiceSharingSettingsModel.surfaceEnabled == false): no caller invokes drains yet.
+        // request without eligibility AND a credential: consent and the authorization gate are
+        // what hold uploads back, and the trigger's own guards re-check both before draining.
         // IDENTITY pin: `permitsCollection` answers "may this
         // account collect NOW", which is not the question a queued entry asks. An entry queued
         // under one enrollment epoch must not be uploaded after the account's epoch moves, even
@@ -549,8 +549,7 @@ class VoiceControlAssembly {
         baseURLProvider: @escaping () -> String = { CloudConfig.shared.baseUrl },
         tokenProvider: CloudTokenProviding,
         session: URLSession? = nil,
-        clock: @escaping () -> Date = Date.init,
-        surfaceEnabled: @escaping () -> Bool = { VoiceSharingSettingsModel.surfaceEnabled }
+        clock: @escaping () -> Date = Date.init
     ) -> VoiceSharingUploadTrigger {
         // `nil` lets the transport build its own session with the elapsed-time budget. Passing
         // `.shared` here would silently discard that budget in production.
@@ -569,7 +568,7 @@ class VoiceControlAssembly {
             now: clock,
             log: { FileLog.shared.addMessage("[VoiceSharing] \($0)") })
         return VoiceSharingUploadTrigger(
-            uploader: uploader, surfaceEnabled: surfaceEnabled, isAuthorized: isAuthorized,
+            uploader: uploader, isAuthorized: isAuthorized,
             cancelInFlight: { transport.cancelInFlight() })
     }
 
