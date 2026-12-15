@@ -244,20 +244,20 @@ prepare_inputs() {
   # Bundler installing into `vendor/bundle` and wiping it with the checkout
   # (exactly what BK 676/688 lost an hour to). When a persistent path is
   # configured, `BUNDLE_APP_CONFIG` repoints Bundler's config at a directory
-  # under it: that config carries the persistent path plus the repo's two
-  # platform settings, and the repo-local file is bypassed entirely. The repo
-  # dev setup (no AURIS_BUNDLE_PATH) is unchanged.
+  # derived FROM the repo's file so CI keeps running exactly what developers
+  # run: copy it verbatim and replace only the `BUNDLE_PATH` line. The config
+  # dir is a SIBLING of the gem root (`${AURIS_BUNDLE_PATH}-config`), so
+  # wiping the gems cannot take the config with it. The repo dev setup (no
+  # AURIS_BUNDLE_PATH) is unchanged.
   if [[ -n "${AURIS_BUNDLE_PATH:-}" ]]; then
-    mkdir -p "$AURIS_BUNDLE_PATH/config"
-    # Bundler's app config is a DIRECTORY whose settings file is named
-    # `config` (the same shape as a repo's .bundle/config).
-    cat > "$AURIS_BUNDLE_PATH/config/config" <<YML
----
-BUNDLE_PATH: "$AURIS_BUNDLE_PATH"
-BUNDLE_SPECIFIC_PLATFORM: "false"
-BUNDLE_FORCE_RUBY_PLATFORM: "true"
-YML
-    export BUNDLE_APP_CONFIG="$AURIS_BUNDLE_PATH/config"
+    local bundle_config_dir="${AURIS_BUNDLE_PATH}-config"
+    mkdir -p "$bundle_config_dir"
+    if [[ -f .bundle/config ]]; then
+      sed "s|^BUNDLE_PATH:.*|BUNDLE_PATH: \"$AURIS_BUNDLE_PATH\"|" .bundle/config > "$bundle_config_dir/config"
+    else
+      printf -- '---\nBUNDLE_PATH: "%s"\n' "$AURIS_BUNDLE_PATH" > "$bundle_config_dir/config"
+    fi
+    export BUNDLE_APP_CONFIG="$bundle_config_dir"
   else
     export BUNDLE_PATH="vendor/bundle"
   fi

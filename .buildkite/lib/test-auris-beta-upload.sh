@@ -438,7 +438,7 @@ report "bundle install shows its progress (no --quiet)"
 #     re-fetching them on every build; the default keeps local runs in-repo.
 make_env_repo
 run_env AURIS_BUNDLE_PATH=/opt/homebrew/var/buildkite-agent/cache/gems
-[[ "$(env_calls)" == *"BUNDLE_APP_CONFIG=/opt/homebrew/var/buildkite-agent/cache/gems/config"* ]] || fail "AURIS_BUNDLE_PATH not honoured via BUNDLE_APP_CONFIG (calls: $(env_calls))"
+[[ "$(env_calls)" == *"BUNDLE_APP_CONFIG=/opt/homebrew/var/buildkite-agent/cache/gems-config"* ]] || fail "AURIS_BUNDLE_PATH not honoured via BUNDLE_APP_CONFIG (calls: $(env_calls))"
 make_env_repo
 run_env
 [[ "$(env_calls)" == *"BUNDLE_PATH=vendor/bundle"* ]] || fail "default bundle path not repo-local (calls: $(env_calls))"
@@ -457,10 +457,17 @@ mkdir -p "$TMP/up/.bundle"
 cp "$ROOT/.bundle/config" "$TMP/up/.bundle/config"
 run_upload AURIS_BUNDLE_PATH="$TMP/persist"
 [[ "$status" == 0 ]] || fail "run with AURIS_BUNDLE_PATH failed (got: $out)"
-[[ "$(cat "$TMP/up/bundle_app_config.txt")" == "$TMP/persist/config" ]] || fail "the step did not point BUNDLE_APP_CONFIG at the persistent config dir (got: $(cat "$TMP/up/bundle_app_config.txt"))"
-[[ -f "$TMP/persist/config/config" ]] || fail "the persistent config dir holds no config file"
-grep -q "BUNDLE_PATH: \"$TMP/persist\"" "$TMP/persist/config/config" || fail "the persistent config does not set the persistent path"
-grep -q 'BUNDLE_FORCE_RUBY_PLATFORM: "true"' "$TMP/persist/config/config" || fail "the persistent config dropped the repo's force-ruby-platform setting"
+[[ "$(cat "$TMP/up/bundle_app_config.txt")" == "$TMP/persist-config" ]] || fail "the step did not point BUNDLE_APP_CONFIG at the persistent config dir (got: $(cat "$TMP/up/bundle_app_config.txt"))"
+[[ -f "$TMP/persist-config/config" ]] || fail "the persistent config dir holds no config file"
+grep -q "BUNDLE_PATH: \"$TMP/persist\"" "$TMP/persist-config/config" || fail "the persistent config does not set the persistent path"
+# Every setting the repo's file carries except BUNDLE_PATH must carry over
+# UNCHANGED: CI runs what developers run, not a hand-maintained copy. A new
+# or changed line in .bundle/config that fails to carry over fails here.
+while IFS= read -r line; do
+  [[ "$line" =~ ^BUNDLE_PATH: ]] && continue
+  [[ -z "$line" ]] && continue
+  grep -Fqx -e "$line" "$TMP/persist-config/config" || fail "the persistent config dropped or altered the repo setting: $line"
+done < "$TMP/up/.bundle/config"
 # The precedence proof, with real Bundler in the SAME repo and env the step
 # produced: the top 'path' value must be the persistent directory, not the
 # repo-local vendor/bundle. (The red premise — without BUNDLE_APP_CONFIG the
