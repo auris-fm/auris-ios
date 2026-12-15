@@ -68,7 +68,7 @@
 "accessibility_patron_only" = "Locked, Patron Feature";
 
 /* Accessibility label fir the profile settings icon in the app. 'Pocket Casts' is treated as a proper noun and hasn't been localized in other places of the app. */
-"accessibility_profile_settings" = "Pocket Casts Settings";
+"accessibility_profile_settings" = "Auris Settings";
 
 /* A common string used throughout the app. Accessibility hint to inform the user that this control will select the episode. */
 "accessibility_select_episode" = "Select Episode";
@@ -161,13 +161,13 @@
 "account_sso_failed" = "Sign in failed. Please try again.";
 
 /* Title for the account screen for the user's Pocket Casts Account. 'Pocket Casts' refers to the app name and is treated as a proper noun so it shouldn't be localized. */
-"account_title" = "Pocket Casts Account";
+"account_title" = "Auris Account";
 
 /* Title informing the user that their account has been successfully upgraded to Pocket Casts Plus */
 "account_upgraded" = "Account Upgraded";
 
 /* Welcome message presented after a user has signed up for Pocket Casts */
-"account_welcome" = "Welcome to Pocket Casts!";
+"account_welcome" = "Welcome to Auris!";
 
 /* Welcome message presented after a user has signed up for Pocket Casts Plus */
 "account_welcome_plus" = "Welcome to Pocket Casts Plus!";
@@ -176,7 +176,7 @@
 "account_signed_out_alert_title" = "You've been signed out.";
 
 /* Message/Body of an alert that explains that the user should tap a button and sign in again */
-"account_signed_out_alert_message" = "Turns out, if you type Google into Google, you can break the internet. 🫢 \n\nTap the button below to sign into your Pocket Casts account again.";
+"account_signed_out_alert_message" = "Turns out, if you type Google into Google, you can break the internet. 🫢 \n\nTap the button below to sign into your Auris account again.";
 
 /* A common string used throughout the app. Title for the prompt to add an episode to the up next queue. */
 "add_to_up_next" = "Add to Up Next";
@@ -235,7 +235,7 @@
 "appearance_embedded_artwork" = "Use Episode Artwork";
 
 /* Subtitle explaining episode artwork. */
-"appearance_embedded_artwork_subtitle" = "Some shows have custom artwork for certain episodes. Enable this option and Pocket Casts will display them instead of the show’s artwork.";
+"appearance_embedded_artwork_subtitle" = "Some shows have custom artwork for certain episodes. Enable this option and Auris will display them instead of the show’s artwork.";
 
 /* Prompt to toggle whether the theme will match the device theme or not. */
 "appearance_match_device_theme" = "Use iOS Light/Dark Mode";
@@ -421,7 +421,7 @@
 "create_account_app_store_error_title" = "Unable to contact App Store";
 
 /* Error message shown when Pocket Casts can't connect to the App Store to retrieve in app purchase details */
-"create_account_app_store_error_message" = "Pocket Casts is having trouble connecting to the App Store. Please check your connection and try again.";
+"create_account_app_store_error_message" = "Auris is having trouble connecting to the App Store. Please check your connection and try again.";
 
 /* Price shown for the free tier. "Free" in this case meaning the cost is free */
 "create_account_free_price" = "Free";
@@ -940,7 +940,7 @@
 "file_upload_name_required" = "Name required";
 
 /* The description for the screen when there are no files currently uploaded. '\n' is a line break format to allow a clean wrapping of text */
-"file_upload_no_files_description" = "Upload your own files to Pocket Casts, and listen or watch them anytime.";
+"file_upload_no_files_description" = "Upload your own files to Auris, and listen or watch them anytime.";
 
 /* The helper link describing how to add files to Pocket Casts. */
 "file_upload_no_files_helper" = "How do I do that?";
@@ -1201,10 +1201,10 @@
 "how_to_upload_share_menu_image_foreground_menu_option_text" = "Menu Option";
 
 /* The title for the second instructional image that explains how to upload a file by selecting the share action option for the app */
-"how_to_upload_share_action_instruction" = "In the menu tap \"Copy to Pocket Casts\"";
+"how_to_upload_share_action_instruction" = "In the menu tap \"Copy to Auris\"";
 
 /* The text for copying a file to Pocket Casts */
-"how_to_upload_share_action_image_center_text" = "Copy to Pocket Casts";
+"how_to_upload_share_action_image_center_text" = "Copy to Auris";
 
 /* The text for copying a file to Pocket Casts */
 "how_to_upload_share_action_image_sides_text" = "Something Else";
@@ -1213,13 +1213,13 @@
 "how_to_upload_summary" = "That's it, you're done. Change any details you want, hit save and play!";
 
 /* Describes the process about how to import podcasts to Pocket Casts. '\\n\\n' Is a line break format to separate the description from the following note. */
-"import_podcasts_description_new" = "You can import your podcasts to Pocket Casts using the widely supported OPML format. Export the file from another app and choose open in Pocket Casts.\n\nNote: You may need to email the OPML file to yourself, long press on the attachment and select Pocket Casts.";
+"import_podcasts_description_new" = "You can import your podcasts to Auris using the widely supported OPML format. Export the file from another app and choose open in Auris.\n\nNote: You may need to email the OPML file to yourself, long press on the attachment and select Auris.";
 
 /* Description for importing opml from URL*/
 "import_opml_from_url" = "Import your podcasts from an OPML file using a URL";
 
 /* Title for the section that provides information on how to import podcasts to Pocket Casts */
-"import_podcasts_title" = "IMPORT TO POCKET CASTS";
+"import_podcasts_title" = "IMPORT TO Auris";
 
 /* A common string used throughout the app. Status message informing the user that the episode has been started but not finished. */
 "in_progress" = "In Progress";
@@ -1429,7 +1429,7 @@
 "pcasts_import_title" = "Import Podcasts and Settings";
 
 /* Message of the alert shown when the user opens a .pcasts export file in the app. Importing replaces the current podcasts and settings, and closes the app. */
-"pcasts_import_message" = "This will replace your podcasts and settings with the contents of this file, and Pocket Casts will close.";
+"pcasts_import_message" = "This will replace your podcasts and settings with the contents of this file, and Auris will close.";
 
 /* Message for the dialog box informing the user that the podcast import from the provided OPML file has failed. */
 "opml_import_failed_message" = "Unable to import podcasts from the OPML file you specified. Please check that it's valid";
@@ -2563,7 +2563,7 @@
 "settings_custom_auto_archive_msg" = "Need more fine grained control? Enable auto-archive settings for this podcast";
 
 /* A message accompanying the toggle to set custom settings for a particular podcast. */
-"settings_custom_msg" = "Pocket Casts will remember your last playback effects and use them on all podcasts. You can enable this if you want to create custom ones for just this podcast.";
+"settings_custom_msg" = "Auris will remember your last playback effects and use them on all podcasts. You can enable this if you want to create custom ones for just this podcast.";
 
 /* Provides a prompt for the user to configure the settings related to episode limits. This controls how many episodes will be preserved before auto archiving them. */
 "settings_episode_limit" = "Episode Limit";
@@ -2680,7 +2680,7 @@
 "settings_general_legacy_bluetooth" = "Legacy Bluetooth Support";
 
 /* Subtitle explaining the toggle to modify which bluetooth protocol to use. */
-"settings_general_legacy_bluetooth_subtitle" = "If you have a Bluetooth Device or Car Stereo that seems to be pausing Pocket Casts while it's playing, or resetting the playback position to 0, try turning this setting on to fix it.";
+"settings_general_legacy_bluetooth_subtitle" = "If you have a Bluetooth Device or Car Stereo that seems to be pausing Auris while it's playing, or resetting the playback position to 0, try turning this setting on to fix it.";
 
 /* Setting toggle to enable the gesture for multi-select. */
 "settings_general_multi_select_gesture" = "Multi-select Gesture";
@@ -2743,7 +2743,7 @@
 "settings_general_smart_playback" = "Intelligent Playback Resumption";
 
 /* Subtitle explaining the feature that adjusts the playback position when resuming. */
-"settings_general_smart_playback_subtitle" = "If on, Pocket Casts will go back a little in episodes you resume so you can catch up more comfortably.";
+"settings_general_smart_playback_subtitle" = "If on, Auris will go back a little in episodes you resume so you can catch up more comfortably.";
 
 /* Setting toggle to enable the feature that disables the lock screen scrubber. */
 "settings_general_lock_screen_disabled" = "Enable Lock Screen Scrubbing";
@@ -2935,7 +2935,7 @@
 "settings_watch_auto_download" = "Auto Download Up Next";
 
 /* Subtitle for the toggle that explains the behavior for the auto download feature for the Apple Watch app. */
-"settings_watch_auto_download_off_subtitle" = "Set the number of episodes from your Up Next queue Pocket Casts will download to your watch for offline playback.";
+"settings_watch_auto_download_off_subtitle" = "Set the number of episodes from your Up Next queue Auris will download to your watch for offline playback.";
 
 /* Prompt for the toggle that enables the feature to delete auto downloads that fall outside episode limit for the Apple Watch app. */
 "settings_watch_delete_downloads" = "Delete Downloads Outside Limit";
@@ -2950,7 +2950,7 @@
 "settings_watch_episode_limit" = "Number of Episodes";
 
 /* Subtitle explaining for the option to select the number of episodes to auto downloads for the Apple Watch app. '%1$@' is a placeholder for the number of items to download. */
-"settings_watch_episode_limit_subtitle" = "Pocket Casts will download the top %1$@ episodes of your Up Next queue to your watch for offline playback.";
+"settings_watch_episode_limit_subtitle" = "Auris will download the top %1$@ episodes of your Up Next queue to your watch for offline playback.";
 
 /* Prompt for the option format to select the number of episodes to auto downloads for the Apple Watch app. '%1$@' is a placeholder for the number of items to download */
 "settings_watch_episode_number_option_format" = "Top %1$@";
@@ -3031,10 +3031,10 @@
 "settings_status_host" = "Common Podcast Hosts";
 
 /* Description for the podcast host check. */
-"settings_status_host_description" = "Podcast authors host episode files in various hosting providers not managed by Pocket Casts.";
+"settings_status_host_description" = "Podcast authors host episode files in various hosting providers not managed by Auris.";
 
 /* Failure message for the podcast host check. */
-"settings_status_host_failure_message_device" = "The most common cause is that you have an ad-blocker configured on your device or network. You’ll need to unblock this domain to download podcasts. Please note Pocket Casts doesn’t host or choose where podcasts are hosted, that’s up to the author of the show and is out of our control.";
+"settings_status_host_failure_message_device" = "The most common cause is that you have an ad-blocker configured on your device or network. You’ll need to unblock this domain to download podcasts. Please note Auris doesn’t host or choose where podcasts are hosted, that’s up to the author of the show and is out of our control.";
 
 /* Title of the Troubleshooting screen, reachable from the Help & Feedback "more" menu. */
 "troubleshooting_title" = "Troubleshooting";
@@ -3070,7 +3070,7 @@
 "troubleshooting_remove_orphaned_episodes_confirm_title" = "Remove Orphaned Episodes?";
 
 /* Message of the confirmation alert shown before removing orphaned episodes, warning this is destructive but best-effort preserves episode state. */
-"troubleshooting_remove_orphaned_episodes_confirm_message" = "This will delete the duplicate episode entries found on this device. This action can't be undone, but Pocket Casts will do its best to preserve your playback progress, download status, and other episode details before removing them.";
+"troubleshooting_remove_orphaned_episodes_confirm_message" = "This will delete the duplicate episode entries found on this device. This action can't be undone, but Auris will do its best to preserve your playback progress, download status, and other episode details before removing them.";
 
 /* Shown after removing orphaned episodes when none could be removed. */
 "troubleshooting_remove_orphaned_episodes_result_none" = "No orphaned episodes were removed";
@@ -3346,7 +3346,7 @@
 "sonos_connecting" = "CONNECTING...";
 
 /* Notice indicating that the app failed to make a connection to a Sonos device because the accounts weren't successfully linked. 'Sonos' refers the the speaker manufacturer. */
-"sonos_connection_failed_account_link" = "Unable to link Pocket Casts account at this time. Please try again later.";
+"sonos_connection_failed_account_link" = "Unable to link Auris account at this time. Please try again later.";
 
 /* Notice indicating that the app failed to make a connection to a Sonos device because because it couldn't detect the Sonos App. 'Sonos' refers the the speaker manufacturer. */
 "sonos_connection_failed_app_missing" = "Unable to open Sonos app to complete linking process.";
@@ -3358,7 +3358,7 @@
 "sonos_connection_privacy_notice" = "Connecting to Sonos will allow the Sonos app to access your episode information.\n\nYour email address, password and other sensitive items are never shared.";
 
 /* Notice informing the users they need Pocket Casts account and need to sign in before connecting to the Sonos speaker. 'Sonos' refers the the speaker manufacturer. */
-"sonos_connection_sign_in_prompt" = "You need to have a Pocket Casts account before you can connect with Sonos.";
+"sonos_connection_sign_in_prompt" = "You need to have a Auris account before you can connect with Sonos.";
 
 /* A common string used throughout the app. Prompt for the sort option menus. */
 "sort_by" = "Sort By";
@@ -3703,7 +3703,7 @@
 "widgets_app_icon_name" = "Icon";
 
 /* Description of a widget to launch the app */
-"widgets_app_icon_description" = "Quickly Launch Pocket Casts";
+"widgets_app_icon_description" = "Quickly Launch Auris";
 
 /* Up Next Lock Screen Widget description */
 "widgets_up_next_description" = "See the number of items in your Up Next queue or details about the next episode.";
@@ -3757,7 +3757,7 @@
 "days_saved" = "Days saved";
 
 /* The heading shown for the Pocket Casts Newsletter */
-"pocket_casts_newsletter" = "Pocket Casts Newsletter";
+"pocket_casts_newsletter" = "Auris Newsletter";
 
 /* The description for the Pocket Casts Newsletter */
 "pocket_casts_newsletter_description" = "Receive news, app updates, themed playlists, interviews, and more.";
@@ -3782,7 +3782,7 @@
 
 /* Body of Plus promotional section
  */
-"profile_help_support" = "Help support Pocket Casts by upgrading your account";
+"profile_help_support" = "Help support Auris by upgrading your account";
 
 /* Text for a button where you learn more about a feature */
 "learn_more" = "Learn More";
@@ -3824,7 +3824,7 @@
 "about_build_date" = "Built %@";
 
 /* Text sent when sharing a link to our app with other people */
-"app_share_text" = "Hey! Here is a link to download the Pocket Casts app. I'm really enjoying it and thought you might too.";
+"app_share_text" = "Hey! Here is a link to download the Auris app. I'm really enjoying it and thought you might too.";
 
 /* Email change form current email label */
 "current_email_prompt" = "Current Email";
@@ -4330,19 +4330,19 @@
 "plus_upgrade_no_internet_message" = "Please check your internet connection and try again.";
 
 /* Step by Step instructions on how to import from the app Overcast. \n are new lines and Overcast is a proper noun and should not be translated. */
-"import_instructions_overcast" = "1. Tap the button below to open Overcast\n2. Tap the Cog icon in the top corner of the app\n3. Swipe down until you see Export OPML, then tap on it\n4. When the dialog opens locate the Pocket Casts icon, and tap on it";
+"import_instructions_overcast" = "1. Tap the button below to open Overcast\n2. Tap the Cog icon in the top corner of the app\n3. Swipe down until you see Export OPML, then tap on it\n4. When the dialog opens locate the Auris icon, and tap on it";
 
 /* Step by Step instructions on how to import from the app Breaker. \n are new lines and Breaker is a proper noun and should not be translated. */
-"import_instructions_breaker" = "1. Tap the Open Breaker button below\n2. Tap on Settings in the bottom tab bar\n3. Tap on Connection\n4. Tap on Export subscriptions\n5. When the dialog opens locate the Pocket Casts icon, and tap on it";
+"import_instructions_breaker" = "1. Tap the Open Breaker button below\n2. Tap on Settings in the bottom tab bar\n3. Tap on Connection\n4. Tap on Export subscriptions\n5. When the dialog opens locate the Auris icon, and tap on it";
 
 /* Step by Step instructions on how to import from the app Castro. \n are new lines and Castro is a proper noun and should not be translated. */
-"import_instructions_castro" = "1. Tap the Open Castro button below\n2. Tap the Cog icon in the top corner of the app\n3. Swipe down until you see the User Data option, then tap on it\n4. Tap the Export Subscriptions item\n5. When the share dialog opens, locate the Pocket Casts icon, then tap on it";
+"import_instructions_castro" = "1. Tap the Open Castro button below\n2. Tap the Cog icon in the top corner of the app\n3. Swipe down until you see the User Data option, then tap on it\n4. Tap the Export Subscriptions item\n5. When the share dialog opens, locate the Auris icon, then tap on it";
 
 /* Step by Step instructions on how to import from the app Castbox. \n are new lines and Castbox is a proper noun and should not be translated. */
-"import_instructions_castbox" = "1. Tap the Open Castbox button below\n2. Tap the Personal tab\n3. Swipe down until you see the Settings option, then tap on it\n4. Swipe down until you see the OPML Export option, then tap on it\n5. If prompted, tap \"Open in Pocket Casts\"\n6. If the file opens in Safari, tap the Download button\n7. Once the download is complete, tap the download icon in the URL bar\n8. Tap the Downloads item\n9. Tap the castbox_opml file \n10. If needed, tap the Share icon, then open the file using Pocket Casts\n11. When the share dialog opens, locate the Pocket Casts icon, then tap on it";
+"import_instructions_castbox" = "1. Tap the Open Castbox button below\n2. Tap the Personal tab\n3. Swipe down until you see the Settings option, then tap on it\n4. Swipe down until you see the OPML Export option, then tap on it\n5. If prompted, tap \"Open in Auris\"\n6. If the file opens in Safari, tap the Download button\n7. Once the download is complete, tap the download icon in the URL bar\n8. Tap the Downloads item\n9. Tap the castbox_opml file \n10. If needed, tap the Share icon, then open the file using Auris\n11. When the share dialog opens, locate the Auris icon, then tap on it";
 
 /* Step by Step instructions on how to import from the app Apple Podcasts. \n are new lines and Apple Podcasts is a proper noun and should not be translated. */
-"import_instructions_apple_podcasts_steps" = "We can import your podcasts from Apple Podcasts by using the built-in Shortcuts app.\nNote: If you previously deleted the shortcuts app you will be prompted to reinstall it.\n\n1. Tap the Install Shortcut button below.\n2. When prompted tap the Add Shortcut button.\n3. Tap on the Shortcuts tab.\n4. Locate the \"Apple Podcasts to Pocket Casts\" shortcut in the list.\n5. Tap it to start the import process.\n6. Once the shortcut is done running Pocket Casts will reopen and finish the import process.";
+"import_instructions_apple_podcasts_steps" = "We can import your podcasts from Apple Podcasts by using the built-in Shortcuts app.\nNote: If you previously deleted the shortcuts app you will be prompted to reinstall it.\n\n1. Tap the Install Shortcut button below.\n2. When prompted tap the Add Shortcut button.\n3. Tap on the Shortcuts tab.\n4. Locate the \"Apple Podcasts to Pocket Casts\" shortcut in the list.\n5. Tap it to start the import process.\n6. Once the shortcut is done running Auris will reopen and finish the import process.";
 
 /* Title of an option to import from other apps */
 "import_instructions_other_apps_title" = "other apps";
@@ -4369,10 +4369,10 @@
 "login_subtitle" = "Create an account to sync your listening experience across all your devices.";
 
 /* Title of the login view */
-"login_landing_title" = "Create your Pocket Casts account";
+"login_landing_title" = "Create your Auris account";
 
 /* Subtitle of the login view */
-"login_landing_subtitle" = "Your podcasts, always in sync. Keep your library safe, and enjoy Pocket Casts on web and desktop.";
+"login_landing_subtitle" = "Your podcasts, always in sync. Keep your library safe, and enjoy Auris on web and desktop.";
 
 /* Label of a button on the login landing view that lets the user sign up for an account using their email address */
 "login_landing_sign_up_with_email" = "Sign up with email";
@@ -4408,10 +4408,10 @@
 "cancel_confirm_item_folders" = "Your folders will be removed and their contents will move back to the Podcasts screen.";
 
 /* Title of a list item that informs the user uploaded files will be removed if they cancel */
-"cancel_confirm_item_uploads" = "All files uploaded to your Pocket Casts account will be deleted, but downloads on your mobile devices will remain.";
+"cancel_confirm_item_uploads" = "All files uploaded to your Auris account will be deleted, but downloads on your mobile devices will remain.";
 
 /* Title of a list item that informs the user they will no longer be able to access plus on the web if they cancel */
-"cancel_confirm_item_web_player" =  "You will no longer be able to access Pocket Casts using your web browser, or desktop computer.";
+"cancel_confirm_item_web_player" = "You will no longer be able to access Auris using your web browser, or desktop computer.";
 
 /* Title of a list item that informs the user will continue access listening history and podcasts */
 "cancel_confirm_item_history" = "Your podcasts and listening history will continue to be accessible. ";
@@ -4456,7 +4456,7 @@
 "support_watch_help_title" = "Looking for Watch app help?";
 
 /* Description of an alert shown to the user */
-"support_watch_help_message" = "If you're having issues with the Pocket Casts Watch app we can send your wearable logs to better assist you. In order to do so, please open Pocket Casts on your Watch.";
+"support_watch_help_message" = "If you're having issues with the Auris Watch app we can send your wearable logs to better assist you. In order to do so, please open Auris on your Watch.";
 
 /* Button that the user can press if they opened the Watch app */
 "support_watch_help_opened_app" = "I've opened the Watch app";
@@ -4910,7 +4910,7 @@
 "champion_description" = "Thanks for being with us since the beginning! If you enjoy using our app, we’d love to hear your feedback.";
 
 /* Title of a button that allows the user to rate the app */
-"rate_pocket_casts" = "Rate Pocket Casts";
+"rate_pocket_casts" = "Rate Auris";
 
 /* Kids Profile banner title */
 "kids_profile_banner_title" = "Kids Profile";
@@ -4937,7 +4937,7 @@
 "kids_profile_thankyou_button_close" = "No, thank you";
 
 /* Kids Profile Submit screen title */
-"kids_profile_submit_feedback_title" = "What would you like to see in a Kids profile for Pocket Casts?";
+"kids_profile_submit_feedback_title" = "What would you like to see in a Kids profile for Auris?";
 
 /* Kids Profile Submit screen send button title */
 "kids_profile_submit_feedback_send_button" = "Send";
@@ -5096,7 +5096,7 @@
 "clips_end_time_accessibility_label" = "Clip end";
 
 /* A Voice Over label for element which represents the Pocket Casts Logo */
-"pocket_casts_logo" = "Pocket Casts logo";
+"pocket_casts_logo" = "Auris logo";
 
 /* A Voice Over label used to identify a shareable media. This represents different image and video sizes such as "large, medium, small" as well as the "audio" format */
 "clips_shareable_media_a11y_label" = "Shareable media options";
@@ -5384,7 +5384,7 @@
 "logs_no_email_account_configured" = "You need to configure an email account on the device in order to send the logs";
 
 /* Message shown when watchOS logs are not available */
-"logs_watch_os_not_available" = "No watchOS logs available. Make sure you have an Apple Watch paired and the Pocket Casts watch app installed.";
+"logs_watch_os_not_available" = "No watchOS logs available. Make sure you have an Apple Watch paired and the Auris watch app installed.";
 
 /* Title for action to remove episode from listening history */
 "listening_history_remove" = "Remove from history";
@@ -5435,7 +5435,7 @@
 "app_clip_placholder_title" = "Sorry, we couldn't find that episode";
 
 /* App Clip Placeholder view message for when the episode link parsing fails */
-"app_clip_placholder_message" = "It may have been removed or the link is broken.\nBut there's plenty more on Pocket Casts.\nDownload the app for the full experience!";
+"app_clip_placholder_message" = "It may have been removed or the link is broken.\nBut there's plenty more on Auris.\nDownload the app for the full experience!";
 
 /* Notifications On*/
 "notifications_on" = "Notifications On";
@@ -5456,7 +5456,7 @@
 "generated_transcripts_banner" = "This transcript is automatically generated and available to Plus subscribers only";
 
 /* Title showed in the upsell overlay when a free user access the generated transcripts */
-"generated_transcripts_overlay_title" = "This transcript is automatically generated by Pocket Casts.";
+"generated_transcripts_overlay_title" = "This transcript is automatically generated by Auris.";
 
 /* Description showed in the upsell overlay when a free user access the generated transcripts */
 "generated_transcripts_overlay_description" = "Subscribe to Plus to get access to it and other Premium features like bookmarks and folders.";
@@ -5480,7 +5480,7 @@
 "notifications_new_features_tips" = "New Features & Tips";
 
 /* Settings to control sending of pocket casts offers notifications */
-"notifications_pocket_cast_offers" = "Pocket Casts Offers";
+"notifications_pocket_cast_offers" = "Auris Offers";
 
 /* Notification title for signup onboarding message */
 "notifications_onboarding_signup_title" = "Your shows, on any device!";
@@ -5507,7 +5507,7 @@
 "notifications_onboarding_signup_body" = "Create a free account to sync your shows and listen anywhere.";
 
 /* Notification body for import onboarding message */
-"notifications_onboarding_import_body" = "Switching from another app? Bring all your favorite shows to Pocket Casts.";
+"notifications_onboarding_import_body" = "Switching from another app? Bring all your favorite shows to Auris.";
 
 /* Notification body for themes onboarding message */
 "notifications_onboarding_themes_body" = "Browse our themes and find the one that suits your style.";
@@ -5541,7 +5541,7 @@
 "notitifications_permission_banner_title" = "Allow Push Notifications";
 
 /* Notification permission banner message*/
-"notitifications_permission_banner_message" = "To get notifications from Pocket Casts, you’ll need to turn them on in your device settings.";
+"notitifications_permission_banner_message" = "To get notifications from Auris, you’ll need to turn them on in your device settings.";
 
 /* Notification permission banner action*/
 "notitifications_permission_banner_action" = "Go to device settings";
@@ -5574,7 +5574,7 @@
 "eac_informational_view_modal_title" = "We noticed you’re not logged in";
 
 /* Encourage Account Creation: modal description */
-"eac_informational_view_modal_description" = "Create an account or log in to enjoy\nPocket Casts to the fullest.";
+"eac_informational_view_modal_description" = "Create an account or log in to enjoy\nAuris to the fullest.";
 
 /* Encourage Account Creation: Get Started button */
 "eac_informational_view_modal_get_started_button" = "Get Started";
@@ -5640,7 +5640,7 @@
 "notitifications_permission_banner_title" = "Allow Push Notifications";
 
 /* Notification permission banner message*/
-"notitifications_permission_banner_message" = "To get notifications from Pocket Casts, you’ll need to turn them on in your device settings.";
+"notitifications_permission_banner_message" = "To get notifications from Auris, you’ll need to turn them on in your device settings.";
 
 /* Notification permission banner action*/
 "notitifications_permission_banner_action" = "Go to device settings";
@@ -5679,13 +5679,13 @@
 "notifications_app_clip_title" = "Ready for more podcasts?";
 
 /* Notification body for App Clip reminder*/
-"notifications_app_clip_body" = "Install Pocket Casts to get the full experience with powerful playback and customization tools.";
+"notifications_app_clip_body" = "Install Auris to get the full experience with powerful playback and customization tools.";
 
 /* Notifications permissions screen title text*/
 "notifications_permissions_title" = "Stay up to date!";
 
 /* Notifications permissions screen body text*/
-"notifications_permissions_body" = "Notifications are the best way to keep track of new episodes, get recommendations of new shows and tips about Pocket Casts.";
+"notifications_permissions_body" = "Notifications are the best way to keep track of new episodes, get recommendations of new shows and tips about Auris.";
 
 /* Notifications permissions screen action button text*/
 "notifications_permissions_action" = "Allow Notifications";
@@ -6014,7 +6014,7 @@
 "playlist_play_all_sheet_button_title" = "Replace and play";
 
 /* A title shown for the user satisfaction survey to ask whether a user enjoys the app */
-"user_satisfaction_survey_title" = "Enjoying Pocket Casts?";
+"user_satisfaction_survey_title" = "Enjoying Auris?";
 
 /* A subtitle shown for the user satisfaction survey to ask whether a user enjoys the app */
 "user_satisfaction_survey_subtitle" = "Hi there! We'd love to know if you're enjoying our app.";
@@ -6083,7 +6083,7 @@
 "playback_2026_banner_description" = "Discover your listening stats, which kind of listener you are, and more.";
 
 /// Description in the Playback 2026 announcement sheet
-"playback_2026_sheet_description" = "What you listened to. The podcasts you loved. And what sets you apart as a listener. Your year in Pocket Casts is here.";
+"playback_2026_sheet_description" = "What you listened to. The podcasts you loved. And what sets you apart as a listener. Your year in Auris is here.";
 
 /* Label of the call to action button in the Playback 2026 announcement sheet. %1$@ is the feature name, Playback 2026, which stays in English in every language. */
 "playback_2026_sheet_button" = "View My %1$@";
@@ -6095,7 +6095,7 @@
 "playback_2025_listened_to_numbers" = "You tuned in to %1$@ podcasts and %2$@ episodes";
 
 /* Playback 2025: Title for the last story */
-"playback_2025_end_story_title" = "Thanks for spending your year with Pocket Casts";
+"playback_2025_end_story_title" = "Thanks for spending your year with Auris";
 
 /* Playback 2025: Description for the last story */
 "playback_2025_end_story_description" = "Share your Playback with friends and show some love to the podcasters who kept you company all year";
@@ -6238,7 +6238,7 @@
 "tv_tab_up_next" = "Up Next";
 
 /* tv welcome title */
-"tv_welcome_title" = "Welcome to Pocket Casts TV";
+"tv_welcome_title" = "Welcome to Auris TV";
 
 /* tv welcome subtitle */
 "tv_welcome_subtitle" = "Your podcasts. On the big screen. Obviously.";
@@ -6253,7 +6253,7 @@
 "tv_welcome_browse_without_account" = "Browse without an account";
 
 /* tv sign in title */
-"tv_sign_in_title" = "Log in to Pocket Casts";
+"tv_sign_in_title" = "Log in to Auris";
 
 /* tv sign in subtitle */
 "tv_sign_in_subtitle" = "Open your camera and point to this QR code";
@@ -6577,7 +6577,7 @@
 "tv_home_trending_section_title" = "What everyone's on this week";
 
 /* tv home Featured section title */
-"tv_home_featured_section_title" = "Featured on Pocket Casts";
+"tv_home_featured_section_title" = "Featured on Auris";
 
 /* tv home Browse Categories section title */
 "tv_home_browse_categories_section_title" = "Browse categories";
@@ -6613,7 +6613,7 @@
 "tv_home_video_section_title" = "Made for TV";
 
 /* tv Sponsored Podcast Title */
-"tv_sponsored_podcast_section_title" = "Pocket Casts recommends";
+"tv_sponsored_podcast_section_title" = "Auris recommends";
 
 /* tv Discover failed to load title*/
 "tv_discover_failed_to_load_title" = "Discover failed to load";
@@ -6661,7 +6661,7 @@
 "tv_account_signed_out_alert_title" = "You've been logged out";
 
 /* Message/Body of an alert that explains that the user should tap a button and sign in again */
-"tv_account_signed_out_alert_message" = "There was a problem and you've been logged out.\nTap the button below to log in to your Pocket Casts account again.";
+"tv_account_signed_out_alert_message" = "There was a problem and you've been logged out.\nTap the button below to log in to your Auris account again.";
 
 /* Message shown on the empty folder view in the TV app, directing the user to add podcasts to the folder using the mobile app */
 "tv_folder_empty_message" = "Edit your folder in the mobile app, they'll be waiting here when you're done.";

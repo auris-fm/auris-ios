@@ -47,8 +47,8 @@ import SwiftUI
         podcastCollection: DiscoverPreviewData.podcastCollection(
             title: "Sounds for sleeping",
             subtitle: "Staff picks",
-            description: "Nine shows for winding down, chosen by the people who make Pocket Casts.",
-            shortDescription: "Chosen by the Pocket Casts team",
+            description: "Nine shows for winding down, chosen by the people who make Auris.",
+            shortDescription: "Chosen by the Auris team",
             podcasts: DiscoverPreviewData.podcasts(9)
         )
     )

@@ -4,16 +4,16 @@
 <plist version="1.0">
   <dict>
     <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>Pocket Casts behöver åtkomst till din Bluetooth för att detektera Google Cast-enheter som finns i närheten.</string>
+    <string>Auris behöver åtkomst till din Bluetooth för att detektera Google Cast-enheter som finns i närheten.</string>
     <key>NSCameraUsageDescription</key>
     <string>Detta gör det möjligt att lägga till anpassade bilder till dina filer</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Pocket Casts använder detta för att hitta Google Cast-enheter i ditt nätverk. Om du inte använder denna funktion står det dig fritt att säga nej.</string>
+    <string>Auris använder detta för att hitta Google Cast-enheter i ditt nätverk. Om du inte använder denna funktion står det dig fritt att säga nej.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Pocket Casts behöver åtkomst till din mikrofon för att detektera Google Cast-enheter som finns i närheten.</string>
+    <string>Auris behöver åtkomst till din mikrofon för att detektera Google Cast-enheter som finns i närheten.</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
-    <string>Pocket Casts behöver tillåtelse att spara den här bilden i ditt fotobibliotek.</string>
+    <string>Auris behöver tillåtelse att spara den här bilden i ditt fotobibliotek.</string>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>Pocket Casts behöver tillåtelse att spara den här bilden i ditt fotobibliotek.</string>
+    <string>Auris behöver tillåtelse att spara den här bilden i ditt fotobibliotek.</string>
   </dict>
 </plist>

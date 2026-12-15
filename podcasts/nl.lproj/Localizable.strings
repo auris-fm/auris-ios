@@ -76,7 +76,7 @@
     <key>accessibility_podcast_artwork</key>
     <string>Podcast-artwork</string>
     <key>accessibility_profile_settings</key>
-    <string>Pocket Casts-instellingen</string>
+    <string>Auris-instellingen</string>
     <key>accessibility_remove_recent_search</key>
     <string>Verwijder %1$@ uit recente zoekopdrachten</string>
     <key>accessibility_select_episode</key>
@@ -146,17 +146,17 @@
     <key>account_signed_out_alert_message</key>
     <string>Wat blijkt? als je Google intypt op Google, kun je het internet breken. 🫢 
 
-Tik op de onderstaande knop om opnieuw in te loggen bij je Pocket Casts-account.</string>
+Tik op de onderstaande knop om opnieuw in te loggen bij je Auris-account.</string>
     <key>account_signed_out_alert_title</key>
     <string>Je bent uitgelogd.</string>
     <key>account_sso_failed</key>
     <string>Aanmelden mislukt. Probeer het nog eens.</string>
     <key>account_title</key>
-    <string>Pocket Casts-account</string>
+    <string>Auris-account</string>
     <key>account_upgraded</key>
     <string>Accountupgrade uitgevoerd</string>
     <key>account_welcome</key>
-    <string>Welkom bij Pocket Casts!</string>
+    <string>Welkom bij Auris!</string>
     <key>account_welcome_plus</key>
     <string>Welkom bij Pocket Casts Plus!</string>
     <key>add_bookmark</key>
@@ -201,12 +201,12 @@ Tik op de onderstaande knop om opnieuw in te loggen bij je Pocket Casts-account.
     <string>App-badge</string>
     <key>app_clip_placholder_message</key>
     <string>Deze is mogelijk verwijderd of de link is corrupt.
-Maar Pocket Casts heeft nog veel meer te bieden.
+Maar Auris heeft nog veel meer te bieden.
 Download de app voor de volledige ervaring!</string>
     <key>app_clip_placholder_title</key>
     <string>Helaas, we konden die aflevering niet vinden</string>
     <key>app_share_text</key>
-    <string>Hallo! Alsjeblieft, een downloadlink voor de Pocket Casts-app. Ik vind hem geweldig en ik dacht, jij vast ook.</string>
+    <string>Hallo! Alsjeblieft, een downloadlink voor de Auris-app. Ik vind hem geweldig en ik dacht, jij vast ook.</string>
     <key>app_version</key>
     <string>Versie %1$@ (%2$@)</string>
     <key>appearance_artwork_header</key>
@@ -372,7 +372,7 @@ Download de app voor de volledige ervaring!</string>
     <key>cancel_confirm_item_plus</key>
     <string>Na deze datum wordt toegang tot Plus-functies zoals bladwijzers, shuffle, wearables en meer verwijderd.</string>
     <key>cancel_confirm_item_uploads</key>
-    <string>Alle bestanden die zijn geüpload naar je Pocket Casts-account worden verwijderd, maar bestanden die zijn gedownload op je mobiele apparaten blijven behouden.</string>
+    <string>Alle bestanden die zijn geüpload naar je Auris-account worden verwijderd, maar bestanden die zijn gedownload op je mobiele apparaten blijven behouden.</string>
     <key>cancel_confirm_sub_expiry</key>
     <string>Je huidige abonnement blijft actief tot %1$@.</string>
     <key>cancel_confirm_sub_expiry_date_fallback</key>
@@ -564,7 +564,7 @@ Laat ons eerst helpen</string>
     <key>create_account</key>
     <string>Account aanmaken</string>
     <key>create_account_app_store_error_message</key>
-    <string>Pocket Casts ondervindt problemen met het verbinden met de App Store. Controleer je verbinding en probeer het nogmaals.</string>
+    <string>Auris ondervindt problemen met het verbinden met de App Store. Controleer je verbinding en probeer het nogmaals.</string>
     <key>create_account_app_store_error_title</key>
     <string>Kan geen contact maken met de App Store</string>
     <key>create_account_find_out_more_plus</key>
@@ -948,7 +948,7 @@ Je kunt op elk moment de verbinding met Instellingen verbreken.</string>
     <string>Synchroniseren op verschillende apparaten</string>
     <key>eac_informational_view_modal_description</key>
     <string>Maak een account aan of log in om te luisteren
-Haal alles uit Pocket Casts.</string>
+Haal alles uit Auris.</string>
     <key>eac_informational_view_modal_get_started_button</key>
     <string>Aan de slag</string>
     <key>eac_informational_view_modal_title</key>
@@ -1190,7 +1190,7 @@ waar je naar hebt geluisterd was
     <key>file_upload_name_required</key>
     <string>Naam verplicht</string>
     <key>file_upload_no_files_description</key>
-    <string>Upload je eigen bestanden naar Pocket Casts en luister of bekijk ze wanneer je maar wilt.</string>
+    <string>Upload je eigen bestanden naar Auris en luister of bekijk ze wanneer je maar wilt.</string>
     <key>file_upload_no_files_helper</key>
     <string>Hoe doe ik dit?</string>
     <key>file_upload_no_files_title</key>
@@ -1420,7 +1420,7 @@ waar je naar hebt geluisterd was
     <key>generated_transcripts_overlay_description</key>
     <string>Abonneer je op Plus om er toegang tot te krijgen en tot andere Premium-functies zoals bladwijzers en mappen.</string>
     <key>generated_transcripts_overlay_title</key>
-    <string>Deze transcriptie is automatisch gegenereerd door Pocket Casts.</string>
+    <string>Deze transcriptie is automatisch gegenereerd door Auris.</string>
     <key>go_to_discover</key>
     <string>Ga naar Ontdekken</string>
     <key>go_to_podcast</key>
@@ -1452,11 +1452,11 @@ waar je naar hebt geluisterd was
     <key>how_to_upload_explanation</key>
     <string>Hiervoor moet je eerst een app openen met audiobestanden die je wilt opslaan</string>
     <key>how_to_upload_share_action_image_center_text</key>
-    <string>Kopiëren naar Pocket Casts</string>
+    <string>Kopiëren naar Auris</string>
     <key>how_to_upload_share_action_image_sides_text</key>
     <string>Iets anders</string>
     <key>how_to_upload_share_action_instruction</key>
-    <string>Tik in het menu op Kopiëren naar Pocket Casts</string>
+    <string>Tik in het menu op Kopiëren naar Auris</string>
     <key>how_to_upload_share_menu_image_background_button_text</key>
     <string>Audiobestand</string>
     <key>how_to_upload_share_menu_image_foreground_menu_option_text</key>
@@ -1480,31 +1480,31 @@ Opmerking: Als je de Shortcuts-app hebt verwijderd, wordt je gevraagd deze opnie
 3. Tik op het tabblad Snelkoppelingen.
 4. Zoek naar de snelkoppeling 'Apple Podcasts naar Pocket Casts' in de lijst.
 5. Tik erop om het importeren te starten.
-6. Zodra de snelkoppeling klaar is, zal Pocket Casts opnieuw openen en het importeren voltooien.</string>
+6. Zodra de snelkoppeling klaar is, zal Auris opnieuw openen en het importeren voltooien.</string>
     <key>import_instructions_breaker</key>
     <string>1. Tik op de onderstaande knop Breaker openen
 2. Tik op Instellingen in de onderste tab-balk
 3. Tik op Verbinding
 4. Tik op Abonnementen exporteren
-5. Wanneer het dialoogvenster opent, tik op het pictogram van Pocket Casts</string>
+5. Wanneer het dialoogvenster opent, tik op het pictogram van Auris</string>
     <key>import_instructions_castbox</key>
     <string>1. Tik op de onderstaande knop Castbox openen
 2. Tik op het tabblad Persoonlijk
 3. Veeg omlaag tot je de optie Instellingen ziet en tik erop
 4. Veeg omlaag tot je de optie OPML-export ziet en tik erop
-5. Wanneer dit wordt gevraagd, tik op 'In Pocket Casts openen'
+5. Wanneer dit wordt gevraagd, tik op 'In Auris openen'
 6. Als het bestand in Safari opent, tik op de knop Downloaden
 7. Zodra de download is voltooid, tik op het download-pictogram in de URL-balk
 8. Tik op het item Downloads
 9. Tik op het castbox_opml-bestand 
-10. Indien dit nodig is, tik op het pictogram Delen en open het bestand vervolgens met Pocket Casts
-11. Wanneer het dialoogvenster voor delen opent, tik op het pictogram van Pocket Casts</string>
+10. Indien dit nodig is, tik op het pictogram Delen en open het bestand vervolgens met Auris
+11. Wanneer het dialoogvenster voor delen opent, tik op het pictogram van Auris</string>
     <key>import_instructions_castro</key>
     <string>1. Tik op de onderstaande knop Castro openen
 2. Tik op het tandwieltje in de bovenhoek van de app
 3. Veeg omlaag tot je de optie Gebruikersgegevens ziet en tik erop
 4. Tik op het item Abonnementen exporteren
-5. Wanneer het dialoogvenster voor delen opent, tik op het pictogram van Pocket Casts</string>
+5. Wanneer het dialoogvenster voor delen opent, tik op het pictogram van Auris</string>
     <key>import_instructions_import_from</key>
     <string>Importeer van %1$@</string>
     <key>import_instructions_install_shortcut</key>
@@ -1517,15 +1517,15 @@ Opmerking: Als je de Shortcuts-app hebt verwijderd, wordt je gevraagd deze opnie
     <string>1. Tik op de onderstaande knop om Overcast te openen
 2. Tik op het tandwieltje in de bovenhoek van de app
 3. Veeg omlaag tot je OPML exporteren ziet en tik erop
-4. Wanneer het dialoogvenster opent, tik op het pictogram van Pocket Casts</string>
+4. Wanneer het dialoogvenster opent, tik op het pictogram van Auris</string>
     <key>import_opml_from_url</key>
     <string>Importeer je podcasts vanuit een OPML-bestand met een URL</string>
     <key>import_podcasts_description_new</key>
-    <string>Je kan je podcasts importeren in Pocket Casts met de veelgebruikte OPML-indeling. Exporteer het bestand uit een andere app en kies Openen in Pocket Casts.
+    <string>Je kan je podcasts importeren in Auris met de veelgebruikte OPML-indeling. Exporteer het bestand uit een andere app en kies Openen in Auris.
 
-Opmerking: Mogelijk moet je het OPML-bestand naar jezelf mailen. Hiervoor druk je op de bijlage en selecteer je Pocket Casts.</string>
+Opmerking: Mogelijk moet je het OPML-bestand naar jezelf mailen. Hiervoor druk je op de bijlage en selecteer je Auris.</string>
     <key>import_podcasts_title</key>
-    <string>IMPORTEREN NAAR POCKET CASTS</string>
+    <string>IMPORTEREN NAAR Auris</string>
     <key>import_subtitle</key>
     <string>Afkomstig van een andere app? Importeer je podcast en begin met luisteren. Je kunt dit later altijd nog doen in de instellingen.</string>
     <key>import_title</key>
@@ -1564,7 +1564,7 @@ podcasts mee</string>
     <key>kids_profile_submit_feedback_send_button</key>
     <string>Verzenden</string>
     <key>kids_profile_submit_feedback_title</key>
-    <string>Wat zijn je wensen voor een Kids-profiel voor Pocket Casts?</string>
+    <string>Wat zijn je wensen voor een Kids-profiel voor Auris?</string>
     <key>kids_profile_submit_success</key>
     <string>Bedankt voor je feedback!</string>
     <key>kids_profile_thankyou_button_close</key>
@@ -1592,9 +1592,9 @@ podcasts mee</string>
     <key>login_landing_sign_up_with_email</key>
     <string>Registreren via e-mail</string>
     <key>login_landing_subtitle</key>
-    <string>Je podcasts, altijd gesynchroniseerd. Houd je bibliotheek veilig en geniet van Pocket Casts op internet en desktop.</string>
+    <string>Je podcasts, altijd gesynchroniseerd. Houd je bibliotheek veilig en geniet van Auris op internet en desktop.</string>
     <key>login_landing_title</key>
-    <string>Maak een Pocket Casts-account</string>
+    <string>Maak een Auris-account</string>
     <key>login_subtitle</key>
     <string>Maak een account aan om je luisterervaring te synchroniseren op al je apparaten.</string>
     <key>login_title</key>
@@ -1604,7 +1604,7 @@ podcasts mee</string>
     <key>logs_no_email_account_configured</key>
     <string>Configureer een e-mailaccount op het apparaat om de logboeken te verzenden</string>
     <key>logs_watch_os_not_available</key>
-    <string>Geen watchOS-logboeken beschikbaar. Zorg ervoor dat je een Apple Watch hebt gekoppeld en dat de Pocket Casts-app voor horloges is geïnstalleerd.</string>
+    <string>Geen watchOS-logboeken beschikbaar. Zorg ervoor dat je een Apple Watch hebt gekoppeld en dat de Auris-app voor horloges is geïnstalleerd.</string>
     <key>manage_downloads_action</key>
     <string>Downloads beheren</string>
     <key>manage_downloads_detail</key>
@@ -1730,7 +1730,7 @@ podcasts mee</string>
     <key>not_on_wifi</key>
     <string>Je bent niet verbonden met wifi</string>
     <key>notifications_app_clip_body</key>
-    <string>Installeer Pocket Casts voor de volledige ervaring met krachtige tools voor afspelen en aanpassen.</string>
+    <string>Installeer Auris voor de volledige ervaring met krachtige tools voor afspelen en aanpassen.</string>
     <key>notifications_app_clip_title</key>
     <string>Klaar voor meer podcasts?</string>
     <key>notifications_daily_reminders</key>
@@ -1756,7 +1756,7 @@ podcasts mee</string>
     <key>notifications_onboarding_filters_title</key>
     <string>Organiseer je afleveringen</string>
     <key>notifications_onboarding_import_body</key>
-    <string>Stap je over van een andere app? Neem al je favoriete shows mee naar Pocket Casts.</string>
+    <string>Stap je over van een andere app? Neem al je favoriete shows mee naar Auris.</string>
     <key>notifications_onboarding_import_title</key>
     <string>Importeer je podcasts eenvoudig</string>
     <key>notifications_onboarding_newsletter_subtitle</key>
@@ -1790,7 +1790,7 @@ podcasts mee</string>
     <key>notifications_permissions_action</key>
     <string>Meldingen toestaan</string>
     <key>notifications_permissions_body</key>
-    <string>Meldingen zijn de beste manier om op de hoogte te blijven van nieuwe afleveringen, aanbevelingen te krijgen voor nieuwe shows en tips over Pocket Casts.</string>
+    <string>Meldingen zijn de beste manier om op de hoogte te blijven van nieuwe afleveringen, aanbevelingen te krijgen voor nieuwe shows en tips over Auris.</string>
     <key>notifications_permissions_needs_action</key>
     <string>Sta meldingen toe in je apparaatinstellingen</string>
     <key>notifications_permissions_open_settings</key>
@@ -1802,7 +1802,7 @@ podcasts mee</string>
     <key>notifications_play_now</key>
     <string>Nu afspelen</string>
     <key>notifications_pocket_cast_offers</key>
-    <string>Aanbiedingen Pocket Casts</string>
+    <string>Aanbiedingen Auris</string>
     <key>notifications_recommendations_trending_body</key>
     <string>Bekijk hier waar anderen deze week naar luisteren.</string>
     <key>notifications_recommendations_trending_title</key>
@@ -1824,7 +1824,7 @@ podcasts mee</string>
     <key>notitifications_permission_banner_action</key>
     <string>Apparaatinstellingen openen</string>
     <key>notitifications_permission_banner_message</key>
-    <string>Om meldingen van Pocket Casts te ontvangen, moet je ze inschakelen in de instellingen van je apparaat.</string>
+    <string>Om meldingen van Auris te ontvangen, moet je ze inschakelen in de instellingen van je apparaat.</string>
     <key>notitifications_permission_banner_title</key>
     <string>Pushmeldingen toestaan</string>
     <key>now_playing</key>
@@ -1939,7 +1939,7 @@ UPDATES</string>
     <key>paywall_dynamic_headline_watch</key>
     <string>Luister vanaf je horloge met Pocket Casts Plus, en meer</string>
     <key>pcasts_import_message</key>
-    <string>Hiermee worden je podcasts en instellingen vervangen door de inhoud van dit bestand en wordt Pocket Casts gesloten.</string>
+    <string>Hiermee worden je podcasts en instellingen vervangen door de inhoud van dit bestand en wordt Auris gesloten.</string>
     <key>pcasts_import_title</key>
     <string>Podcasts en instellingen importeren</string>
     <key>phone</key>
@@ -2023,7 +2023,7 @@ UPDATES</string>
     <key>playback_2025_end_story_description</key>
     <string>Deel je Playback met vrienden en toon wat liefde aan de podcasters die je het hele jaar gezelschap hielden</string>
     <key>playback_2025_end_story_title</key>
-    <string>Bedankt dat je je jaar bij Pocket Casts hebt doorgebracht</string>
+    <string>Bedankt dat je je jaar bij Auris hebt doorgebracht</string>
     <key>playback_2025_failed_to_load</key>
     <string>Sorry, we konden het afspelen niet laden</string>
     <key>playback_2025_feature_description</key>
@@ -2100,7 +2100,7 @@ Dat is waar we voor staan!</string>
     <key>playback_2026_sheet_button</key>
     <string>Mijn %1$@ bekijken</string>
     <key>playback_2026_sheet_description</key>
-    <string>Waar je naar geluisterd hebt. De podcasts waar je van hield. En wat jou als luisteraar onderscheidt. Je jaar in Pocket Casts is aangebroken.</string>
+    <string>Waar je naar geluisterd hebt. De podcasts waar je van hield. En wat jou als luisteraar onderscheidt. Je jaar in Auris is aangebroken.</string>
     <key>playback_effect_all_podcasts</key>
     <string>Alle podcasts</string>
     <key>playback_effect_this_podcast</key>
@@ -2504,9 +2504,9 @@ Pas de regels aan of sla deze playlist op voor toekomstige afleveringen.</string
     <key>plus_yearly_frequency_pricing_format</key>
     <string>%1$@ per jaar</string>
     <key>pocket_casts_logo</key>
-    <string>Pocket Casts logo</string>
+    <string>Auris logo</string>
     <key>pocket_casts_newsletter</key>
-    <string>Pocket Casts-nieuwsbrief</string>
+    <string>Auris-nieuwsbrief</string>
     <key>pocket_casts_newsletter_description</key>
     <string>Ontvang nieuws, app-updates, themaplaylists, interviews en meer.</string>
     <key>pocket_casts_plus</key>
@@ -2757,7 +2757,7 @@ Als je op zoek bent naar inspiratie, probeer dan het tabblad Ontdekken.</string>
     <key>profile</key>
     <string>Profiel</string>
     <key>profile_help_support</key>
-    <string>Ondersteun Pocket Casts door je account te upgraden</string>
+    <string>Ondersteun Auris door je account te upgraden</string>
     <key>profile_last_app_refresh</key>
     <string>App laatst vernieuwd %1$@</string>
     <key>profile_listening_history_empty_description</key>
@@ -2803,7 +2803,7 @@ Als je op zoek bent naar inspiratie, probeer dan het tabblad Ontdekken.</string>
     <key>rate</key>
     <string>Beoordelen</string>
     <key>rate_pocket_casts</key>
-    <string>Pocket Casts beoordelen</string>
+    <string>Auris beoordelen</string>
     <key>rating_error</key>
     <string>Oeps! Er was een fout.</string>
     <key>rating_listen_to_this_podcast_message</key>
@@ -3146,7 +3146,7 @@ Hier is een gastenpas van %1$@ voor Pocket Casts Plus, mijn favoriete podcastspe
     <key>settings_custom_auto_archive_msg</key>
     <string>Heb je gedetailleerdere controle nodig? Schakel automatische archiveerinstellingen in voor deze podcast</string>
     <key>settings_custom_msg</key>
-    <string>Pocket Casts onthoudt je laatste afspeeleffecten en gebruikt ze voor alle podcasts. Je kan dit inschakelen als je aangepaste effecten wilt aanmaken voor alleen deze podcast.</string>
+    <string>Auris onthoudt je laatste afspeeleffecten en gebruikt ze voor alle podcasts. Je kan dit inschakelen als je aangepaste effecten wilt aanmaken voor alleen deze podcast.</string>
     <key>settings_episode_limit</key>
     <string>Afleveringlimiet</string>
     <key>settings_episode_limit_format</key>
@@ -3236,7 +3236,7 @@ Hier is een gastenpas van %1$@ voor Pocket Casts Plus, mijn favoriete podcastspe
     <key>settings_general_legacy_bluetooth</key>
     <string>Ondersteuning van legacy-bluetooth</string>
     <key>settings_general_legacy_bluetooth_subtitle</key>
-    <string>Als je over een bluetoothapparaat of een autostereo beschikt die Pocket Casts onderbreekt terwijl er wordt afgespeeld of die de afspeelpositie terugzetten op 0, probeer dan deze oplossing om dit te verhelpen.</string>
+    <string>Als je over een bluetoothapparaat of een autostereo beschikt die Auris onderbreekt terwijl er wordt afgespeeld of die de afspeelpositie terugzetten op 0, probeer dan deze oplossing om dit te verhelpen.</string>
     <key>settings_general_lock_screen_disabled</key>
     <string>Vergrendelscherm scrubbing inschakelen</string>
     <key>settings_general_multi_select_gesture</key>
@@ -3272,7 +3272,7 @@ Hier is een gastenpas van %1$@ voor Pocket Casts Plus, mijn favoriete podcastspe
     <key>settings_general_smart_playback</key>
     <string>Intelligent hervatten van afspelen</string>
     <key>settings_general_smart_playback_subtitle</key>
-    <string>Als deze optie is ingeschakeld, spoelt Pocket Casts een stukje terug in afleveringen die je hervat, zodat je iets prettiger begint.</string>
+    <string>Als deze optie is ingeschakeld, spoelt Auris een stukje terug in afleveringen die je hervat, zodat je iets prettiger begint.</string>
     <key>settings_general_up_next_swipe</key>
     <string>Swipe in Hierna</string>
     <key>settings_general_up_next_tap</key>
@@ -3400,9 +3400,9 @@ Hier is een gastenpas van %1$@ voor Pocket Casts Plus, mijn favoriete podcastspe
     <key>settings_status_host</key>
     <string>Veelgebruikte Podcast-hosts</string>
     <key>settings_status_host_description</key>
-    <string>Schrijvers van podcasts hosten afleveringbestanden in verschillende providers die niet worden beheerd door Pocket Casts.</string>
+    <string>Schrijvers van podcasts hosten afleveringbestanden in verschillende providers die niet worden beheerd door Auris.</string>
     <key>settings_status_host_failure_message_device</key>
-    <string>De meestvoorkomende oorzaak is dat je een adblocker hebt geconfigureerd op je apparaat of netwerk. Je moet dit domein deblokkeren om podcasts te downloaden. Pocket Casts host niet of kiest niet waar podcasts worden gehost, dat is aan de schrijver van de show en hier hebben we geen invloed op.</string>
+    <string>De meestvoorkomende oorzaak is dat je een adblocker hebt geconfigureerd op je apparaat of netwerk. Je moet dit domein deblokkeren om podcasts te downloaden. Auris host niet of kiest niet waar podcasts worden gehost, dat is aan de schrijver van de show en hier hebben we geen invloed op.</string>
     <key>settings_status_internet</key>
     <string>Internet</string>
     <key>settings_status_internet_description</key>
@@ -3450,7 +3450,7 @@ Hier is een gastenpas van %1$@ voor Pocket Casts Plus, mijn favoriete podcastspe
     <key>settings_watch_auto_download</key>
     <string>Hierna automatisch downloaden</string>
     <key>settings_watch_auto_download_off_subtitle</key>
-    <string>Stel het aantal afleveringen in van je wachtrij Hierna die door Pocket Casts worden gedownload, zodat je ze offline kan afspelen op je horloge.</string>
+    <string>Stel het aantal afleveringen in van je wachtrij Hierna die door Auris worden gedownload, zodat je ze offline kan afspelen op je horloge.</string>
     <key>settings_watch_delete_downloads</key>
     <string>Downloads buiten limiet verwijderen</string>
     <key>settings_watch_delete_downloads_off_subtitle</key>
@@ -3460,7 +3460,7 @@ Hier is een gastenpas van %1$@ voor Pocket Casts Plus, mijn favoriete podcastspe
     <key>settings_watch_episode_limit</key>
     <string>Aantal afleveringen</string>
     <key>settings_watch_episode_limit_subtitle</key>
-    <string>Pocket Casts downloadt de %1$@ afleveringen die bovenaan je wachtrij Hierna staan, zodat je ze offline kan afspelen op je horloge.</string>
+    <string>Auris downloadt de %1$@ afleveringen die bovenaan je wachtrij Hierna staan, zodat je ze offline kan afspelen op je horloge.</string>
     <key>settings_watch_episode_number_option_format</key>
     <string>Bovenste %1$@</string>
     <key>setup_account</key>
@@ -3682,7 +3682,7 @@ Hier is een gastenpas van %1$@ voor Pocket Casts Plus, mijn favoriete podcastspe
     <key>sonos_connecting</key>
     <string>VERBINDEN...</string>
     <key>sonos_connection_failed_account_link</key>
-    <string>Kan het Pocket Casts-account op dit moment niet koppelen. Probeer het later opnieuw.</string>
+    <string>Kan het Auris-account op dit moment niet koppelen. Probeer het later opnieuw.</string>
     <key>sonos_connection_failed_app_missing</key>
     <string>Kan de Sonos-app niet openen om het koppelproces te voltooien.</string>
     <key>sonos_connection_failed_title</key>
@@ -3692,7 +3692,7 @@ Hier is een gastenpas van %1$@ voor Pocket Casts Plus, mijn favoriete podcastspe
 
 Je e-mailadres, wachtwoord en andere gevoelige gegevens worden nooit gedeeld.</string>
     <key>sonos_connection_sign_in_prompt</key>
-    <string>Je moet een Pocket Casts-account hebben voordat je verbinding kan maken met Sonos.</string>
+    <string>Je moet een Auris-account hebben voordat je verbinding kan maken met Sonos.</string>
     <key>sort_by</key>
     <string>Sorteren op</string>
     <key>sort_episodes</key>
@@ -3812,7 +3812,7 @@ Je e-mailadres, wachtwoord en andere gevoelige gegevens worden nooit gedeeld.</s
     <key>suggested_folders_use_suggested_folders</key>
     <string>Deze mappen gebruiken</string>
     <key>support_watch_help_message</key>
-    <string>Als je problemen ondervindt met de Pocket Casts horloge-app, kunnen we jouw draagbare logboeken versturen om je beter te helpen. Om dit te doen moet je Pocket Casts op je horloge openen.</string>
+    <string>Als je problemen ondervindt met de Auris horloge-app, kunnen we jouw draagbare logboeken versturen om je beter te helpen. Om dit te doen moet je Auris op je horloge openen.</string>
     <key>support_watch_help_opened_app</key>
     <string>Ik heb de horloge-app geopend</string>
     <key>support_watch_help_send_without_log</key>
@@ -3916,7 +3916,7 @@ Je e-mailadres, wachtwoord en andere gevoelige gegevens worden nooit gedeeld.</s
     <key>troubleshooting_remove_orphaned_episodes</key>
     <string>Niet-gekoppelde afleveringen verwijderen</string>
     <key>troubleshooting_remove_orphaned_episodes_confirm_message</key>
-    <string>Hierdoor worden de dubbele afleveringgegevens op dit apparaat verwijderd. Deze actie kan niet ongedaan worden gemaakt, maar Pocket Casts zal zijn best doen om je afspeelvoortgang, downloadstatus en andere afleveringgegevens te behouden voordat je ze verwijdert.</string>
+    <string>Hierdoor worden de dubbele afleveringgegevens op dit apparaat verwijderd. Deze actie kan niet ongedaan worden gemaakt, maar Auris zal zijn best doen om je afspeelvoortgang, downloadstatus en andere afleveringgegevens te behouden voordat je ze verwijdert.</string>
     <key>troubleshooting_remove_orphaned_episodes_confirm_title</key>
     <string>Niet-gekoppelde afleveringen verwijderen?</string>
     <key>troubleshooting_remove_orphaned_episodes_result_none</key>
@@ -3935,7 +3935,7 @@ Je e-mailadres, wachtwoord en andere gevoelige gegevens worden nooit gedeeld.</s
     <string>Probeer het nu</string>
     <key>tv_account_signed_out_alert_message</key>
     <string>Er is een probleem opgetreden. Je bent uitgelogd.
-Tik op de onderstaande knop om opnieuw in te loggen bij je Pocket Casts-account.</string>
+Tik op de onderstaande knop om opnieuw in te loggen bij je Auris-account.</string>
     <key>tv_account_signed_out_alert_title</key>
     <string>Je bent uitgelogd.</string>
     <key>tv_banner_create_account_action_title</key>
@@ -4021,7 +4021,7 @@ Tik op de onderstaande knop om opnieuw in te loggen bij je Pocket Casts-account.
     <key>tv_home_failed_to_load_title</key>
     <string>Home kan niet worden geladen</string>
     <key>tv_home_featured_section_title</key>
-    <string>Uitgelicht op Pocket Casts</string>
+    <string>Uitgelicht op Auris</string>
     <key>tv_home_keep_listening_title</key>
     <string>Verdergaan waar je gebleven was</string>
     <key>tv_home_new_releases</key>
@@ -4191,13 +4191,13 @@ Tik op de onderstaande knop om opnieuw in te loggen bij je Pocket Casts-account.
     <key>tv_sign_in_subtitle</key>
     <string>Open je camera en wijs naar deze QR-code</string>
     <key>tv_sign_in_title</key>
-    <string>Log in bij Pocket Casts</string>
+    <string>Log in bij Auris</string>
     <key>tv_signing_in_subtitle</key>
     <string>Je podcasts worden geladen.</string>
     <key>tv_signing_in_title_new</key>
     <string>Goed je te zien</string>
     <key>tv_sponsored_podcast_section_title</key>
-    <string>Aanbevolen door Pocket Casts</string>
+    <string>Aanbevolen door Auris</string>
     <key>tv_starred_empty_subtitle</key>
     <string>Maak afleveringen favoriet om ze bij de hand te houden, en ze zullen hier verschijnen</string>
     <key>tv_starred_empty_title</key>
@@ -4239,7 +4239,7 @@ Tik op de onderstaande knop om opnieuw in te loggen bij je Pocket Casts-account.
     <key>tv_welcome_subtitle</key>
     <string>Je podcasts. Op het grote scherm. Duidelijk.</string>
     <key>tv_welcome_title</key>
-    <string>Welkom bij Pocket Casts TV</string>
+    <string>Welkom bij Auris TV</string>
     <key>unarchive</key>
     <string>Dearchiveren</string>
     <key>unfollow</key>
@@ -4359,7 +4359,7 @@ Deze app kan zo eenvoudig of moeilijk te gebruiken zijn als je zelf maar wilt. D
     <key>user_satisfaction_survey_subtitle</key>
     <string>Hallo! We willen graag weten of je onze app leuk vindt.</string>
     <key>user_satisfaction_survey_title</key>
-    <string>Vind je Pocket Casts leuk?</string>
+    <string>Vind je Auris leuk?</string>
     <key>user_satisfaction_survey_yes_response</key>
     <string>Ja!</string>
     <key>view_transcript</key>
@@ -4463,7 +4463,7 @@ Je kan nu dus met een gerust hart de lay-out van de pagina podcasts gaan aanpass
     <key>whats_new_poll_answered</key>
     <string>Bedankt voor het antwoord.</string>
     <key>widgets_app_icon_description</key>
-    <string>Pocket Casts snel lanceren</string>
+    <string>Auris snel lanceren</string>
     <key>widgets_app_icon_name</key>
     <string>Pictogram</string>
     <key>widgets_discover_prompt_msg</key>
