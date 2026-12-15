@@ -118,7 +118,7 @@ final class AudioSessionInterruptionHandlerTests: XCTestCase {
                       "an ended without shouldResume keeps the gate closed")
         XCTAssertTrue(handler.endedWithoutResume,
                       "the stale hold is recorded for the service to release on the next unrelated emission")
-        handler.releaseEndedWithoutResumeHold()
+        handler.releaseEndedWithoutResumeHold(releasedBy: "test")
         XCTAssertFalse(handler.isInterrupted)
         XCTAssertFalse(handler.endedWithoutResume)
     }

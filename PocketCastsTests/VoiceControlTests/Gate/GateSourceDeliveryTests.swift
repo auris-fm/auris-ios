@@ -167,7 +167,7 @@ final class GateSourceDeliveryTests: XCTestCase {
                 released.fulfill()
             }
             .store(in: &cancellables)
-        handler.releaseEndedWithoutResumeHold()
+        handler.releaseEndedWithoutResumeHold(releasedBy: "test")
         await fulfillment(of: [released], timeout: 5)
         XCTAssertTrue(threads.allOnMain,
                       "the release clears the state, and on main")

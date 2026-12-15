@@ -17,10 +17,15 @@ class AudioSessionInterruptionHandler: ObservableObject {
     /// emission arrives that is still closed by the interruption but whose
     /// interruption has already ended without resume. The `isInterrupted` flip
     /// re-runs the gate through the normal path.
-    func releaseEndedWithoutResumeHold() {
+    ///
+    /// `releasedBy` carries the whole stored posture and the emitting
+    /// posture, so the changed field — if any — is visible in the log, and so
+    /// is "nothing changed".
+    func releaseEndedWithoutResumeHold(releasedBy: String) {
         guard endedWithoutResume else { return }
         endedWithoutResume = false
         isInterrupted = false
+        FileLog.shared.addMessage("[VoicePipeline] Ended-without-resume hold released (\(releasedBy))")
     }
 
     private var cancellables = Set<AnyCancellable>()
