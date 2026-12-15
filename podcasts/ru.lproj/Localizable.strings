@@ -304,7 +304,7 @@
     <key>banner_ads_report_too_often</key>
     <string>Я вижу эту рекламу слишком часто</string>
     <key>beta_purchase_disabled</key>
-    <string>Загрузите Auris из App Store, чтобы приобрести %1$@.</string>
+    <string>Загрузите Pocket Casts из App Store, чтобы приобрести %1$@.</string>
     <key>beta_thank_you</key>
     <string>Благодарим за участие в бета-тестировании!</string>
     <key>bookmark_added</key>
@@ -352,9 +352,9 @@
     <key>bookmarks_count_singular</key>
     <string>1 закладка</string>
     <key>bookmarks_early_access_locked_message</key>
-    <string>Разблокируйте эту и многие другие функции с Auris %1$@ и сохраняйте отметки времени для понравившихся вам эпизодов. Скоро станет доступно для подписчиков %2$@.</string>
+    <string>Разблокируйте эту и многие другие функции с Pocket Casts %1$@ и сохраняйте отметки времени для понравившихся вам эпизодов. Скоро станет доступно для подписчиков %2$@.</string>
     <key>bookmarks_locked_message</key>
-    <string>Разблокируйте эту и многие другие функции с Auris %1$@ и сохраняйте отметки времени для понравившихся вам эпизодов.</string>
+    <string>Разблокируйте эту и многие другие функции с Pocket Casts %1$@ и сохраняйте отметки времени для понравившихся вам эпизодов.</string>
     <key>bookmarks_player_tip_message</key>
     <string>Оставьте нужную часть</string>
     <key>bookmarks_player_tip_title</key>
@@ -376,7 +376,7 @@
     <key>cancel_confirm_item_plus</key>
     <string>После этой даты доступ к функциям Plus, таким как «Закладки», «Случайный выбор», «Портативные» и др., будет удалён.</string>
     <key>cancel_confirm_item_uploads</key>
-    <string>Файлы, загруженные в вашу учётную запись Pocket Casts, будут удалены, но файлы, загруженные на ваши мобильные устройства, сохранятся.</string>
+    <string>Файлы, загруженные в вашу учётную запись Auris, будут удалены, но файлы, загруженные на ваши мобильные устройства, сохранятся.</string>
     <key>cancel_confirm_sub_expiry</key>
     <string>Ваша текущая подписка будет действовать до %1$@.</string>
     <key>cancel_confirm_sub_expiry_date_fallback</key>
@@ -408,17 +408,17 @@
     <key>cancel_subscription_help_description</key>
     <string>Проблемы с определёнными функциями или неполадки?</string>
     <key>cancel_subscription_help_title</key>
-    <string>Вам требуется помощь в работе с Auris?</string>
+    <string>Вам требуется помощь в работе с Pocket Casts?</string>
     <key>cancel_subscription_new_plan_description</key>
     <string>Выберите оптимальный тарифный план.</string>
     <key>cancel_subscription_new_plan_title</key>
     <string>Хотите перейти на другой тарифный план?</string>
     <key>cancel_subscription_offer_success_view_description</key>
-    <string>Благодарим за то, что вы выбрали Auris. Бесплатный месяц будет добавлен к вашей текущей подписке.</string>
+    <string>Благодарим за то, что вы выбрали Pocket Casts. Бесплатный месяц будет добавлен к вашей текущей подписке.</string>
     <key>cancel_subscription_offer_success_view_title</key>
     <string>Пользуйтесь весь месяц бесплатно!</string>
     <key>cancel_subscription_offer_yearly_success_view_description</key>
-    <string>Благодарим за то, что вы выбрали Auris. Ваш годовой тарифный план со скидкой начнёт действовать по истечении срока текущего тарифного плана.</string>
+    <string>Благодарим за то, что вы выбрали Pocket Casts. Ваш годовой тарифный план со скидкой начнёт действовать по истечении срока текущего тарифного плана.</string>
     <key>cancel_subscription_offer_yearly_success_view_title</key>
     <string>Скидка 50 %% на следующий год!</string>
     <key>cancel_subscription_promotion_description_monthly</key>
@@ -1424,7 +1424,7 @@ Auris на полную мощность.</string>
     <key>generated_transcripts_overlay_description</key>
     <string>Подпишитесь на Plus, чтобы пользоваться ею и другими премиум-функциями, такими как закладки и папки.</string>
     <key>generated_transcripts_overlay_title</key>
-    <string>Расшифровка автоматически создана Pocket Casts.</string>
+    <string>Расшифровка автоматически создана Auris.</string>
     <key>go_to_discover</key>
     <string>Перейти к рекомендациям</string>
     <key>go_to_podcast</key>
@@ -1482,33 +1482,33 @@ Auris на полную мощность.</string>
 1. Нажмите кнопку "Установить шорткат" ниже.
 2. Когда появится запрос, нажмите кнопку "Добавить шорткат".
 3. Нажмите вкладку "Шорткаты".
-4. В списке найдите шорткат "Из Apple Podcasts в Pocket Casts".
+4. В списке найдите шорткат "Из Apple Podcasts в Auris".
 5. Нажмите её, чтобы начать импорт.
-6. После запуска шортката снова откроется Pocket Casts для завершения импорта.</string>
+6. После запуска шортката снова откроется Auris для завершения импорта.</string>
     <key>import_instructions_breaker</key>
     <string>1. Нажмите кнопку "Открыть Breaker" ниже.
 2. Нажмите "Настройки" на нижней панели вкладок.
 3. Нажмите "Подключение".
 4. Нажмите "Экспорт подписок".
-5. В открывшемся диалоговом окне найдите значок Pocket Casts и нажмите его.</string>
+5. В открывшемся диалоговом окне найдите значок Auris и нажмите его.</string>
     <key>import_instructions_castbox</key>
     <string>1. Нажмите кнопку "Открыть Castbox" ниже.
 2. Нажмите вкладку "Личное".
 3. Прокрутите экран вниз, найдите опцию "Настройки" и выберите её.
 4. Прокрутите экран вниз, найдите опцию "Экспорт OPML" и выберите её.
-5. В окне запроса выберите "Открыть в Pocket Casts".
+5. В окне запроса выберите "Открыть в Auris".
 6. Если файл откроется в Safari, нажмите кнопку "Загрузить".
 7. После завершения загрузки нажмите значок загрузки в строке URL-адреса.
 8. Выберите "Загрузки".
 9. Нажмите файл castbox_opml.
-10. Если нужно, нажмите значок "Поделиться" и откройте файл в Pocket Casts.
-11. Когда откроется диалоговое окно, найдите значок Pocket Casts и нажмите его.</string>
+10. Если нужно, нажмите значок "Поделиться" и откройте файл в Auris.
+11. Когда откроется диалоговое окно, найдите значок Auris и нажмите его.</string>
     <key>import_instructions_castro</key>
     <string>1. Нажмите кнопку "Открыть Castro" ниже.
 2. Нажмите значок шестерёнки в верхней части экрана приложения.
 3. Прокрутите страницу вниз до опции "Данные пользователя" и нажмите её.
 4. Выберите "Экспортировать подписки".
-5. Когда откроется диалоговое окно, найдите значок Pocket Casts и нажмите его.</string>
+5. Когда откроется диалоговое окно, найдите значок Auris и нажмите его.</string>
     <key>import_instructions_import_from</key>
     <string>Импорт из %1$@</string>
     <key>import_instructions_install_shortcut</key>
@@ -1521,7 +1521,7 @@ Auris на полную мощность.</string>
     <string>1. Нажмите кнопку ниже, чтобы открыть Overcast.
 2. Нажмите значок шестерёнки в верхней части экрана приложения.
 3. Прокрутите экран вниз, найдите опцию "Экспорт OPML" и выберите её.
-4. В открывшемся диалоговом окне найдите значок Pocket Casts и нажмите его.</string>
+4. В открывшемся диалоговом окне найдите значок Auris и нажмите его.</string>
     <key>import_opml_from_url</key>
     <string>Импортируйте подкасты из файла OPML с помощью URL-адреса</string>
     <key>import_podcasts_description_new</key>
@@ -1529,7 +1529,7 @@ Auris на полную мощность.</string>
 
 Примечание. Вам может потребоваться отправить файл OPML самому себе по электронной почте, для этого нажмите и удерживайте вложение, а затем выберите Auris.</string>
     <key>import_podcasts_title</key>
-    <string>ИМПОРТ В POCKET CASTS</string>
+    <string>ИМПОРТ В Auris</string>
     <key>import_subtitle</key>
     <string>Заходите из другого приложения? Импортируйте и слушайте подкасты. Это можно сделать в любое время в настройках.</string>
     <key>import_title</key>
@@ -3244,7 +3244,7 @@ Auris на полную мощность.</string>
     <key>settings_general_legacy_bluetooth</key>
     <string>Поддержка старых версий Bluetooth</string>
     <key>settings_general_legacy_bluetooth_subtitle</key>
-    <string>Если ваше устройство Bluetooth или автомобильная стереосистема приостанавливает воспроизведение Pocket Casts или сбрасывает позицию воспроизведения на 0, попробуйте включить эту настройку, чтобы устранить проблему.</string>
+    <string>Если ваше устройство Bluetooth или автомобильная стереосистема приостанавливает воспроизведение Auris или сбрасывает позицию воспроизведения на 0, попробуйте включить эту настройку, чтобы устранить проблему.</string>
     <key>settings_general_lock_screen_disabled</key>
     <string>Включить очистку экрана блокировки</string>
     <key>settings_general_multi_select_gesture</key>
@@ -3458,7 +3458,7 @@ Auris на полную мощность.</string>
     <key>settings_watch_auto_download</key>
     <string>Автоматическая загрузка следующих выпусков</string>
     <key>settings_watch_auto_download_off_subtitle</key>
-    <string>Укажите количество выпусков из очереди «Следующие», которые Pocket Casts скачает в ваши часы для автономного воспроизведения.</string>
+    <string>Укажите количество выпусков из очереди «Следующие», которые Auris скачает в ваши часы для автономного воспроизведения.</string>
     <key>settings_watch_delete_downloads</key>
     <string>Удалить скачивания, превышающие порог</string>
     <key>settings_watch_delete_downloads_off_subtitle</key>
@@ -3690,7 +3690,7 @@ Auris на полную мощность.</string>
     <key>sonos_connecting</key>
     <string>ПОДКЛЮЧЕНИЕ...</string>
     <key>sonos_connection_failed_account_link</key>
-    <string>В данный момент не удается привязать учетную запись Pocket Casts. Повторите попытку позже.</string>
+    <string>В данный момент не удается привязать учетную запись Auris. Повторите попытку позже.</string>
     <key>sonos_connection_failed_app_missing</key>
     <string>Не удается открыть приложение Sonos для завершения привязки.</string>
     <key>sonos_connection_failed_title</key>
@@ -3820,7 +3820,7 @@ Auris на полную мощность.</string>
     <key>suggested_folders_use_suggested_folders</key>
     <string>Использовать эти папки</string>
     <key>support_watch_help_message</key>
-    <string>Если у вас возникли проблемы с приложением Pocket Casts для часов, мы можем отправить журналы с носимого устройства, чтобы помочь вам. Для этого откройте Pocket Casts на часах.</string>
+    <string>Если у вас возникли проблемы с приложением Auris для часов, мы можем отправить журналы с носимого устройства, чтобы помочь вам. Для этого откройте Auris на часах.</string>
     <key>support_watch_help_opened_app</key>
     <string>Я открыл (-а) приложение для часов</string>
     <key>support_watch_help_send_without_log</key>
@@ -4199,7 +4199,7 @@ Auris на полную мощность.</string>
     <key>tv_sign_in_subtitle</key>
     <string>Откройте камеру и наведите на этот QR-код</string>
     <key>tv_sign_in_title</key>
-    <string>Войти в Pocket Casts</string>
+    <string>Войти в Auris</string>
     <key>tv_signing_in_subtitle</key>
     <string>Мы загружаем ваши подкасты.</string>
     <key>tv_signing_in_title_new</key>

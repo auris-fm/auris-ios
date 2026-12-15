@@ -304,7 +304,7 @@ Descarrega l'app per a una experiència completa!</string>
     <key>banner_ads_report_too_often</key>
     <string>Veig aquest anunci massa sovint</string>
     <key>beta_purchase_disabled</key>
-    <string>Per favor, descarrega Auris des de l'App Store per a comprar  %1$@.</string>
+    <string>Per favor, descarrega Pocket Casts des de l'App Store per a comprar  %1$@.</string>
     <key>beta_thank_you</key>
     <string>Gràcies per ser betatester!</string>
     <key>bookmark_added</key>
@@ -352,9 +352,9 @@ Descarrega l'app per a una experiència completa!</string>
     <key>bookmarks_count_singular</key>
     <string>1 marcador</string>
     <key>bookmarks_early_access_locked_message</key>
-    <string>Desbloqueja aquesta funció i moltes més amb Auris %1$@ i desa les marques de temps dels teus episodis preferits.  Prest disponible per a %2$@ subscriptors.</string>
+    <string>Desbloqueja aquesta funció i moltes més amb Pocket Casts %1$@ i desa les marques de temps dels teus episodis preferits.  Prest disponible per a %2$@ subscriptors.</string>
     <key>bookmarks_locked_message</key>
-    <string>Desbloqueja aquesta funció i moltes més amb Auris %1$@ i desa els marcadors dels teus episodis preferits.</string>
+    <string>Desbloqueja aquesta funció i moltes més amb Pocket Casts %1$@ i desa els marcadors dels teus episodis preferits.</string>
     <key>bookmarks_player_tip_message</key>
     <string>Guarda la part que volies</string>
     <key>bookmarks_player_tip_title</key>
@@ -408,17 +408,17 @@ Descarrega l'app per a una experiència completa!</string>
     <key>cancel_subscription_help_description</key>
     <string>Tenim problemes amb alguna funcionalitat o  dificultats.</string>
     <key>cancel_subscription_help_title</key>
-    <string>Necessites ajuda amb Auris?</string>
+    <string>Necessites ajuda amb Pocket Casts?</string>
     <key>cancel_subscription_new_plan_description</key>
     <string>Troba el pla que s'adequa per a tu.</string>
     <key>cancel_subscription_new_plan_title</key>
     <string>Busques un pla diferent?</string>
     <key>cancel_subscription_offer_success_view_description</key>
-    <string>Gràcies per triar Auris. El mes gratuït s'afegirà a la teva subscripció actual.</string>
+    <string>Gràcies per triar Pocket Casts. El mes gratuït s'afegirà a la teva subscripció actual.</string>
     <key>cancel_subscription_offer_success_view_title</key>
     <string>Gaudeix del teu mes gratuït!</string>
     <key>cancel_subscription_offer_yearly_success_view_description</key>
-    <string>Gràcies per triar Auris. El teu pla amb descompte comença després del teu període de facturació actual.</string>
+    <string>Gràcies per triar Pocket Casts. El teu pla amb descompte comença després del teu període de facturació actual.</string>
     <key>cancel_subscription_offer_yearly_success_view_title</key>
     <string>50%% de descompte en el teu any vinent!</string>
     <key>cancel_subscription_promotion_description_monthly</key>
@@ -1524,7 +1524,7 @@ Nota: En cas que hagis eliminat l'aplicació Dreceres, se't demanarà que la tor
 
 Nota: Potser necessitaràs enviar-te per correu electrònic el fitxer OPML, mantingues premut l'adjunt i selecciona Auris.</string>
     <key>import_podcasts_title</key>
-    <string>IMPORTAR A POCKET CASTS</string>
+    <string>IMPORTAR A Auris</string>
     <key>import_subtitle</key>
     <string>Vens des d'una altra aplicació? Importa els teus pòdcasts i escolta'ls. Sempre pots fer això més endavant des de la configuració.</string>
     <key>import_title</key>

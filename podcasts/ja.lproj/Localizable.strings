@@ -352,9 +352,9 @@
     <key>bookmarks_count_singular</key>
     <string>1件のブックマーク</string>
     <key>bookmarks_early_access_locked_message</key>
-    <string>Auris %1$@ でこの機能やその他の機能のロックを解除し、お気に入りのエピソードのタイムスタンプを保存します。 %2$@ にご登録の方はまもなくご利用いただけるようになります。</string>
+    <string>Pocket Casts %1$@ でこの機能やその他の機能のロックを解除し、お気に入りのエピソードのタイムスタンプを保存します。 %2$@ にご登録の方はまもなくご利用いただけるようになります。</string>
     <key>bookmarks_locked_message</key>
-    <string>Auris %1$@ でこの機能やその他の機能のロックを解除し、お気に入りのエピソードのタイムスタンプを保存します。</string>
+    <string>Pocket Casts %1$@ でこの機能やその他の機能のロックを解除し、お気に入りのエピソードのタイムスタンプを保存します。</string>
     <key>bookmarks_player_tip_message</key>
     <string>必要な部分を保存します</string>
     <key>bookmarks_player_tip_title</key>
@@ -408,17 +408,17 @@
     <key>cancel_subscription_help_description</key>
     <string>機能に不便がある、または問題が発生しています。</string>
     <key>cancel_subscription_help_title</key>
-    <string>Auris のサポートが必要ですか ?</string>
+    <string>Pocket Casts のサポートが必要ですか ?</string>
     <key>cancel_subscription_new_plan_description</key>
     <string>自分にぴったりのプランを見つけましょう。</string>
     <key>cancel_subscription_new_plan_title</key>
     <string>別のプランをお探しですか ?</string>
     <key>cancel_subscription_offer_success_view_description</key>
-    <string>Auris をお選びいただきありがとうございます。 現在のサブスクリプションに1か月の無料期間が追加されます。</string>
+    <string>Pocket Casts をお選びいただきありがとうございます。 現在のサブスクリプションに1か月の無料期間が追加されます。</string>
     <key>cancel_subscription_offer_success_view_title</key>
     <string>1か月の無料期間をお楽しみください !</string>
     <key>cancel_subscription_offer_yearly_success_view_description</key>
-    <string>Auris をお選びいただきありがとうございます。 年間割引は現在のプランが終了した後に開始します。</string>
+    <string>Pocket Casts をお選びいただきありがとうございます。 年間割引は現在のプランが終了した後に開始します。</string>
     <key>cancel_subscription_offer_yearly_success_view_title</key>
     <string>次年度が50%% オフ !</string>
     <key>cancel_subscription_promotion_description_monthly</key>
@@ -1529,7 +1529,7 @@ Auris を最大限に活用しましょう。</string>
 
 注意: 自分宛てに OPML ファイルをメールで送信し、添付ファイルを長押しして Auris を選択する必要がある場合があります。</string>
     <key>import_podcasts_title</key>
-    <string>Pocket Casts へのインポート</string>
+    <string>Auris へのインポート</string>
     <key>import_subtitle</key>
     <string>新規ユーザーですか ? ポッドキャストをインポートして聞いてみましょう。 この操作は後でいつでも設定で行うことができます。</string>
     <key>import_title</key>
@@ -4199,7 +4199,7 @@ Auris を最大限に活用しましょう。</string>
     <key>tv_sign_in_subtitle</key>
     <string>カメラを開き、この QR コードに向けます</string>
     <key>tv_sign_in_title</key>
-    <string>Pocket Casts にログイン</string>
+    <string>Auris にログイン</string>
     <key>tv_signing_in_subtitle</key>
     <string>ポッドキャストを読み込んでいます。</string>
     <key>tv_signing_in_title_new</key>

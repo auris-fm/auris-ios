@@ -1219,7 +1219,7 @@
 "import_opml_from_url" = "Import your podcasts from an OPML file using a URL";
 
 /* Title for the section that provides information on how to import podcasts to Pocket Casts */
-"import_podcasts_title" = "IMPORT TO POCKET CASTS";
+"import_podcasts_title" = "IMPORT TO Auris";
 
 /* A common string used throughout the app. Status message informing the user that the episode has been started but not finished. */
 "in_progress" = "In Progress";
@@ -4660,10 +4660,10 @@
 "episode_description_title" = "Episode Description";
 
 /* A message informing the user a feature is locked. %1$@ is the name of the tier (Plus or Patron) */
-"bookmarks_locked_message" = "Unlock this feature and many more with Auris %1$@ and save timestamps of your favorite episodes.";
+"bookmarks_locked_message" = "Unlock this feature and many more with Pocket Casts %1$@ and save timestamps of your favorite episodes.";
 
 /* A message informing the user a feature is locked while in early access. %1$@ and %2$@ are the names of the tier (Plus or Patron) */
-"bookmarks_early_access_locked_message" = "Unlock this feature and many more with Auris %1$@ and save timestamps of your favorite episodes. Available for %2$@ subscribers soon.";
+"bookmarks_early_access_locked_message" = "Unlock this feature and many more with Pocket Casts %1$@ and save timestamps of your favorite episodes. Available for %2$@ subscribers soon.";
 
 /* A button title that prompts the user to upgrade their plan. %1$@ is the name of the tier (Plus or Patron) */
 "upgrade_to_plan" = "Upgrade to %1$@";
@@ -4675,7 +4675,7 @@
 "beta_thank_you" = "Thank you for beta testing!";
 
 /* Message of an alert that informs the user purchasing is disabled in the beta. 'Pocket Casts' is treated as a proper noun and hasn't been localized in other places of the app. %1$@ is the name of the tier (Plus or Patron)*/
-"beta_purchase_disabled" = "Please download Auris from the App Store to purchase %1$@.";
+"beta_purchase_disabled" = "Please download Pocket Casts from the App Store to purchase %1$@.";
 
 /* Title displayed when an user want to rate a podcast but hasn't listened enough to it */
 "rating_listen_to_this_podcast_title" = "Please listen to this podcast first";
@@ -5285,7 +5285,7 @@
 "cancel_subscription_new_plan_description" = "Find the plan that’s right for you.";
 
 /* Cancel subscription: title for the help row */
-"cancel_subscription_help_title" = "Need help with Auris?";
+"cancel_subscription_help_title" = "Need help with Pocket Casts?";
 
 /* Cancel subscription: description for the help row */
 "cancel_subscription_help_description" = "Struggling with any features or having issues.";
@@ -5366,10 +5366,10 @@
 "cancel_subscription_offer_yearly_success_view_title" = "50%% off your next year!";
 
 /* Description of the success screen when the cancel subscription offer is applied */
-"cancel_subscription_offer_success_view_description" = "Thanks for choosing Auris. Your free month will be added to your current subscription.";
+"cancel_subscription_offer_success_view_description" = "Thanks for choosing Pocket Casts. Your free month will be added to your current subscription.";
 
 /* Description of the success screen when the cancel yearly subscription offer is applied */
-"cancel_subscription_offer_yearly_success_view_description" = "Thanks for choosing Auris. Your discounted year begins after your current plan ends.";
+"cancel_subscription_offer_yearly_success_view_description" = "Thanks for choosing Pocket Casts. Your discounted year begins after your current plan ends.";
 
 /* Referrals - Share Pass message. `%1$@' is a placeholder for the duration of free period offered on the Plus subscription*/
 "referrals_share_pass_long_message" = "Hi there!\n\nHere is a %1$@ guest pass for Pocket Casts Plus - my favorite podcast player. It's packed with unique features like bookmarks, folders, and more that you won't find anywhere else. I think you'll love it too!\n";

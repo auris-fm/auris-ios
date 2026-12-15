@@ -173,8 +173,8 @@ enum NowPlayingHelper {
                 nowPlayingInfo[MPMediaItemPropertyGenre] = "Podcast" as NSString
             }
         } else {
-            nowPlayingInfo[MPMediaItemPropertyArtist] = "PocketCasts" as NSString
-            nowPlayingInfo[MPMediaItemPropertyComposer] = "PocketCasts" as NSString
+            nowPlayingInfo[MPMediaItemPropertyArtist] = "Auris" as NSString
+            nowPlayingInfo[MPMediaItemPropertyComposer] = "Auris" as NSString
             nowPlayingInfo[MPMediaItemPropertyGenre] = "Podcast" as NSString
         }
 

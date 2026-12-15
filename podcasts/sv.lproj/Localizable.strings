@@ -304,7 +304,7 @@ Ladda ner appen för att få den fullständiga upplevelsen.</string>
     <key>banner_ads_report_too_often</key>
     <string>Får upp denna annons för ofta</string>
     <key>beta_purchase_disabled</key>
-    <string>Ladda ner Auris från App Store för att köpa %1$@.</string>
+    <string>Ladda ner Pocket Casts från App Store för att köpa %1$@.</string>
     <key>beta_thank_you</key>
     <string>Tack för att du är med som betatestare.</string>
     <key>bookmark_added</key>
@@ -352,9 +352,9 @@ Ladda ner appen för att få den fullständiga upplevelsen.</string>
     <key>bookmarks_count_singular</key>
     <string>1 bokmärke</string>
     <key>bookmarks_early_access_locked_message</key>
-    <string>Lås upp den här och många andra funktioner med Auris %1$@ och spara tidsstämplar för dina favoritavsnitt. Snart tillgänglig för %2$@-prenumeranter.</string>
+    <string>Lås upp den här och många andra funktioner med Pocket Casts %1$@ och spara tidsstämplar för dina favoritavsnitt. Snart tillgänglig för %2$@-prenumeranter.</string>
     <key>bookmarks_locked_message</key>
-    <string>Lås upp denna funktion och många fler med Auris %1$@ och spara tidsstämplar för dina favoritavsnitt.</string>
+    <string>Lås upp denna funktion och många fler med Pocket Casts %1$@ och spara tidsstämplar för dina favoritavsnitt.</string>
     <key>bookmarks_player_tip_message</key>
     <string>Behåll den del du ville ha</string>
     <key>bookmarks_player_tip_title</key>
@@ -408,17 +408,17 @@ Ladda ner appen för att få den fullständiga upplevelsen.</string>
     <key>cancel_subscription_help_description</key>
     <string>Har du stött på problem eller någon funktion som krånglar?</string>
     <key>cancel_subscription_help_title</key>
-    <string>Behöver du hjälp med Auris?</string>
+    <string>Behöver du hjälp med Pocket Casts?</string>
     <key>cancel_subscription_new_plan_description</key>
     <string>Hitta rätt paket för dig.</string>
     <key>cancel_subscription_new_plan_title</key>
     <string>Letar du efter ett annat paket?</string>
     <key>cancel_subscription_offer_success_view_description</key>
-    <string>Tack för att du väljer Auris. Din gratismånad kommer att läggas till i din nuvarande prenumeration.</string>
+    <string>Tack för att du väljer Pocket Casts. Din gratismånad kommer att läggas till i din nuvarande prenumeration.</string>
     <key>cancel_subscription_offer_success_view_title</key>
     <string>Njut av din gratismånad!</string>
     <key>cancel_subscription_offer_yearly_success_view_description</key>
-    <string>Tack för att du väljer Auris. Ditt rabatterade år börjar efter att ditt nuvarande paket löper ut.</string>
+    <string>Tack för att du väljer Pocket Casts. Ditt rabatterade år börjar efter att ditt nuvarande paket löper ut.</string>
     <key>cancel_subscription_offer_yearly_success_view_title</key>
     <string>50 %% rabatt på nästa år.</string>
     <key>cancel_subscription_promotion_description_monthly</key>
@@ -1529,7 +1529,7 @@ Obs! Om du tidigare har tagit bort appen Genvägar kommer du att bli ombedd att 
 
 Anmärkning: Du kan behöva skicka OPML-filen till dig själv via e-post, trycka länge på bilagan och välja Auris.</string>
     <key>import_podcasts_title</key>
-    <string>IMPORTERA TILL POCKET CASTS</string>
+    <string>IMPORTERA TILL Auris</string>
     <key>import_subtitle</key>
     <string>Kommer du från en annan app? Importera dina podcasts och börja lyssna. Du kan alltid göra detta senare i dina inställningar.</string>
     <key>import_title</key>

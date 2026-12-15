@@ -6,8 +6,8 @@ extension L10n {
 
     /// These strings are proper nouns and shouldn't be localized
     static let appleWatch = "Apple Watch"
-    static let pocketCasts = "Pocket Casts"
-    static let pocketCastsShort = "Casts"
+    static let pocketCasts = "Auris"
+    static let pocketCastsShort = "Auris"
     static let xCom = "X"
     static let instagram = "Instagram"
     static let bluesky = "Bluesky"

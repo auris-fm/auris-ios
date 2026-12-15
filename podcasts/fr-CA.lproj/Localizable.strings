@@ -350,9 +350,9 @@ Téléchargez l’application pour vivre pleinement l’expérience !</string>
     <key>bookmarks_count_singular</key>
     <string>1 signet</string>
     <key>bookmarks_early_access_locked_message</key>
-    <string>Déverrouillez cette fonctionnalité et bien d’autres encore avec Auris %1$@ et enregistrez les horodatages de vos épisodes favoris. Bientôt disponible pour les abonnés %2$@.</string>
+    <string>Déverrouillez cette fonctionnalité et bien d’autres encore avec Pocket Casts %1$@ et enregistrez les horodatages de vos épisodes favoris. Bientôt disponible pour les abonnés %2$@.</string>
     <key>bookmarks_locked_message</key>
-    <string>Déverrouillez cette fonctionnalité et bien d’autres encore avec Auris %1$@ et enregistrez les horodatages de vos épisodes favoris.</string>
+    <string>Déverrouillez cette fonctionnalité et bien d’autres encore avec Pocket Casts %1$@ et enregistrez les horodatages de vos épisodes favoris.</string>
     <key>bookmarks_player_tip_message</key>
     <string>Gardez la partie que vous vouliez</string>
     <key>bookmarks_player_tip_title</key>
@@ -406,17 +406,17 @@ Téléchargez l’application pour vivre pleinement l’expérience !</string>
     <key>cancel_subscription_help_description</key>
     <string>Des problèmes avec des fonctionnalités ou autres ?</string>
     <key>cancel_subscription_help_title</key>
-    <string>Besoin d’aide avec Auris ?</string>
+    <string>Besoin d’aide avec Pocket Casts ?</string>
     <key>cancel_subscription_new_plan_description</key>
     <string>Trouvez le plan qui vous convient.</string>
     <key>cancel_subscription_new_plan_title</key>
     <string>À la recherche d’un plan différent ?</string>
     <key>cancel_subscription_offer_success_view_description</key>
-    <string>Merci d’avoir choisi Auris. Votre mois gratuit sera ajouté à votre abonnement actuel.</string>
+    <string>Merci d’avoir choisi Pocket Casts. Votre mois gratuit sera ajouté à votre abonnement actuel.</string>
     <key>cancel_subscription_offer_success_view_title</key>
     <string>Profitez de votre mois gratuit !</string>
     <key>cancel_subscription_offer_yearly_success_view_description</key>
-    <string>Merci d’avoir choisi Auris. Votre année de réduction commence après la fin de votre plan actuel.</string>
+    <string>Merci d’avoir choisi Pocket Casts. Votre année de réduction commence après la fin de votre plan actuel.</string>
     <key>cancel_subscription_offer_yearly_success_view_title</key>
     <string>-50 %% sur la prochaine année !</string>
     <key>cancel_subscription_promotion_description_monthly</key>
@@ -1480,33 +1480,33 @@ Remarque : si vous avez supprimé l’application Raccourcis, vous recevrez une
 1. Appuyez sur le bouton « Install Shortcut » (Installer Raccourcis) ci-dessous.
 2. Lorsque l’invite s’affiche, appuyez sur le bouton « Add Shortcut » (Ajouter Raccourcis).
 3. Appuyez sur l’onglet « Shortcuts » (Raccourcis).
-4. Recherchez le raccourci « Apple Podcasts to Pocket Casts » (Apple Podcasts vers Pocket Casts) dans la liste.
+4. Recherchez le raccourci « Apple Podcasts to Auris » (Apple Podcasts vers Auris) dans la liste.
 5. Appuyez dessus pour lancer l’importation.
-6. Une fois le raccourci exécuté, Pocket Casts se relance et termine l’importation.</string>
+6. Une fois le raccourci exécuté, Auris se relance et termine l’importation.</string>
     <key>import_instructions_breaker</key>
     <string>1. Appuyez sur le bouton « Open Breaker » (Ouvrir Breaker) ci-dessous.
 2. Appuyez sur « Settings » (Réglages) dans la barre d’onglets inférieure.
 3. Appuyez sur « Connection » (Connexion).
 4. Appuyez sur « Export subscriptions » (Exporter des abonnements).
-5. Une fois la boîte de dialogue ouverte, recherchez l’icône Pocket Casts, puis appuyez dessus.</string>
+5. Une fois la boîte de dialogue ouverte, recherchez l’icône Auris, puis appuyez dessus.</string>
     <key>import_instructions_castbox</key>
     <string>1. Appuyez sur le bouton « Open Castbox » (Ouvrir Castbox) ci-dessous.
 2. Appuyez sur l’onglet « Personal » (Personnel).
 3. Faites défiler l’écran jusqu’à l’option « Settings » (Réglages), puis appuyez dessus.
 4. Faites défiler l’écran jusqu’à l’option « OPML Export » (Exportation OPML), puis appuyez dessus.
-5. Si une invite s’affiche, appuyez sur « Open in Pocket Casts » (Ouvrir dans Pocket Casts).
+5. Si une invite s’affiche, appuyez sur « Open in Auris » (Ouvrir dans Auris).
 6. Si le fichier s’ouvre dans Safari, appuyez sur le bouton « Download » (Télécharger).
 7. Une fois le téléchargement terminé, appuyez sur l’icône de téléchargement dans la barre d’URL.
 8. Appuyez sur l’élément « Downloads » (Téléchargements).
 9. Appuyez sur le fichier « castbox_opml ». 
-10. Si nécessaire, appuyez sur l’icône de partage, puis ouvrez le fichier avec Pocket Casts.
-11. Lorsque la boîte de dialogue de partage s’ouvre, recherchez l’icône Pocket Casts, puis appuyez dessus.</string>
+10. Si nécessaire, appuyez sur l’icône de partage, puis ouvrez le fichier avec Auris.
+11. Lorsque la boîte de dialogue de partage s’ouvre, recherchez l’icône Auris, puis appuyez dessus.</string>
     <key>import_instructions_castro</key>
     <string>1. Appuyez sur le bouton « Open Castro » (Ouvrir Castro) ci-dessous.
 2. Appuyez sur l’icône en forme d’engrenage dans le coin supérieur de l’application.
 3. Faites défiler l’écran jusqu’à l’option « User Data » (Données utilisateur), puis appuyez dessus.
 4. Appuyez sur l’élément « Export Subscriptions » (Exporter des abonnements).
-5. Lorsque la boîte de dialogue de partage s’ouvre, recherchez l’icône Pocket Casts, puis appuyez dessus.</string>
+5. Lorsque la boîte de dialogue de partage s’ouvre, recherchez l’icône Auris, puis appuyez dessus.</string>
     <key>import_instructions_import_from</key>
     <string>Importer depuis %1$@</string>
     <key>import_instructions_install_shortcut</key>
@@ -1519,7 +1519,7 @@ Remarque : si vous avez supprimé l’application Raccourcis, vous recevrez une
     <string>1. Appuyez sur le bouton ci-dessous pour ouvrir Overcast.
 2. Appuyez sur l’icône en forme d’engrenage dans le coin supérieur de l’application.
 3. Faites défiler l’écran jusqu’à « Export OPML » (Exportation OPML), puis appuyez dessus.
-4. Une fois la boîte de dialogue ouverte, recherchez l’icône Pocket Casts, puis appuyez dessus.</string>
+4. Une fois la boîte de dialogue ouverte, recherchez l’icône Auris, puis appuyez dessus.</string>
     <key>import_opml_from_url</key>
     <string>Importez vos podcasts à partir d’un fichier OPML en utilisant une URL.</string>
     <key>import_podcasts_description_new</key>
@@ -1527,7 +1527,7 @@ Remarque : si vous avez supprimé l’application Raccourcis, vous recevrez une
 
 Remarque : vous devrez peut-être vous envoyer le fichier OPML par e-mail, appuyer longuement sur la pièce jointe et sélectionner Auris.</string>
     <key>import_podcasts_title</key>
-    <string>IMPORTER DANS POCKET CASTS</string>
+    <string>IMPORTER DANS Auris</string>
     <key>import_subtitle</key>
     <string>Vous utilisiez une autre application auparavant ? Importez vos podcasts et commencez à les écouter. Vous pourrez toujours le faire plus tard dans les paramètres.</string>
     <key>import_title</key>
@@ -3818,7 +3818,7 @@ Votre adresse courriel, votre mot de passe et d’autres éléments sensibles ne
     <key>suggested_folders_use_suggested_folders</key>
     <string>Utiliser ces dossiers</string>
     <key>support_watch_help_message</key>
-    <string>Si vous rencontrez des difficultés avec l’application Pocket Casts Watch, nous pouvons vous envoyer les journaux de votre montre afin de mieux vous aider. Pour ce faire, ouvrez Pocket Casts sur votre montre.</string>
+    <string>Si vous rencontrez des difficultés avec l’application Auris Watch, nous pouvons vous envoyer les journaux de votre montre afin de mieux vous aider. Pour ce faire, ouvrez Auris sur votre montre.</string>
     <key>support_watch_help_opened_app</key>
     <string>J’ai ouvert l’application Watch</string>
     <key>support_watch_help_send_without_log</key>
@@ -3922,7 +3922,7 @@ Votre adresse courriel, votre mot de passe et d’autres éléments sensibles ne
     <key>troubleshooting_remove_orphaned_episodes</key>
     <string>Supprimer les épisodes orphelins</string>
     <key>troubleshooting_remove_orphaned_episodes_confirm_message</key>
-    <string>Cette option supprimera les épisodes en double trouvés sur cet appareil. Cette action est irréversible, mais Pocket Casts fera le maximum pour conserver la progression de votre lecture, l’état du téléchargement et d’autres détails de l’épisode avant de procéder à la suppression.</string>
+    <string>Cette option supprimera les épisodes en double trouvés sur cet appareil. Cette action est irréversible, mais Auris fera le maximum pour conserver la progression de votre lecture, l’état du téléchargement et d’autres détails de l’épisode avant de procéder à la suppression.</string>
     <key>troubleshooting_remove_orphaned_episodes_confirm_title</key>
     <string>Supprimer les épisodes orphelins ?</string>
     <key>troubleshooting_remove_orphaned_episodes_result_none</key>
@@ -4197,7 +4197,7 @@ Appuyez sur le bouton ci-dessous pour vous reconnecter à votre compte Auris.</s
     <key>tv_sign_in_subtitle</key>
     <string>Ouvrez votre appareil photo et scannez ce code QR</string>
     <key>tv_sign_in_title</key>
-    <string>Se connecter à Pocket Casts</string>
+    <string>Se connecter à Auris</string>
     <key>tv_signing_in_subtitle</key>
     <string>Nous chargeons vos podcasts.</string>
     <key>tv_signing_in_title_new</key>
@@ -4469,7 +4469,7 @@ Vous pouvez donc avoir l’esprit tranquille, sachant que le dur labeur consacr�
     <key>whats_new_poll_answered</key>
     <string>Merci de votre retour.</string>
     <key>widgets_app_icon_description</key>
-    <string>Lancement rapide de Pocket Casts</string>
+    <string>Lancement rapide de Auris</string>
     <key>widgets_app_icon_name</key>
     <string>Icône</string>
     <key>widgets_discover_prompt_msg</key>

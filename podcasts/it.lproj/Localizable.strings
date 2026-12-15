@@ -304,7 +304,7 @@ Scarica l'app per provare l'esperienza completa!</string>
     <key>banner_ads_report_too_often</key>
     <string>Ho visto questo annuncio troppe volte</string>
     <key>beta_purchase_disabled</key>
-    <string>Scarica Auris dall'App Store per acquistare il livello %1$@.</string>
+    <string>Scarica Pocket Casts dall'App Store per acquistare il livello %1$@.</string>
     <key>beta_thank_you</key>
     <string>Ti ringraziamo per aver partecipato al beta test.</string>
     <key>bookmark_added</key>
@@ -352,9 +352,9 @@ Scarica l'app per provare l'esperienza completa!</string>
     <key>bookmarks_count_singular</key>
     <string>1 segnalibro</string>
     <key>bookmarks_early_access_locked_message</key>
-    <string>Sblocca questa e molte altre funzionalità con Auris %1$@ e salva le date e le ore dei tuoi episodi preferiti. Presto disponibile per gli abbonati %2$@.</string>
+    <string>Sblocca questa e molte altre funzionalità con Pocket Casts %1$@ e salva le date e le ore dei tuoi episodi preferiti. Presto disponibile per gli abbonati %2$@.</string>
     <key>bookmarks_locked_message</key>
-    <string>Sblocca questa e molte altre funzionalità con Auris %1$@ e salva le date e le ore dei tuoi episodi preferiti.</string>
+    <string>Sblocca questa e molte altre funzionalità con Pocket Casts %1$@ e salva le date e le ore dei tuoi episodi preferiti.</string>
     <key>bookmarks_player_tip_message</key>
     <string>Tieni la parte che volevi</string>
     <key>bookmarks_player_tip_title</key>
@@ -408,17 +408,17 @@ Scarica l'app per provare l'esperienza completa!</string>
     <key>cancel_subscription_help_description</key>
     <string>Problemi con funzionalità o altro.</string>
     <key>cancel_subscription_help_title</key>
-    <string>Hai bisogno di aiuto con Auris?</string>
+    <string>Hai bisogno di aiuto con Pocket Casts?</string>
     <key>cancel_subscription_new_plan_description</key>
     <string>Trova il piano adatto alle tue esigenze.</string>
     <key>cancel_subscription_new_plan_title</key>
     <string>Stai cercando un piano differente?</string>
     <key>cancel_subscription_offer_success_view_description</key>
-    <string>Grazie per aver scelto Auris. Il mese gratuito verrà aggiunto all'abbonamento attuale.</string>
+    <string>Grazie per aver scelto Pocket Casts. Il mese gratuito verrà aggiunto all'abbonamento attuale.</string>
     <key>cancel_subscription_offer_success_view_title</key>
     <string>Goditi il tuo mese gratuito!</string>
     <key>cancel_subscription_offer_yearly_success_view_description</key>
-    <string>Grazie per aver scelto Auris. Il tuo anno a un prezzo scontato inizierà alla scadenza del piano attuale.</string>
+    <string>Grazie per aver scelto Pocket Casts. Il tuo anno a un prezzo scontato inizierà alla scadenza del piano attuale.</string>
     <key>cancel_subscription_offer_yearly_success_view_title</key>
     <string>Sconto del 50%% sul prossimo anno!</string>
     <key>cancel_subscription_promotion_description_monthly</key>
@@ -1529,7 +1529,7 @@ Nota: se in precedenza hai eliminato l'app Scorciatoie, ti verrà chiesto di rei
 
 Nota: potresti dover inviare a te stesso il file OPML tramite e-mail, premere a lungo sull'allegato e selezionare Auris.</string>
     <key>import_podcasts_title</key>
-    <string>IMPORTAZIONE IN POCKET CASTS</string>
+    <string>IMPORTAZIONE IN Auris</string>
     <key>import_subtitle</key>
     <string>Sono provenienti da un'altra app? Importa i tuoi podcast e ascolta. Puoi sempre farlo successivamente nelle impostazioni.</string>
     <key>import_title</key>

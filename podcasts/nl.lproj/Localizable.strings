@@ -300,7 +300,7 @@ Download de app voor de volledige ervaring!</string>
     <key>banner_ads_report_too_often</key>
     <string>Ik zie deze advertentie te vaak</string>
     <key>beta_purchase_disabled</key>
-    <string>Download Auris via de App Store om %1$@ aan te kunnen schaffen.</string>
+    <string>Download Pocket Casts via de App Store om %1$@ aan te kunnen schaffen.</string>
     <key>beta_thank_you</key>
     <string>Bedankt dat je deelneemt aan de bètatests!</string>
     <key>bookmark_added</key>
@@ -348,9 +348,9 @@ Download de app voor de volledige ervaring!</string>
     <key>bookmarks_count_singular</key>
     <string>1 bladwijzer</string>
     <key>bookmarks_early_access_locked_message</key>
-    <string>Ontgrendel deze functie en nog veel meer met Auris %1$@ en sla tijdstempels op van je favoriete afleveringen. Binnenkort beschikbaar voor %2$@-abonnees.</string>
+    <string>Ontgrendel deze functie en nog veel meer met Pocket Casts %1$@ en sla tijdstempels op van je favoriete afleveringen. Binnenkort beschikbaar voor %2$@-abonnees.</string>
     <key>bookmarks_locked_message</key>
-    <string>Ontgrendel deze functie en nog veel meer met Auris %1$@ en sla tijdstempels op van je favoriete afleveringen.</string>
+    <string>Ontgrendel deze functie en nog veel meer met Pocket Casts %1$@ en sla tijdstempels op van je favoriete afleveringen.</string>
     <key>bookmarks_player_tip_message</key>
     <string>Behoud het onderdeel dat je wilde</string>
     <key>bookmarks_player_tip_title</key>
@@ -404,17 +404,17 @@ Download de app voor de volledige ervaring!</string>
     <key>cancel_subscription_help_description</key>
     <string>Moeite met een van de functies of andere problemen?</string>
     <key>cancel_subscription_help_title</key>
-    <string>Hulp nodig met Auris?</string>
+    <string>Hulp nodig met Pocket Casts?</string>
     <key>cancel_subscription_new_plan_description</key>
     <string>Vind het abonnement dat bij je past.</string>
     <key>cancel_subscription_new_plan_title</key>
     <string>Op zoek naar een ander abonnement?</string>
     <key>cancel_subscription_offer_success_view_description</key>
-    <string>Bedankt dat je voor Auris kiest. Je gratis maand wordt toegevoegd aan je huidige abonnement.</string>
+    <string>Bedankt dat je voor Pocket Casts kiest. Je gratis maand wordt toegevoegd aan je huidige abonnement.</string>
     <key>cancel_subscription_offer_success_view_title</key>
     <string>Geniet van een maand gratis toegang!</string>
     <key>cancel_subscription_offer_yearly_success_view_description</key>
-    <string>Bedankt dat je voor Auris kiest. Je jaar met korting begint nadat je huidige abonnement is afgelopen.</string>
+    <string>Bedankt dat je voor Pocket Casts kiest. Je jaar met korting begint nadat je huidige abonnement is afgelopen.</string>
     <key>cancel_subscription_offer_yearly_success_view_title</key>
     <string>50%% korting op je eerste jaar!</string>
     <key>cancel_subscription_promotion_description_monthly</key>
@@ -1525,7 +1525,7 @@ Opmerking: Als je de Shortcuts-app hebt verwijderd, wordt je gevraagd deze opnie
 
 Opmerking: Mogelijk moet je het OPML-bestand naar jezelf mailen. Hiervoor druk je op de bijlage en selecteer je Auris.</string>
     <key>import_podcasts_title</key>
-    <string>IMPORTEREN NAAR POCKET CASTS</string>
+    <string>IMPORTEREN NAAR Auris</string>
     <key>import_subtitle</key>
     <string>Afkomstig van een andere app? Importeer je podcast en begin met luisteren. Je kunt dit later altijd nog doen in de instellingen.</string>
     <key>import_title</key>
@@ -4191,7 +4191,7 @@ Tik op de onderstaande knop om opnieuw in te loggen bij je Auris-account.</strin
     <key>tv_sign_in_subtitle</key>
     <string>Open je camera en wijs naar deze QR-code</string>
     <key>tv_sign_in_title</key>
-    <string>Log in bij Pocket Casts</string>
+    <string>Log in bij Auris</string>
     <key>tv_signing_in_subtitle</key>
     <string>Je podcasts worden geladen.</string>
     <key>tv_signing_in_title_new</key>
@@ -4239,7 +4239,7 @@ Tik op de onderstaande knop om opnieuw in te loggen bij je Auris-account.</strin
     <key>tv_welcome_subtitle</key>
     <string>Je podcasts. Op het grote scherm. Duidelijk.</string>
     <key>tv_welcome_title</key>
-    <string>Welkom bij Pocket Casts TV</string>
+    <string>Welkom bij Auris TV</string>
     <key>unarchive</key>
     <string>Dearchiveren</string>
     <key>unfollow</key>

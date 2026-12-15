@@ -304,7 +304,7 @@ Tap the button below to sign into your Auris account again.</string>
     <key>banner_ads_report_too_often</key>
     <string>看到這則廣告的次數太頻繁</string>
     <key>beta_purchase_disabled</key>
-    <string>請從 App Store 下載 Auris 來購買 %1$@。</string>
+    <string>請從 App Store 下載 Pocket Casts 來購買 %1$@。</string>
     <key>beta_thank_you</key>
     <string>感謝你協助進行測試版的測試！</string>
     <key>bookmark_added</key>
@@ -352,9 +352,9 @@ Tap the button below to sign into your Auris account again.</string>
     <key>bookmarks_count_singular</key>
     <string>1 個書籤</string>
     <key>bookmarks_early_access_locked_message</key>
-    <string>利用 Auris %1$@ 解鎖此功能與其他許多功能，並儲存你所愛單集的時間戳記。 即將為 %2$@ 訂閱者推出。</string>
+    <string>利用 Pocket Casts %1$@ 解鎖此功能與其他許多功能，並儲存你所愛單集的時間戳記。 即將為 %2$@ 訂閱者推出。</string>
     <key>bookmarks_locked_message</key>
-    <string>利用 Auris %1$@ 解鎖此功能與其他許多功能，並儲存你所愛單集的時間戳記。</string>
+    <string>利用 Pocket Casts %1$@ 解鎖此功能與其他許多功能，並儲存你所愛單集的時間戳記。</string>
     <key>bookmarks_player_tip_message</key>
     <string>把想要的部分留下來</string>
     <key>bookmarks_player_tip_title</key>
@@ -408,17 +408,17 @@ Tap the button below to sign into your Auris account again.</string>
     <key>cancel_subscription_help_description</key>
     <string>對功能有疑問或遇到問題。</string>
     <key>cancel_subscription_help_title</key>
-    <string>需要 Auris 的相關協助嗎？</string>
+    <string>需要 Pocket Casts 的相關協助嗎？</string>
     <key>cancel_subscription_new_plan_description</key>
     <string>尋找適合你的方案。</string>
     <key>cancel_subscription_new_plan_title</key>
     <string>正在尋找其他方案？</string>
     <key>cancel_subscription_offer_success_view_description</key>
-    <string>感謝選用 Auris。 你的免費月份將新增至目前的訂閱。</string>
+    <string>感謝選用 Pocket Casts。 你的免費月份將新增至目前的訂閱。</string>
     <key>cancel_subscription_offer_success_view_title</key>
     <string>盡情免費試用一個月！</string>
     <key>cancel_subscription_offer_yearly_success_view_description</key>
-    <string>感謝選用 Auris。 優惠年份會從目前方案結束後開始。</string>
+    <string>感謝選用 Pocket Casts。 優惠年份會從目前方案結束後開始。</string>
     <key>cancel_subscription_offer_yearly_success_view_title</key>
     <string>次年享 50%% 優惠！</string>
     <key>cancel_subscription_promotion_description_monthly</key>
@@ -1529,7 +1529,7 @@ Pocket Casts Plus</string>
 
 注意：請透過電子郵件將 OPML 檔案寄給自己，然後長按附件並選取 Auris。</string>
     <key>import_podcasts_title</key>
-    <string>匯入 POCKET CASTS</string>
+    <string>匯入 Auris</string>
     <key>import_subtitle</key>
     <string>是其他應用程式的內容？ 匯入並收聽你的 Podcast 節目。 你可以稍後在設定中執行此操作。</string>
     <key>import_title</key>
