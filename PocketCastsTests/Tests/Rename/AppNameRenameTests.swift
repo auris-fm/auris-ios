@@ -31,7 +31,7 @@ final class AppNameRenameTests: XCTestCase {
         "file_upload_no_files_description", "generated_transcripts_overlay_title",
         "how_to_upload_share_action_image_center_text",
         "how_to_upload_share_action_instruction",
-        "import_instructions_apple_podcasts_steps", "import_instructions_breaker",
+        "import_instructions_breaker",
         "import_instructions_castbox", "import_instructions_castro",
         "import_instructions_overcast", "import_podcasts_description_new",
         "import_podcasts_title",
@@ -58,29 +58,39 @@ final class AppNameRenameTests: XCTestCase {
         "widgets_app_icon_description",
     ]
 
-    private static let lprojNames = ["en", "de", "es", "es-MX", "fr", "fr-CA", "it", "ja", "ko", "nl", "pt-BR", "ru", "sv", "ca", "yue", "zh-Hans", "zh-Hant"]
+    /// Tables that can carry the app name. The xcstrings sleep-timer copy
+    /// compiles to a per-locale AppIntents.strings in the bundle.
+    private static let sweptTables = ["Localizable", "InfoPlist", "Intents", "AppIntents"]
 
-    /// Loads every bundled strings table for the given localization. The app
-    /// name also lives in the Info.plist permission dialogs (InfoPlist) and
-    /// the Siri phrase table (Intents), so a Localizable-only sweep is not
-    /// enough.
+    /// Every (localization, table) pair the bundle actually ships must be
+    /// swept: iterate the bundle's localizations, enumerate what each .lproj
+    /// offers, and fail loudly on any table that exists but is not loaded —
+    /// so a bundling change cannot silently narrow the sweep.
     private func stringsDictionaries(tables: [String]) throws -> [(name: String, table: String, dict: [String: String])] {
         let bundle = Bundle.main
         var result: [(String, String, [String: String])] = []
-        for lproj in Self.lprojNames {
+        var offered: Set<String> = []
+        for localization in bundle.localizations {
+            guard let lprojPath = bundle.path(forResource: localization, ofType: "lproj"),
+                  let lprojFiles = try? FileManager.default.contentsOfDirectory(atPath: lprojPath) else { continue }
             for table in tables {
-                guard let path = bundle.path(forResource: table, ofType: "strings", inDirectory: nil, forLocalization: lproj),
+                let fileName = "\(table).strings"
+                guard lprojFiles.contains(fileName) else { continue }
+                offered.insert("\(localization)/\(table)")
+                guard let path = bundle.path(forResource: table, ofType: "strings", inDirectory: nil, forLocalization: localization),
                       let dict = NSDictionary(contentsOfFile: path) as? [String: String] else {
-                    if lproj == "en" && table == "Localizable" {
-                        XCTFail("the English \(table).strings must be present in the app bundle")
-                    }
+                    XCTFail("the \(localization) \(fileName) is shipped in the bundle but could not be loaded")
                     continue
                 }
-                result.append((lproj, table, dict))
+                result.append((localization, table, dict))
             }
         }
+        var swept: Set<String> = []
+        for (name, table, _) in result { swept.insert("\(name)/\(table)") }
+        XCTAssertEqual(offered, swept,
+                       "the sweep must cover every table the bundle offers; missed: \(offered.subtracting(swept).sorted())")
         XCTAssertGreaterThanOrEqual(result.count, 4, "the rename guard must check more than one locale and table")
-        return result.map { ($0.0, $0.1, $0.2) }
+        return result
     }
 
     private func stringsDictionaries() throws -> [(name: String, dict: [String: String])] {
@@ -119,6 +129,10 @@ final class AppNameRenameTests: XCTestCase {
         "upgrade_experiment_paywall_button",
         "upgrade_experiment_reviews_review_text_2", "watch_source_plus_info",
         "watch_source_refresh_account_info", "whats_new_page_one_7_20",
+        // Quotes the Shortcuts artifact users install, still literally named
+        // "Apple Podcasts to Pocket Casts" (hosted via pocketcasts.com) —
+        // stays literal until the shortcut is re-published under the new name.
+        "import_instructions_apple_podcasts_steps",
         "beta_purchase_disabled", "bookmarks_early_access_locked_message",
         "bookmarks_locked_message", "cancel_subscription_help_title",
         "cancel_subscription_offer_success_view_description",
@@ -130,8 +144,52 @@ final class AppNameRenameTests: XCTestCase {
         "upgrade_experiment_reviews_review_text_5",
     ]
 
+    /// Static label text lives in XIBs/storyboards and bundle display names
+    /// in the targets' Info.plists — outside every strings table, so the
+    /// table sweep cannot see them. This walks the checkout's interface
+    /// files and plists and fails on the old name unless the file sits on
+    /// this list with a reason (e.g. "Pocket Casts Plus" product labels,
+    /// which the hold ruling keeps).
+    static let allowedSourceFiles: [(suffix: String, reason: String)] = [
+        ("CancelledAcknowledgeViewController.xib", "\"Pocket Casts Plus\" product label — hold ruling"),
+        ("PromotionFinishedViewController.xib", "\"Pocket Casts Plus\" product labels — hold ruling"),
+        ("LastSupporterPodcastCell.xib", "only \"Pocket Casts Plus\" product mentions — hold ruling"),
+        ("PlusLockedInfoView.xib", "\"Pocket Casts Plus\" product label — hold ruling"),
+        ("PromotionViewController.xib", "\"Sign Up To Pocket Casts Plus\" product label — hold ruling"),
+        ("AccountUpdatedViewController.xib", "\"Welcome to Pocket Casts Plus!\" product label — hold ruling"),
+    ]
+
+    func test_noUnexpectedPocketCastsText_inXibsStoryboardsAndPlists() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // .../Tests/Rename
+            .deletingLastPathComponent() // .../Tests
+            .deletingLastPathComponent() // PocketCastsTests
+            .deletingLastPathComponent() // repo root
+        var failures: [String] = []
+        let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)
+        while let file = enumerator?.nextObject() as? URL {
+            let ext = file.pathExtension
+            guard ext == "xib" || ext == "storyboard" || file.lastPathComponent == "Info.plist" else { continue }
+            let relative = file.path.replacingOccurrences(of: root.path + "/", with: "")
+            guard !relative.hasPrefix(".") else { continue }
+            let text = try String(contentsOf: file, encoding: .utf8)
+            if containsPocketCasts(text) {
+                let allowed = Self.allowedSourceFiles.contains { relative.hasSuffix($0.suffix) }
+                if !allowed {
+                    failures.append(relative)
+                }
+            }
+        }
+        XCTAssertTrue(failures.isEmpty,
+                      "interface files and plists still say \"Pocket Casts\" — rename the static text or add the file to the hold list with a reason:\n" + failures.joined(separator: "\n"))
+    }
+
     /// Every user-visible string-table value that says "Pocket Casts" must sit
-    /// on the explicit keep list. Catches FUTURE occurrences too: an upstream
+    /// on the explicit keep list. Note import_instructions_apple_podcasts_steps:
+    /// it quotes the name of the Shortcuts artifact users install, which is
+    /// still literally "Apple Podcasts to Pocket Casts" (hosted via
+    /// pocketcasts.com) — the quoted artifact name stays literal until the
+    /// shortcut is re-published under the new name. Catches FUTURE occurrences too: an upstream
     /// merge that reintroduces the old app name in a new or existing key goes
     /// red here, not just the keys this rename touched.
     func test_noUnexpectedPocketCastsValues_inAnyLocale() throws {
@@ -153,7 +211,7 @@ final class AppNameRenameTests: XCTestCase {
         for (lproj, dict) in try stringsDictionaries() {
             for key in Self.renamedKeys {
                 guard let value = dict[key] else { continue } // a locale may legitimately lack a key
-                if value.contains("Pocket Casts") {
+                if containsPocketCasts(value) {
                     failures.append("\(lproj)/\(key) = \(value)")
                 }
             }

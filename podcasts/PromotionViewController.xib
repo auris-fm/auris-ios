@@ -126,7 +126,7 @@
                                         <constraint firstAttribute="height" constant="56" id="Nmd-W2-WfE"/>
                                     </constraints>
                                     <fontDescription key="fontDescription" type="system" weight="semibold" pointSize="19"/>
-                                    <state key="normal" title="Create a Pocket Casts Account"/>
+                                    <state key="normal" title="Create an Auris Account"/>
                                     <connections>
                                         <action selector="signUpNoPromoTapped:" destination="-1" eventType="touchUpInside" id="T54-po-zcK"/>
                                     </connections>

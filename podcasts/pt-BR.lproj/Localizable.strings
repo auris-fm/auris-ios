@@ -1482,9 +1482,9 @@ Observação: se você excluiu o aplicativo de atalhos, será solicitado que voc
 1. Toque no botão Instalar atalho abaixo.
 2. Quando solicitado, toque no botão Add Shortcut.
 3. Toque na guia Shortcuts.
-4. Localize o atalho "Apple Podcasts to Auris" na lista.
+4. Localize o atalho "Apple Podcasts to Pocket Casts" na lista.
 5. Toque nele para iniciar o processo de importação.
-6. Depois que o atalho for concluído, o Auris será reaberto e concluirá o processo de importação.</string>
+6. Depois que o atalho for concluído, o Pocket Casts será reaberto e concluirá o processo de importação.</string>
     <key>import_instructions_breaker</key>
     <string>1. Toque no botão Abrir Breaker abaixo
 2. Toque em Settings na barra inferior

@@ -1482,9 +1482,9 @@ Hinweis: Solltest du die App „Kurzbefehle“ kürzlich gelöscht haben, wirst 
 1. Tippe unten auf den Button „Shortcut installieren“.
 2. Tippe auf den Button „Shortcut hinzufügen“, wenn du dazu aufgefordert wirst.
 3. Tippe auf den Tab „Shortcuts“.
-4. Suche in der Liste den Shortcut „Apple Podcasts zu Auris“.
+4. Suche in der Liste den Shortcut „Apple Podcasts zu Pocket Casts“.
 5. Tippe darauf, um den Importvorgang zu starten.
-6. Sobald der Shortcut ausgeführt wurde, wird Auris erneut geöffnet und der Importvorgang beendet.</string>
+6. Sobald der Shortcut ausgeführt wurde, wird Pocket Casts erneut geöffnet und der Importvorgang beendet.</string>
     <key>import_instructions_breaker</key>
     <string>1. Tippe unten auf den Button „Open Breaker“ (Breaker öffnen)
 2. Tippe in der unteren Tableiste auf „Settings“ (Einstellungen)

@@ -1482,9 +1482,9 @@ Obs! Om du tidigare har tagit bort appen Genvägar kommer du att bli ombedd att 
 1. Tryck på knappen Installera Genvägar nedan.
 2. Tryck på knappen Lägg till genväg när du blir ombedd att göra detta.
 3. Tryck på fliken Genvägar.
-4. Lokalisera genvägen "Apple Podcasts till Auris" i listan.
+4. Lokalisera genvägen "Apple Podcasts till Pocket Casts" i listan.
 5. Tryck på den för att starta importprocessen.
-6. När genvägen är klar kommer Auris att öppnas igen och slutföra importprocessen.</string>
+6. När genvägen är klar kommer Pocket Casts att öppnas igen och slutföra importprocessen.</string>
     <key>import_instructions_breaker</key>
     <string>1. Tryck på knappen Öppna Breaker nedan
 2. Tryck på Inställningar i det nedre flikfältet

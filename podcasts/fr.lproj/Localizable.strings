@@ -1480,9 +1480,9 @@ Remarque : si vous avez supprimé l’application Raccourcis, vous recevrez une
 1. Appuyez sur le bouton « Install Shortcut » (Installer Raccourcis) ci-dessous.
 2. Lorsque l’invite s’affiche, appuyez sur le bouton « Add Shortcut » (Ajouter Raccourcis).
 3. Appuyez sur l’onglet « Shortcuts » (Raccourcis).
-4. Recherchez le raccourci « Apple Podcasts to Auris » (Apple Podcasts vers Auris) dans la liste.
+4. Recherchez le raccourci « Apple Podcasts to Pocket Casts » (Apple Podcasts vers Pocket Casts) dans la liste.
 5. Appuyez dessus pour lancer l’importation.
-6. Une fois le raccourci exécuté, Auris se relance et termine l’importation.</string>
+6. Une fois le raccourci exécuté, Pocket Casts se relance et termine l’importation.</string>
     <key>import_instructions_breaker</key>
     <string>1. Appuyez sur le bouton « Open Breaker » (Ouvrir Breaker) ci-dessous.
 2. Appuyez sur « Settings » (Réglages) dans la barre d’onglets inférieure.

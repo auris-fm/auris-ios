@@ -1477,9 +1477,9 @@ Nota: En cas que hagis eliminat l'aplicació Dreceres, se't demanarà que la tor
 1. Toca el botó Instal·lar drecera que apareix a continuació.
 2. Quan se't demani, toca el botó Afegeix drecera.
 3. Ves a la pestanya Dreceres. 
-4. A la llista, localitza la drecera "Apple Podcasts a Auris". 
+4. A la llista, localitza la drecera "Apple Podcasts a Pocket Casts". 
 5. Toca aquesta opció per a iniciar el procés d'importació. 
-6. Quan la drecera estigui feta, en executar Auris es tornarà a obrir i es finalitzarà el procés d'importació.</string>
+6. Quan la drecera estigui feta, en executar Pocket Casts es tornarà a obrir i es finalitzarà el procés d'importació.</string>
     <key>import_instructions_breaker</key>
     <string>1. Toca el botó Obrir a Breaker que apareix a sota. 
 2. Ves a Paràmetres a la barra de pestanyes inferior. 
