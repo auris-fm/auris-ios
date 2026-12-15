@@ -238,7 +238,29 @@ prepare_inputs() {
   # the bundle at a persistent directory the agent sets (AURIS_BUNDLE_PATH
   # in the environment hook); the default keeps local runs inside the repo.
   # Without --quiet a slow install shows its progress in the step log.
-  export BUNDLE_PATH="${AURIS_BUNDLE_PATH:-vendor/bundle}"
+  # The repo's checked-out `.bundle/config` sets `BUNDLE_PATH` to a folder
+  # inside the checkout, and a repo-local config beats the `BUNDLE_PATH` env
+  # var — so pointing the env var at a persistent directory alone left
+  # Bundler installing into `vendor/bundle` and wiping it with the checkout
+  # (exactly what BK 676/688 lost an hour to). When a persistent path is
+  # configured, `BUNDLE_APP_CONFIG` repoints Bundler's config at a directory
+  # derived FROM the repo's file so CI keeps running exactly what developers
+  # run: copy it verbatim and replace only the `BUNDLE_PATH` line. The config
+  # dir is a SIBLING of the gem root (`${AURIS_BUNDLE_PATH}-config`), so
+  # wiping the gems cannot take the config with it. The repo dev setup (no
+  # AURIS_BUNDLE_PATH) is unchanged.
+  if [[ -n "${AURIS_BUNDLE_PATH:-}" ]]; then
+    local bundle_config_dir="${AURIS_BUNDLE_PATH}-config"
+    mkdir -p "$bundle_config_dir"
+    if [[ -f .bundle/config ]]; then
+      sed "s|^BUNDLE_PATH:.*|BUNDLE_PATH: \"$AURIS_BUNDLE_PATH\"|" .bundle/config > "$bundle_config_dir/config"
+    else
+      printf -- '---\nBUNDLE_PATH: "%s"\n' "$AURIS_BUNDLE_PATH" > "$bundle_config_dir/config"
+    fi
+    export BUNDLE_APP_CONFIG="$bundle_config_dir"
+  else
+    export BUNDLE_PATH="vendor/bundle"
+  fi
   bundle check >/dev/null 2>&1 || bundle install
 }
 
