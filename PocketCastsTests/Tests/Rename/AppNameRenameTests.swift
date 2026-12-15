@@ -186,6 +186,12 @@ final class AppNameRenameTests: XCTestCase {
             .deletingLastPathComponent() // repo root
         var failures: [String] = []
         let forbidden = ["never recorded or shared", "processed entirely on-device"]
+        // The prompt quotes the Share-voice-recordings switch; quote and switch
+        // must be the app's own label so the two can't drift apart. The label
+        // is localized in English only today, so every locale quotes this.
+        let label = try XCTUnwrap(
+            Self.localizableString(root: root, locale: "en", key: "voice_sharing_account_enroll"),
+            "the Share voice recordings label is missing from en.lproj")
         for file in [root.appendingPathComponent("podcasts/podcasts-Info.plist")]
             + FileManager.default.enumerator(at: root.appendingPathComponent("podcasts"), includingPropertiesForKeys: nil)!
                 .allObjects
@@ -195,9 +201,29 @@ final class AppNameRenameTests: XCTestCase {
             for phrase in forbidden where text.lowercased().contains(phrase) {
                 failures.append("\(file.lastPathComponent): \(phrase)")
             }
+            if Self.hasMicEntry(text), !text.contains(label) {
+                let locale = file.deletingLastPathComponent().lastPathComponent
+                failures.append("\(locale): mic prompt does not quote the \(label) label")
+            }
         }
         XCTAssertTrue(failures.isEmpty,
-                      "the mic prompt still claims audio is never recorded or shared:\n" + failures.joined(separator: "\n"))
+                      "the mic prompt still claims audio is never recorded or shared or does not quote the switch label:\n" + failures.joined(separator: "\n"))
+    }
+
+    private static func hasMicEntry(_ text: String) -> Bool {
+        text.contains("NSMicrophoneUsageDescription")
+    }
+
+    /// Reads one key from a locale's Localizable.strings (old-style `key = "value";`).
+    private static func localizableString(root: URL, locale: String, key: String) -> String? {
+        let url = root.appendingPathComponent("podcasts/\(locale).lproj/Localizable.strings")
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        for line in text.split(separator: "\n") {
+            guard line.hasPrefix("\"\(key)\" = ") else { continue }
+            let value = line.dropFirst(key.count + 7).dropLast(2)
+            return String(value)
+        }
+        return nil
     }
 
     /// Every user-visible string-table value that says "Pocket Casts" must sit
