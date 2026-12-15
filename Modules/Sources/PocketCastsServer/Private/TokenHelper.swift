@@ -181,32 +181,9 @@ class TokenHelper {
         return isBackgrounded
     }
 
-    // MARK: - Email / Password Token
-
-    func acquirePasswordToken() throws -> AuthenticationResponse? {
-        guard let email = ServerSettings.syncingEmail(), let password = ServerSettings.syncingPassword() else {
-            // if the user doesn't have an email and password, then we'll check if they're using SSO
-            return nil
-        }
-
-        let request = try ApiServerHandler.shared.passwordLoginRequest(username: email, password: password, scope: ServerConstants.Values.apiScope)
-        let (data, response) = try urlConnection.sendSynchronousRequest(with: request)
-        return try ApiServerHandler.shared.decodePasswordLogin(data: data, response: response)
-    }
-
-    // MARK: - Email / Password Token
-
     func asyncAcquireToken(completion: @escaping (Result<AuthenticationResponse?, Error>) -> Void) {
-        do {
-            if (try? ServerSettings.refreshToken()) == nil, let authenticationResponse = try acquirePasswordToken() {
-                completion(.success(authenticationResponse))
-                return
-            }
-        } catch {
-            completion(.failure(error))
-            return
-        }
-
+        // Password sign-in is gone (accounts.md): the only credential is the
+        // Auris session refresh token, exchanged through /api/v1/account/refresh.
         Task {
             do {
                 let authenticationResponse = try await acquireIdentityToken()
@@ -217,10 +194,24 @@ class TokenHelper {
         }
     }
 
-    // MARK: - SSO Identity Token
+    // MARK: - Auris session refresh
 
+    /// `POST /api/v1/account/refresh` (accounts.md): the one session refresh —
+    /// the same session serves sync, the cloud assistant and voice sharing.
+    /// Rotation means the presented refresh token is consumed and a new one
+    /// comes back; a 401 (replayed/revoked chain) answers TOKEN_DEAUTH, which
+    /// the caller treats as sign-out, exactly like the old refresh grant.
     private func acquireIdentityToken() async throws -> AuthenticationResponse {
-        return try await ApiServerHandler.shared.refreshIdentityToken(connection: urlConnection)
+        guard let refreshToken = try ServerSettings.refreshToken(), !refreshToken.isEmpty else {
+            FileLog.shared.addMessage("Unable to locate refresh token in Keychain")
+            throw APIError.TOKEN_DEAUTH
+        }
+        do {
+            let session = try await AccountApiClient().refresh(refreshToken: refreshToken)
+            return AuthenticationResponse(session: session)
+        } catch let error as AccountAPIError {
+            throw APIError(accountError: error)
+        }
     }
 
     // MARK: Cleanup

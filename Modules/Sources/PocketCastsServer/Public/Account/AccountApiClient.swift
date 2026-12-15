@@ -184,3 +184,21 @@ public struct AccountApiClient {
         return code
     }
 }
+
+public extension APIError {
+    /// Maps an account-route error onto the APIError surface the app already
+    /// renders. Rejections (400/401) are local faults — retry pointless; 503 is
+    /// retryable; transport failures are connectivity.
+    init(accountError: AccountAPIError) {
+        switch accountError {
+        case .api(let status, _) where status == 400 || status == 401:
+            self = .TOKEN_DEAUTH
+        case .api(503, _):
+            self = .NO_CONNECTION
+        case .transport:
+            self = .NO_CONNECTION
+        default:
+            self = .UNKNOWN
+        }
+    }
+}

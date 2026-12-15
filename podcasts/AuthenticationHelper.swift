@@ -53,6 +53,47 @@ class AuthenticationHelper {
         return response
     }
 
+    // MARK: Auris account sign-in (`/api/v1/account/*`)
+
+    /// Email code sign-in: the code was sent by `POST /api/v1/account/email-code`.
+    static func signInWithAurisEmail(email: String, code: String, client: AccountApiClient = AccountApiClient()) async throws -> AuthenticationResponse {
+        try await aurisSignIn({ try await client.signIn(email: email, code: code) })
+    }
+
+    /// Google sign-in: the `id_token` from GIDSignIn (Auris iOS client).
+    static func signInWithAurisGoogle(idToken: String, client: AccountApiClient = AccountApiClient()) async throws -> AuthenticationResponse {
+        try await aurisSignIn({ try await client.signInGoogle(idToken: idToken) })
+    }
+
+    /// Apple sign-in: identity token + authorization code (the server exchanges
+    /// the code and stores the Apple refresh token for deletion revocation).
+    static func signInWithAurisApple(identityToken: String, authorizationCode: String, client: AccountApiClient = AccountApiClient()) async throws -> AuthenticationResponse {
+        try await aurisSignIn({ try await client.signInApple(identityToken: identityToken, authorizationCode: authorizationCode) })
+    }
+
+    private static func aurisSignIn(_ call: () async throws -> AccountSession) async throws -> AuthenticationResponse {
+        guard let attempt = ServerSettings.beginAuthentication() else { throw APIError.UNKNOWN }
+        defer { ServerSettings.finishAuthentication(attempt) }
+        let session: AccountSession
+        do {
+            session = try await call()
+        } catch let error as AccountAPIError {
+            throw APIError(accountError: error)
+        }
+        var response = AuthenticationResponse(session: session)
+        guard ServerSettings.commitAuthentication(response, for: attempt) else { throw APIError.UNKNOWN }
+        response.localAttempt = attempt
+        await handleSuccessfulSignIn(response)
+
+        return response
+    }
+
+    /// Maps an account-route error onto the APIError surface the sign-in UI
+    /// already renders (see `APIError.init(accountError:)`).
+    static func apiError(from error: AccountAPIError) -> APIError {
+        APIError(accountError: error)
+    }
+
     // MARK: Common
 
     @MainActor
