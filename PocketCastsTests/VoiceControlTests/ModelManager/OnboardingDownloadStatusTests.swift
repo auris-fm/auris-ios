@@ -140,7 +140,10 @@ final class OnboardingDownloadStatusTests: XCTestCase {
                 calls += 1
                 throw URLError(.timedOut)
             },
-            manifestRetryDelayNanos: 1_000_000
+            manifestRetryDelayNanos: 1_000_000,
+            // Hermetic: the test host's container may hold a real cached release from an
+            // earlier full install; this scenario must fail without a manifest.
+            cachedLfmRelease: nil
         )
         status.startAtLaunch()
         for _ in 0..<150 {

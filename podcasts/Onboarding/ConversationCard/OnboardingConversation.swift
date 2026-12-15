@@ -1,0 +1,123 @@
+import Foundation
+
+/// One tab of the onboarding conversation card (spec step 2): a spoken request, Auris's
+/// reply and a player row — "Ask", "Jump" and "Find".
+enum OnboardingConversationTab: String, CaseIterable, Equatable {
+    case ask, jump, find
+}
+
+/// The card's wording, resolved per LINE language — the chosen voice language, not the
+/// app language (an Italian phone that chose English shows English lines). Source of the
+/// wording: the website i18n (`site/i18n/*.toml`), copied into Localizable.strings.
+struct OnboardingConversationStrings: Equatable {
+    let youLabel: String
+    let aurisLabel: String
+    let tabsLabel: String
+    /// "Episode at %@" — one %@ placeholder for the position.
+    let playerAt: String
+    let items: [OnboardingConversationTab: OnboardingConversationItem]
+
+    static let englishFallback = OnboardingConversationStrings(languageCode: "en")
+
+    init(languageCode: String) {
+        let bundle: Bundle
+        if let path = Bundle.main.path(forResource: Self.lprojName(for: languageCode), ofType: "lproj"),
+           let b = Bundle(path: path) {
+            bundle = b
+        } else {
+            bundle = Bundle.main
+        }
+        func text(_ key: String, _ fallback: String) -> String {
+            bundle.localizedString(forKey: key, value: fallback, table: nil)
+        }
+        let english = Bundle.main.path(forResource: "en", ofType: "lproj").flatMap(Bundle.init) ?? Bundle.main
+        func enText(_ key: String) -> String {
+            english.localizedString(forKey: key, value: "", table: nil)
+        }
+        self.youLabel = text("onboarding_card_label_you", enText("onboarding_card_label_you"))
+        self.aurisLabel = text("onboarding_card_label_auris", enText("onboarding_card_label_auris"))
+        self.tabsLabel = text("onboarding_card_tabs_label", enText("onboarding_card_tabs_label"))
+        self.playerAt = text("onboarding_card_player_at", enText("onboarding_card_player_at"))
+        var items: [OnboardingConversationTab: OnboardingConversationItem] = [:]
+        for tab in OnboardingConversationTab.allCases {
+            items[tab] = OnboardingConversationItem(
+                tabTitle: text("onboarding_card_tab_\(tab.rawValue)", enText("onboarding_card_tab_\(tab.rawValue)")),
+                request: text("onboarding_card_\(tab.rawValue)_request", enText("onboarding_card_\(tab.rawValue)_request")),
+                reply: text("onboarding_card_\(tab.rawValue)_reply", enText("onboarding_card_\(tab.rawValue)_reply")),
+                episode: tab == .find
+                    ? text("onboarding_card_find_episode", enText("onboarding_card_find_episode"))
+                    : nil
+            )
+        }
+        self.items = items
+    }
+
+    func item(for tab: OnboardingConversationTab) -> OnboardingConversationItem? {
+        items[tab]
+    }
+
+    /// Voice language → the app's localization folder. Chinese lives in zh-Hans; Cantonese
+    /// has its own yue.lproj (the website wording has no separate yue file, so it carries
+    /// the Chinese text).
+    static func lprojName(for languageCode: String) -> String {
+        switch languageCode {
+        case "zh": return "zh-Hans"
+        case "yue": return "yue"
+        default: return languageCode
+        }
+    }
+}
+
+struct OnboardingConversationItem: Equatable {
+    let tabTitle: String
+    let request: String
+    let reply: String
+    /// Only "Find" names an episode ("Roman roads").
+    let episode: String?
+}
+
+/// Which language the onboarding lines use: the chosen voice language when one was picked
+/// (a phone whose own language has no voice support picks one in the offer), otherwise the
+/// app language when it has voice support, otherwise English.
+enum OnboardingConversationLanguageResolver {
+    static let voiceSupportedLanguages = ["en", "zh", "ja", "ko", "yue", "de", "es", "fr"]
+
+    static func lineLanguage(appLanguage: String, chosenVoiceLanguage: String?) -> String {
+        if let chosen = chosenVoiceLanguage, voiceSupportedLanguages.contains(chosen) {
+            return chosen
+        }
+        if voiceSupportedLanguages.contains(appLanguage) {
+            return appLanguage
+        }
+        return "en"
+    }
+}
+
+/// The store for the voice language a user chose on a phone whose own language has no
+/// voice support. Injectable override for tests; UserDefaults-backed in the app.
+protocol OnboardingVoiceLanguageStoring {
+    var chosenVoiceLanguage: String? { get }
+}
+
+final class OnboardingVoiceLanguageStore: OnboardingVoiceLanguageStoring {
+    static let shared = OnboardingVoiceLanguageStore()
+    static let defaultsKey = "onboarding.chosenVoiceLanguage"
+
+    private let defaults: UserDefaults
+    private let override: String?
+
+    /// `override` exists for tests; production reads UserDefaults.
+    init(defaults: UserDefaults = .standard, override: String? = nil) {
+        self.defaults = defaults
+        self.override = override
+    }
+
+    var chosenVoiceLanguage: String? {
+        if let override { return override }
+        return defaults.string(forKey: Self.defaultsKey)
+    }
+
+    func choose(_ language: String) {
+        defaults.set(language, forKey: Self.defaultsKey)
+    }
+}

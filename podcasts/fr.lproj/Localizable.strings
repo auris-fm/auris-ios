@@ -4540,11 +4540,42 @@ Vous pouvez donc avoir l’esprit tranquille, sachant que le dur labeur consacr�
     <string>Annuellement</string>
     <key>you_might_like</key>
     <string>Vous pourriez aimer</string>
-  </dict>
+  
+	<key>onboarding_card_label_you</key>
+	<string>Vous :</string>
+	<key>onboarding_card_label_auris</key>
+	<string>Auris :</string>
+	<key>onboarding_card_ask_request</key>
+	<string>« Auris, une habitude, ça prend combien de temps ? »</string>
+	<key>onboarding_card_ask_reply</key>
+	<string>Environ deux mois, dit-elle. Pas 21 jours.</string>
+	<key>onboarding_card_jump_request</key>
+	<string>« Auris, reviens au passage sur les matins. »</string>
+	<key>onboarding_card_jump_reply</key>
+	<string>Voilà où elle en vient aux matins.</string>
+	<key>onboarding_card_find_request</key>
+	<string>« Auris, joue quelque chose sur la Rome antique. »</string>
+	<key>onboarding_card_find_reply</key>
+	<string>En voici un sur les voies romaines.</string>
+	<key>onboarding_card_tab_ask</key>
+	<string>Demander</string>
+	<key>onboarding_card_tab_jump</key>
+	<string>Aller à</string>
+	<key>onboarding_card_tab_find</key>
+	<string>Trouver</string>
+	<key>onboarding_card_tabs_label</key>
+	<string>Ce que vous pouvez demander</string>
+	<key>onboarding_card_find_episode</key>
+	<string>Les voies romaines</string>
+	<key>onboarding_card_player_at</key>
+	<string>Épisode à %@</string>
+	<key>onboarding_getting_voice_ready</key>
+	<string>Préparation de la voix · %d%%</string>
+	<key>onboarding_needs_free_space</key>
+	<string>Il faut %@ d'espace libre</string>
+	<key>onboarding_download_failed</key>
+	<string>Échec du téléchargement</string>
+	<key>onboarding_retry</key>
+	<string>Réessayer</string>
+	</dict>
 </plist>
-
-// Onboarding (part 1: launch model download)
-"onboarding_getting_voice_ready" = "Préparation de la voix · %d%%";
-"onboarding_needs_free_space" = "Il faut %@ d'espace libre";
-"onboarding_download_failed" = "Échec du téléchargement";
-"onboarding_retry" = "Réessayer";

@@ -4542,11 +4542,42 @@ Con esta función, el trabajo que has hecho para organizar tu página de podcast
     <string>Anual</string>
     <key>you_might_like</key>
     <string>Puede que te guste</string>
-  </dict>
+  
+	<key>onboarding_card_label_you</key>
+	<string>Tú:</string>
+	<key>onboarding_card_label_auris</key>
+	<string>Auris:</string>
+	<key>onboarding_card_ask_request</key>
+	<string>“Auris, ¿Cuánto tarda en formarse un hábito?”</string>
+	<key>onboarding_card_ask_reply</key>
+	<string>Unos dos meses, dice. No son 21 días.</string>
+	<key>onboarding_card_jump_request</key>
+	<string>“Auris, vuelve a la parte de las mañanas.”</string>
+	<key>onboarding_card_jump_reply</key>
+	<string>Aquí llega a las mañanas.</string>
+	<key>onboarding_card_find_request</key>
+	<string>“Auris, reproduce algo sobre la antigua Roma.”</string>
+	<key>onboarding_card_find_reply</key>
+	<string>Aquí tienes uno sobre calzadas romanas.</string>
+	<key>onboarding_card_tab_ask</key>
+	<string>Preguntar</string>
+	<key>onboarding_card_tab_jump</key>
+	<string>Saltar</string>
+	<key>onboarding_card_tab_find</key>
+	<string>Buscar</string>
+	<key>onboarding_card_tabs_label</key>
+	<string>Qué puedes preguntar</string>
+	<key>onboarding_card_find_episode</key>
+	<string>Calzadas romanas</string>
+	<key>onboarding_card_player_at</key>
+	<string>Episodio en %@</string>
+	<key>onboarding_getting_voice_ready</key>
+	<string>Preparando la voz · %d%%</string>
+	<key>onboarding_needs_free_space</key>
+	<string>Falta espacio libre de %@</string>
+	<key>onboarding_download_failed</key>
+	<string>Error de descarga</string>
+	<key>onboarding_retry</key>
+	<string>Reintentar</string>
+	</dict>
 </plist>
-
-// Onboarding (part 1: launch model download)
-"onboarding_getting_voice_ready" = "Preparando la voz · %d%%";
-"onboarding_needs_free_space" = "Falta espacio libre de %@";
-"onboarding_download_failed" = "Error de descarga";
-"onboarding_retry" = "Reintentar";

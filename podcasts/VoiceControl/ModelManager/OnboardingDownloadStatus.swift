@@ -40,7 +40,8 @@ final class OnboardingDownloadStatus: ObservableObject {
         manifestData: ((URL) async throws -> Data)? = nil,
         manifestRetryDelayNanos: UInt64 = 3_000_000_000,
         transportOverride: ModelFileTransport? = nil,
-        languageOverride: String? = nil
+        languageOverride: String? = nil,
+        cachedLfmRelease: LfmRelease? = ModelManager().cachedLfmRelease()
     ) {
         self.modelsRoot = modelsRoot
         self.manifestURL = manifestURL
@@ -49,7 +50,11 @@ final class OnboardingDownloadStatus: ObservableObject {
         self.manifestRetryDelayNanos = manifestRetryDelayNanos
         self.transportOverride = transportOverride
         self.languageOverride = languageOverride
+        self.cachedLfmReleaseOverride = cachedLfmRelease
     }
+
+    /// Injectable offline-cache fallback (production reads ModelManager's on-disk cache).
+    private let cachedLfmReleaseOverride: LfmRelease?
 
     /// True when every plan file is on disk with a verified hash — the disk-backed Ready
     /// the voice gate reads, before any in-memory state exists.
@@ -110,7 +115,7 @@ final class OnboardingDownloadStatus: ObservableObject {
                 try? await Task.sleep(nanoseconds: manifestRetryDelayNanos)
             }
         }
-        let resolved = release ?? ModelManager().cachedLfmRelease()
+        let resolved = release ?? cachedLfmReleaseOverride
         guard let resolved else {
             let error = lastError ?? LfmManifestError.invalidJSON
             FileLog.shared.addMessage("[Onboarding] launch download plan failed: \(error)")
