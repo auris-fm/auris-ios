@@ -238,7 +238,29 @@ prepare_inputs() {
   # the bundle at a persistent directory the agent sets (AURIS_BUNDLE_PATH
   # in the environment hook); the default keeps local runs inside the repo.
   # Without --quiet a slow install shows its progress in the step log.
-  export BUNDLE_PATH="${AURIS_BUNDLE_PATH:-vendor/bundle}"
+  # The repo's checked-out `.bundle/config` sets `BUNDLE_PATH` to a folder
+  # inside the checkout, and a repo-local config beats the `BUNDLE_PATH` env
+  # var — so pointing the env var at a persistent directory alone left
+  # Bundler installing into `vendor/bundle` and wiping it with the checkout
+  # (exactly what BK 676/688 lost an hour to). When a persistent path is
+  # configured, `BUNDLE_APP_CONFIG` repoints Bundler's config at a directory
+  # under it: that config carries the persistent path plus the repo's two
+  # platform settings, and the repo-local file is bypassed entirely. The repo
+  # dev setup (no AURIS_BUNDLE_PATH) is unchanged.
+  if [[ -n "${AURIS_BUNDLE_PATH:-}" ]]; then
+    mkdir -p "$AURIS_BUNDLE_PATH/config"
+    # Bundler's app config is a DIRECTORY whose settings file is named
+    # `config` (the same shape as a repo's .bundle/config).
+    cat > "$AURIS_BUNDLE_PATH/config/config" <<YML
+---
+BUNDLE_PATH: "$AURIS_BUNDLE_PATH"
+BUNDLE_SPECIFIC_PLATFORM: "false"
+BUNDLE_FORCE_RUBY_PLATFORM: "true"
+YML
+    export BUNDLE_APP_CONFIG="$AURIS_BUNDLE_PATH/config"
+  else
+    export BUNDLE_PATH="vendor/bundle"
+  fi
   bundle check >/dev/null 2>&1 || bundle install
 }
 
