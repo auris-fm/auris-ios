@@ -226,10 +226,7 @@ class PodcastViewController: PCViewController, PodcastActionsDelegate, MultiSele
     private var podcastFeedReloadTooltip: UIViewController?
 
     lazy var ratingView: UIView = {
-        let view = StarRatingView(viewModel: podcastRatingViewModel,
-                                  onRate: { [weak self] in
-            self?.podcastRatingViewModel.update(podcast: self?.podcast, ignoringCache: true)
-        })
+        let view = StarRatingView(viewModel: podcastRatingViewModel)
             .padding(.top, 10)
             .themedUIView
         view.backgroundColor = .clear
@@ -348,7 +345,6 @@ class PodcastViewController: PCViewController, PodcastActionsDelegate, MultiSele
         NotificationCenter.default.addObserver(self, selector: #selector(folderChanged(_:)), name: Constants.Notifications.folderChanged, object: nil)
 
         listenForBookmarkChanges()
-        setupLogin()
 
         setupRefreshControl()
     }
@@ -378,12 +374,6 @@ class PodcastViewController: PCViewController, PodcastActionsDelegate, MultiSele
         guard shouldBlur != isNavBarBlurred else { return }
         isNavBarBlurred = shouldBlur
         setTransparentNavBarScrolled(shouldBlur)
-    }
-
-    private func setupLogin() {
-        podcastRatingViewModel.presentLogin = { [weak self] _ in
-            self?.showLogin(message: L10n.ratingLoginRequired)
-        }
     }
 
     func showLogin(message: String?) {
