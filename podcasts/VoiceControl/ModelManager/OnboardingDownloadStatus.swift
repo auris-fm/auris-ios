@@ -24,6 +24,10 @@ final class OnboardingDownloadStatus: ObservableObject {
     private let manifestRetryDelayNanos: UInt64
     private let transportOverride: ModelFileTransport?
     private let languageOverride: String?
+    /// The onboarding choice (the offer's `choose`), read when the plan is
+    /// built so a choice made after launch shapes the next plan. Injectable
+    /// for tests; production reads the voice language store.
+    private let chosenLanguageProvider: () -> String?
     /// Guards `begin()` against concurrent runs: two quick Retry taps, or a tap while the
     /// launch `begin()` is still fetching the manifest, must build one scheduler, not two.
     private var beginInFlight = false
@@ -41,7 +45,8 @@ final class OnboardingDownloadStatus: ObservableObject {
         manifestRetryDelayNanos: UInt64 = 3_000_000_000,
         transportOverride: ModelFileTransport? = nil,
         languageOverride: String? = nil,
-        cachedLfmReleaseProvider: @escaping () -> LfmRelease? = { ModelManager().cachedLfmRelease() }
+        cachedLfmReleaseProvider: @escaping () -> LfmRelease? = { ModelManager().cachedLfmRelease() },
+        chosenLanguageProvider: @escaping () -> String? = { OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage }
     ) {
         self.modelsRoot = modelsRoot
         self.manifestURL = manifestURL
@@ -51,6 +56,7 @@ final class OnboardingDownloadStatus: ObservableObject {
         self.transportOverride = transportOverride
         self.languageOverride = languageOverride
         self.cachedLfmReleaseProvider = cachedLfmReleaseProvider
+        self.chosenLanguageProvider = chosenLanguageProvider
     }
 
     /// Injectable offline-cache fallback (production reads ModelManager's on-disk cache),
@@ -89,11 +95,19 @@ final class OnboardingDownloadStatus: ObservableObject {
         }
     }
 
+    /// Starts (or resumes) the plan for a language chosen in the onboarding
+    /// offer. Idempotent: the scheduler is built once and already-verified
+    /// files are skipped, so repeat calls (offer, next launch) add no work.
+    func startForChosenLanguage(_ language: String) {
+        FileLog.shared.addMessage("[Onboarding] voice language chosen: \(language)")
+        Task { await self.begin() }
+    }
+
     private func begin() async {
         guard !beginInFlight else { return }
         beginInFlight = true
         defer { beginInFlight = false }
-        let language = languageOverride ?? Locale.current.language.languageCode?.identifier ?? ""
+        let language = languageOverride ?? chosenLanguageProvider() ?? Locale.current.language.languageCode?.identifier ?? ""
         // The router release comes from the live manifest; a transient outage must not
         // stall the whole download. Retry, then fall back to the cached release, and only
         // fail outright when neither is available.

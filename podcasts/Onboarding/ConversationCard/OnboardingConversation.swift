@@ -100,6 +100,7 @@ enum OnboardingConversationLanguageResolver {
 /// voice support. Injectable override for tests; UserDefaults-backed in the app.
 protocol OnboardingVoiceLanguageStoring {
     var chosenVoiceLanguage: String? { get }
+    func choose(_ language: String)
 }
 
 final class OnboardingVoiceLanguageStore: OnboardingVoiceLanguageStoring {

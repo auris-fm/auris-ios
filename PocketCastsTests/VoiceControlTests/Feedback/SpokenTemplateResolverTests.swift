@@ -71,3 +71,47 @@ final class SpokenTemplateResolverTests: XCTestCase {
         XCTAssertTrue(result.contains("Jul 2, 2026"))
     }
 }
+
+// MARK: Chosen voice language → real lproj (review round 3)
+
+extension SpokenTemplateResolverTests {
+    /// Bare voice-language codes must land on the bundles that actually carry the
+    /// templates: zh has no zh.lproj — the mapping sends it to zh-Hans. Runs against
+    /// the app's real bundle; the Italian locale is the phone that chose a voice
+    /// language other than its own.
+    func test_everyChosenVoiceLanguage_resolvesItsOwnLine_overAnItalianPhone() {
+        for language in ["en", "zh", "ja", "ko", "yue", "de", "es", "fr"] {
+            let resolver = SpokenTemplateResolver(
+                locale: Locale(identifier: "it_IT"),
+                chosenVoiceLanguageProvider: { language }
+            )
+            let line = resolver.resolveForUserLocale("general.sign_in_required")
+            XCTAssertFalse(line.isEmpty, "\(language) chosen must resolve its own template")
+        }
+    }
+
+    func test_chosenZh_resolvesTheZhHansBundle_notThePhoneLocale() {
+        let resolver = SpokenTemplateResolver(
+            locale: Locale(identifier: "it_IT"),
+            chosenVoiceLanguageProvider: { "zh" }
+        )
+        XCTAssertFalse(resolver.resolveForUserLocale("general.sign_in_required").isEmpty)
+        XCTAssertEqual(resolver.resolvedLocalization, "zh-Hans")
+    }
+
+    /// The sinks hold one resolver for the app's lifetime; a choice made after
+    /// launch must change the very next line, so the provider is read at
+    /// resolve time, not in init.
+    func test_changingTheChoice_changesTheNextResolvedLine() {
+        var chosen: String?
+        let resolver = SpokenTemplateResolver(
+            locale: Locale(identifier: "it_IT"),
+            chosenVoiceLanguageProvider: { chosen }
+        )
+        XCTAssertTrue(resolver.resolveForUserLocale("general.sign_in_required").isEmpty,
+                      "no choice yet: the Italian phone has no Italian templates")
+        chosen = "en"
+        XCTAssertEqual(resolver.resolveForUserLocale("general.sign_in_required"),
+                       "Sign in to ask about episodes")
+    }
+}

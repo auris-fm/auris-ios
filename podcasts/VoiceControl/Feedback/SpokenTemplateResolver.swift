@@ -32,14 +32,7 @@ class SpokenTemplateResolver {
         // A chosen voice language wins over the user's own locale: a phone in Italian
         // with voice set to English hears the English line (onboarding spec ruling).
         // `localeBundle` stays the seam for the no-choice case.
-        let chosen = chosenVoiceLanguageProvider()
-        let chosenBundle: (name: String, bundle: Bundle)? = chosen.flatMap { name -> (String, Bundle)? in
-            mainBundle.path(forResource: name, ofType: "lproj").flatMap { Bundle(path: $0) }.map { (name, $0) }
-        }
-        if let chosenBundle {
-            self.resolvedLocalization = chosenBundle.name
-            self.localeBundle = chosenBundle.bundle
-        } else if let localeBundle {
+        if let localeBundle {
             self.localeBundle = localeBundle
         } else {
             // A hyphenated tag (zh-Hans, pt-BR) never matches its own `.lproj` by
@@ -73,6 +66,13 @@ class SpokenTemplateResolver {
         }
     }
 
+    private static func line(_ key: String, in bundle: Bundle, table: String) -> String {
+        let sentinel = "\u{0}missing"
+        let format = bundle.localizedString(forKey: key, value: sentinel, table: table)
+        guard format != sentinel, format != key, !format.isEmpty else { return "" }
+        return format
+    }
+
     /// Resolves a template **only when the user's own locale has a translation**.
     ///
     /// Returns "" when that locale has no entry — including when the base
@@ -85,11 +85,21 @@ class SpokenTemplateResolver {
     /// Revisit when translations are added: the moment a user's locale carries
     /// the key, this returns it and the earcon stops being used.
     func resolveForUserLocale(_ key: String) -> String {
+        // The sinks keep one resolver for the app's lifetime, so the choice is
+        // read (and its bundle built) when a line is resolved: a language chosen
+        // after launch changes the very next line.
+        if let chosen = chosenVoiceLanguageProvider() {
+            let name = OnboardingConversationStrings.lprojName(for: chosen)
+            if let path = mainBundle.path(forResource: name, ofType: "lproj"),
+               let bundle = Bundle(path: path) {
+                resolvedLocalization = name
+                return Self.line(key, in: bundle, table: tableName)
+            }
+            // A choice the bundle can't serve falls through to the user's locale,
+            // which itself never falls back to English (PR #19 review).
+        }
         guard let localeBundle else { return "" }
-        let sentinel = "\u{0}missing"
-        let format = localeBundle.localizedString(forKey: key, value: sentinel, table: tableName)
-        guard format != sentinel, format != key, !format.isEmpty else { return "" }
-        return format
+        return Self.line(key, in: localeBundle, table: tableName)
     }
 
     /// Resolve a template key with the given format arguments.

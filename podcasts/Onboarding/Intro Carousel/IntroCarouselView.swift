@@ -53,13 +53,14 @@ class IntroCarouselHostingController<Content>: OnboardingHostingViewController<C
 
 struct IntroCarouselView: View {
     @EnvironmentObject var theme: Theme
-
     let coordinator: LoginCoordinator
+    @StateObject private var voiceOffer = VoiceLanguageOfferModel()
 
     var body: some View {
         VStack(spacing: 36) {
             VoiceReadyLine()
             ConversationCardView()
+            VoiceLanguageOfferView(model: voiceOffer)
 
             VStack(spacing: 16) {
                 Button(L10n.eacInformationalViewModalGetStartedButton) {
