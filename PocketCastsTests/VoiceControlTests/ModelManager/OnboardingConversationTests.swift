@@ -126,7 +126,10 @@ final class OnboardingConversationTests: XCTestCase {
     func test_unknownLanguage_fallsBackToAppLanguageWithoutCrashing() {
         // An unknown code misses its lproj, so strings resolve from the app's own
         // localization (same as lineLanguage's app-language fallback step).
-        let appLanguage = Locale.current.language.languageCode?.identifier ?? "en"
+        let language = Locale.current.language
+        let code = language.languageCode?.identifier ?? "en"
+        // Same script-aware composition the card view uses.
+        let appLanguage = (language.script?.identifier).map { "\(code)-\($0)" } ?? code
         let strings = OnboardingConversationStrings(languageCode: "xx")
         XCTAssertEqual(strings.tabsLabel, OnboardingConversationStrings(languageCode: appLanguage).tabsLabel)
     }

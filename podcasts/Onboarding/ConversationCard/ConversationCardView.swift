@@ -133,7 +133,11 @@ struct ConversationCardView: View {
 /// view and tests share.
 enum OnboardingConversationLines {
     static var current: OnboardingConversationStrings {
-        let appLanguage = Locale.current.language.languageCode?.identifier ?? "en"
+        let language = Locale.current.language
+        let code = language.languageCode?.identifier ?? "en"
+        // Keep the script: a zh-Hant phone must resolve the Traditional lines, a
+        // zh-Hans phone the Simplified ones (spec ruling).
+        let appLanguage = (language.script?.identifier).map { "\(code)-\($0)" } ?? code
         let lineLanguage = OnboardingConversationLanguageResolver.lineLanguage(
             appLanguage: appLanguage,
             chosenVoiceLanguage: OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage
