@@ -4,16 +4,16 @@
 <plist version="1.0">
   <dict>
     <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>Pocket Casts a besoin d’accéder au Bluetooth afin de détecter les appareils Google Cast à proximité.</string>
+    <string>Auris a besoin d’accéder au Bluetooth afin de détecter les appareils Google Cast à proximité.</string>
     <key>NSCameraUsageDescription</key>
     <string>Cela vous permet d’ajouter des images personnalisées à vos fichiers.</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Pocket Casts l’utilise afin de trouver les appareils Google Cast de votre réseau. N’hésitez pas à refuser si vous n’utilisez pas cette fonctionnalité.</string>
+    <string>Auris l’utilise afin de trouver les appareils Google Cast de votre réseau. N’hésitez pas à refuser si vous n’utilisez pas cette fonctionnalité.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Pocket Casts a besoin d’accéder à votre microphone pour détecter les appareils Google Cast à proximité.</string>
+    <string>Auris écoute vos requêtes vocales via vos écouteurs lorsque l’app est ouverte ou qu’un épisode est chargé. La reconnaissance vocale se fait sur votre appareil ; les enregistrements ne sont partagés que si vous activez « Share voice recordings ».</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
-    <string>Pocket Casts nécessite une autorisation pour sauvegarder cette image dans votre bibliothèque de photos.</string>
+    <string>Auris nécessite une autorisation pour sauvegarder cette image dans votre bibliothèque de photos.</string>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>Pocket Casts nécessite une autorisation pour sauvegarder cette image dans votre bibliothèque de photos.</string>
+    <string>Auris nécessite une autorisation pour sauvegarder cette image dans votre bibliothèque de photos.</string>
   </dict>
 </plist>

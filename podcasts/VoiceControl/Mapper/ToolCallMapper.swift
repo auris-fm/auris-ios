@@ -184,6 +184,7 @@ class ToolCallMapper {
         guard let action = args["action"] as? String else { return nil }
         switch action {
         case "whats_playing": return .whatsPlaying
+        case "current_podcast": return .currentPodcast
         case "position": return .position
         case "time_remaining": return .timeRemaining
         case "episode_duration": return .episodeDuration

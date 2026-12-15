@@ -208,7 +208,7 @@ make_upload_repo() {
   sed 's/%{[^}]*}/real-value/g' "$ROOT/podcasts/Credentials/ApiCredentials.tpl" > "$TMP/up/podcasts/Credentials/LocalApiCredentials.swift"
   # The stub also records the secrets-dir env the script derived, so a case can
   # assert the run resolved the same directory the preflight vetted.
-  printf '#!/bin/sh\necho "$@" >> "%s/lanes.txt"\necho "${BETA_SECRETS_DIR:-unset}" > "%s/secrets_dir.txt"\nexit 0\n' "$TMP/up" "$TMP/up" > "$TMP/up/bin/bundle"
+  printf '#!/bin/sh\necho "$@" >> "%s/lanes.txt"\necho "${BETA_SECRETS_DIR:-unset}" > "%s/secrets_dir.txt"\necho "${BUNDLE_APP_CONFIG:-unset}" > "%s/bundle_app_config.txt"\necho "${BUNDLE_PATH:-unset}" > "%s/bundle_path.txt"\nexit 0\n' "$TMP/up" "$TMP/up" "$TMP/up" "$TMP/up" > "$TMP/up/bin/bundle"
   # A stub `security`: the default keychain it reports lives in
   # $FAKE_DEFAULT_FILE (a sensible login default when unset), and
   # `security default-keychain -s` rewrites that file, so a case can observe
@@ -344,7 +344,7 @@ make_env_repo() {
   # bundle: records the invocation, and `bundle check` reports missing gems.
   cat > "$TMP/env/bin/bundle" <<STUB
 #!/bin/sh
-echo "bundle \$@ BUNDLE_PATH=\$BUNDLE_PATH" >> "$TMP/env/calls.txt"
+echo "bundle \$@ BUNDLE_PATH=\$BUNDLE_PATH BUNDLE_APP_CONFIG=\${BUNDLE_APP_CONFIG:-unset}" >> "$TMP/env/calls.txt"
 echo "\${LC_ALL:-\${LANG:-unset}}" > "$TMP/env/locale.txt"
 if [ "\$1" = "check" ]; then exit \${BUNDLE_CHECK_EXIT:-1}; fi
 exit 0
@@ -438,11 +438,45 @@ report "bundle install shows its progress (no --quiet)"
 #     re-fetching them on every build; the default keeps local runs in-repo.
 make_env_repo
 run_env AURIS_BUNDLE_PATH=/opt/homebrew/var/buildkite-agent/cache/gems
-[[ "$(env_calls)" == *"BUNDLE_PATH=/opt/homebrew/var/buildkite-agent/cache/gems"* ]] || fail "AURIS_BUNDLE_PATH not honoured (calls: $(env_calls))"
+[[ "$(env_calls)" == *"BUNDLE_APP_CONFIG=/opt/homebrew/var/buildkite-agent/cache/gems-config"* ]] || fail "AURIS_BUNDLE_PATH not honoured via BUNDLE_APP_CONFIG (calls: $(env_calls))"
 make_env_repo
 run_env
 [[ "$(env_calls)" == *"BUNDLE_PATH=vendor/bundle"* ]] || fail "default bundle path not repo-local (calls: $(env_calls))"
 report "AURIS_BUNDLE_PATH overrides; default stays vendor/bundle"
+
+# 7d. The persistent path WINS over the repo's `.bundle/config`. That file
+#     ships a `BUNDLE_PATH: "vendor/bundle"` line, and a repo-local config
+#     beats the `BUNDLE_APP_CONFIG`-less env var — so on main the step
+#     installed into the checkout and wiped it every build. Red first: with
+#     the repo's real `.bundle/config` present and AURIS_BUNDLE_PATH set,
+#     REAL `bundle config get path` must resolve to the persistent
+#     directory. On main's script (env var only) it still resolves to
+#     vendor/bundle and this case fails.
+make_upload_repo
+mkdir -p "$TMP/up/.bundle"
+cp "$ROOT/.bundle/config" "$TMP/up/.bundle/config"
+run_upload AURIS_BUNDLE_PATH="$TMP/persist"
+[[ "$status" == 0 ]] || fail "run with AURIS_BUNDLE_PATH failed (got: $out)"
+[[ "$(cat "$TMP/up/bundle_app_config.txt")" == "$TMP/persist-config" ]] || fail "the step did not point BUNDLE_APP_CONFIG at the persistent config dir (got: $(cat "$TMP/up/bundle_app_config.txt"))"
+[[ -f "$TMP/persist-config/config" ]] || fail "the persistent config dir holds no config file"
+grep -q "BUNDLE_PATH: \"$TMP/persist\"" "$TMP/persist-config/config" || fail "the persistent config does not set the persistent path"
+# Every setting the repo's file carries except BUNDLE_PATH must carry over
+# UNCHANGED: CI runs what developers run, not a hand-maintained copy. A new
+# or changed line in .bundle/config that fails to carry over fails here.
+while IFS= read -r line; do
+  [[ "$line" =~ ^BUNDLE_PATH: ]] && continue
+  [[ -z "$line" ]] && continue
+  grep -Fqx -e "$line" "$TMP/persist-config/config" || fail "the persistent config dropped or altered the repo setting: $line"
+done < "$TMP/up/.bundle/config"
+# The precedence proof, with real Bundler in the SAME repo and env the step
+# produced: the top 'path' value must be the persistent directory, not the
+# repo-local vendor/bundle. (The red premise — without BUNDLE_APP_CONFIG the
+# repo file wins — is what main's script ships; running this case against
+# main fails right here.)
+bac="$(cat "$TMP/up/bundle_app_config.txt")"
+resolved="$(cd "$TMP/up" && PATH="/opt/homebrew/bin:/usr/bin:/bin" BUNDLE_APP_CONFIG="$bac" HOME="$TMP" bundle config get path 2>/dev/null | sed -n 's/^Set for your local app[^:]*: //p' | head -1 | tr -d '"')"
+[[ "$resolved" == "$TMP/persist" ]] || fail "real bundle config path did not resolve to the persistent dir (got: '$resolved')"
+report "the persistent bundle path beats the repo's .bundle/config (real bundle config path)"
 
 
 # 8. Gems already present: no reinstall. Pins that the check is a check, not

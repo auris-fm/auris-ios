@@ -284,7 +284,7 @@ private let previewNetworkImage = "https://static.pocketcasts.com/share/images/9
         controller.podcastCollection = DiscoverPreviewData.podcastCollection(
             title: "Sounds for sleeping",
             subtitle: "Staff picks",
-            description: "Twelve shows for winding down, chosen by the people who make Pocket Casts.",
+            description: "Twelve shows for winding down, chosen by the people who make Auris.",
             podcasts: DiscoverPreviewData.podcasts(12),
             collectionImage: previewCollectionImage
         )

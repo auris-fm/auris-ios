@@ -87,6 +87,7 @@ enum SortOrder: String, Equatable {
 
 enum PlaybackQueryIntent: VoiceIntent, Equatable {
     case whatsPlaying
+    case currentPodcast
     case position
     case timeRemaining
     case episodeDuration

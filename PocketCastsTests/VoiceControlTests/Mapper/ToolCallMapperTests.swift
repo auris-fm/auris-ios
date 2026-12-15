@@ -147,6 +147,13 @@ final class ToolCallMapperTests: XCTestCase {
         XCTAssertEqual(queryIntent, .whatsPlaying)
     }
 
+    func test_map_playbackQueryCurrentPodcast_returnsCurrentPodcastIntent() {
+        let call = ToolCall(name: "playback_query", arguments: ["action": "current_podcast"])
+        let intent = ToolCallMapper().map(call)
+        guard let queryIntent = intent as? PlaybackQueryIntent else { XCTFail(); return }
+        XCTAssertEqual(queryIntent, .currentPodcast)
+    }
+
     func test_map_statsQueryListeningTime_returnsListeningTimeIntent() {
         let call = ToolCall(name: "stats_query", arguments: ["action": "listening_time", "period": "week"])
         let intent = ToolCallMapper().map(call)

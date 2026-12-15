@@ -76,7 +76,7 @@
     <key>accessibility_podcast_artwork</key>
     <string>ポッドキャストのアートワーク</string>
     <key>accessibility_profile_settings</key>
-    <string>Pocket Casts の設定</string>
+    <string>Auris の設定</string>
     <key>accessibility_remove_recent_search</key>
     <string>最近の検索から%1$@を削除</string>
     <key>accessibility_select_episode</key>
@@ -148,17 +148,17 @@
     <key>account_signed_out_alert_message</key>
     <string>Google に「Google」と入力すると、インターネットが壊れることがわかっています。
 
-下のボタンをタップして、Pocket Casts アカウントに再度ログインしてください。</string>
+下のボタンをタップして、Auris アカウントに再度ログインしてください。</string>
     <key>account_signed_out_alert_title</key>
     <string>ログアウトされました。</string>
     <key>account_sso_failed</key>
     <string>ログインに失敗しました。 もう一度お試しください。</string>
     <key>account_title</key>
-    <string>Pocket Casts アカウント</string>
+    <string>Auris アカウント</string>
     <key>account_upgraded</key>
     <string>アカウントをアップグレード済み</string>
     <key>account_welcome</key>
-    <string>Pocket Casts へようこそ !</string>
+    <string>Auris へようこそ !</string>
     <key>account_welcome_plus</key>
     <string>Pocket Casts Plus へようこそ !</string>
     <key>add_bookmark</key>
@@ -203,52 +203,14 @@
     <string>アプリバッジ</string>
     <key>app_clip_placholder_message</key>
     <string>削除されたか、リンクが壊れている可能性があります。
-しかし、Pocket Casts ではさらに多くをご利用いただけます。
+しかし、Auris ではさらに多くをご利用いただけます。
 アプリをダウンロードしてフル活用しましょう !</string>
     <key>app_clip_placholder_title</key>
     <string>対象のエピソードは見つかりませんでした</string>
-    <key>app_icon_classic</key>
-    <string>クラシック</string>
-    <key>app_icon_dark</key>
-    <string>ダーク</string>
-    <key>app_icon_default</key>
-    <string>デフォルト</string>
-    <key>app_icon_electric_blue</key>
-    <string>鮮やかなブルー</string>
-    <key>app_icon_electric_pink</key>
-    <string>鮮やかなピンク</string>
-    <key>app_icon_halloween</key>
-    <string>Halloween</string>
-    <key>app_icon_indigo</key>
-    <string>インディゴ</string>
-    <key>app_icon_patron_chrome</key>
-    <string>Patron クロム</string>
-    <key>app_icon_patron_dark</key>
-    <string>Patron ダーク</string>
-    <key>app_icon_patron_glow</key>
-    <string>Patron グロー</string>
-    <key>app_icon_patron_round</key>
-    <string>Patron ラウンド</string>
-    <key>app_icon_plus</key>
-    <string>Plus</string>
-    <key>app_icon_pocket_cats</key>
-    <string>Pocket Cats</string>
-    <key>app_icon_radioactivity</key>
-    <string>放射能</string>
-    <key>app_icon_red_velvet</key>
-    <string>レッドベルベット</string>
-    <key>app_icon_rose</key>
-    <string>ロゼ</string>
-    <key>app_icon_round_dark</key>
-    <string>ラウンドダーク</string>
-    <key>app_icon_round_light</key>
-    <string>ラウンドライト</string>
     <key>app_share_text</key>
-    <string>注目! このリンクから Pocket Casts アプリをダウンロードできます。とても楽しく、どなたにも気に入ってもらえると思います。</string>
+    <string>注目! このリンクから Auris アプリをダウンロードできます。とても楽しく、どなたにも気に入ってもらえると思います。</string>
     <key>app_version</key>
     <string>バージョン%1$@ (%2$@)</string>
-    <key>appearance_app_icon_header</key>
-    <string>アプリアイコン</string>
     <key>appearance_artwork_header</key>
     <string>ポッドキャストのアートワーク</string>
     <key>appearance_dark_theme</key>
@@ -256,7 +218,7 @@
     <key>appearance_embedded_artwork</key>
     <string>エピソードのアートワークを使用</string>
     <key>appearance_embedded_artwork_subtitle</key>
-    <string>一部の番組には特定のエピソードにカスタムのアートワークがあります。 このオプションを有効化すると、Pocket Casts は番組のアートワークではなく、そのカスタムのアートワークを表示します。</string>
+    <string>一部の番組には特定のエピソードにカスタムのアートワークがあります。 このオプションを有効化すると、Auris は番組のアートワークではなく、そのカスタムのアートワークを表示します。</string>
     <key>appearance_light_theme</key>
     <string>ライトテーマ</string>
     <key>appearance_match_device_theme</key>
@@ -414,7 +376,7 @@
     <key>cancel_confirm_item_plus</key>
     <string>この日付以降、ブックマーク、シャッフル、ウェアラブルなどの Plus 機能が利用できなくなります。</string>
     <key>cancel_confirm_item_uploads</key>
-    <string>Pocket Casts アカウントにアップロードされたファイルはすべて削除されます (ただし、モバイルデバイスにダウンロードされたファイルは残ります)。</string>
+    <string>Auris アカウントにアップロードされたファイルはすべて削除されます (ただし、モバイルデバイスにダウンロードされたファイルは残ります)。</string>
     <key>cancel_confirm_sub_expiry</key>
     <string>現在のサブスクリプションは%1$@まで有効です。</string>
     <key>cancel_confirm_sub_expiry_date_fallback</key>
@@ -517,8 +479,6 @@ Pocket Casts Plus</string>
     <string>最初からご利用いただきありがとうございます ! アプリを気に入っていただけましたら、ぜひフィードバックをお寄せください。</string>
     <key>champion_title</key>
     <string>あなたは Pocket Casts の真のサポーターです !</string>
-    <key>change_app_icon</key>
-    <string>アプリアイコンを変更</string>
     <key>change_bookmark_subtitle</key>
     <string>このブックマークを特定するタイトルを変更します</string>
     <key>change_bookmark_title</key>
@@ -608,7 +568,7 @@ Pocket Casts Plus</string>
     <key>create_account</key>
     <string>アカウントを作成</string>
     <key>create_account_app_store_error_message</key>
-    <string>Pocket Casts は App Store への接続を確認できません。 接続を確認して、もう一度お試しください。</string>
+    <string>Auris は App Store への接続を確認できません。 接続を確認して、もう一度お試しください。</string>
     <key>create_account_app_store_error_title</key>
     <string>App Store に接続できません</string>
     <key>create_account_find_out_more_plus</key>
@@ -992,7 +952,7 @@ Pocket Casts Plus</string>
     <string>端末間で同期</string>
     <key>eac_informational_view_modal_description</key>
     <string>アカウントを作成またはログインして楽しむ
-Pocket Casts を最大限に活用しましょう。</string>
+Auris を最大限に活用しましょう。</string>
     <key>eac_informational_view_modal_get_started_button</key>
     <string>開始する</string>
     <key>eac_informational_view_modal_title</key>
@@ -1234,7 +1194,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>file_upload_name_required</key>
     <string>名前は必須項目です</string>
     <key>file_upload_no_files_description</key>
-    <string>自分のファイルを Pocket Casts にアップロードし、いつでも視聴できます。</string>
+    <string>自分のファイルを Auris にアップロードし、いつでも視聴できます。</string>
     <key>file_upload_no_files_helper</key>
     <string>どのようにすればよいですか ?</string>
     <key>file_upload_no_files_title</key>
@@ -1464,7 +1424,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>generated_transcripts_overlay_description</key>
     <string>Plus サブスクリプションに登録すると、Plus にアクセスし、ブックマークやフォルダーなどのその他のプレミアム機能もご利用いただけます。</string>
     <key>generated_transcripts_overlay_title</key>
-    <string>こちらのトランスクリプトは Pocket Casts によって自動的に生成されます。</string>
+    <string>こちらのトランスクリプトは Auris によって自動的に生成されます。</string>
     <key>go_to_discover</key>
     <string>「見つける」に移動</string>
     <key>go_to_podcast</key>
@@ -1496,11 +1456,11 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>how_to_upload_explanation</key>
     <string>まず、保存する音声ファイルがあるアプリを開きます</string>
     <key>how_to_upload_share_action_image_center_text</key>
-    <string>Pocket Casts にコピー</string>
+    <string>Auris にコピー</string>
     <key>how_to_upload_share_action_image_sides_text</key>
     <string>その他</string>
     <key>how_to_upload_share_action_instruction</key>
-    <string>メニューで「Pocket Casts にコピー」をタップ</string>
+    <string>メニューで「Auris にコピー」をタップ</string>
     <key>how_to_upload_share_menu_image_background_button_text</key>
     <string>音声ファイル</string>
     <key>how_to_upload_share_menu_image_foreground_menu_option_text</key>
@@ -1524,31 +1484,31 @@ Pocket Casts を最大限に活用しましょう。</string>
 3. 「ショートカット」タブをタップします。
 4. リストで「Apple Podcasts から Pocket Casts」のショートカットを探します。
 5. タップしてインポートプロセスを開始します。
-6. ショートカットが完了すると、Pocket Casts の実行が再開し、インポートプロセスが完了します。</string>
+6. ショートカットが完了すると、Auris の実行が再開し、インポートプロセスが完了します。</string>
     <key>import_instructions_breaker</key>
     <string>1. 下の「Breaker を開く」ボタンをタップします
 2. 下部のタブバーの「設定」をタップします
 3.  「連携」をタップします
 4. 「サブスクリプションをエクスポート」をタップします
-5. ダイアログが開いたら、Pocket Casts アイコンを見つけタップします。</string>
+5. ダイアログが開いたら、Auris アイコンを見つけタップします。</string>
     <key>import_instructions_castbox</key>
     <string>1. 下の「Castbox を開く」ボタンをタップします
 2. 「パーソナル」タブをタップします
 3.  「設定」オプションが表示されるまで下にスワイプしてタップします
 4. 「OPML をエクスポート」オプションが表示されるまで下にスワイプしてタップします
-5. メッセージが表示されたら「Pocket Casts を開く」をタップします
+5. メッセージが表示されたら「Auris を開く」をタップします
 6. Safari でファイルを開いたら「ダウンロード」ボタンをタップします
 7.  ダウンロードが完了したら、URL バーのダウンロードアイコンをタップします
 8. 「ダウンロード」のアイテムをタップします
 9. castbox_opml ファイルをタップします
-10.  必要に応じて「共有」アイコンをタップし、Pocket Casts を使用してファイルを開きます
-11.  共有ダイアログが開いたら、Pocket Casts アイコンを見つけタップします</string>
+10.  必要に応じて「共有」アイコンをタップし、Auris を使用してファイルを開きます
+11.  共有ダイアログが開いたら、Auris アイコンを見つけタップします</string>
     <key>import_instructions_castro</key>
     <string>1. 下の「Castro を開く」ボタンをタップします
 2. アプリの上隅にある歯車アイコンをタップします
 3.  「ユーザーデータ」オプションが表示されるまで下にスワイプしてタップします
 4. 「サブスクリプションをエクスポート」の項目をタップします
-5. 共有ダイアログが開いたら、Pocket Casts アイコンを見つけタップします</string>
+5. 共有ダイアログが開いたら、Auris アイコンを見つけタップします</string>
     <key>import_instructions_import_from</key>
     <string>%1$@ からインポート</string>
     <key>import_instructions_install_shortcut</key>
@@ -1561,15 +1521,15 @@ Pocket Casts を最大限に活用しましょう。</string>
     <string>1. 下のボタンをタップして Overcast を開きます
 2. アプリの上隅にある歯車アイコンをタップします
 3.  「OPML をエクスポート」が表示されるまで下にスワイプしてタップします
-4. ダイアログが開いたら、Pocket Casts アイコンを見つけタップします。</string>
+4. ダイアログが開いたら、Auris アイコンを見つけタップします。</string>
     <key>import_opml_from_url</key>
     <string>URL を使用して OPML ファイルからポッドキャストをインポートします</string>
     <key>import_podcasts_description_new</key>
-    <string>幅広くサポートされている OPML 形式を使用して、ポッドキャストを Pocket Casts にインポートできます。 別のアプリからファイルをエクスポートして、Pocket Casts で「開く」を選択します。
+    <string>幅広くサポートされている OPML 形式を使用して、ポッドキャストを Auris にインポートできます。 別のアプリからファイルをエクスポートして、Auris で「開く」を選択します。
 
-注意: 自分宛てに OPML ファイルをメールで送信し、添付ファイルを長押しして Pocket Casts を選択する必要がある場合があります。</string>
+注意: 自分宛てに OPML ファイルをメールで送信し、添付ファイルを長押しして Auris を選択する必要がある場合があります。</string>
     <key>import_podcasts_title</key>
-    <string>Pocket Casts へのインポート</string>
+    <string>Auris へのインポート</string>
     <key>import_subtitle</key>
     <string>新規ユーザーですか ? ポッドキャストをインポートして聞いてみましょう。 この操作は後でいつでも設定で行うことができます。</string>
     <key>import_title</key>
@@ -1608,7 +1568,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>kids_profile_submit_feedback_send_button</key>
     <string>送信</string>
     <key>kids_profile_submit_feedback_title</key>
-    <string>Pocket Casts のキッズプロフィールに表示したいものは何ですか ?</string>
+    <string>Auris のキッズプロフィールに表示したいものは何ですか ?</string>
     <key>kids_profile_submit_success</key>
     <string>フィードバックをありがとうございます。</string>
     <key>kids_profile_thankyou_button_close</key>
@@ -1636,9 +1596,9 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>login_landing_sign_up_with_email</key>
     <string>メールアドレスでサインアップ</string>
     <key>login_landing_subtitle</key>
-    <string>ポッドキャストは常に同期されます。 ライブラリを安全に保ち、ウェブとデスクトップで Pocket Casts をお楽しみください。</string>
+    <string>ポッドキャストは常に同期されます。 ライブラリを安全に保ち、ウェブとデスクトップで Auris をお楽しみください。</string>
     <key>login_landing_title</key>
-    <string>Pocket Casts アカウントを作成</string>
+    <string>Auris アカウントを作成</string>
     <key>login_subtitle</key>
     <string>アカウントを作成すると、すべての端末で視聴内容を同期させることができます。</string>
     <key>login_title</key>
@@ -1648,7 +1608,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>logs_no_email_account_configured</key>
     <string>ログを送信するには、端末にメールアドレスアカウントを設定する必要があります</string>
     <key>logs_watch_os_not_available</key>
-    <string>利用可能な watchOS ログはありません。 Apple Watch がペアリングされており、Pocket Casts ウォッチアプリがインストールされていることを確認してください。</string>
+    <string>利用可能な watchOS ログはありません。 Apple Watch がペアリングされており、Auris ウォッチアプリがインストールされていることを確認してください。</string>
     <key>manage_downloads_action</key>
     <string>ダウンロードを管理</string>
     <key>manage_downloads_detail</key>
@@ -1774,7 +1734,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>not_on_wifi</key>
     <string>Wi-Fi に接続していません</string>
     <key>notifications_app_clip_body</key>
-    <string>Pocket Casts をインストールすると、パワフルな再生ツールとカスタマイズツールをすべて利用できます。</string>
+    <string>Auris をインストールすると、パワフルな再生ツールとカスタマイズツールをすべて利用できます。</string>
     <key>notifications_app_clip_title</key>
     <string>もっとポッドキャストを楽しみませんか ?</string>
     <key>notifications_daily_reminders</key>
@@ -1800,7 +1760,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>notifications_onboarding_filters_title</key>
     <string>エピソードを整理</string>
     <key>notifications_onboarding_import_body</key>
-    <string>別のアプリから切り替えますか ? お気に入りの番組をすべて Pocket Casts に移行しましょう。</string>
+    <string>別のアプリから切り替えますか ? お気に入りの番組をすべて Auris に移行しましょう。</string>
     <key>notifications_onboarding_import_title</key>
     <string>ポッドキャストを簡単にインポート</string>
     <key>notifications_onboarding_newsletter_subtitle</key>
@@ -1834,7 +1794,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>notifications_permissions_action</key>
     <string>通知を許可</string>
     <key>notifications_permissions_body</key>
-    <string>通知は、新しいエピソードを確認したり、新番組のおすすめ情報や Pocket Casts に関するヒントを得たりするのにぴったりの方法です。</string>
+    <string>通知は、新しいエピソードを確認したり、新番組のおすすめ情報や Auris に関するヒントを得たりするのにぴったりの方法です。</string>
     <key>notifications_permissions_needs_action</key>
     <string>端末設定で通知を許可してください</string>
     <key>notifications_permissions_open_settings</key>
@@ -1846,7 +1806,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>notifications_play_now</key>
     <string>今すぐ再生</string>
     <key>notifications_pocket_cast_offers</key>
-    <string>Pocket Casts オファー</string>
+    <string>Auris オファー</string>
     <key>notifications_recommendations_trending_body</key>
     <string>他のユーザーが今週聴いているポッドキャストをチェックしましょう。</string>
     <key>notifications_recommendations_trending_title</key>
@@ -1868,7 +1828,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>notitifications_permission_banner_action</key>
     <string>端末設定に移動</string>
     <key>notitifications_permission_banner_message</key>
-    <string>Pocket Casts から通知を受け取るには、端末設定で通知をオンにする必要があります。</string>
+    <string>Auris から通知を受け取るには、端末設定で通知をオンにする必要があります。</string>
     <key>notitifications_permission_banner_title</key>
     <string>プッシュ通知を許可する</string>
     <key>now_playing</key>
@@ -1966,16 +1926,6 @@ Pocket Casts を最大限に活用しましょう。</string>
     <string>Patron のメンバーになると、すべての Pocket Casts 機能を利用できるようになります</string>
     <key>patron_subscribe_to</key>
     <string>Patron に登録</string>
-    <key>patron_thank_you</key>
-    <string>ご支援いただきありがとうございます。</string>
-    <key>patron_unlock_instructions</key>
-    <string>下のロック解除ボタンを長押しすると、お礼のトークンをいくつか受け取ることができます。</string>
-    <key>patron_unlock_release</key>
-    <string>リリースしてロックを解除</string>
-    <key>patron_unlock_word</key>
-    <string>ロック解除</string>
-    <key>patron_unlocking</key>
-    <string>ロックを解除中</string>
     <key>pause</key>
     <string>一時停止</string>
     <key>paywall_dynamic_headline_banner_ad</key>
@@ -1993,7 +1943,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>paywall_dynamic_headline_watch</key>
     <string>Pocket Casts Plus でスマートウォッチからの聴取などを利用しましょう</string>
     <key>pcasts_import_message</key>
-    <string>これにより、ポッドキャストと設定がこのファイルの内容に置き換えられ、Pocket Casts が閉じます。</string>
+    <string>これにより、ポッドキャストと設定がこのファイルの内容に置き換えられ、Auris が閉じます。</string>
     <key>pcasts_import_title</key>
     <string>ポッドキャストと設定をインポート</string>
     <key>phone</key>
@@ -2077,7 +2027,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>playback_2025_end_story_description</key>
     <string>プレイバックを友達と共有しましょう。1年間あなたを盛り上げてくれたポッドキャスターたちに感謝の気持ちを伝えましょう</string>
     <key>playback_2025_end_story_title</key>
-    <string>1年間 Pocket Casts をご愛顧いただきありがとうございます</string>
+    <string>1年間 Auris をご愛顧いただきありがとうございます</string>
     <key>playback_2025_failed_to_load</key>
     <string>振り返りを読み込めませんでした</string>
     <key>playback_2025_feature_description</key>
@@ -2154,7 +2104,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>playback_2026_sheet_button</key>
     <string>自分の%1$@を表示</string>
     <key>playback_2026_sheet_description</key>
-    <string>あなたが聴いたコンテンツ。 お気に入りのポッドキャスト。 あなたならではのリスニングスタイル。 Pocket Casts でのあなたの1年間がここに。</string>
+    <string>あなたが聴いたコンテンツ。 お気に入りのポッドキャスト。 あなたならではのリスニングスタイル。 Auris でのあなたの1年間がここに。</string>
     <key>playback_effect_all_podcasts</key>
     <string>すべてのポッドキャスト</string>
     <key>playback_effect_this_podcast</key>
@@ -2560,9 +2510,9 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>plus_yearly_frequency_pricing_format</key>
     <string>%1$@/ 年</string>
     <key>pocket_casts_logo</key>
-    <string>Pocket Casts ロゴ</string>
+    <string>Auris ロゴ</string>
     <key>pocket_casts_newsletter</key>
-    <string>Pocket Casts ニュースレター</string>
+    <string>Auris ニュースレター</string>
     <key>pocket_casts_newsletter_description</key>
     <string>ニュースやアプリの更新、特定のテーマを取り上げたプレイリスト、インタビューなどをお楽しみください。</string>
     <key>pocket_casts_plus</key>
@@ -2813,7 +2763,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>profile</key>
     <string>プロフィール</string>
     <key>profile_help_support</key>
-    <string>アカウントをアップグレードして Pocket Casts のサポートにご協力ください</string>
+    <string>アカウントをアップグレードして Auris のサポートにご協力ください</string>
     <key>profile_last_app_refresh</key>
     <string>アプリの最終再読み込み: %1$@</string>
     <key>profile_listening_history_empty_description</key>
@@ -2861,7 +2811,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>rate</key>
     <string>評価する</string>
     <key>rate_pocket_casts</key>
-    <string>Pocket Casts を評価</string>
+    <string>Auris を評価</string>
     <key>rating_error</key>
     <string>エラー。 エラーが発生しました。</string>
     <key>rating_listen_to_this_podcast_message</key>
@@ -3204,7 +3154,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>settings_custom_auto_archive_msg</key>
     <string>さらに微調整が必要な場合、 このポッドキャストの自動アーカイブ設定を有効化します。</string>
     <key>settings_custom_msg</key>
-    <string>Pocket Casts は最新の再生エフェクトを記憶し、すべてのポッドキャストで使用します。 この機能を有効化すると、このポッドキャストのみのカスタムエフェクトを作成できます。</string>
+    <string>Auris は最新の再生エフェクトを記憶し、すべてのポッドキャストで使用します。 この機能を有効化すると、このポッドキャストのみのカスタムエフェクトを作成できます。</string>
     <key>settings_episode_limit</key>
     <string>エピソード上限</string>
     <key>settings_episode_limit_format</key>
@@ -3294,7 +3244,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>settings_general_legacy_bluetooth</key>
     <string>レガシー Bluetooth サポート</string>
     <key>settings_general_legacy_bluetooth_subtitle</key>
-    <string>再生中に Pocket Casts が一時停止または再生位置が「0」にリセットされる原因と考えられる Bluetooth 端末またはカーステレオがある場合は、この設定をオンにして修正します。</string>
+    <string>再生中に Auris が一時停止または再生位置が「0」にリセットされる原因と考えられる Bluetooth 端末またはカーステレオがある場合は、この設定をオンにして修正します。</string>
     <key>settings_general_lock_screen_disabled</key>
     <string>ロック画面のスクラブを有効化</string>
     <key>settings_general_multi_select_gesture</key>
@@ -3330,7 +3280,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>settings_general_smart_playback</key>
     <string>スマートに再生再開</string>
     <key>settings_general_smart_playback_subtitle</key>
-    <string>オンにすると、Pocket Casts でエピソードを再開したときに少し巻き戻されて再生されるため、内容に入りやすくなります。</string>
+    <string>オンにすると、Auris でエピソードを再開したときに少し巻き戻されて再生されるため、内容に入りやすくなります。</string>
     <key>settings_general_up_next_swipe</key>
     <string>次のエピソードのスワイプ</string>
     <key>settings_general_up_next_tap</key>
@@ -3458,9 +3408,9 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>settings_status_host</key>
     <string>一般的なポッドキャストホスト</string>
     <key>settings_status_host_description</key>
-    <string>ポッドキャストの作成者は、Pocket Casts が管理していないさまざまなホスティングプロバイダーでエピソードファイルをホストします。</string>
+    <string>ポッドキャストの作成者は、Auris が管理していないさまざまなホスティングプロバイダーでエピソードファイルをホストします。</string>
     <key>settings_status_host_failure_message_device</key>
-    <string>最も一般的な原因は、端末かネットワークで広告ブロッカーを設定していることです。 ポッドキャストをダウンロードするにはこのドメインのブロックを解除する必要があります。 Pocket Casts はポッドキャストをホストすることも、ポッドキャストのホスト先を選択することもありません。これらは番組の作成者が判断するものであり、Pocket Casts の管轄外となっています。</string>
+    <string>最も一般的な原因は、端末かネットワークで広告ブロッカーを設定していることです。 ポッドキャストをダウンロードするにはこのドメインのブロックを解除する必要があります。 Auris はポッドキャストをホストすることも、ポッドキャストのホスト先を選択することもありません。これらは番組の作成者が判断するものであり、Auris の管轄外となっています。</string>
     <key>settings_status_internet</key>
     <string>インターネット</string>
     <key>settings_status_internet_description</key>
@@ -3508,7 +3458,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>settings_watch_auto_download</key>
     <string>次のエピソードを自動ダウンロード</string>
     <key>settings_watch_auto_download_off_subtitle</key>
-    <string>Watch でのオフライン再生を可能にするために、Pocket Casts が次のエピソード待機リストからダウンロードするエピソード数を設定します。</string>
+    <string>Watch でのオフライン再生を可能にするために、Auris が次のエピソード待機リストからダウンロードするエピソード数を設定します。</string>
     <key>settings_watch_delete_downloads</key>
     <string>上限を超えるダウンロードファイルを削除</string>
     <key>settings_watch_delete_downloads_off_subtitle</key>
@@ -3518,7 +3468,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>settings_watch_episode_limit</key>
     <string>エピソード数</string>
     <key>settings_watch_episode_limit_subtitle</key>
-    <string>Pocket Casts が次のエピソード待機リストの上位%1$@件をダウンロードし、Watch でのオフライン再生を可能にします。</string>
+    <string>Auris が次のエピソード待機リストの上位%1$@件をダウンロードし、Watch でのオフライン再生を可能にします。</string>
     <key>settings_watch_episode_number_option_format</key>
     <string>上位%1$@件</string>
     <key>setup_account</key>
@@ -3740,7 +3690,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>sonos_connecting</key>
     <string>接続しています...</string>
     <key>sonos_connection_failed_account_link</key>
-    <string>現在、Pocket Casts アカウントとの接続に問題が生じています。 後ほど、もう一度お試しください。</string>
+    <string>現在、Auris アカウントとの接続に問題が生じています。 後ほど、もう一度お試しください。</string>
     <key>sonos_connection_failed_app_missing</key>
     <string>Sonos アプリが開かないためリンク処理を完了できません。</string>
     <key>sonos_connection_failed_title</key>
@@ -3750,7 +3700,7 @@ Pocket Casts を最大限に活用しましょう。</string>
 
 お客様のメールアドレス、パスワード、その他の機密情報が共有されることはありません。</string>
     <key>sonos_connection_sign_in_prompt</key>
-    <string>Pocket Casts アカウントを作成してから Sonos に接続してください。</string>
+    <string>Auris アカウントを作成してから Sonos に接続してください。</string>
     <key>sort_by</key>
     <string>並び替えオプション</string>
     <key>sort_episodes</key>
@@ -3870,7 +3820,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>suggested_folders_use_suggested_folders</key>
     <string>これらのフォルダーを使用</string>
     <key>support_watch_help_message</key>
-    <string>Pocket Casts Watch アプリで問題が発生した場合は、ウェアラブルログを送信するとサポートの際に役立ちます。 これを行うには、Watch で Pocket Cast を開いてください。</string>
+    <string>Auris Watch アプリで問題が発生した場合は、ウェアラブルログを送信するとサポートの際に役立ちます。 これを行うには、Watch で Pocket Cast を開いてください。</string>
     <key>support_watch_help_opened_app</key>
     <string>Watch アプリを開きました</string>
     <key>support_watch_help_send_without_log</key>
@@ -3974,7 +3924,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>troubleshooting_remove_orphaned_episodes</key>
     <string>親が存在しないエピソードを削除</string>
     <key>troubleshooting_remove_orphaned_episodes_confirm_message</key>
-    <string>これにより、この端末で重複しているエピソードエントリーが削除されます。 この操作は元に戻すことができませんが、Pocket Casts は削除前に再生の進捗、ダウンロードのステータス、その他のエピソードの詳細を保持するよう最善を尽くします。</string>
+    <string>これにより、この端末で重複しているエピソードエントリーが削除されます。 この操作は元に戻すことができませんが、Auris は削除前に再生の進捗、ダウンロードのステータス、その他のエピソードの詳細を保持するよう最善を尽くします。</string>
     <key>troubleshooting_remove_orphaned_episodes_confirm_title</key>
     <string>親が存在しないエピソードを削除しますか ?</string>
     <key>troubleshooting_remove_orphaned_episodes_result_none</key>
@@ -3993,7 +3943,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <string>今すぐお試しください</string>
     <key>tv_account_signed_out_alert_message</key>
     <string>問題が発生したため、ログアウトしました。
-下のボタンをタップして、Pocket Casts アカウントに再度ログインしてください。</string>
+下のボタンをタップして、Auris アカウントに再度ログインしてください。</string>
     <key>tv_account_signed_out_alert_title</key>
     <string>ログアウトしました。</string>
     <key>tv_banner_create_account_action_title</key>
@@ -4079,7 +4029,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>tv_home_failed_to_load_title</key>
     <string>ホームの読み込みに失敗しました</string>
     <key>tv_home_featured_section_title</key>
-    <string>Pocket Casts で特集されました</string>
+    <string>Auris で特集されました</string>
     <key>tv_home_keep_listening_title</key>
     <string>前回の続きから開始</string>
     <key>tv_home_new_releases</key>
@@ -4249,13 +4199,13 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>tv_sign_in_subtitle</key>
     <string>カメラを開き、この QR コードに向けます</string>
     <key>tv_sign_in_title</key>
-    <string>Pocket Casts にログイン</string>
+    <string>Auris にログイン</string>
     <key>tv_signing_in_subtitle</key>
     <string>ポッドキャストを読み込んでいます。</string>
     <key>tv_signing_in_title_new</key>
     <string>お会いできて嬉しいです</string>
     <key>tv_sponsored_podcast_section_title</key>
-    <string>Pocket Casts のおすすめ</string>
+    <string>Auris のおすすめ</string>
     <key>tv_starred_empty_subtitle</key>
     <string>エピソードに星を付けておくと、こちらに表示されます</string>
     <key>tv_starred_empty_title</key>
@@ -4297,7 +4247,7 @@ Pocket Casts を最大限に活用しましょう。</string>
     <key>tv_welcome_subtitle</key>
     <string>ポッドキャストを 大画面で お楽しみください</string>
     <key>tv_welcome_title</key>
-    <string>Pocket Casts TV へようこそ</string>
+    <string>Auris TV へようこそ</string>
     <key>unarchive</key>
     <string>アーカイブを解除</string>
     <key>unfollow</key>
@@ -4417,7 +4367,7 @@ Pocket Casts は間違いなく、ポッドキャストを聴くための最高�
     <key>user_satisfaction_survey_subtitle</key>
     <string>こんにちは。 アプリをお楽しみいただいているかどうかお知らせください。</string>
     <key>user_satisfaction_survey_title</key>
-    <string>Pocket Casts をお楽しみいただいていますか ?</string>
+    <string>Auris をお楽しみいただいていますか ?</string>
     <key>user_satisfaction_survey_yes_response</key>
     <string>はい。</string>
     <key>view_transcript</key>
@@ -4521,7 +4471,7 @@ Pocket Casts は間違いなく、ポッドキャストを聴くための最高�
     <key>whats_new_poll_answered</key>
     <string>ご回答ありがとうございました。</string>
     <key>widgets_app_icon_description</key>
-    <string>Pocket Casts をクイック起動</string>
+    <string>Auris をクイック起動</string>
     <key>widgets_app_icon_name</key>
     <string>アイコン</string>
     <key>widgets_discover_prompt_msg</key>

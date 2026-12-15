@@ -6,7 +6,7 @@ struct PocketCastsLogoPill: View {
             Image("splashlogo")
                 .resizable()
                 .frame(width: 18, height: 18)
-            Text("Pocket Casts")
+            Text("Auris")
                 .padding(.trailing, 7)
                 .font(Font.system(size: 12, weight: .semibold))
         }

@@ -39,6 +39,47 @@ tests_verdict() {
   return 0
 }
 
+# result_bundle_gate MAIN_BUNDLE STRICT_BUNDLE TEST_STATUS COVERAGE_STATUS STRICT_STATUS
+# The upload decision for both result bundles, shared by the pipeline step and
+# its self-test so the tested code is the code that runs. The main bundle is
+# wanted exactly when the verdict — tests_verdict, not the raw statuses — is
+# red: a coverage exit 10 beside a red xcodebuild is a green (known-failures)
+# run and must not ship a bundle. The strict voice-resolution bundle follows
+# its own plan's status. A red run zips the bundle for upload and removes the
+# directory; a green run keeps nothing. Logs are untouched either way.
+result_bundle_gate() {
+  local main_bundle="$1" strict_bundle="$2"
+  local test_status="$3" coverage_status="$4" strict_status="$5"
+  local log_dir
+  log_dir="$(dirname "$main_bundle")"
+  # A failed zip must not abort the step under its errexit before the Result
+  # block runs: log it, keep the directory (its .log siblings and the Result
+  # section stay reachable), and let the verdict decide the exit.
+  gate_zip() {
+    if (cd "$log_dir" && zip -qry "$(basename "$1").zip" "$(basename "$1")"); then
+      rm -rf "$1"
+    else
+      # A killed or disk-full zip can leave a partial archive that the
+      # artifact glob would upload as the result; remove it and keep only
+      # the directory for inspection.
+      rm -f "$1.zip"
+      echo "zip of $(basename "$1") failed; the bundle directory is kept for inspection"
+    fi
+  }
+  if ! tests_verdict "$test_status" "$coverage_status" >/dev/null; then
+    [ -d "$main_bundle" ] && gate_zip "$main_bundle"
+  elif [ -d "$main_bundle" ]; then
+    rm -rf "$main_bundle"
+    echo "green run: result bundle not uploaded and removed"
+  fi
+  if [ "$strict_status" -ne 0 ] && [ -d "$strict_bundle" ]; then
+    gate_zip "$strict_bundle"
+  elif [ -d "$strict_bundle" ]; then
+    rm -rf "$strict_bundle"
+    echo "strict plan green: its result bundle not uploaded and removed"
+  fi
+}
+
 # step_result
 # The step's final block: prints the Result section and exits with the step's
 # exit code. Reads the statuses by the variable names the pipeline step sets —

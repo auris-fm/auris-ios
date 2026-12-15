@@ -206,15 +206,6 @@ enum AnalyticsHelper {
         logEvent("connected_to_chromecast", parameters: nil)
     }
 
-    static func didChooseIcon(iconName: String?) {
-        if let name = iconName {
-            // Firebase doesn't like dashes (Event name must contain only letters, numbers, or underscores)
-            logEvent("icon_\(name.replacingOccurrences(of: "-", with: "_"))", parameters: nil)
-        } else {
-            logEvent("icon_default", parameters: nil)
-        }
-    }
-
     static func siriSleeptimer() {
         logEvent("siri_sleep_timer", parameters: nil)
     }

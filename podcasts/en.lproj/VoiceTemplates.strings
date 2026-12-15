@@ -15,6 +15,7 @@
 "playback.playing" = "Playing %@";
 "playback.next_episode" = "Playing %@";
 "playback.nothing_playing" = "Nothing is playing";
+"playback.no_podcast" = "No podcast playing";
 
 /* Seek / Position */
 "position.current" = "%d minutes %d seconds";

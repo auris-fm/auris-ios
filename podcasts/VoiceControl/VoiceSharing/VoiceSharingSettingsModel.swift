@@ -2,7 +2,7 @@ import Foundation
 import Combine
 import PocketCastsUtils
 
-/// The Voice Sharing settings surface, BUILT disabled (round 69).
+/// The Voice Sharing settings surface.
 ///
 /// What this exists to make impossible: a settings screen that can turn collection on by itself.
 /// Every control here is either a local, non-authorizing preference or a read-only projection of
@@ -22,20 +22,6 @@ import PocketCastsUtils
 /// Numeric limits shown here are the COMPILED bounds, labelled as such; they are not activation
 /// values and are not editable.
 final class VoiceSharingSettingsModel {
-    /// Compiled switch. `false` in every shipped build until the owner approves activation.
-    /// STAGING/DEBUG builds only (scope / +
-    /// ec6b2151): the consented-recording staging verification needs the disclosure/opt-in
-    /// surface, gated on the SAME `-D STAGING` condition the sync staging endpoints use —
-    /// release/production builds compile `false` with no flip-back step to remember.
-    /// Explicit opt-in and every policy/enrollment/allowance/headset check stay intact.
-    static let surfaceEnabled: Bool = {
-        #if STAGING
-            return true
-        #else
-            return false
-        #endif
-    }()
-
     struct ContributionStatus: Equatable {
         /// Whether the queue's own state could be DETERMINED. `unknown` is a first-class state, not
         /// a zero count: an unreadable or unreconciled owner has stored items we cannot count.
@@ -127,8 +113,6 @@ final class VoiceSharingSettingsModel {
         self.coherenceGeneration = coherenceGeneration
         self.coherenceVersion = coherenceVersion
     }
-
-    var isSurfaceEnabled: Bool { Self.surfaceEnabled }
 
     /// Read-only projection. "Could not determine" is reported as `.unknown`, never as a zero
     /// count — the reviewer's point that a held owner must not render "Stored contributions: 0".

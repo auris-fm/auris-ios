@@ -290,6 +290,14 @@ final class InterruptionHandlingTests: XCTestCase {
         let configuresAtListen = session.configureCount
         XCTAssertGreaterThanOrEqual(configuresAtListen, 1,
                                     "the initial arm went through the acquisition path")
+        // The natural BK 659 race: the intent router's FIRST `ensureReady()` resolved
+        // AFTER the interruption ended, so its ModelsReady emission landed inside the
+        // ended→poll window and released the hold before the flag was ever observed.
+        // Settle the router before the interruption so the window is empty by
+        // construction; the forced version of that emission is pinned by
+        // test_aHoldReleasedByALateEmissionLeavesTheGateOffTheInterruption.
+        let routerReady = await waitUntil(timeout: 5) { service.intentRouterIsReadyForTesting }
+        XCTAssertTrue(routerReady, "precondition: the router's ModelsReady settled before the interruption")
 
         postInterruption(.began)
         let stopped = await waitUntil(timeout: 5) { !service.isListening }
@@ -314,6 +322,106 @@ final class InterruptionHandlingTests: XCTestCase {
         postRouteChange()
         let resumed = await waitUntil(timeout: 5) { service.isListening }
         XCTAssertTrue(resumed, "the next unrelated emission releases the hold")
+    }
+
+    /// BK 659's race made deterministic. The natural version: the intent
+    /// router's first `ensureReady()` resolves LATE, so its ModelsReady gate
+    /// emission lands between the failed reactivation's hold and the first
+    /// poll of the flag — the hold is recorded and released before anyone
+    /// observes it. Waiting for the router here removes the natural race;
+    /// the route change posted right after `postEnded` re-creates the
+    /// late-emission window deterministically (its main-queue hop is enqueued
+    /// behind the ended's, so it is processed after the hold is recorded and
+    /// before this test can poll).
+    ///
+    /// What is asserted is the END STATE, not the transient hold: the hold is
+    /// released by the unrelated emission AND the gate actually moved off
+    /// `audioSessionInterrupted`, re-running the normal path with the current
+    /// inputs. In BK 659 the flag was cleared but the gate description never
+    /// changed — a stale `audioSessionInterrupted` posture the route change
+    /// five seconds later still had to leave. A stale posture here is the
+    /// production bug this test pins.
+    func test_aHoldReleasedByALateEmissionLeavesTheGateOffTheInterruption() async {
+        let session = FakeAudioSessionControlling()
+        session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
+        // A REAL input at arm time, not `availableAfterConfigure`: the candidate
+        // acquisition would re-listen on its own after the hold release (it is
+        // what re-armed capture in this test's first run), and that artifact
+        // would drown the contract under test.
+        session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
+        let capture = SessionAwareCapture(monitorSession: session)
+        var failReactivation = false
+        var reactivationAttempts = 0
+        let handler = AudioSessionInterruptionHandler()
+        let assembly = VoiceControlAssembly(interruptionHandler: handler)
+        let modelManager = ModelManager(
+            storageDir: FileManager.default.temporaryDirectory
+                .appendingPathComponent("interruption_late_\(UUID().uuidString)")
+        )
+        seedLfmAssetsForTestingForPositive(manager: modelManager)
+        let suiteName = "interruption_late_\(UUID().uuidString)"
+        let cloudDefaults = UserDefaults(suiteName: suiteName)!
+        cloudDefaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
+        addTeardownBlock { cloudDefaults.removePersistentDomain(forName: suiteName) }
+        let service = assembly.buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
+            audioSession: session,
+            sessionReactivator: {
+                reactivationAttempts += 1
+                if failReactivation {
+                    throw NSError(domain: "reactivation", code: 1,
+                                  userInfo: [NSLocalizedDescriptionKey: "reactivation failed"])
+                }
+            },
+            capture: capture,
+            inference: FakeLfmInference(),
+            modelManager: modelManager,
+            clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
+            cloudConfig: CloudConfig(defaults: cloudDefaults),
+            asrBackend: { FakeAsrBackend() }
+        )!
+        service.startIfAllowed()
+
+        let listening = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(listening, "precondition: listening via acquisition on the candidate route")
+        // The natural race came from a LATE ModelsReady emission; settle the
+        // router first so no unrelated emission of that kind arrives on its own.
+        let routerReady = await waitUntil(timeout: 5) { service.intentRouterIsReadyForTesting }
+        XCTAssertTrue(routerReady, "precondition: the router's ModelsReady settled before the interruption")
+
+        postInterruption(.began)
+        let stopped = await waitUntil(timeout: 5) { !service.isListening }
+        XCTAssertTrue(stopped, "began stops listening")
+
+        failReactivation = true
+        postEnded(shouldResume: true)
+        postRouteChange()
+        let released = await waitUntil(timeout: 5) { !handler.endedWithoutResume }
+        XCTAssertTrue(released, "the unrelated emission released the hold before any poll saw it set")
+        await drainMainQueue()
+        // Prove the hold path RAN (asserted after the drain, once the ended was
+        // processed): exactly one reactivation attempt, made while reactivation
+        // was failing. Without this the `!endedWithoutResume` wait above passes
+        // vacuously if the ended notification never reached the failing
+        // reactivation. (Waiting for the flag to be SET first cannot work here -
+        // the route change releases it before any poll can run, which is the
+        // race under test.)
+        XCTAssertEqual(reactivationAttempts, 1,
+                       "the ended-with-failed-reactivation path ran exactly once")
+        // The release re-runs the gate through the NORMAL path with the CURRENT
+        // inputs — here the armed input is still present, so the gate reopens and
+        // capture restarts (the same semantics as the original test's recovery
+        // tail). The invariant this test pins is the ANTI-659 one: the gate
+        // description must leave `audioSessionInterrupted` with the release. In
+        // BK 659 the flag was cleared but the description stayed stale for five
+        // seconds, and the route change had to transition FROM the interruption
+        // posture; if re-entrant delivery ever drops again, this goes red.
+        XCTAssertTrue(service.isListening,
+                      "the release re-runs the normal path; with the input present the gate reopens")
+        XCTAssertEqual(service.gateStateForTesting, "listening(wakeWord)",
+                       "the gate must land off the interruption after the release, not keep the stale posture")
+        XCTAssertNotEqual(service.gateStateForTesting, "off(audioSessionInterrupted)",
+                          "explicitly not the interruption posture, so a gateDescription rename fails clearly")
     }
 
     /// Ordered main-queue drain: enqueue a marker behind everything already

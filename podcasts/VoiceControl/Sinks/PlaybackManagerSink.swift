@@ -1,4 +1,5 @@
 import Foundation
+import PocketCastsDataModel
 
 /// Minimal playback seam for `PlaybackManagerSink`.
 ///
@@ -11,6 +12,9 @@ protocol PlaybackManagerProtocol {
     var isPlaying: Bool { get }
     var duration: TimeInterval { get }
     var currentTime: TimeInterval { get }
+    /// The episode loaded in the player, if any (query sinks read it for
+    /// current-state answers such as `playback_query.current_podcast`).
+    var currentEpisode: BaseEpisode? { get }
     func seekTo(time: TimeInterval)
     func pause()
     func play()

@@ -926,11 +926,20 @@ if [ "$STRICT_VOICE_RESOLUTION_STATUS" -ne 0 ]; then
   tail -40 "$LOG_DIR/strict-voice-resolution.log"
 fi
 
-if [ -d "$RESULT_BUNDLE" ]; then
-  # Zipped for upload: an .xcresult is a directory, and the artifact glob would
-  # otherwise upload thousands of loose files.
-  (cd "$LOG_DIR" && zip -qry "$(basename "$RESULT_BUNDLE").zip" "$(basename "$RESULT_BUNDLE")")
-fi
+# The result bundle uploads ONLY on failure (spec, 2026-12-14): a green run's
+# bundle is ~70 MB nobody opens, and it rode Merlin's connection every run. The
+# .log files upload unconditionally either way. The gate IS the final verdict —
+# tests_verdict, the same function step_result exits with — so a red run cannot
+# miss its bundle and a green run (including a known-failures run the verdict
+# takes as green) cannot ship one. The strict voice-resolution bundle follows
+# its own plan's status the same way: zipped when the plan is red, removed when
+# it is green, never left on the agent. The tested gate lives in
+# step-verdict.sh next to the verdict it mirrors.
+source "$(dirname "$0")/../lib/step-verdict.sh"
+result_bundle_gate \
+  "$RESULT_BUNDLE" \
+  "$LOG_DIR/auris-strict-voice-resolution.xcresult" \
+  "${TEST_STATUS:-1}" "${COVERAGE_STATUS:-1}" "${STRICT_VOICE_RESOLUTION_STATUS:-1}"
 # The live log is streamed over a link that has dropped chunks, so a failure's
 # detail can be missing from what Buildkite shows. These files under artifacts are
 # then the only complete record, which is why they are listed here as well as in
@@ -981,6 +990,6 @@ fi
 echo "--- :result: Result"
 # The whole Result block — the echoes, the gates and the step's exit — lives in
 # step_result, shared with the verdict self-test, so the tested code is the
-# code that runs and no ordering mistake can slip in between.
-source "$(dirname "$0")/../lib/step-verdict.sh"
+# code that runs and no ordering mistake can slip in between. The library is
+# already sourced above (the result-bundle gate uses tests_verdict).
 step_result

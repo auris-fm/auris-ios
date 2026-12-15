@@ -21,12 +21,7 @@ class CancelSubscriptionPlansViewModel: CancelSubscriptionViewModel {
             Analytics.track(.winbackAvailablePlansNewPlanPurchaseSuccessful)
         }
 
-        if SubscriptionHelper.activeTier == .patron {
-            let controller = PatronWelcomeViewModel.make(in: navigationController)
-            navigationController?.pushViewController(controller, animated: true)
-        } else {
-            navigationController?.dismiss(animated: true)
-        }
+        navigationController?.dismiss(animated: true)
     }
 
     override func didAppear() {

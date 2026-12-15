@@ -164,6 +164,11 @@ class VoiceControlService: ObservableObject {
     /// Whether the intent router has its model, so a test can wait for the real sequencing rather
     /// than dispatching into a router that is not ready and asserting about a dropped turn.
     var intentRouterIsReadyForTesting: Bool { intentRouter.isReady }
+    /// Test-only read of the gate description the service last applied. The
+    /// hold-release path in `applyGate` returns without re-applying and relies on
+    /// the `$isInterrupted` flip's re-entrant emission to move the state, so a
+    /// stale `audioSessionInterrupted` posture is only visible here.
+    var gateStateForTesting: String { gateDescription(gateState) }
     private let analytics: VoiceAnalytics
     /// Whether the app is playing through the shared `AVAudioSession`. Used so a
     /// failed/cancelled acquisition never deactivates the session playback owns.
@@ -548,7 +553,9 @@ class VoiceControlService: ObservableObject {
         // acting on its already-stale snapshot.
         if gate.posture.offReason == .audioSessionInterrupted,
            interruptionHandler.endedWithoutResume {
-            interruptionHandler.releaseEndedWithoutResumeHold()
+            interruptionHandler.releaseEndedWithoutResumeHold(
+                releasedBy: "posture \(gatePosture) → \(gate.posture)"
+            )
             return
         }
         let previous = gateState

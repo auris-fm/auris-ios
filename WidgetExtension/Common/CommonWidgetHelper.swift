@@ -6,13 +6,6 @@ enum CommonWidgetHelper {
     static let appGroupId = "group.fm.auris"
     static let iconSize: CGFloat = 28
 
-    static func loadAppIconName() -> String {
-        guard let sharedDefaults = UserDefaults(suiteName: SharedConstants.GroupUserDefaults.groupContainerId), let appIcon = sharedDefaults.object(forKey: SharedConstants.GroupUserDefaults.appIcon) as? String else {
-            return "AppIcon-Default"
-        }
-        return appIcon
-    }
-
     static func loadNowPlayingEpisode() -> WidgetEpisode? {
         guard let sharedDefaults = UserDefaults(suiteName: SharedConstants.GroupUserDefaults.groupContainerId),
               let upNextData = sharedDefaults.object(forKey: SharedConstants.GroupUserDefaults.upNextItems) as? Data,

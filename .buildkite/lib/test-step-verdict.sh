@@ -120,4 +120,84 @@ result_case "Interface Builder survivors exit non-zero, with their message" 1 0 
 result_case "a fully green run announces itself" 0 0 0 0 0 "Build and full plan passed"
 
 printf '\n%s/%s cases behaved as intended\n' "$results" "$cases"
-[ "$results" -eq "$cases" ]
+
+# result_bundle_gate, the exact upload decision CI runs: a red VERDICT uploads
+# the zip and leaves no directory; a green verdict (including a known-failures
+# run the verdict takes as green) keeps nothing; the strict bundle follows its
+# own plan's status. Built with real directories so the zip/erase behavior is
+# what is asserted.
+gate_cases=0
+gate_results=0
+gate_case() {
+  local name="$1" test_status="$2" coverage_status="$3" strict_status="$4" want_main_zip="$5" want_strict_zip="$6"
+  local dir="$(mktemp -d)"
+  local main="$dir/auris-main.xcresult" strict="$dir/auris-strict-voice-resolution.xcresult"
+  mkdir -p "$main" "$strict"
+  printf 'x' > "$main/f"; printf 'x' > "$strict/f"; printf 'x' > "$dir/leftover.log"
+  local out rc
+  out="$(result_bundle_gate "$main" "$strict" "$test_status" "$coverage_status" "$strict_status" 2>&1)"
+  rc=$?
+  gate_cases=$((gate_cases + 1))
+  local ok=yes
+  { [ "$want_main_zip" = yes ] && [ ! -f "$main.zip" ] && ok=no; }
+  { [ "$want_main_zip" = yes ] && [ -d "$main" ] && ok=no; }
+  { [ "$want_main_zip" = no ] && { [ -e "$main" ] || [ -f "$main.zip" ]; } && ok=no; }
+  { [ "$want_strict_zip" = yes ] && [ ! -f "$strict.zip" ] && ok=no; }
+  { [ "$want_strict_zip" = yes ] && [ -d "$strict" ] && ok=no; }
+  { [ "$want_strict_zip" = no ] && { [ -e "$strict" ] || [ -f "$strict.zip" ]; } && ok=no; }
+  { [ -f "$dir/leftover.log" ] || ok=no; }
+  if [ "$ok" = yes ] && [ "$rc" -eq 0 ]; then
+    printf 'PASS  %s\n' "$name"
+    gate_results=$((gate_results + 1))
+  else
+    printf 'FAIL  %s (exit %s; main zip: %s, strict zip: %s; said: %s)\n' "$name" "$rc" \
+      "$([ -f "$main.zip" ] && echo yes || echo no)" "$([ -f "$strict.zip" ] && echo yes || echo no)" "${out:-nothing}"
+  fi
+  rm -rf "$dir"
+}
+
+echo
+echo "result_bundle_gate, the upload decision CI actually runs:"
+gate_case "red verdict uploads the main bundle, dir removed" 65 0 0 yes no
+gate_case "known-failures run (guard 10, red xcodebuild) is green: no bundle" 65 10 0 no no
+gate_case "fully green run keeps nothing" 0 0 0 no no
+gate_case "coverage rejection uploads the bundle" 0 1 0 yes no
+gate_case "red strict plan uploads its bundle, dir removed" 0 0 1 no yes
+gate_case "green strict plan removes its bundle without upload" 0 0 0 no no
+
+# A zip that writes a partial archive and then fails: no .zip may survive
+# (the artifact glob would upload it), the directory is kept, the failure is
+# logged, and the gate itself still returns 0 so the verdict is untouched.
+echo
+echo "result_bundle_gate with a failing zip stub:"
+stub_dir="$(mktemp -d)"
+cat > "$stub_dir/zip" <<'STUB'
+#!/usr/bin/env bash
+# mimic a disk-full/killed zip: create the archive, then fail
+: > "${@: -1}.zip" 2>/dev/null || : > ./partial.zip
+exit 12
+STUB
+chmod +x "$stub_dir/zip"
+fdir="$(mktemp -d)"
+fmain="$fdir/auris-main.xcresult"; fstrict="$fdir/auris-strict-voice-resolution.xcresult"
+mkdir -p "$fmain" "$fstrict"; printf x > "$fmain/f"; printf x > "$fstrict/f"
+gate_cases=$((gate_cases + 1))
+out="$(PATH="$stub_dir:$PATH" result_bundle_gate "$fmain" "$fstrict" 65 0 0 2>&1)"
+grc=$?
+if [ "$grc" -eq 0 ] && [ ! -e "$fmain.zip" ] && [ -d "$fmain" ] \
+   && [ ! -e "$fstrict.zip" ] && [ ! -d "$fstrict" ] \
+   && printf '%s' "$out" | grep -q "zip of auris-main.xcresult failed"; then
+  printf 'PASS  failing zip: no archive kept, directory kept, logged, exit 0\n'
+  gate_results=$((gate_results + 1))
+else
+  printf 'FAIL  failing zip (exit %s; main zip: %s, dir: %s; strict zip: %s, dir: %s; said: %s)\n' "$grc" \
+    "$([ -e "$fmain.zip" ] && echo yes || echo no)" "$([ -d "$fmain" ] && echo yes || echo no)" \
+    "$([ -e "$fstrict.zip" ] && echo yes || echo no)" "$([ -d "$fstrict" ] && echo yes || echo no)" "${out:-nothing}"
+fi
+rm -rf "$stub_dir" "$fdir"
+
+printf '\n%s/%s gate cases behaved as intended\n' "$gate_results" "$gate_cases"
+# One combined check as the very last line: the file's exit status is what
+# VERDICT_SELFTEST_STATUS captures, so a failing gate case fails it too —
+# not just prints FAIL under a last line that happens to be true.
+[ "$gate_results" -eq "$gate_cases" ] && [ "$results" -eq "$cases" ]

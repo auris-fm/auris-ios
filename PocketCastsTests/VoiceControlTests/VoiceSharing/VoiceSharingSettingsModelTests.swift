@@ -10,7 +10,6 @@ import XCTest
 final class VoiceSharingSettingsModelTests: XCTestCase {
     private var root: URL!
     private var queue: VoiceSharingQueue!
-
     override func setUpWithError() throws {
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("vssettings-\(UUID().uuidString)")
@@ -29,24 +28,6 @@ final class VoiceSharingSettingsModelTests: XCTestCase {
                                   isAccountEnrolled: { nil },
                                   isLocallyOptedIn: { nil },
                                   coherenceAccount: { "account-a" })
-    }
-
-    /// The surface's availability is a BUILD-CONFIGURATION fact, so the assertion has to match the
-    /// condition the source is compiled under (`#if STAGING`) rather than assert one fixed value.
-    /// The earlier version hard-coded `false` and failed whenever the tests were built in the
-    /// configuration where the surface is intentionally ON. What must hold in BOTH configurations:
-    /// the model reports exactly what the build compiled, and nothing else can flip it.
-    /// Enabling the surface in a shipped build remains an owner decision.
-    func test_surfaceIsCompiledOff() async {
-        #if STAGING
-        XCTAssertTrue(VoiceSharingSettingsModel.surfaceEnabled,
-                      "a STAGING build compiles the surface ON")
-        #else
-        XCTAssertFalse(VoiceSharingSettingsModel.surfaceEnabled,
-                       "a non-STAGING build compiles the surface OFF")
-        #endif
-        XCTAssertEqual(model().isSurfaceEnabled, VoiceSharingSettingsModel.surfaceEnabled,
-                       "the model reports exactly what the build compiled — no runtime override")
     }
 
     /// No settings control may enable collection: the reported value is exactly the live sharing decision's.

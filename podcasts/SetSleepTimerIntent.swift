@@ -10,7 +10,7 @@ struct SetSleepTimerIntent: AudioPlaybackIntent {
     static var description = IntentDescription(
         LocalizedStringResource(
             "siri_shortcut_set_sleep_timer_description",
-            defaultValue: "Sets the sleep timer to a chosen duration, or the duration selected in Pocket Casts when none is provided.",
+            defaultValue: "Sets the sleep timer to a chosen duration, or the duration selected in Auris when none is provided.",
             table: "AppIntents"
         )
     )

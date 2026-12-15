@@ -53,4 +53,17 @@ final class AsrBackendSelectorTests: XCTestCase {
         XCTAssertTrue(assembly.resolveAsrBackend(locale: Locale(identifier: "en_US")) is SenseVoiceBackend)
         XCTAssertTrue(assembly.resolveAsrBackend(locale: Locale(identifier: "de")) is CanaryFlashBackend)
     }
+
+    /// The Settings row gates its visibility on this exact check, so a supported locale
+    /// must show the row's precondition and an unsupported one must hide it (spec matrix:
+    /// zh/ja/ko/yue/en/de/es/fr only). The locale is injected — the device language must
+    /// not decide the outcome.
+    func test_supports_matchesTheSelectionMatrix() {
+        for supported in ["en", "zh", "ja", "ko", "yue", "de", "es", "fr", "zh_CN", "fr_CA"] {
+            XCTAssertTrue(AsrBackendSelector.supports(locale: Locale(identifier: supported)), "expected supported: \(supported)")
+        }
+        for unsupported in ["ar", "ru", "pt", "nl", ""] {
+            XCTAssertFalse(AsrBackendSelector.supports(locale: Locale(identifier: unsupported)), "expected unsupported: \(unsupported)")
+        }
+    }
 }
