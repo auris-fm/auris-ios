@@ -71,6 +71,12 @@ final class OnboardingDownloadStatus: ObservableObject {
         // background-session events, the system holds the session's setup reply for the
         // completion handler, and a fetch-time creation would deadlock against it.
         BackgroundModelTransport.shared.representSession()
+        // Known small window: if a download finished while the app was dead, the system
+        // redelivers its bytes on re-presentation, but that delivery can land AFTER
+        // `begin()`'s manifest fetch completes and the plan matches only .running tasks
+        // — such a file is fetched a second time. Nothing leaks: the redelivered copy
+        // is parked and then discarded at the end of the plan. Closing the window fully
+        // would mean delaying the plan until the session's redelivery settles.
         Task {
             await self.begin()
         }

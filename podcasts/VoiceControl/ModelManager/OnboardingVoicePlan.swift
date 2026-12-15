@@ -34,7 +34,7 @@ enum OnboardingVoicePlanProvider {
         // Every plan asset must carry a pinned hash (spec ruling): an unpinned file
         // could never be verified and would count as installed by mere existence.
         let backendFiles: [ModelDownloadPlan.File]? = {
-            var mapped: [ModelDownloadPlan.File?] = backend.spec.files.map { file in
+            let mapped: [ModelDownloadPlan.File?] = backend.spec.files.map { file in
                 guard let sha = file.sha256, !sha.isEmpty else { return nil }
                 // `name` is the destination path relative to the model root, so the
                 // bridge installs into the backend's own directory.

@@ -89,6 +89,9 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
     /// dead is redelivered by identifier, but the plan matches by URL — claiming by URL
     /// is what prevents a second full fetch of already-downloaded bytes.
     private var unclaimedByURL: [URL: Result<URL, Error>] = [:]
+    /// Links a parked identifier to its request URL, so claiming one way clears the
+    /// other entry too and a stale path can never be handed out twice.
+    private var urlByIdentifier: [Int: URL] = [:]
     private var bytesByURL: [URL: Int64] = [:]
     private var _bytesHandler: ((URL, Int64) -> Void)?
     private let lock = NSLock()
@@ -236,6 +239,9 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
         try await withCheckedThrowingContinuation { continuation in
             lock.lock()
             if let parked = unclaimed.removeValue(forKey: identifier) {
+                if let url = urlByIdentifier.removeValue(forKey: identifier) {
+                    unclaimedByURL.removeValue(forKey: url)
+                }
                 lock.unlock()
                 continuation.resume(with: parked)
                 return
@@ -261,7 +267,14 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
     }
 
     func claimFinishedDownload(url: URL) async -> URL? {
-        let parked = lock.withLock { unclaimedByURL.removeValue(forKey: url) }
+        let parked: Result<URL, Error>? = lock.withLock {
+            let parked = unclaimedByURL.removeValue(forKey: url)
+            if let id = urlByIdentifier.first(where: { $0.value == url })?.key {
+                unclaimed.removeValue(forKey: id)
+                urlByIdentifier.removeValue(forKey: id)
+            }
+            return parked
+        }
         guard case .success(let file)? = parked else { return nil }
         return file
     }
@@ -273,6 +286,7 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
                 if case .success(let file) = result { return file } else { return nil }
             }
             unclaimedByURL.removeAll()
+            urlByIdentifier.removeAll()
             return files
         }
         for file in files { try? FileManager.default.removeItem(at: file) }
@@ -300,7 +314,10 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
         let pending = pendings.removeValue(forKey: identifier)
         if pending == nil {
             unclaimed[identifier] = result
-            if let url, case .success = result { unclaimedByURL[url] = result }
+            if let url, case .success = result {
+                unclaimedByURL[url] = result
+                urlByIdentifier[identifier] = url
+            }
         }
         lock.unlock()
         switch result {

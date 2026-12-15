@@ -131,6 +131,7 @@ final class ModelDownloaderBackgroundTests: XCTestCase {
                             didFinishDownloadingTo: source)
         let tmp = try await delegate.awaitAdoptedTask(url: url, identifier: task.taskIdentifier)
         XCTAssertEqual(try Data(contentsOf: tmp), Data("survivor".utf8))
+        try FileManager.default.removeItem(at: tmp) // the claimer owns the file
     }
 
     func test_adoptedTask_gone_failsImmediately_noHang() async throws {
@@ -158,24 +159,34 @@ final class ModelDownloaderBackgroundTests: XCTestCase {
         let parked = await delegate.claimFinishedDownload(url: url)
         let file = try XCTUnwrap(parked, "the finished download must be parked by URL")
         XCTAssertEqual(try Data(contentsOf: file), Data("dead-finished".utf8))
+        // The claimer owns the file from here (the downloader installs it) — consume it.
+        try FileManager.default.removeItem(at: file)
         // A second, never-claimed parked download: end-of-plan cleanup removes its temp.
         let url2 = URL(string: "https://example.invalid/never-claimed.bin")!
-        let task2 = URLSession(configuration: .ephemeral).downloadTask(with: url2)
-        let source2 = FileManager.default.temporaryDirectory
-            .appendingPathComponent("dead-src2-\(UUID().uuidString)")
-        try Data("never-claimed".utf8).write(to: source2)
-        delegate.urlSession(URLSession(configuration: .ephemeral), downloadTask: task2,
-                            didFinishDownloadingTo: source2)
-        // Park task2 again via a fresh delivery (the claim above only consumed `url`).
+        // The parked temp exists on disk (the redelivered bytes) before cleanup: it
+        // appears as a NEW model-dl-* file between parking and cleanup (tmp is shared,
+        // so scope to the delta).
+        func modelDlTemps() throws -> Set<String> {
+            Set(try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)
+                .filter { $0.hasPrefix("model-dl-") })
+        }
+        let before = try modelDlTemps()
         let source3 = FileManager.default.temporaryDirectory
             .appendingPathComponent("dead-src3-\(UUID().uuidString)")
         try Data("never-claimed".utf8).write(to: source3)
         let task3 = URLSession(configuration: .ephemeral).downloadTask(with: url2)
         delegate.urlSession(URLSession(configuration: .ephemeral), downloadTask: task3,
                             didFinishDownloadingTo: source3)
+        XCTAssertFalse(try modelDlTemps().subtracting(before).isEmpty,
+                       "the redelivered copy sits in tmp until it is claimed or discarded")
+        let parkedFiles = try modelDlTemps().subtracting(before)
         await delegate.discardUnclaimedResults()
         let afterDiscard = await delegate.claimFinishedDownload(url: url2)
         XCTAssertNil(afterDiscard, "discard clears unclaimed parked results")
+        // …and the "tmp empty" half of the ruling: the parked temp is really gone.
+        let leftovers = try modelDlTemps().intersection(parkedFiles)
+        XCTAssertTrue(leftovers.isEmpty,
+                      "discard must remove unclaimed parked temps, got \(leftovers)")
         // Claiming consumes: a second claim of the first URL is nil.
         let again = await delegate.claimFinishedDownload(url: url)
         XCTAssertNil(again, "claiming consumes the parked result")
@@ -242,6 +253,7 @@ final class ModelDownloaderBackgroundTests: XCTestCase {
         delegate.failIfStillPending(task.taskIdentifier, ModelError.downloadFailed)
         let tmp = try await delegate.awaitAdoptedTask(url: url, identifier: task.taskIdentifier)
         XCTAssertEqual(try Data(contentsOf: tmp), Data("race".utf8))
+        try FileManager.default.removeItem(at: tmp) // the claimer owns the file
     }
 
     // MARK: - helpers

@@ -264,11 +264,13 @@ final class OnboardingDownloadStatusTests: XCTestCase {
         // Cycle 1: events finish before the store — the handler fires immediately.
         let fired1 = Locked(false)
         status.backgroundSessionEventsFinished()
+        // Let the events-finished hop actually run before the store: this test is on the
+        // main actor, and without a yield the store would win the ordering by accident.
+        for _ in 0..<200 { await Task.yield() }
         status.handleBackgroundSession(identifier: BackgroundModelFileTransport.sessionIdentifier) {
             fired1.set(true)
         }
-        for _ in 0..<200 where !fired1.get() { await Task.yield() }
-        XCTAssertTrue(fired1.get(), "cycle 1: finish-before-store completes at store time")
+        XCTAssertTrue(fired1.get(), "cycle 1: a finish that landed before the store completes at store time")
 
         // Cycle 2: the handler is stored first — it must fire only after THIS wake's
         // events finish. A stale flag must not complete it early.
