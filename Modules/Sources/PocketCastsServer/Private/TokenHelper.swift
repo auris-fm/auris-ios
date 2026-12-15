@@ -18,11 +18,20 @@ class TokenHelper {
     /// state the test does not own (a persisted account uuid from the host or an earlier suite
     /// turns every renewal into an identity mismatch — a local-only failure with CI green).
     private let isLoggedIn: () -> Bool
+    /// The Auris session refresh (`/api/v1/account/refresh`). Injectable for tests.
+    private let accountRefresh: (String) async throws -> AuthenticationResponse
 
-    init(urlConnection: URLConnection, backgroundState: (() -> Bool)? = nil, isLoggedIn: @escaping () -> Bool = { SyncManager.isUserLoggedIn() }) {
+    init(urlConnection: URLConnection, backgroundState: (() -> Bool)? = nil, isLoggedIn: @escaping () -> Bool = { SyncManager.isUserLoggedIn() }, accountRefresh: @escaping (String) async throws -> AuthenticationResponse = { refreshToken in
+        do {
+            return AuthenticationResponse(session: try await AccountApiClient().refresh(refreshToken: refreshToken))
+        } catch let error as AccountAPIError {
+            throw APIError(accountError: error)
+        }
+    }) {
         self.urlConnection = urlConnection
         self.backgroundState = backgroundState
         self.isLoggedIn = isLoggedIn
+        self.accountRefresh = accountRefresh
     }
 
     func callSecureUrl(request: URLRequest, completion: @escaping ((HTTPURLResponse?, Data?, Error?) -> Void)) {
@@ -206,12 +215,7 @@ class TokenHelper {
             FileLog.shared.addMessage("Unable to locate refresh token in Keychain")
             throw APIError.TOKEN_DEAUTH
         }
-        do {
-            let session = try await AccountApiClient().refresh(refreshToken: refreshToken)
-            return AuthenticationResponse(session: session)
-        } catch let error as AccountAPIError {
-            throw APIError(accountError: error)
-        }
+        return try await accountRefresh(refreshToken)
     }
 
     // MARK: Cleanup
