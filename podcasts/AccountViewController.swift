@@ -2,18 +2,17 @@ import PocketCastsServer
 import PocketCastsUtils
 import UIKit
 
-class AccountViewController: UIViewController, ChangeEmailDelegate {
-    enum TableRow { case upgradeView, changeAvatar, changeEmail, changePassword, upgradeAccount, newsletter, cancelSubscription, logout, deleteAccount, privacyPolicy, termsOfUse, supporterContributions }
-    var tableData: [[TableRow]] = [[.changeEmail, .changePassword, .newsletter], [.privacyPolicy, .termsOfUse], [.logout], [.deleteAccount]]
+class AccountViewController: UIViewController {
+    // Auris: no Plus/purchases (upgrade/upgrade view/cancel subscription),
+    // no supporter contributions, no change email/password — sessions have no
+    // password and email is not changeable (accounts plan).
+    enum TableRow { case changeAvatar, newsletter, logout, deleteAccount, privacyPolicy, termsOfUse }
+    var tableData: [[TableRow]] = [[.newsletter], [.privacyPolicy, .termsOfUse], [.logout], [.deleteAccount]]
 
     static let newsletterCellId = "NewsletterCellId"
     static let actionCellId = "AccountActionCellId"
 
     let model = PlusAccountPromptViewModel()
-
-    private var isUsernamePasswordLogin: Bool {
-        ServerSettings.syncingPassword() != nil
-    }
 
     @IBOutlet var tableView: ThemeableTable! {
         didSet {
@@ -95,46 +94,11 @@ class AccountViewController: UIViewController, ChangeEmailDelegate {
     private func updateDisplayedData() {
         headerViewModel.update()
 
-        // Show the upsell if the users subscription is expiring in the next 30 days
-        let isExpiring = (SubscriptionHelper.timeToSubscriptionExpiry() ?? .infinity) < Constants.Limits.maxSubscriptionExpirySeconds
-
-        // Show the 'Upgrade Account' if the user has an active subscription that isn't patron.
-        // Hide the cell if we're already showing the big upgrade prompt
-        let upgradeRow = (SubscriptionHelper.activeTier == .plus && !isExpiring) ? TableRow.upgradeAccount : nil
-
-        // Only accounts created with username/password can change email/password
-        var accountOptions: [TableRow]
-        if isUsernamePasswordLogin {
-            accountOptions = [.changeEmail, .changePassword, upgradeRow, .newsletter].compactMap { $0 }
-        } else {
-            accountOptions = [upgradeRow, .newsletter].compactMap { $0 }
-        }
+        var accountOptions: [TableRow] = [.newsletter]
         if headerViewModel.profile.isLoggedIn {
             accountOptions.insert(.changeAvatar, safelyAt: 0)
         }
-        if SubscriptionHelper.hasActiveSubscription() {
-            var newTableRows: [[TableRow]] = [accountOptions, [.privacyPolicy, .termsOfUse], [.logout], [.deleteAccount]]
-
-            if SubscriptionHelper.hasRenewingSubscription() {
-                newTableRows[0].append(.cancelSubscription)
-            }
-
-            if !SubscriptionHelper.hasRenewingSubscription() && !SubscriptionHelper.hasLifetimeGift() && isExpiring {
-                newTableRows[0].insert(.upgradeView, at: 0)
-            }
-
-            updateTableRows(newRows: newTableRows)
-        } else {
-            var newTableRows: [[TableRow]] = [accountOptions, [.privacyPolicy, .termsOfUse], [.logout], [.deleteAccount]]
-
-            if let subscriptionPodcasts = SubscriptionHelper.subscriptionPodcasts(), !subscriptionPodcasts.isEmpty {
-                newTableRows[0].insert(.supporterContributions, at: 0)
-            }
-
-            newTableRows[0].insert(.upgradeView, at: 0)
-
-            updateTableRows(newRows: newTableRows)
-        }
+        updateTableRows(newRows: [accountOptions, [.privacyPolicy, .termsOfUse], [.logout], [.deleteAccount]])
     }
 
     @objc func iapProductsUpdated() {

@@ -48,9 +48,22 @@ public class ApiServerHandler {
     }
 
     public func deleteAccount(completion: @escaping (Bool, String?) -> Void) {
-        let deleteAccountTask = DeleteAccountTask()
-        deleteAccountTask.completion = completion
-        apiQueue.addOperation(deleteAccountTask)
+        // Auris account deletion: DELETE /api/v1/account with the session's
+        // access token (accounts.md). 204 removes the account server-side;
+        // the app then signs out and keeps local data.
+        guard let accessToken = ServerSettings.syncingV2Token, !accessToken.isEmpty else {
+            completion(false, nil)
+            return
+        }
+        Task {
+            do {
+                try await AccountApiClient().deleteAccount(accessToken: accessToken)
+                completion(true, nil)
+            } catch {
+                FileLog.shared.addMessage("Account deletion failed: \(error)")
+                completion(false, nil)
+            }
+        }
     }
 
     public func cancelPaidPodcastSubcription(bundleUuid: String, completion: @escaping (Bool) -> Void) {
