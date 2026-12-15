@@ -60,7 +60,7 @@ struct OnboardingConversationStrings: Equatable {
     /// has its own yue.lproj (the website wording has no separate yue file, so it carries
     /// the Chinese text).
     /// Traditional-script tags (zh-Hant, zh-TW, zh-HK, zh-MO) pick the Traditional set;
-    /// every other zh picks Simplified (spec ruling, 2026-12-15).
+    /// every other zh picks Simplified.
     static func lprojName(for languageCode: String) -> String {
         switch languageCode {
         case "zh-Hant", "zh-TW", "zh-HK", "zh-MO": return "zh-Hant"

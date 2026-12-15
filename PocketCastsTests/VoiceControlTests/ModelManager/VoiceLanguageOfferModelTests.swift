@@ -67,7 +67,7 @@ final class VoiceLanguageOfferModelTests: XCTestCase {
     }
 }
 
-// MARK: Recognition follows the choice (review round 4, blocker 1)
+// MARK: Recognition follows the choice
 
 extension VoiceLanguageOfferModelTests {
     /// Spec c161a248: models, recognition and spoken lines all follow the choice.

@@ -17,7 +17,7 @@ final class VoiceLanguageOfferModel: ObservableObject {
             ?? languageCode
     }
 
-    /// Localized in every UI language the app ships (spec ruling, 2026-12-15):
+    /// Localized in every UI language the app ships:
     /// the offer is shown to people whose phone language has no voice support,
     /// but the app UI may well be in their language.
     static var offerLine: String {

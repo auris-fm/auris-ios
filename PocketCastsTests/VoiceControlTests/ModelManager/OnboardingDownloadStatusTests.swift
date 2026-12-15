@@ -321,7 +321,7 @@ final class Locked<Value> {
     func mutate(_ body: (inout Value) -> Void) { lock.withLock { body(&value) } }
 }
 
-// MARK: Choose-during-fetch (review round 4, blocker 2)
+// MARK: Choose-during-fetch
 
 extension OnboardingDownloadStatusTests {
     /// The launch begin() can sit in manifest retries for ~9 s. A choice made during
@@ -339,6 +339,10 @@ extension OnboardingDownloadStatusTests {
           "label_map.json":{"url":"https://download.auris.fm/function-call/v9/label_map.json","bytes":5,"sha256":"\(Self.sha256Hex(Data("labels".utf8)))"}},
          "router_input_format":"english_v1"}
         """
+        // The spy transport records which files the plan actually starts fetching:
+        // the chosen language's plan is identified by its files, not by any
+        // test-only state on the status.
+        let transport = RecordingTransport()
         let status = OnboardingDownloadStatus(
             modelsRoot: root,
             manifestData: { _ in
@@ -347,6 +351,7 @@ extension OnboardingDownloadStatusTests {
                 return Data(json.utf8)
             },
             manifestRetryDelayNanos: 1_000_000,
+            transportOverride: transport,
             cachedLfmReleaseProvider: { release },
             chosenLanguageProvider: { chosen }
         )
@@ -356,13 +361,40 @@ extension OnboardingDownloadStatusTests {
         status.startForChosenLanguage("en")
         chosen = "en"
         await gate.open()
-        for _ in 0..<300 { await ManifestHoldGate.sleep(0.02); if await entered.get(), status.builtPlanLanguage != nil { break } }
-        try await Task.sleep(nanoseconds: 200_000_000)
-        XCTAssertEqual(status.builtPlanLanguage, "en", "the choice made mid-fetch shaped this launch's plan")
+        let enPlan = OnboardingVoicePlanProvider.plan(languageCode: "en", modelsRoot: root, lfmRelease: release)
+        let enNames = Set((enPlan?.files ?? []).map { ($0.name as NSString).lastPathComponent })
+        var fetched: Set<String> = []
+        for _ in 0..<300 {
+            await ManifestHoldGate.sleep(0.02)
+            fetched = await transport.fetchedFileNames()
+            if !enNames.isDisjoint(with: fetched) { break }
+        }
+        XCTAssertFalse(enNames.isDisjoint(with: fetched),
+                       "the choice made mid-fetch shaped this launch's plan: expected one of \(enNames), fetched \(fetched)")
     }
 }
 
 /// Tiny helpers so the gate reads clearly; no test-only setters on production types.
+/// Records the file names the scheduler asks the transport to fetch.
+private final class RecordingTransport: ModelFileTransport {
+    private let lock = NSLock()
+    private var names: [String] = []
+
+    func fetchToTemporary(url: URL) async throws -> URL {
+        lock.lock(); names.append(url.lastPathComponent); lock.unlock()
+        throw URLError(.unsupportedURL)
+    }
+    func inFlightTaskIdentifiers(matching urls: [URL]) async -> [URL: Int] { [:] }
+    func awaitAdoptedTask(url: URL, identifier: Int) async throws -> URL { throw URLError(.unsupportedURL) }
+    func claimFinishedDownload(url: URL) async -> URL? { nil }
+    func discardUnclaimedResults() async {}
+
+    func fetchedFileNames() async -> Set<String> {
+        lock.lock(); defer { lock.unlock() }
+        return Set(names)
+    }
+}
+
 actor ManifestFetchSignal {
     private var value = false
     func set() { value = true }

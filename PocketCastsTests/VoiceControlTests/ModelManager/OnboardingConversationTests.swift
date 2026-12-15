@@ -18,12 +18,12 @@ final class OnboardingConversationTests: XCTestCase {
         // A zh-Hans phone must get zh lines (and agree with the download's language
         // resolution, which uses the bare language code), not fall back to English.
         // For Chinese the full tag is kept so the script survives: Simplified for
-        // zh-Hans and bare zh, Traditional for zh-Hant/TW/HK/MO (spec ruling).
+        // zh-Hans and bare zh, Traditional for zh-Hant/TW/HK/MO.
         XCTAssertEqual(OnboardingConversationLanguageResolver.lineLanguage(appLanguage: "zh-Hans", chosenVoiceLanguage: nil), "zh-Hans")
         XCTAssertEqual(OnboardingConversationLanguageResolver.lineLanguage(appLanguage: "pt-BR", chosenVoiceLanguage: nil), "en")
     }
 
-    /// Script selection (spec ruling, 2026-12-15): zh-Hant, zh-TW, zh-HK and
+    /// Script selection: zh-Hant, zh-TW, zh-HK and
     /// zh-MO phones read the Traditional card lines; every other zh reads
     /// Simplified.
     func test_traditionalScriptPhones_getTraditionalCardLines() {

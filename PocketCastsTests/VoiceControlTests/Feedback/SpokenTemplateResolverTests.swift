@@ -72,7 +72,7 @@ final class SpokenTemplateResolverTests: XCTestCase {
     }
 }
 
-// MARK: Chosen voice language → real lproj (review round 3)
+// MARK: Chosen voice language → real lproj
 
 extension SpokenTemplateResolverTests {
     /// Bare voice-language codes must land on the bundles that actually carry the

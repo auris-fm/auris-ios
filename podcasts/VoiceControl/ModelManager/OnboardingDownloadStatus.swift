@@ -33,12 +33,11 @@ final class OnboardingDownloadStatus: ObservableObject {
     private var beginInFlight = false
     /// A choice that arrived while `begin()` was mid-flight: rerun once after it
     /// settles, so a tap during the manifest fetch still starts the chosen
-    /// language's plan this launch (review round 4, blocker 2). Concurrent
+    /// language's plan this launch. Concurrent
     /// retries keep the old semantics — they never queue a rerun.
     private var choiceRerunQueued = false
     /// The language whose plan was last built; observable for tests (the offer's
     /// choose-during-fetch scenario asserts it flipped to the choice).
-    private(set) var builtPlanLanguage: String?
     /// Set (on the main actor) when the re-presented session's events finished before
     /// `handleBackgroundSession` stored the system's completion handler.
     private var eventsFinishedBeforeStore = false
@@ -186,7 +185,6 @@ final class OnboardingDownloadStatus: ObservableObject {
             return
         }
         FileLog.shared.addMessage("[Onboarding] plan built for \(language): \(plan.files.count) files")
-        await MainActor.run { self.builtPlanLanguage = language }
         let missingBytes = plan.files.reduce(UInt64(0)) { sum, file in
             let candidate = modelsRoot.appendingPathComponent(file.name)
             return sum + (FileManager.default.fileExists(atPath: candidate.path) ? 0 : file.bytes)

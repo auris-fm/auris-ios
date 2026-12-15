@@ -660,7 +660,7 @@ class VoiceControlAssembly {
     /// fixture's substitution cannot leak into a concurrently running case.
     func resolveAsrBackend(locale: Locale, override: (() -> AsrBackend?)? = nil, chosenLanguageProvider: () -> String? = { OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage }) -> AsrBackend? {
         if let override { return override() }
-        // The onboarding choice wins over the phone locale (spec c161a248): an
+        // The onboarding choice wins over the phone locale: an
         // Italian phone with English chosen must get a working backend. A choice
         // outside the voice matrix is ignored — it must not ENABLE voice where
         // the locale wouldn't.
