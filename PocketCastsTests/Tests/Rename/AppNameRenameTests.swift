@@ -238,7 +238,7 @@ final class AppNameRenameTests: XCTestCase {
     /// plist `<key>…</key><string>value</string>` format.
     private static func micValue(in text: String) -> String? {
         let lines = text.split(separator: "\n").map(String.init)
-        for (index, line) in lines.enumerated() where line.hasPrefix("NSMicrophoneUsageDescription = ") {
+        for line in lines where line.hasPrefix("NSMicrophoneUsageDescription = ") {
             return String(line.dropFirst("NSMicrophoneUsageDescription = ".count).dropLast(2))
         }
         for (index, line) in lines.enumerated() where line.trimmingCharacters(in: .whitespaces) == "<key>NSMicrophoneUsageDescription</key>" {
