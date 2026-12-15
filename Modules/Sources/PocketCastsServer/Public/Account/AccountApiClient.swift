@@ -149,6 +149,7 @@ public struct AccountApiClient {
         components.path = "/" + path
         var request = URLRequest(url: components.url!)
         request.httpMethod = method
+        AurisRequestID.apply(to: &request, label: "AccountAPI")
         if let body {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")

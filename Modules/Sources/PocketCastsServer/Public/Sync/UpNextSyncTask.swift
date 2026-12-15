@@ -56,6 +56,7 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
     override func apiTokenAcquired(token: String) {
         let (syncRequest, latestActionTime) = createUpNextSyncRequest()
         let url = ServerConstants.Urls.api() + "api/v1/sync/up-next"
+        FileLog.shared.addMessage("[UpNext-sync] X-Request-Id \(UUID().uuidString)")
         do {
             let data = try syncRequest.serializedData()
             let (response, httpStatus) = postToServer(url: url, token: token, data: data)
@@ -97,6 +98,7 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
         do {
             let data = try protoRequest.request.serializedData()
             var request = createRequest(url: url, method: "POST", token: token)
+            AurisRequestID.apply(to: &request, label: "UpNext")
             request.httpBody = data
 
             return (request, protoRequest.latestActionTime)

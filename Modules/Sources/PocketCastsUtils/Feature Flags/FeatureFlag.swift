@@ -53,7 +53,7 @@ public enum FeatureFlag: String, CaseIterable {
     /// Enable synced transcripts with playback timing
     case syncedTranscripts
 
-    /// Fire the optional `POST /api/v1/cloud/context/prefetch` hint on playback
+    /// Fire the optional `POST /api/v1/assistant/prefetch` hint on playback
     /// start. Default off: the worker-side prefetch handler ships separately
     /// (edge-particle plan Item 6), and prefetch is never required for a turn.
     case cloudContextPrefetch
