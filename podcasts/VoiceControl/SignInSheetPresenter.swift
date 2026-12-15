@@ -1,7 +1,7 @@
 import UIKit
 
 /// Presents the sign-in sheet for signed-out questions — and never stacks a
-/// second one (reviewer, part 4 round 2): a user who asks twice, or asks while
+/// second one: a user who asks twice, or asks while
 /// already inside the sheet, must come back to exactly one sheet.
 final class SignInSheetPresenter {
     /// The sheet THIS presenter last put up. A dismissed sheet loses its

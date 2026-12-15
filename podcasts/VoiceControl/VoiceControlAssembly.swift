@@ -428,7 +428,7 @@ class VoiceControlAssembly {
                 // never routed to this sink, so they keep working signed out.
                 // The app's sign-in truth is the syncing email, not userId: older email
                 // logins can have a nil userId until a network backfill succeeds, and those
-                // users are signed IN (reviewer, part 4 round 1).
+                // users are signed IN.
                 isSignedOut: { !SyncManager.isUserLoggedIn() },
                 onSignInRequired: { [signInSheetPresenter] in
                     signInSheetPresenter.presentSignInSheet()

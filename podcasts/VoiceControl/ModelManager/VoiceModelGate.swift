@@ -1,6 +1,6 @@
 import Foundation
 
-/// Voice never downloads on its own (onboarding review, blocker 1 second half): the
+/// Voice never downloads on its own: the
 /// launch scheduler is the only downloader. A voice start performs a pure disk check —
 /// success when every file is already disk-verified Ready, an instant `voiceNotReady`
 /// failure otherwise. No waiting, no fallback fetch, no direct install.

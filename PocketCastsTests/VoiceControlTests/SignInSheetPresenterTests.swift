@@ -2,11 +2,10 @@ import UIKit
 import XCTest
 @testable import podcasts
 
-/// Regression lock for the sign-in sheet stacking fix (reviewer, part 4 round 2):
+/// Regression lock for the sign-in sheet stacking fix:
 /// present, push a second screen INSIDE the sheet, fire again — exactly one sheet.
-/// The red evidence is the reviewer's round-1 analysis: the previous inline walk
-/// started at the already-topmost controller and never saw past it, so a user on
-/// the email screen got a second sheet.
+/// The previous inline walk started at the already-topmost controller and never
+/// saw past it, so a user on the email screen got a second sheet.
 ///
 /// Presentation is REAL UIKit: each test puts its root in its own key window, so
 /// `present`/`dismiss` bookkeeping (presentingViewController nil-out) behaves

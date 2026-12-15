@@ -4521,6 +4521,8 @@ Auris。</string>
 	<string>罗马道路</string>
 	<key>onboarding_card_player_at</key>
 	<string>节目 %@ 处</string>
+	<key>onboarding_voice_offer_line</key>
+	<string>你的语言暂不支持语音。你可以使用以下任一语言使用语音：</string>
 	<key>onboarding_getting_voice_ready</key>
 	<string>正在准备语音 · %d%%</string>
 	<key>onboarding_needs_free_space</key>

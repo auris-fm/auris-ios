@@ -70,7 +70,7 @@ final class VoiceLanguageOfferModelTests: XCTestCase {
 // MARK: Recognition follows the choice
 
 extension VoiceLanguageOfferModelTests {
-    /// Spec c161a248: models, recognition and spoken lines all follow the choice.
+    /// Models, recognition and spoken lines all follow the choice.
     /// An Italian phone with English chosen must get a working backend, not
     /// "unsupported locale it".
     @MainActor

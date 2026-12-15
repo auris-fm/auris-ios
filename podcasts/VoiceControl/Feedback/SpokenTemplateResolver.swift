@@ -30,7 +30,7 @@ class SpokenTemplateResolver {
         self.mainBundle = mainBundle
         self.chosenVoiceLanguageProvider = chosenVoiceLanguageProvider
         // A chosen voice language wins over the user's own locale: a phone in Italian
-        // with voice set to English hears the English line (onboarding spec ruling).
+        // with voice set to English hears the English line.
         // `localeBundle` stays the seam for the no-choice case.
         if let localeBundle {
             self.localeBundle = localeBundle

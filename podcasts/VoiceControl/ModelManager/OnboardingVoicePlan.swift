@@ -31,7 +31,7 @@ enum OnboardingVoicePlanProvider {
         default:
             return nil
         }
-        // Every plan asset must carry a pinned hash (spec ruling): an unpinned file
+        // Every plan asset must carry a pinned hash: an unpinned file
         // could never be verified and would count as installed by mere existence.
         let backendFiles: [ModelDownloadPlan.File]? = {
             let mapped: [ModelDownloadPlan.File?] = backend.spec.files.map { file in
