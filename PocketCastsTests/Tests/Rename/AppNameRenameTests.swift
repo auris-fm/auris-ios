@@ -59,22 +59,33 @@ final class AppNameRenameTests: XCTestCase {
         "widgets_app_icon_description",
     ]
 
-    private func stringsDictionaries() throws -> [(name: String, dict: [String: String])] {
+    private static let lprojNames = ["en", "de", "es", "es-MX", "fr", "fr-CA", "it", "ja", "ko", "nl", "pt-BR", "ru", "sv", "ca", "yue", "zh-Hans", "zh-Hant"]
+
+    /// Loads every bundled strings table for the given localization. The app
+    /// name also lives in the Info.plist permission dialogs (InfoPlist) and
+    /// the Siri phrase table (Intents), so a Localizable-only sweep is not
+    /// enough.
+    private func stringsDictionaries(tables: [String]) throws -> [(name: String, table: String, dict: [String: String])] {
         let bundle = Bundle.main
-        let lprojNames = ["en", "de", "es", "es-MX", "fr", "fr-CA", "it", "ja", "ko", "nl", "pt-BR", "ru", "sv", "ca", "yue", "zh-Hans", "zh-Hant"]
-        var result: [(String, [String: String])] = []
-        for lproj in lprojNames {
-            guard let path = bundle.path(forResource: "Localizable", ofType: "strings", inDirectory: nil, forLocalization: lproj),
-                  let dict = NSDictionary(contentsOfFile: path) as? [String: String] else {
-                if lproj == "en" {
-                    XCTFail("the English Localizable.strings must be present in the app bundle")
+        var result: [(String, String, [String: String])] = []
+        for lproj in Self.lprojNames {
+            for table in tables {
+                guard let path = bundle.path(forResource: table, ofType: "strings", inDirectory: nil, forLocalization: lproj),
+                      let dict = NSDictionary(contentsOfFile: path) as? [String: String] else {
+                    if lproj == "en" && table == "Localizable" {
+                        XCTFail("the English \(table).strings must be present in the app bundle")
+                    }
+                    continue
                 }
-                continue
+                result.append((lproj, table, dict))
             }
-            result.append((lproj, dict))
         }
-        XCTAssertGreaterThanOrEqual(result.count, 2, "the rename guard must check more than one locale")
-        return result.map { ($0.0, $0.1) }
+        XCTAssertGreaterThanOrEqual(result.count, 4, "the rename guard must check more than one locale and table")
+        return result.map { ($0.0, $0.1, $0.2) }
+    }
+
+    private func stringsDictionaries() throws -> [(name: String, dict: [String: String])] {
+        try stringsDictionaries(tables: ["Localizable"]).map { ($0.name, $0.dict) }
     }
 
     /// Every key whose user-visible value may still say "Pocket Casts": the
@@ -126,10 +137,10 @@ final class AppNameRenameTests: XCTestCase {
     /// red here, not just the keys this rename touched.
     func test_noUnexpectedPocketCastsValues_inAnyLocale() throws {
         var failures: [String] = []
-        for (lproj, dict) in try stringsDictionaries() {
+        for (lproj, table, dict) in try stringsDictionaries(tables: ["Localizable", "InfoPlist", "Intents"]) {
             for (key, value) in dict where containsPocketCasts(value) {
                 guard Self.allowedPocketCastsKeys.contains(key) else {
-                    failures.append("\(lproj)/\(key) = \(value)")
+                    failures.append("\(lproj)/\(table)/\(key) = \(value)")
                     continue
                 }
             }
@@ -155,6 +166,23 @@ final class AppNameRenameTests: XCTestCase {
     /// The renamed Swift literals are runtime strings; pin the testable ones.
     func test_renamedSwiftLiterals_sayAuris() {
         XCTAssertEqual(DatabaseExport().exportName, "Auris Export")
+    }
+
+    /// The watch-face complication picker shows the descriptor's displayName.
+    /// The watch target is not linked into this test bundle, so the check
+    /// reads the source literal straight from the checkout.
+    func test_watchComplicationDisplayName_saysAuris() throws {
+        let source = try XCTContext.runActivity(named: "read ComplicationController.swift") { _ in
+            let url = URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent() // .../Tests/Rename
+                .deletingLastPathComponent() // .../Tests
+                .deletingLastPathComponent() // PocketCastsTests
+                .deletingLastPathComponent() // repo root
+                .appendingPathComponent("Pocket Casts Watch App/Complication/ComplicationController.swift")
+            return try String(contentsOf: url, encoding: .utf8)
+        }
+        XCTAssertFalse(containsPocketCasts(source),
+                       "ComplicationController.swift still names the app \"Pocket Casts\" — the complication picker displayName must say Auris")
     }
 
     /// The hold decision only survives if the held keys still say
