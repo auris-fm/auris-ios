@@ -367,9 +367,9 @@ struct Constants {
     static let defaultDebounceTime: TimeInterval = 0.5
 
     /// The `SettingValue` provides a way to:
-    /// - Define a UserDefaults setting
-    /// - Specify the default value to be used if it's not set
-    /// - Retrieve and save the value to the user defaults
+    ///     - Define a UserDefaults setting
+    ///     - Specify the default value to be used if it's not set
+    ///     - Retrieve and save the value to the user defaults
     /// Example:
     /// let helloWorld = SettingValue("hello", defaultValue: "world")
     /// print(helloWorld.value()) -> "world" // Default value is used
@@ -381,11 +381,11 @@ struct Constants {
     ///
     /// Specify an optional and a default value by wrapping the value in an `Optional`
     ///
-    /// SettingValue("nullable", defaultValue: Optional("HelloWorld"))
+    ///     SettingValue("nullable", defaultValue: Optional("HelloWorld"))
     ///
     /// Specify a type and a default value of nil by using `.none`
     ///
-    /// SettingValue("nullable", defaultValue: String?.none)
+    ///     SettingValue("nullable", defaultValue: String?.none)
     ///
     struct SettingValue<Value> {
         let key: String
@@ -425,6 +425,7 @@ enum PlusUpgradeViewSource: String {
     case files
     case folders
     case themes
+    case icons
     case watch
     case unknown
     case endOfYear
@@ -458,34 +459,6 @@ enum PlusUpgradeViewSource: String {
     /// Purchase completed with no record of its originating source (e.g. StoreKit re-delivering a
     /// deferred/pending transaction). Keeps `source` defined and distinct from a real `unknown`.
     case unattributed
-
-    func isEligibleForExperiment() -> Bool {
-        switch self {
-        case .profile, .onboarding:
-            return true
-        default:
-            return false
-        }
-    }
-
-    func paywallHeadline() -> String {
-        switch self {
-        case .folders:
-            return L10n.paywallDynamicHeadlineFolder
-        case .upNextShuffle:
-            return L10n.paywallDynamicHeadlineUpNextShuffle
-        case .themes:
-            return L10n.paywallDynamicHeadlineThemes
-        case .watch:
-            return L10n.paywallDynamicHeadlineWatch
-        case .files:
-            return L10n.paywallDynamicHeadlineFiles
-        case .bannerAd:
-            return L10n.paywallDynamicHeadlineBannerAd
-        default:
-            return L10n.plusMarketingTitle
-        }
-    }
 
     static func from(string: String?) -> PlusUpgradeViewSource {
         guard let string else { return .unknown }

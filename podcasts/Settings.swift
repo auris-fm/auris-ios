@@ -1593,21 +1593,6 @@ extension L10n {
 #endif
 
 extension HeadphoneControl {
-    init(action: HeadphoneControlAction) {
-        switch action {
-        case .addBookmark:
-            self = .addBookmark
-        case .nextChapter:
-            self = .nextChapter
-        case .previousChapter:
-            self = .previousChapter
-        case .skipBack:
-            self = .skipBack
-        case .skipForward:
-            self = .skipForward
-        }
-    }
-
     var action: HeadphoneControlAction {
         switch self {
         case .addBookmark:

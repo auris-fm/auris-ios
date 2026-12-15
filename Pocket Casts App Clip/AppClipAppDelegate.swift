@@ -6,7 +6,7 @@ import PocketCastsUtils
 import PocketCastsServer
 
 enum AppClipNotification {
-    static let appStoreNotificationID = "fm.auris.prototype.Clip.reminder"
+    static let appStoreNotificationID = "au.com.shiftyjelly.podcasts.prototype.Clip.reminder"
 
     static let appAppStoreURL = "itms-apps://itunes.apple.com/app/apple-store/id414834813?mt=8"
 }
@@ -15,7 +15,7 @@ class AppClipAppDelegate: NSObject, UIApplicationDelegate, ObservableObject {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         ImageManager.readDisplayScale()
-        ImageManager.setUpMemoryStorage()
+        ImageManager.setupManager()
 
         // This is where we register this device to receive push notifications from Apple
         // All this function does is register the device with APNs, it doesn't set up push notifications by itself

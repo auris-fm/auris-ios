@@ -334,6 +334,8 @@ class SyncSigninViewController: PCViewController, UITextFieldDelegate {
         SyncManager.syncReason = .login
         ServerSettings.clearLastSyncTime()
 
+        // Set before posting so the state WatchManager sends on login change tells the watch to fetch the new login details
+        Settings.setLoginDetailsUpdated()
         NotificationCenter.default.post(name: .userLoginDidChange, object: nil)
 
         Analytics.track(.userSignedIn, properties: ["source": "password"])

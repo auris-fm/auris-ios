@@ -15,7 +15,7 @@ extension AppDelegate {
     }
 
     func handleContinue(_ userActivity: NSUserActivity) {
-        if userActivity.activityType == "fm.auris" {
+        if userActivity.activityType == "au.com.shiftyjelly.podcasts" {
             let info = userActivity.userInfo
             if let urlString = info?["url"] as? String, let url = URL(string: urlString) {
                 JLRoutes.routeURL(url)
@@ -49,6 +49,14 @@ extension AppDelegate {
             }
 
             if path == "/pair" || path.startsWith(string: "/pair/") {
+                if let url = URL(string: "pktc:/\(path)?\(components.query ?? "")") {
+                    NavigationManager.shared.dismissPresentedViewController()
+                    JLRoutes.routeURL(url)
+                }
+                return
+            }
+
+            if path == "/playback" || path.startsWith(string: "/playback/") {
                 if let url = URL(string: "pktc:/\(path)?\(components.query ?? "")") {
                     NavigationManager.shared.dismissPresentedViewController()
                     JLRoutes.routeURL(url)

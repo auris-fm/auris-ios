@@ -267,7 +267,10 @@ public class PlaylistQueryBuilder {
             queryString += " \(searchClause) (UPPER(episode.title) LIKE '%\(safeSearchTerm)%' ESCAPE '\\'"
             queryString += " OR UPPER(podcast.title) LIKE '%\(safeSearchTerm)%'  ESCAPE '\\')"
         }
-        if let sort = add(sortFor: sortType), clause != .episodeCount, clause != .allEpisodeCount {
+        if var sort = add(sortFor: sortType), clause != .episodeCount, clause != .allEpisodeCount {
+            if !playlist.manual, matchesFewEpisodes(playlist), FeatureFlag.efficientPlaylistQueries.enabled {
+                sort = sort.replacingOccurrences(of: "episode.publishedDate", with: "+episode.publishedDate")
+            }
             queryString += " \(sort) "
         }
         if limit > 0 { queryString += " LIMIT \(limit)" }
@@ -410,12 +413,8 @@ public class PlaylistQueryBuilder {
 
         if FeatureFlag.efficientPlaylistQueries.enabled {
             return """
-            \(filtered),
-            duplicated AS (
-              SELECT uuid FROM \(DataManager.episodeTableName) GROUP BY uuid HAVING COUNT(*) > 1
-            )
-            SELECT (SELECT COUNT(*) FROM filtered)
-              - (SELECT COUNT(*) - COUNT(DISTINCT uuid) FROM filtered WHERE uuid IN (SELECT uuid FROM duplicated))
+            \(filtered)
+            SELECT COUNT(DISTINCT +uuid) FROM filtered
             """
         }
 

@@ -61,13 +61,13 @@
 /* Accessibility hint to inform the user which filter color flag is being used. '%1$@' is a placeholder for the filter color number. */
 "accessibility_playlist_color" = "Playlist color %1$@";
 
-/* A common string used throughout the app. An accessibility label to inform the user that the selected item is locked behind Pocket Casts Plus subscription. */
+/* A common string used throughout the app. An accessibility label to inform the user that the selected item is locked behind Auris Plus subscription. */
 "accessibility_plus_only" = "Locked, Plus Feature";
 
 /* A common string used throughout the app. An accessibility label to inform the user that the selected item is locked behind Patron subscription. */
 "accessibility_patron_only" = "Locked, Patron Feature";
 
-/* Accessibility label fir the profile settings icon in the app. 'Pocket Casts' is treated as a proper noun and hasn't been localized in other places of the app. */
+/* Accessibility label fir the profile settings icon in the app. 'Auris' is treated as a proper noun and hasn't been localized in other places of the app. */
 "accessibility_profile_settings" = "Auris Settings";
 
 /* A common string used throughout the app. Accessibility hint to inform the user that this control will select the episode. */
@@ -160,16 +160,16 @@
 /* Error message for when the account registration request has failed. */
 "account_sso_failed" = "Sign in failed. Please try again.";
 
-/* Title for the account screen for the user's Pocket Casts Account. 'Pocket Casts' refers to the app name and is treated as a proper noun so it shouldn't be localized. */
+/* Title for the account screen for the user's Auris Account. 'Auris' refers to the app name and is treated as a proper noun so it shouldn't be localized. */
 "account_title" = "Auris Account";
 
-/* Title informing the user that their account has been successfully upgraded to Pocket Casts Plus */
+/* Title informing the user that their account has been successfully upgraded to Auris Plus */
 "account_upgraded" = "Account Upgraded";
 
-/* Welcome message presented after a user has signed up for Pocket Casts */
+/* Welcome message presented after a user has signed up for Auris */
 "account_welcome" = "Welcome to Auris!";
 
-/* Welcome message presented after a user has signed up for Pocket Casts Plus */
+/* Welcome message presented after a user has signed up for Auris Plus */
 "account_welcome_plus" = "Welcome to Pocket Casts Plus!";
 
 /* Title of an alert that informs the user that they have been signed out of their account */
@@ -188,45 +188,64 @@
 "app_badge" = "App Badge";
 
 /* The name for the Classic App Icon */
+"app_icon_classic" = "Classic";
 
 /* The name for the Dark App Icon */
+"app_icon_dark" = "Dark";
 
 /* The name for the Default App Icon */
+"app_icon_default" = "Default";
 
 /* The name for the Electric Blue App Icon */
+"app_icon_electric_blue" = "Electric Blue";
 
 /* The name for the Electric Pink App Icon */
+"app_icon_electric_pink" = "Electric Pink";
 
 /* The name for the Indigo App Icon */
+"app_icon_indigo" = "Indigo";
 
-/* The name for the Pocket Casts Plus App Icon */
+/* The name for the Auris Plus App Icon */
+"app_icon_plus" = "Plus";
 
-/* The name for the Pocket Cats App Icon. The name for this one is meant to be a play on the App name Pocket Casts and the icon includes a cat image. */
+/* The name for the Pocket Cats App Icon. The name for this one is meant to be a play on the App name Auris and the icon includes a cat image. */
+"app_icon_pocket_cats" = "Pocket Cats";
 
 /* The name for the Radioactivity App Icon */
+"app_icon_radioactivity" = "Radioactivity";
 
 /* The name for the Red Velvet App Icon */
+"app_icon_red_velvet" = "Red Velvet";
 
 /* The name for the Rosé App Icon */
+"app_icon_rose" = "Rosé";
 
 /* The name for the Round Dark App Icon */
+"app_icon_round_dark" = "Round Dark";
 
 /* The name for the Round Light App Icon */
+"app_icon_round_light" = "Round Light";
 
 /* Halloween app icon name */
+"app_icon_halloween" = "Halloween";
 
 /* The name for the Patron Chrome App Icon - Do not translate Patron */
+"app_icon_patron_chrome" = "Patron Chrome";
 
 /* The name for the Patron Round App Icon - Do not translate Patron */
+"app_icon_patron_round" = "Patron Round";
 
 /* The name for the Patron Glow App Icon - Do not translate Patron */
+"app_icon_patron_glow" = "Patron Glow";
 
 /* The name for the Patron Dark App Icon - Do not translate Patron */
+"app_icon_patron_dark" = "Patron Dark";
 
 /* App version label in the about controller. `%1$@` is a placeholder for the version number and %2$@ is a placeholder for the build number */
 "app_version" = "Version %1$@ (%2$@)";
 
 /* Section header for the appearance settings related to app icons. */
+"appearance_app_icon_header" = "App Icon";
 
 /* Section header for the appearance settings related to artwork. */
 "appearance_artwork_header" = "Podcast Artwork";
@@ -330,7 +349,7 @@
 /* Message title indicating that the cancel process has failed. */
 "cancel_failed" = "Unable To Cancel";
 
-/* Prompt to allow the user to cancel their Pocket Casts Plus subscription. */
+/* Prompt to allow the user to cancel their Auris Plus subscription. */
 "cancel_subscription" = "Cancel Subscription";
 
 /* CarPlay subtitle information label that includes the current chapter and total chapter count and the current chapter length. '%1$@' is a placeholder for the current chapter. '%2$@' is a placeholder for the total chapters. '%3$@' is a placeholder for the length of the current chapter. */
@@ -417,10 +436,10 @@
 /* Prompt to open the create account options. */
 "create_account" = "Create Account";
 
-/* Error title shown when Pocket Casts can't connect to the App Store to retrieve in app purchase details */
+/* Error title shown when Auris can't connect to the App Store to retrieve in app purchase details */
 "create_account_app_store_error_title" = "Unable to contact App Store";
 
-/* Error message shown when Pocket Casts can't connect to the App Store to retrieve in app purchase details */
+/* Error message shown when Auris can't connect to the App Store to retrieve in app purchase details */
 "create_account_app_store_error_message" = "Auris is having trouble connecting to the App Store. Please check your connection and try again.";
 
 /* Price shown for the free tier. "Free" in this case meaning the cost is free */
@@ -429,13 +448,13 @@
 /* Account type shown on the select account page. Regular as in the normal or default option */
 "create_account_free_account_type" = "Regular";
 
-/* Shown under the create account type to indicate what you get with a free Pocket Casts account */
+/* Shown under the create account type to indicate what you get with a free Auris account */
 "create_account_free_details" = "Almost everything";
 
-/* Shown under the create account type to indicate what you get in Pocket Casts Plus */
+/* Shown under the create account type to indicate what you get in Auris Plus */
 "create_account_plus_details" = "Everything unlocked";
 
-/* Button title to find out more about Pocket Casts Plus. Note that "Pocket Casts Plus" shouldn't be translated as it's a product name */
+/* Button title to find out more about Auris Plus. Note that "Auris Plus" shouldn't be translated as it's a product name */
 "create_account_find_out_more_plus" = "Find out more about Pocket Casts Plus";
 
 /* Title for the screen where a user starts creating a filter */
@@ -894,13 +913,13 @@
 /* A common string used throughout the app. Generic title informing the user of an Error. General error message used when the app is unable to locate the podcast that was selected. This usually comes from a sharing or import feature. */
 "error_general_podcast_not_found" = "Unable to find podcast. Please contact the podcast author.";
 
-/* Describes how the process to export podcasts from Pocket Casts works. */
+/* Describes how the process to export podcasts from Auris works. */
 "export_podcasts_description" = "Exports all your podcasts as an OPML file, which you can import into other podcast apps.";
 
-/* Title for the button that allows the user to export podcasts from Pocket Casts */
+/* Title for the button that allows the user to export podcasts from Auris */
 "export_podcasts_option" = "Export Podcasts";
 
-/* Title for the section that provides information on how to export podcasts from Pocket Casts */
+/* Title for the section that provides information on how to export podcasts from Auris */
 "export_podcasts_title" = "EXPORT";
 
 /* Option to continue with a Third-Party Mail app when the default Apple mail app isn't available. */
@@ -942,7 +961,7 @@
 /* The description for the screen when there are no files currently uploaded. '\n' is a line break format to allow a clean wrapping of text */
 "file_upload_no_files_description" = "Upload your own files to Auris, and listen or watch them anytime.";
 
-/* The helper link describing how to add files to Pocket Casts. */
+/* The helper link describing how to add files to Auris. */
 "file_upload_no_files_helper" = "How do I do that?";
 
 /* Title for the screen when there are no files currently uploaded */
@@ -963,7 +982,7 @@
 /* Prompt to open a menu to allow sorting of manually added files. */
 "files_sort" = "Sort Files";
 
-/* Title for the screen that details how to add a file to Pocket Casts. */
+/* Title for the screen that details how to add a file to Auris. */
 "files_how_to_title" = "How to save a file";
 
 /* Subtitle informing the user that new podcasts will be automatically added to this filter. */
@@ -1203,22 +1222,22 @@
 /* The title for the second instructional image that explains how to upload a file by selecting the share action option for the app */
 "how_to_upload_share_action_instruction" = "In the menu tap \"Copy to Auris\"";
 
-/* The text for copying a file to Pocket Casts */
+/* The text for copying a file to Auris */
 "how_to_upload_share_action_image_center_text" = "Copy to Auris";
 
-/* The text for copying a file to Pocket Casts */
+/* The text for copying a file to Auris */
 "how_to_upload_share_action_image_sides_text" = "Something Else";
 
 /* The summary text at the end of the screen explaining how to upload a file */
 "how_to_upload_summary" = "That's it, you're done. Change any details you want, hit save and play!";
 
-/* Describes the process about how to import podcasts to Pocket Casts. '\\n\\n' Is a line break format to separate the description from the following note. */
+/* Describes the process about how to import podcasts to Auris. '\\n\\n' Is a line break format to separate the description from the following note. */
 "import_podcasts_description_new" = "You can import your podcasts to Auris using the widely supported OPML format. Export the file from another app and choose open in Auris.\n\nNote: You may need to email the OPML file to yourself, long press on the attachment and select Auris.";
 
 /* Description for importing opml from URL*/
 "import_opml_from_url" = "Import your podcasts from an OPML file using a URL";
 
-/* Title for the section that provides information on how to import podcasts to Pocket Casts */
+/* Title for the section that provides information on how to import podcasts to Auris */
 "import_podcasts_title" = "IMPORT TO Auris";
 
 /* A common string used throughout the app. Status message informing the user that the episode has been started but not finished. */
@@ -1492,7 +1511,7 @@
 "paid_podcast_supporter_only_msg" = "Supporter-only feed";
 
 /* Prompt to get the user to sign in after selecting to support a podcast while signed out. '%1$@' is a placeholder for the name of the podcast the user has subscribed to. */
-"paid_podcast_supporter_signin_prompt" =  "Thanks for signing up as a %1$@ supporter. To access your special content, you’ll need to sign in.";
+"paid_podcast_supporter_signin_prompt" = "Thanks for signing up as a %1$@ supporter. To access your special content, you’ll need to sign in.";
 
 /* A confirmation message for when a user has selected too unsubscribe and has downloaded files. */
 "paid_podcast_unsubscribe_msg" = "Unsubscribing from all these podcasts will delete any downloaded files they have, are you sure?";
@@ -1686,7 +1705,7 @@
 /* A common string used throughout the app. Catch all prompt to suggest to the user to try the task again later. */
 "please_try_again_later" = "Please try again later.";
 
-/* Prompt informing the user that an account is required in order to sign up for Pocket Casts Plus */
+/* Prompt informing the user that an account is required in order to sign up for Auris Plus */
 "plus_account_required_prompt" = "A Pocket Casts account is required for Pocket Casts Plus. This ensures seamless listening across all your devices.";
 
 /* Details prompt informing the user that an account is required in order to sign up for Pocket Casts Plus */
@@ -1695,7 +1714,7 @@
 /* Details message informing the user that they'll return to a free account at the end of their trial */
 "plus_account_trial_details" = "When your trial is over you’ll still have all the great benefits of your regular account. Happy podcasting!";
 
-/* The available cloud storage limit available to Pocket Casts Plus Subscribers. '%1$@' is a placeholder for the available storage. */
+/* The available cloud storage limit available to Auris Plus Subscribers. '%1$@' is a placeholder for the available storage. */
 "plus_cloud_storage_limit_format" = "%1$@ GB Cloud Storage";
 
 /* Account detail message informing the user that they have been granted 50% discount. */
@@ -1710,13 +1729,13 @@
 /* Account detail message informing the user when their Plus account will expire. '%1$@' is a placeholder for when the account will expire. */
 "plus_expiration_format" = "Expires %1$@";
 
-/* A common string used throughout the app. often used as a section header to divide settings related to Pocket Casts Plus vs free features. 'PLUS' refers to Pocket Casts Plus. */
+/* A common string used throughout the app. often used as a section header to divide settings related to Auris Plus vs free features. 'PLUS' refers to Auris Plus. */
 "plus_features" = "PLUS FEATURES";
 
 /* Account detail message informing the user that they have been granted a limited free membership. '%1$@' is a placeholder for a localized string for the free time period. */
 "plus_free_membership_format" = "%1$@ Free Trial";
 
-/* Account detail message informing the user that they have been granted a lifetime membership, don't translate "Pocket Casts Champion" */
+/* Account detail message informing the user that they have been granted a lifetime membership, don't translate "Auris Champion" */
 "plus_champion" = "Pocket Casts Champion";
 
 /* Message displayed when the user taps "Pocket Casts Champion" button */
@@ -1725,52 +1744,52 @@
 /* Pocket Casts Plus marketing page, description of generated transcriptsg */
 "plus_marketing_generated_transcripts" = "Generated Transcripts";
 
-/* Pocket Casts Plus marketing page, description of removing banner ads */
+/* Auris Plus marketing page, description of removing banner ads */
 "plus_marketing_no_banner_ads" = "No Banner Ads";
 
-/* Pocket Casts Plus marketing page, description of the Cloud Storage feature */
+/* Auris Plus marketing page, description of the Cloud Storage feature */
 "plus_marketing_updated_cloud_storage_description" = "Upload your files to cloud storage and have it available everywhere";
 
-/* Pocket Casts Plus marketing page, description of the Desktop Apps feature */
+/* Auris Plus marketing page, description of the Desktop Apps feature */
 "plus_marketing_updated_desktop_apps_description" = "Listen in more places with our Windows, macOS and Web apps";
 
 /* Pocket Casts Plus marketing page, title of the Desktop and web apps feature */
 "plus_marketing_desktop_apps_title" = "Desktop & web apps";
 
-/* Pocket Casts Plus marketing page, learn more button. Note that Pocket Casts is a proper noun and shouldn't be translated */
+/* Auris Plus marketing page, learn more button. Note that Auris is a proper noun and shouldn't be translated */
 "plus_marketing_learn_more_button" = "Learn more about Pocket Casts Plus";
 
 /* Pocket Casts Plus marketing page, the main description of Pocket Casts Plus */
 "plus_marketing_main_description" = "Get personal, and get distributed, all at once. Upload your personal audio files to our cloud servers, access your account via our web player, and make the app yours.";
 
-/* Pocket Casts Plus marketing page, title of the Themes & Icons feature */
+/* Auris Plus marketing page, title of the Themes & Icons feature */
 "plus_marketing_themes_icons_title" = "Themes & Icons";
 
-/* Pocket Casts Plus marketing page, title of the Apple Watch & Wear OS apps feature */
+/* Auris Plus marketing page, title of the Apple Watch & Wear OS apps feature */
 "plus_marketing_watch_playback_title" = "Apple Watch & Wear OS apps";
 
-/* Pocket Casts Plus marketing page, title of the Folders and Bookmarks feature */
+/* Auris Plus marketing page, title of the Folders and Bookmarks feature */
 "plus_marketing_folders_and_bookmarks_title" = "Folders & Bookmarks";
 
-/* Pocket Casts Plus marketing page, title of the Bookmarks feature */
+/* Auris Plus marketing page, title of the Bookmarks feature */
 "plus_marketing_bookmarks_title" = "Bookmarks";
 
-/* Pocket Casts Plus marketing page, title of the Folders feature */
+/* Auris Plus marketing page, title of the Folders feature */
 "plus_marketing_folders_title" = "Folders";
 
-/* Pocket Casts Plus marketing page, description of the Folders feature */
+/* Auris Plus marketing page, description of the Folders feature */
 "plus_marketing_folders_description" = "Create folders to organise your podcast collection.";
 
-/* Pocket Casts Plus marketing page, description of the Folders feature */
+/* Auris Plus marketing page, description of the Folders feature */
 "plus_marketing_updated_folders_description" = "Organise your podcasts in folders, and keep them in sync across all your devices.";
 
-/* Pocket Casts Plus marketing page, title of the hide ads feature */
+/* Auris Plus marketing page, title of the hide ads feature */
 "plus_marketing_hide_ads_title" = "Hide Ads";
 
-/* Pocket Casts Plus marketing page, description of the hide ads feature */
+/* Auris Plus marketing page, description of the hide ads feature */
 "plus_marketing_hide_ads_description" = "Ad-free experience which gives you more of what you love and less of what you don't";
 
-/* Pocket Casts Plus marketing page, description of the Up Next Shuffle feature */
+/* Auris Plus marketing page, description of the Up Next Shuffle feature */
 "plus_marketing_up_next_shuffle" = "Up Next Shuffle";
 
 /* Informational message informing the user that their recurring payments for Plus have been canceled. */
@@ -1779,10 +1798,10 @@
 /* Label that goes along with the yearly subscription used to indicate that the yearly plan is the best overall value. */
 "plus_payment_frequency_best_value" = "Best Value";
 
-/* Informational label that's below the monthly price of Pocket Casts Plus. This label sits below a localized price. */
+/* Informational label that's below the monthly price of Auris Plus. This label sits below a localized price. */
 "plus_per_month" = "per month";
 
-/* The price of Pocket Casts Plus per month. '%1$@' is a localized monthly price. */
+/* The price of Auris Plus per month. '%1$@' is a localized monthly price. */
 "plus_price_per_month" = "%1$@ / monthly";
 
 /* Error message informing the user the promotion code has expired */
@@ -1797,30 +1816,30 @@
 /* Title for the screen to allow the user to choose between a monthly or yearly subscription. */
 "plus_select_payment_frequency" = "Select Payment Frequency";
 
-/* Message informing the user that their Pocket Casts Plus subscription is managed by Apple's system and needs to be managed there. */
+/* Message informing the user that their Auris Plus subscription is managed by Apple's system and needs to be managed there. */
 "plus_subscription_apple" = "Your subscription is managed by the Apple App Store";
 
-/* Message informing the user where to manage their Pocket Casts Plus subscription managed by Apple. */
+/* Message informing the user where to manage their Auris Plus subscription managed by Apple. */
 "plus_subscription_apple_details" = "To cancel your subscription, you’ll need to cancel via Settings.";
 
-/* Message informing the user when their Pocket Casts Plus subscription will expire. %1$@ is a placeholder for the expiration date. */
+/* Message informing the user when their Auris Plus subscription will expire. %1$@ is a placeholder for the expiration date. */
 "plus_subscription_expiration" = "PLUS EXPIRES IN %1$@";
 
 "subscription_expires_in" = "Expires in %1$@";
 
-/* Message informing the user that their Pocket Casts Plus subscription is managed by Google's system and needs to be managed there. */
+/* Message informing the user that their Auris Plus subscription is managed by Google's system and needs to be managed there. */
 "plus_subscription_google" = "It looks like you subscribed to Pocket Casts Plus from an Android device";
 
 /* Message informing the user where to manage their Pocket Casts Plus subscription managed by Google. */
 "plus_subscription_google_details" = "To cancel your subscription, you’ll need to cancel via Settings.";
 
-/* Message informing the user that their Pocket Casts Plus subscription is managed by Web's system and needs to be managed there. */
+/* Message informing the user that their Auris Plus subscription is managed by Web's system and needs to be managed there. */
 "plus_subscription_web" = "It looks like you subscribed to Pocket Casts Plus from the web";
 
 /* Message informing the user where to manage their Pocket Casts Plus subscription managed by Web. */
 "plus_subscription_web_details" = "To cancel your subscription, you’ll need to cancel via Pocketcasts.com.";
 
-/* Feature of Pocket Casts plus, Themes and icons. Themes for changing the way the app looks, icons to change the icon shown on your home screen */
+/* Feature of Auris plus, Themes and icons. Themes for changing the way the app looks, icons to change the icon shown on your home screen */
 "plus_feature_themes_icons" = "Extra themes & icons";
 
 /* Message about our gratitude when an user subscribe to Plus */
@@ -1874,7 +1893,7 @@
 /* Label of a button that informs the user they can upgrade their account. . */
 "upgrade_account" = "Upgrade Account";
 
-/* A common string used throughout the app. Refers to the subscription program Pocket Casts Plus subscription. 'Pocket Casts' as a proper noun should not be localized. */
+/* A common string used throughout the app. Refers to the subscription program Auris Plus subscription. 'Auris' as a proper noun should not be localized. */
 "pocket_casts_plus" = "Pocket Casts Plus";
 
 /* A shortened version of the common string used throughout the app. Refers to the subscription program Pocket Casts Plus subscription. */
@@ -2589,10 +2608,10 @@
 /* Alert title informing the user that the OPML export is processing. 'OPML' refers to the file type that will be exported. */
 "settings_export_opml" = "Exporting OPML";
 
-/* Informs the user that Pocket Casts has dedicated an issue with this podcasts feed. */
+/* Informs the user that Auris has dedicated an issue with this podcasts feed. */
 "settings_feed_error" = "Feed Error";
 
-/* Informs the user that Pocket Casts has stopped updating this feed due to too many errors. Provides a prompt to tap the refresh button that is presented above this message box. */
+/* Informs the user that Auris has stopped updating this feed due to too many errors. Provides a prompt to tap the refresh button that is presented above this message box. */
 "settings_feed_error_msg" = "The feed for this podcast stopped updating because it had too many errors. Tap above to fix this.";
 
 /* Title used in a dialog box. Prompt user to try refreshing the feed after encountering an error. */
@@ -2610,10 +2629,10 @@
 /* The title for a dialog box used to inform the user that the an update to the feed has been queued. */
 "settings_feed_fix_refresh_success_title" = "Update Queued";
 
-/* Informs the user that Pocket Casts has dedicated an issue with this podcasts feed. */
+/* Informs the user that Auris has dedicated an issue with this podcasts feed. */
 "settings_feed_issue" = "Feed Issue";
 
-/* Informs the user that Pocket Casts has stopped updating this feed due to too many errors. */
+/* Informs the user that Auris has stopped updating this feed due to too many errors. */
 "settings_feed_issue_msg" = "The feed for this podcast stopped updating because it had too many errors.";
 
 /* Prompt to navigate the user to the files setting screen. */
@@ -2823,7 +2842,7 @@
 /* Provides a prompt for the user to configure the playback speed options. */
 "settings_play_speed" = "Play Speed";
 
-/* Informational label breaking down the pricing structure for Pocket Casts Plus. '%1$@' is a placeholder for the localized price if paid per month, '%2$@' is a placeholder for the localized price if paid per year */
+/* Informational label breaking down the pricing structure for Auris Plus. '%1$@' is a placeholder for the localized price if paid per month, '%2$@' is a placeholder for the localized price if paid per year */
 "settings_plus_pricing_format" = "%1$@ per month / %2$@ per year";
 
 /* Title for the options to configure the queue position when a podcast is set to be auto added to the up next queue. */
@@ -3357,7 +3376,7 @@
 /* Notice informing the users about what data will be provided to the Sonos speaker upon connection. 'Sonos' refers the the speaker manufacturer. */
 "sonos_connection_privacy_notice" = "Connecting to Sonos will allow the Sonos app to access your episode information.\n\nYour email address, password and other sensitive items are never shared.";
 
-/* Notice informing the users they need Pocket Casts account and need to sign in before connecting to the Sonos speaker. 'Sonos' refers the the speaker manufacturer. */
+/* Notice informing the users they need Auris account and need to sign in before connecting to the Sonos speaker. 'Sonos' refers the the speaker manufacturer. */
 "sonos_connection_sign_in_prompt" = "You need to have a Auris account before you can connect with Sonos.";
 
 /* A common string used throughout the app. Prompt for the sort option menus. */
@@ -3372,7 +3391,7 @@
 /* A common string used throughout the app. Prompt to mark an episode(s) as favorited. Similar to 'Star Episode' but more concise. */
 "star_episode_short" = "Star";
 
-/* Accessibility message for the cell displaying the time for how long they've listened to Pocket Casts. '%1$@' is a placeholder for how long they've listened and '%2$@' is a placeholder for a localized funny stat related to their listening history. */
+/* Accessibility message for the cell displaying the time for how long they've listened to Auris. '%1$@' is a placeholder for how long they've listened and '%2$@' is a placeholder for a localized funny stat related to their listening history. */
 "stats_accessibility_listen_history_format" = "You've listened for %1$@. %2$@";
 
 /* Row header that displays the amount of time saved from Auto skipping episode parts. */
@@ -3387,7 +3406,7 @@
 /* Loading message displayed while stats are being pulled. */
 "stats_listen_history_loading" = "You’ve listened for";
 
-/* Header for the cell displaying the time for how long they've listened to Pocket Casts. */
+/* Header for the cell displaying the time for how long they've listened to Auris. */
 "stats_listen_history_no_date" = "You’ve listened for";
 
 /* Row header that displays the amount of time saved from the Skip forward feature. */
@@ -3453,7 +3472,7 @@
 /* Message on the subscription details page informing the users when the canceled subscription will officially end. '%1$@' is a placeholder for the date in which the subscription expires. */
 "subscription_cancelled_msg" = "Subscription Cancelled %1$@ ";
 
-/* A common string used throughout the app. Thanks the user for their support. Used for paid feeds and Pocket Casts Plus. */
+/* A common string used throughout the app. Thanks the user for their support. Used for paid feeds and Auris Plus. */
 "subscriptions_thank_you" = "Thanks for your support!";
 
 /* A label used to identify that a user is a supporter of the selected podcast. */
@@ -3461,6 +3480,12 @@
 
 /* Menu option to open details on available podcast supporter contribution options. */
 "supporter_contributions" = "Supporter Contributions";
+
+/* Message on the Supporter Contributions screen, shown when the account has no supporter contributions. */
+"supporter_contributions_empty_message" = "Podcasts you support with a paid contribution will show up here.";
+
+/* Title on the Supporter Contributions screen, shown when the account has no supporter contributions. */
+"supporter_contributions_empty_title" = "No supporter contributions";
 
 /* Subtitle to prompt the user to review their supports contribution details for more information. */
 "supporter_contributions_subtitle" = "Check contributions for details";
@@ -3621,7 +3646,7 @@
 /* Subtitle text used on the now playing screen in the Watch App. Indicates there is nothing palying or paused in the app. Please leave the "\\n\\n" part in there, that's a new line indicator. */
 "watch_nothing_playing_subtitle" = "Enjoy the silence, or find something new to play.\n\nHonestly both are solid choices. 🙂";
 
-/* Information label providing a brief explanation of Pocket Casts Plus. */
+/* Information label providing a brief explanation of Auris Plus. */
 "watch_source_plus_info" = "Download direct to your watch and listen without your phone. Check out Pocket Casts Plus on your phone app, or on the web.";
 
 /* Message detailing where the audio will play from when selecting the source on the Apple Watch */
@@ -3654,7 +3679,7 @@
 /* Title for the announcement screen that calls out new features. */
 "whats_new" = "What's New";
 
-/* Category label shown on a What's New feed item announcing something new about Pocket Casts. */
+/* Category label shown on a What's New feed item announcing something new about Auris. */
 "whats_new_category_announcement" = "Announcement";
 
 /* Category label shown on a What's New feed item about a problem the team is working on. */
@@ -3756,10 +3781,10 @@
 /* Label shown for days saved when it's singular, eg: 2 days saved. */
 "days_saved" = "Days saved";
 
-/* The heading shown for the Pocket Casts Newsletter */
+/* The heading shown for the Auris Newsletter */
 "pocket_casts_newsletter" = "Auris Newsletter";
 
-/* The description for the Pocket Casts Newsletter */
+/* The description for the Auris Newsletter */
 "pocket_casts_newsletter_description" = "Receive news, app updates, themed playlists, interviews, and more.";
 
 /* Title for page one of the 7.20 what's new dialog. */
@@ -3777,7 +3802,7 @@
 /* Text for a link that goes to our blog where people can read more about the current update */
 "whats_new_blog_more_link_text" = "Read more about this update on our blog";
 
-/* Promotional information for Pocket Casts Plus. Please note that "Pocket Casts Plus" should not be translated because it's a product name */
+/* Promotional information for Auris Plus. Please note that "Auris Plus" should not be translated because it's a product name */
 "plus_promo_paragraph" = "Get Pocket Casts Plus to unlock this feature, plus lots more!";
 
 /* Body of Plus promotional section
@@ -3787,7 +3812,7 @@
 /* Text for a button where you learn more about a feature */
 "learn_more" = "Learn More";
 
-/* Heading for things that require Pocket Casts Plus to work. Please note that "Pocket Casts Plus" should not be translated because it's a product name */
+/* Heading for things that require Auris Plus to work. Please note that "Auris Plus" should not be translated because it's a product name */
 "plus_required_feature" = "This feature requires Pocket Casts Plus";
 
 /* About page text to ask the user to rate our app in the App Store */
@@ -3819,9 +3844,6 @@
 
 /* Button that takes the user to the Acknowledgements screen */
 "about_acknowledgements" = "Acknowledgements";
-
-/* About page line showing when the installed build was produced. %@ is a date and time with UTC offset */
-"about_build_date" = "Built %@";
 
 /* Text sent when sharing a link to our app with other people */
 "app_share_text" = "Hey! Here is a link to download the Auris app. I'm really enjoying it and thought you might too.";
@@ -4003,9 +4025,6 @@
 /* Description of a discount offer on a subscription, %1$@ is the localized discount percentage (50%), %2$@ is the localized offer duration (1 year) */
 "discount_offer_description" = "%1$@ off for %2$@";
 
-/* Subscription pricing format, %1$@ is the price, %2$@ is the subscription period */
-"subscription_frequency_pricing_format" = "%1$@ per %2$@";
-
 /* Monthly pricing format, %1$@ is the price */
 "plus_monthly_frequency_pricing_format" = "%1$@ per month";
 
@@ -4057,13 +4076,13 @@
 /* A description shown on the Longest Episode screen of Playback 2024 with the episode title and podcast title */
 "playback_2024_longest_episode_description" = "It was \"%1$@\" from \"%2$@\".";
 
-/* A title shown in the button on the upsell screen to check out Pocket Casts Plus */
+/* A title shown in the button on the upsell screen to check out Auris Plus */
 "playback_2024_plus_upsell_button_title" = "Check out Pocket Casts Plus";
 
 /* A title shown in the upsell screen for Pocket Casts Plus subscription */
 "playback_2024_plus_upsell_title" = "There's more!";
 
-/* A description shown in the upsell screen for Pocket Casts Plus subscription */
+/* A description shown in the upsell screen for Auris Plus subscription */
 "playback_2024_plus_upsell_description" = "Support Pocket Casts subscribing to Plus and get more stats, plus Premium features like bookmarks, folders or preselect chapters!";
 
 /* A title shown in the Completion Rate screen for Playback 2024 */
@@ -4131,7 +4150,7 @@
 /* End of Year card description that appears under Profile */
 "eoy_card_description" = "See your listening stats, top podcasts, and more.";
 
-/* Description that appears on the first story of the 2022 Pocket Casts wrap up (End of Year) */
+/* Description that appears on the first story of the 2022 Auris wrap up (End of Year) */
 "eoy_story_intro_title" = "Let's celebrate your year of listening...";
 
 /* String telling the user how much time they listened to podcasts in 2022, %1$@ is a placeholder for the amount of time. */
@@ -4377,17 +4396,11 @@
 /* Label of a button on the login landing view that lets the user sign up for an account using their email address */
 "login_landing_sign_up_with_email" = "Sign up with email";
 
-/* Title of the plus marketing view */
-"plus_marketing_title" = "Everything you love about Pocket Casts, plus more";
-
 /* Subtitle of the plus marketing view */
 "plus_marketing_subtitle" = "Get access to exclusive features and customisation options";
 
 /* Title of the button that informs the user they can unlock all the features in plus */
 "plus_button_title_unlock_all" = "Unlock All Features";
-
-/* Title of a label informing the user they can cancel their subscription at any time */
-"plus_cancel_terms" = "Can be canceled at any time";
 
 /* Title of a view that informs the user what will happen if they cancel their subscription */
 "cancel_confirm_title" = "Things you should know before you cancel";
@@ -4417,10 +4430,10 @@
 "cancel_confirm_item_history" = "Your podcasts and listening history will continue to be accessible. ";
 
 /* Button title that lets the user stop the cancellation process */
-"cancel_confirm_stay_button_title" =  "Keep my subscription";
+"cancel_confirm_stay_button_title" = "Keep my subscription";
 
 /* Button title that lets the user continue the cancellation process */
-"cancel_confirm_cancel_button_title" =  "Cancel my subscription";
+"cancel_confirm_cancel_button_title" = "Cancel my subscription";
 
 /* Label of a button that lets the user login/signup with Apple */
 "social_sign_in_continue_with_apple" = "Continue with Apple";
@@ -4438,16 +4451,22 @@
 "renew_subscription" = "Renew your Subscription";
 
 /* Button label that changes the users chosen app icon */
+"change_app_icon" = "Change App Icon";
 
 /* Title of a label that thanks the user for their purchase */
+"patron_thank_you" = "Thank you for your support!";
 
 /* Label that instructs the user to hold a button to unlock some gifts */
+"patron_unlock_instructions" = "Hold the unlock button below to receive some tokens of our appreciation.";
 
 /* The word unlock that is used to highlight the word unlock in the */
+"patron_unlock_word" = "unlock";
 
 /* A button label that indicates a feature is being unlocked */
+"patron_unlocking" = "Unlocking";
 
 /* A button label that informs the user to release a button press to finish */
+"patron_unlock_release" = "Release to Unlock";
 
 /* The string for the act of Copy (from Copy & Paste) */
 "copy" = "Copy";
@@ -4674,7 +4693,7 @@
 /* Title of a message thanking the user for being a beta tester */
 "beta_thank_you" = "Thank you for beta testing!";
 
-/* Message of an alert that informs the user purchasing is disabled in the beta. 'Pocket Casts' is treated as a proper noun and hasn't been localized in other places of the app. %1$@ is the name of the tier (Plus or Patron)*/
+/* Message of an alert that informs the user purchasing is disabled in the beta. 'Auris' is treated as a proper noun and hasn't been localized in other places of the app. %1$@ is the name of the tier (Plus or Patron)*/
 "beta_purchase_disabled" = "Please download Pocket Casts from the App Store to purchase %1$@.";
 
 /* Title displayed when an user want to rate a podcast but hasn't listened enough to it */
@@ -4743,7 +4762,7 @@
 /* Indicates the number of hidden chapters in a podcast episode. %1$@ is the number of hidden chapters. */
 "number_of_hidden_chapters" = "%1$@ hidden";
 
-/* Prompt for Plus mentioning Pre selecting Chapters, don't translate Pocket Casts Plus */
+/* Prompt for Plus mentioning Pre selecting Chapters, don't translate Auris Plus */
 "skip_chapters_plus_prompt" = "Preselect chapters and more with Pocket Casts Plus";
 
 /* Prompt for Plus mentioning Pre selecting Chapters, don't translate Pocket Casts Patron */
@@ -4903,7 +4922,7 @@
 /* A label shown while the clip is being created */
 "clip_loading_label" = "Creating Clip...";
 
-/* Title of the Pocket Casts champion screen, greeting an user that has been using Pocket Casts for a long time */
+/* Title of the Auris champion screen, greeting an user that has been using Auris for a long time */
 "champion_title" = "You’re a true champion of Pocket Casts!";
 
 /* Subtitle of the Pocket Casts champion screen */
@@ -4981,105 +5000,6 @@
 /* Title of the Transcript excerpt in Episode detail */
 "view_transcript" = "View Transcript";
 
-/* Upgrade Experiment Paywall button title */
-"upgrade_experiment_paywall_button" = "Get Pocket Casts Plus";
-
-/* Upgrade Experiment message informing the user that they have been granted a limited free membership. '%1$@' is a placeholder for a localized string for the free time period. */
-"upgrade_experiment_free_membership_format" = "Free %1$@ Plus trial";
-
-/* Upgrade Experiment message informing the user that they have been granted 50% discount. */
-"upgrade_experiment_discount_yearly_membership" = "Save 50%% off your first year";
-
-/* Upgrade Experiment - Features Variation: Desktop feature card title*/
-"plus_feature_card_title_desktop" = "Desktop and web apps";
-
-/* Upgrade Experiment - Features Variation: Folders feature card title*/
-"plus_feature_card_title_folders" = "Folders";
-
-/* Upgrade Experiment - Features Variation: Bokmarks feature card title*/
-"plus_feature_card_title_bookmarks" = "Bookmarks";
-
-/* Upgrade Experiment - Features Variation: Wear OS feature card title*/
-"plus_feature_card_title_wear_os" = "Apple Watch and Wear OS playback";
-
-/* Upgrade Experiment - Features Variation: Slumber Studio feature card title*/
-"plus_feature_card_title_slumber_studio" = "Dream with Slumber Studios";
-
-/* Upgrade Experiment - Features Variation: Storage feature card title*/
-"plus_feature_card_title_storage" = "20 GB of storage";
-
-/* Upgrade Experiment - Features Variation: Extra feature card title*/
-"plus_feature_card_title_extra_themes" = "Extra themes and icons";
-
-/* Upgrade Experiment - Features Variation: Desktop feature card text*/
-"plus_feature_card_text_desktop" = "Listen in more places with our Windows, macOS and Web apps.";
-
-/* Upgrade Experiment - Features Variation: Folders feature card text*/
-"plus_feature_card_text_folders" = "Organize your podcasts in folders, and keep them in sync across all your devices.";
-
-/* Upgrade Experiment - Features Variation: Bokmarks feature card text*/
-"plus_feature_card_text_bookmarks" = "Save your favorite bits from any episode and go back to them.";
-
-/* Upgrade Experiment - Features Variation: Wear OS feature card text*/
-"plus_feature_card_text_wear_os" = "Ditch the phone and go for a run.";
-
-/* Upgrade Experiment - Features Variation: Slumber Studio feature card text*/
-"plus_feature_card_text_slumber_studio" = "Get 1 year of premium content from Slumber Studios.";
-
-/* Upgrade Experiment - Features Variation: Storage feature card text*/
-"plus_feature_card_text_storage" = "Upload your audio files to cloud storage and have them available everywhere.";
-
-/* Upgrade Experiment - Features Variation: Extra feature card text*/
-"plus_feature_card_text_extra_themes" = "Fly your true colors. Exclusive icons and themes for our subscribers.";
-
-/* Upgrade Experiment - Reviews Variation: Screen title*/
-"upgrade_experiment_reviews_title" = "Quite simply the best way to listen to podcasts";
-
-/* Upgrade Experiment - Reviews Variation: Screen text*/
-"upgrade_experiment_reviews_text" = "See why people have upgraded to Plus";
-
-/* Upgrade Experiment - Reviews Variation: Title for the button that redirects the user to the AppStore page */
-"upgrade_experiment_reviews_app_store_button" = "See all reviews in the App Store";
-
-/* Upgrade Experiment - Reviews Variation: the text that represents the avg stars rating and the number of reviews. The %1$@ placeholder indicates the avg rating, like 4.3. The %2$@ placeholder indicates the abbreviated number of reviews, like 5.7K. */
-"upgrade_experiment_reviews_app_store_info" = "%1$@ Rating (%2$@K Reviews)";
-
-/* Upgrade Experiment - Reviews Variation: title for Review card 0 */
-"upgrade_experiment_reviews_review_title_0" = "Best Podcast App By FAR";
-
-/* Upgrade Experiment - Reviews Variation: text for Review card 0 */
-"upgrade_experiment_reviews_review_text_0" = "I've been a long time user and the amount of functionality and customization you get with the free version is astounding. I love that it syncs across devices so I can start listening on my phone and then pick up on an Alexa device. It's my recommendation for anyone who listens to podcasts. Also love the stats!";
-
-/* Upgrade Experiment - Reviews Variation: title for Review card 1 */
-"upgrade_experiment_reviews_review_title_1" = "The essential podcast app";
-
-/* Upgrade Experiment - Reviews Variation: text for Review card 1 */
-"upgrade_experiment_reviews_review_text_1" = "8 years of excellence and continuous improvement";
-
-/* Upgrade Experiment - Reviews Variation: title for Review card 2 */
-"upgrade_experiment_reviews_review_title_2" = "Best podcasat app out there";
-
-/* Upgrade Experiment - Reviews Variation: text for Review card 2 */
-"upgrade_experiment_reviews_review_text_2" = "I've been a Pocket Casts user since 2017.\n\nThis is hands down the best app to listen to podcasts. It's feature rich and actively developed. There have been some complaints about the Ul change but I haven't really noticed it too much.\n\nThis app can be as simple or difficult to use as you'd like it to be. So either let it be a plug and play or set up skip outro and intro timers and any other little feature you want to enable.";
-
-/* Upgrade Experiment - Reviews Variation: title for Review card 3 */
-"upgrade_experiment_reviews_review_title_3" = "Fantastic app";
-
-/* Upgrade Experiment - Reviews Variation: text for Review card 3 */
-"upgrade_experiment_reviews_review_text_3" = "The sync function is magic. Don't know what special magic this app has going on but it's better than any other app l've used.";
-
-/* Upgrade Experiment - Reviews Variation: title for Review card 4 */
-"upgrade_experiment_reviews_review_title_4" = "Works great and easy to find or add new pods";
-
-/* Upgrade Experiment - Reviews Variation: text for Review card 4 */
-"upgrade_experiment_reviews_review_text_4" = "Been using this app for 6 years or better, started on android and now l've been on iOS for almost a year. Works the same on both platforms. Easy to find new podcasts to listen to, very nice Ul, can add podcasts by rss feed url too. The watch app is functional, but I mostly use for my play/pause. Sign in with an account to sync across devices but no requirement to do so.";
-
-/* Upgrade Experiment - Reviews Variation: title for Review card 5 */
-"upgrade_experiment_reviews_review_title_5" = "Go-To Podcast App";
-
-/* Upgrade Experiment - Reviews Variation: text for Review card 5 */
-"upgrade_experiment_reviews_review_text_5" = "PC has been my go-to for years. l've tried other podcast apps and always come back to PC for their simplicity, Ul and support. Definitely worth checking it out, especially if you have grown tired of your current podcast app.";
-
 /* Clips - Title to show in What's New screen announcing the Clips feature */
 "clips_whats_new_title" = "Clip sharing available now!";
 
@@ -5095,7 +5015,7 @@
 /* Clips - A label used for Voice Over to indicate the end time of a clip. The time will be read as a localized version of "20 minutes 30 seconds" after this label */
 "clips_end_time_accessibility_label" = "Clip end";
 
-/* A Voice Over label for element which represents the Pocket Casts Logo */
+/* A Voice Over label for element which represents the Auris Logo */
 "pocket_casts_logo" = "Auris logo";
 
 /* A Voice Over label used to identify a shareable media. This represents different image and video sizes such as "large, medium, small" as well as the "audio" format */
@@ -5103,9 +5023,6 @@
 
 /* A Voice Over label used to identify the container for the shareable media options. This contains different image and video sizes such as "large, medium, small" as well as the "audio" format */
 "clips_shareable_media_item_a11y_label" = "%1$@ format %2$@ of %3$@";
-
-/* Referrals - Tip Title. '%1$@' is a placeholder for the number of referrals passes available to share*/
-"referrals_tip_title" = "You have %1$@ passes to share";
 
 /* Referrals - Tip Message '%1$@' is a placeholder for the duration of free period on the Plus subscription*/
 "referrals_tip_message" = "Gift %1$@ of Pocket Casts Plus!";
@@ -5190,27 +5107,6 @@
 
 /* A title shown on a button to open information about the Podcast Ratings feature */
 "learn_about_ratings" = "Learn about ratings";
-
-/* Paywall header for when the view is presented from the folder source */
-"paywall_dynamic_headline_folder" = "Organize your podcasts with Pocket Casts Plus, and more";
-
-/* Paywall header for when the view is presented from the Up Next Shuffle source */
-"paywall_dynamic_headline_up_next_shuffle" = "Shuffle your episodes with Pocket Casts Plus, and more";
-
-/* Paywall header for when the view is presented from the themes source */
-"paywall_dynamic_headline_themes" = "Get exclusive themes with Pocket Casts Plus, and more";
-
-/* Paywall header for when the view is presented from the watch source */
-"paywall_dynamic_headline_watch" = "Listen from your watch with Pocket Casts Plus, and more";
-
-/* Paywall header for when the view is presented from the icons source */
-"paywall_dynamic_headline_icons" = "Get exclusive app icons with Pocket Casts Plus, and more";
-
-/* Paywall header for when the view is presented from the files source */
-"paywall_dynamic_headline_files" = "Upload your files with Pocket Casts Plus, and more";
-
-/* Paywall header for when the view is presented from the banner ad source */
-"paywall_dynamic_headline_banner_ad" = "Say goodbye to banner ads and more with Pocket Casts Plus";
 
 /* Up Next Shuffle Announcement sheet title*/
 "up_next_shuffle_announcement_title" = "Introducing Shuffle";
@@ -5320,7 +5216,7 @@
 /* Badge that appears over the best value plan in the available plans list */
 "cancel_subscription_available_plans_best_value_badge" = "Best Value";
 
-/* Title of the survey screen that appears when a user cancels the subscription. \n forces Pocket Casts to be on a new line */
+/* Title of the survey screen that appears when a user cancels the subscription. \n forces Auris to be on a new line */
 "cancel_subscription_survey_title" = "Thanks for trying\nPocket Casts Plus";
 
 /* Description of the survey screen that appears when a user cancels the subscription */
@@ -5479,7 +5375,7 @@
 /* Settings to control sending of new features and tips notifications */
 "notifications_new_features_tips" = "New Features & Tips";
 
-/* Settings to control sending of pocket casts offers notifications */
+/* Settings to control sending of Auris offers notifications */
 "notifications_pocket_cast_offers" = "Auris Offers";
 
 /* Notification title for signup onboarding message */
@@ -6065,7 +5961,7 @@
 "all_results" = "Top Results";
 
 /// A description of the Playback 2025 feature
-"playback_2025_description" =  "See your top podcasts, categories, listening stats and more. Share with friends and shout out your favourite creators!";
+"playback_2025_description" = "See your top podcasts, categories, listening stats and more. Share with friends and shout out your favourite creators!";
 
 /// Description for the Playback 2025 feature
 "playback_2025_feature_description" = "See your listening stats, top podcasts, and more.";
@@ -6169,13 +6065,13 @@
 /// Search results screen: action for doing full search on term. %1$@ argument is the term being searched. Ex: "View all results for "cautionary" "
 "search_results_view_all" = "View all results for \"%1$@\"";
 
-/* A title shown in the button on the upsell screen to get  Pocket Casts Plus */
+/* A title shown in the button on the upsell screen to get  Auris Plus */
 "playback_2025_plus_upsell_button_title" = "Get Pocket Casts Plus";
 
 /* A title shown in the upsell screen for Pocket Casts Plus subscription */
 "playback_2025_plus_upsell_title" = "Want the deep dive?";
 
-/* A description shown in the upsell screen for Pocket Casts Plus subscription */
+/* A description shown in the upsell screen for Auris Plus subscription */
 "playback_2025_plus_upsell_description" = "Subscribe to Pocket Casts Plus for extended stats, bookmarks, folders, chapter selection, and more ways to dig into your listening habits";
 
 /* A title shown on the Ratings Playback 2025 screen showing a bar chart of your ratings */
@@ -6195,7 +6091,7 @@
 /* A description shown in Playback 2025 to describe the new Podcast Ratings feature */
 "playback_2025_ratings_empty_description" = "Help your favorite creators get discovered by sharing what you love";
 
-/* A title shown in the Playback thanks screen for Pocket Casts Plus subscription */
+/* A title shown in the Playback thanks screen for Auris Plus subscription */
 "playback_2025_plus_thanks_title" = "Thanks for supporting Pocket Casts!";
 
 /* A description shown in the Playback thanks screen for Pocket Casts Plus subscribers. %1$@ argument is your subscription Tier. Ex:  Your Plus perks unlock extra stats and power features" */
@@ -6492,6 +6388,12 @@
 /* tv starred episodes empty subtitle */
 "tv_starred_empty_subtitle" = "Star episodes to keep them handy, and they'll show up here";
 
+/* tv files empty title — shown on the Files screen when the user has no uploaded files */
+"tv_files_empty_title" = "No files";
+
+/* tv files empty subtitle — shown on the Files screen when the user has no uploaded files */
+"tv_files_empty_subtitle" = "Files you upload to Auris from your phone or the web will show up here";
+
 /* tv listening history empty title */
 "tv_history_empty_title" = "No listening history";
 
@@ -6737,88 +6639,3 @@
 
 /* Message shown when a network the user tapped fails to load */
 "network_fail_to_load" = "This network couldn't be loaded";
-
-
-/* Voice Sharing recovery: shown when the app cannot determine whether collection is permitted. */
-"voice_sharing_recovery_paused" = "Voice Sharing is paused until the app can check its settings. Open the app with a connection to resume.";
-
-/* Voice Sharing recovery: shown when the account is not enrolled in Voice Sharing on the server. */
-"voice_sharing_recovery_not_enrolled" = "Voice Sharing is not enabled for this account.";
-
-/* Voice Sharing recovery: shown when the user has turned Voice Sharing off on this device. */
-"voice_sharing_recovery_turned_off" = "Turn on Voice Sharing to resume.";
-
-/* Voice Sharing status title: sharing is running. */
-"voice_sharing_status_on" = "Voice Sharing is on";
-
-/* Voice Sharing status title: sharing is paused (the app cannot confirm its settings). */
-"voice_sharing_status_paused" = "Voice Sharing is paused";
-
-/* Voice Sharing status title: sharing is off (user gesture or account state). */
-"voice_sharing_status_off" = "Voice Sharing is off";
-
-/* Voice Sharing status title: sharing stopped because stored recordings could not be confirmed removed. */
-"voice_sharing_status_stopped" = "Voice Sharing stopped";
-
-/* Voice Sharing settings row label for pending contribution uploads. */
-"voice_sharing_row_uploads" = "Contribution uploads";
-
-/* Voice Sharing settings row label for stored recordings. */
-"voice_sharing_row_waiting" = "Recordings waiting to upload";
-
-/* Voice Sharing settings value: collection is permitted. */
-"voice_sharing_value_active" = "Active";
-
-/* Voice Sharing settings value: collection is not permitted. */
-"voice_sharing_value_not_active" = "Not active";
-
-/* Voice Sharing settings value: the count could not be determined. */
-"voice_sharing_value_unknown" = "Unknown";
-
-
-/* Voice Sharing settings: unknown storage explanation. */
-"voice_sharing_unknown_storage_explainer" = "Some stored recordings cannot be checked right now. Deleting will attempt them all and tell you exactly what could not be resolved.";
-
-/* Voice Sharing settings: section title. */
-"voice_sharing_section_title" = "Voice Sharing";
-
-/* Voice Sharing settings: local deletion button. */
-"voice_sharing_delete_local" = "Delete recordings on this device";
-
-/* Voice Sharing settings: local deletion confirmation. */
-"voice_sharing_delete_local_confirm" = "Delete recordings still waiting to upload on this device?";
-
-/* Voice Sharing account enrollment, withdrawal and accepted-data deletion. */
-"voice_sharing_account_title" = "Voice Control";
-"voice_sharing_account_unavailable" = "Voice Sharing is unavailable for this account.";
-"voice_sharing_account_plan" = "Plan";
-"voice_sharing_account_membership" = "Voice Sharing";
-"voice_sharing_account_purpose" = "Send your voice recordings, recognized text and command results to help improve Auris.";
-"voice_sharing_account_sharing_optional" = "Sharing is optional and does not change your plan. Pro features stay yours whether or not you share.";
-"voice_sharing_account_background_speech" = "Recordings may include background speech and speech that did not activate Auris. Sharing is separate from your Free or Pro plan.";
-"voice_sharing_account_disclosure_unavailable" = "Enrollment is not available right now. You can still withdraw or request deletion.";
-"voice_sharing_account_enroll" = "Share voice recordings";
-"voice_sharing_account_confirm_disclosure" = "I agree to share these recordings, text and command results";
-"voice_sharing_account_withdraw" = "Stop sharing and withdraw";
-"voice_sharing_account_refresh_failed" = "Could not refresh account state. Last known information is shown.";
-"voice_sharing_account_refresh" = "Refresh account state";
-"voice_sharing_account_retry" = "Retry account operation";
-"voice_sharing_account_cleanup_unavailable" = "Local cleanup could not be verified. Sharing has stopped locally; try cleanup again.";
-"voice_sharing_account_retry_cleanup" = "Retry local cleanup";
-"voice_sharing_account_delete_accepted" = "Request deletion of accepted recordings";
-"voice_sharing_account_delete_scope" = "This requests deletion of previously accepted recordings and linked data. It does not withdraw membership or stop future sharing. Withdrawal is a separate action.";
-"voice_sharing_account_local_recordings" = "Recordings on this device";
-"voice_sharing_account_checking" = "Checking account state…";
-"voice_sharing_account_operation_failed" = "The server operation could not be confirmed. You can retry.";
-"voice_sharing_account_conflict" = "Account state changed. Refresh and confirm a new action; enrollment was not replayed.";
-"voice_sharing_account_sign_in_again" = "Sign in again to confirm this operation.";
-"voice_sharing_account_refused" = "The server refused this account operation.";
-"voice_sharing_account_enrolled" = "Voice Sharing enrollment is confirmed. Recording and upload also require current permission and policy.";
-"voice_sharing_account_withdrawn" = "Withdrawal is confirmed. New sharing is stopped.";
-"voice_sharing_account_withdrawal_pending" = "Sharing is stopped locally. Server withdrawal is not yet confirmed.";
-"voice_sharing_account_deletion_pending" = "Deletion request acknowledged and pending. This does not confirm removal.";
-"voice_sharing_account_deletion_done" = "Voice recordings held by the service were deleted.";
-"voice_sharing_account_cleanup_unresolved" = "Some pending recordings could not be confirmed removed. Sharing has stopped locally; try cleanup again.";
-
-"voice_sharing_disclosure_title" = "Share voice recordings with auris";
-"voice_sharing_disclosure_body" = "With your permission, auris shares voice recordings, your spoken text and the actions you take with our team so we can improve speech recognition. Background speech captured during a voice conversation may be included. Recordings are kept for one year and then deleted. You can withdraw at any time in Settings, and you can delete your recordings separately at any time.";

@@ -18,7 +18,7 @@ DEVELOPMENT_TEAM = 6LL2R2A55F
 
 // The llama/onnx link and header search paths are app-target only; see PocketCasts.app.xcconfig.
 
-// The one Auris definition of where build secrets live. Upstream's default was the
+// The one Auris definition of where build secrets live. Upstream's default is the
 // a8c-secrets layout ($(HOME)/.a8c-secrets/pocket-casts-ios@github.com@automattic),
 // which exists only on Automattic machines; auris keeps its credentials in the
 // layout the beta step's preflight shape-checks. auris-beta-upload.sh reads THIS

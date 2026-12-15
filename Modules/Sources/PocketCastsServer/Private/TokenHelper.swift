@@ -52,9 +52,7 @@ class TokenHelper {
     private func performCallSecureUrl(request: URLRequest, retryOnUnauthorized: Bool = true, completion: @escaping ((HTTPURLResponse?, Data?, Error?) -> Void)) {
         var mutableRequest = request
 
-        if let privateUserAgent = ServerConfig.shared.syncDelegate?.privateUserAgent() {
-            mutableRequest.setValue(privateUserAgent, forHTTPHeaderField: ServerConstants.HttpHeaders.userAgent)
-        }
+        mutableRequest.addUserAgent()
 
         if isLoggedIn() {
             let token: String

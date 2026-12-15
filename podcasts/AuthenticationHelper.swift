@@ -68,11 +68,17 @@ class AuthenticationHelper {
             SyncManager.syncReason = .login
             ServerSettings.clearLastSyncTime()
 
+            // This check may not be necessary in the long run see: https://github.com/Automattic/pocket-casts-ios/issues/412
+            if let email = response.email, !email.isEmpty {
+                ServerSettings.setSyncingEmail(email: response.email)
+            }
+
+            // Set before posting so the state WatchManager sends on login change tells the watch to fetch the new login details
+            Settings.setLoginDetailsUpdated()
             NotificationCenter.postOnMainThread(notification: .userLoginDidChange)
 
             RefreshManager.shared.refreshPodcasts(forceEvenIfRefreshedRecently: true)
             Settings.promotionFinishedAcknowledged = true
-            Settings.setLoginDetailsUpdated()
         }
     }
 

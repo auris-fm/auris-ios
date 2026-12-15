@@ -69,13 +69,12 @@ struct EmptyStateView<Title: View, Style: EmptyStateViewStyle>: View {
             content
             ScrollView {
                 content
-            }
+            }.scrollBounceBehavior(.basedOnSize)
         }
     }
 
     private var content: some View {
         VStack(spacing: EmptyConstants.spacing) {
-
             if let icon {
                 icon()
                     .resizable()
@@ -115,7 +114,6 @@ struct EmptyStateView<Title: View, Style: EmptyStateViewStyle>: View {
 }
 
 private enum EmptyConstants {
-    static let cornerRadius = 4.0
     static let padding = 16.0
     static let verticalPadding = 24.0
     static let spacing = 12.0

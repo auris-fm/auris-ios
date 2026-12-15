@@ -15,6 +15,9 @@ PRODUCT_BUNDLE_IDENTIFIER = $(PRODUCT_BUNDLE_IDENTIFIER_ROOT)
 // duplicate — its bundle id, gateway and flags all live here.)
 OTHER_SWIFT_FLAGS = -D STAGING -D DEBUG
 
+// Upstream 8.27: the Debug build no longer pays for a dSYM it never ships.
+DEBUG_INFORMATION_FORMAT = dwarf
+
 // Debug builds hit the staging gateway directly (owner request, task58 thread
 // 04dd0df2 item 1): no separate staging configuration needed for testing. The
 // \$() breaks up the // so xcconfig does not treat it as a comment delimiter.

@@ -285,12 +285,14 @@ final class SyncSigninViewModel: ObservableObject {
                     self.progressAlert?.showAlert(navigationController, hasProgress: false, completion: nil)
                 }
 
+                // Clear any previously stored tokens
+                SyncManager.clearTokensFromKeyChain()
+                FileLog.shared.addMessage("SyncSigninViewController.startSignIn clearTokensFromKeyChain")
 
                 self.handleSuccessfulSignIn(username: username, password: password, userId: userId)
 
                 RefreshManager.shared.refreshPodcasts(forceEvenIfRefreshedRecently: true)
                 Settings.promotionFinishedAcknowledged = true
-                Settings.setLoginDetailsUpdated()
 
                 NotificationCenter.postOnMainThread(notification: .userSignedIn)
                 self.isSigningIn = false
@@ -306,6 +308,8 @@ final class SyncSigninViewModel: ObservableObject {
     }
 
     private func handleSuccessfulSignIn(username: String, password: String, userId: String?) {
+        ServerSettings.userId = userId
+        ServerSettings.saveSyncingPassword(password)
 
         if ServerSettings.lastSyncTime == nil {
             DataManager.shared.markAllPodcastsUnsynced()
@@ -313,7 +317,10 @@ final class SyncSigninViewModel: ObservableObject {
 
         SyncManager.syncReason = .login
         ServerSettings.clearLastSyncTime()
+        ServerSettings.setSyncingEmail(email: username)
 
+        // Set before posting so the state WatchManager sends on login change tells the watch to fetch the new login details
+        Settings.setLoginDetailsUpdated()
         NotificationCenter.default.post(name: .userLoginDidChange, object: nil)
 
         Analytics.track(.userSignedIn, properties: ["source": "password"])
