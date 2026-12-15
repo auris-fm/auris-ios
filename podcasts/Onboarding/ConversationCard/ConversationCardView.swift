@@ -9,13 +9,30 @@ struct ConversationCardView: View {
     @EnvironmentObject var theme: Theme
     @StateObject private var model = ConversationCardModel()
 
-    private let strings: OnboardingConversationStrings
+    @State private var strings: OnboardingConversationStrings?
 
-    init(strings: OnboardingConversationStrings = OnboardingConversationLines.current) {
-        self.strings = strings
+    init(strings: OnboardingConversationStrings? = nil) {
+        _strings = State(initialValue: strings)
     }
 
     var body: some View {
+        Group {
+            if strings == nil {
+                Color.clear.onAppear { strings = OnboardingConversationLines.current }
+            } else {
+                card
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var card: some View {
+        if let strings {
+            cardContent(strings)
+        }
+    }
+
+    private func cardContent(_ strings: OnboardingConversationStrings) -> some View {
         VStack(spacing: 20) {
             Text(strings.tabsLabel)
                 .font(.system(size: 13, weight: .medium))
@@ -115,7 +132,7 @@ struct ConversationCardView: View {
 /// view and tests share.
 enum OnboardingConversationLines {
     static var current: OnboardingConversationStrings {
-        let appLanguage = Bundle.main.preferredLocalizations.first ?? "en"
+        let appLanguage = Locale.current.language.languageCode?.identifier ?? "en"
         let lineLanguage = OnboardingConversationLanguageResolver.lineLanguage(
             appLanguage: appLanguage,
             chosenVoiceLanguage: OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage

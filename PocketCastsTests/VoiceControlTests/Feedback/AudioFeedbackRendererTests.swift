@@ -141,3 +141,61 @@ private final class MockTtsEngine: TtsEngineProtocol {
         wasReleased = true
     }
 }
+
+
+// MARK: - Chosen voice language (onboarding spec: spoken lines follow the CHOICE)
+
+extension AudioFeedbackRendererTests {
+    /// A phone in Italian with voice set to English speaks English — both the spoken
+    /// TEXT (the resolver picks the chosen language's VoiceTemplates) and the TTS
+    /// LANGUAGE tag the engine receives (the renderer reads the same choice).
+    func testSpokenLineFollowsTheChosenVoiceLanguageOverThePhoneLocale() {
+        let italianLine = "Accedi per chiedere informazioni sugli episodi"
+        let italian = Self.templateBundle("general.sign_in_required", italianLine)
+        let suite = UserDefaults(suiteName: "renderer-voice-choice-tests")!
+        suite.removePersistentDomain(forName: "renderer-voice-choice-tests")
+        let store = OnboardingVoiceLanguageStore(defaults: suite)
+        store.choose("en")
+        defer { suite.removePersistentDomain(forName: "renderer-voice-choice-tests") }
+
+        let resolver = SpokenTemplateResolver(
+            mainBundle: .main,
+            localeBundle: italian,
+            chosenVoiceLanguageProvider: { store.chosenVoiceLanguage }
+        )
+        let line = resolver.resolveForUserLocale("general.sign_in_required")
+        XCTAssertEqual(line, "Sign in to ask about episodes",
+                       "the sign-in line resolves in the CHOSEN voice language, not the phone locale")
+
+        let ttsEngine = MockTtsEngine()
+        let renderer = AudioFeedbackRenderer(
+            earconPlayer: MockEarconPlayer(), ttsEngine: ttsEngine, ducker: NoOpDucker(),
+            voiceLanguageProvider: { store.chosenVoiceLanguage }
+        )
+        renderer.render(.spoken(line))
+        XCTAssertTrue(pumpUntil { ttsEngine.lastSpokenText != nil })
+        XCTAssertEqual(ttsEngine.lastSpokenText, "Sign in to ask about episodes")
+        XCTAssertEqual(ttsEngine.lastLanguage, "en", "the engine is told to speak the chosen voice language")
+    }
+
+    /// Without a choice, behaviour is unchanged: the user's own locale resolves.
+    func testSpokenLineWithoutAChoiceKeepsTheUserLocale() {
+        let italianLine = "Accedi per chiedere informazioni sugli episodi"
+        let italian = Self.templateBundle("general.sign_in_required", italianLine)
+        let resolver = SpokenTemplateResolver(
+            mainBundle: .main,
+            localeBundle: italian,
+            chosenVoiceLanguageProvider: { nil }
+        )
+        XCTAssertEqual(resolver.resolveForUserLocale("general.sign_in_required"), italianLine)
+    }
+
+    private static func templateBundle(_ key: String, _ value: String) -> Bundle {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let lproj = dir.appendingPathComponent("it.lproj")
+        try? FileManager.default.createDirectory(at: lproj, withIntermediateDirectories: true)
+        let content = "\"\(key)\" = \"\(value)\";\n"
+        try? content.write(to: lproj.appendingPathComponent("VoiceTemplates.strings"), atomically: true, encoding: .utf8)
+        return Bundle(path: dir.path)!
+    }
+}

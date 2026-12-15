@@ -86,8 +86,11 @@ enum OnboardingConversationLanguageResolver {
         if let chosen = chosenVoiceLanguage, voiceSupportedLanguages.contains(chosen) {
             return chosen
         }
-        if voiceSupportedLanguages.contains(appLanguage) {
-            return appLanguage
+        // Region and script subtags (zh-Hans, pt-BR) never match the voice list; the
+        // voice languages are bare codes, so compare on the primary subtag.
+        let primary = appLanguage.split(separator: "-").first.map(String.init) ?? appLanguage
+        if voiceSupportedLanguages.contains(primary) {
+            return primary
         }
         return "en"
     }
@@ -104,17 +107,14 @@ final class OnboardingVoiceLanguageStore: OnboardingVoiceLanguageStoring {
     static let defaultsKey = "onboarding.chosenVoiceLanguage"
 
     private let defaults: UserDefaults
-    private let override: String?
 
-    /// `override` exists for tests; production reads UserDefaults.
-    init(defaults: UserDefaults = .standard, override: String? = nil) {
+    /// Inject a `UserDefaults` suite for tests; production reads the standard suite.
+    init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        self.override = override
     }
 
     var chosenVoiceLanguage: String? {
-        if let override { return override }
-        return defaults.string(forKey: Self.defaultsKey)
+        defaults.string(forKey: Self.defaultsKey)
     }
 
     func choose(_ language: String) {

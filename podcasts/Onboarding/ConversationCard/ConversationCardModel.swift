@@ -11,6 +11,9 @@ final class ConversationCardModel: ObservableObject {
     @Published private(set) var currentTab: OnboardingConversationTab
     /// False once the user tapped a tab (or the screen went away): the card then stays put.
     @Published private(set) var isCycling = true
+    /// Sticky: once the user tapped a tab, the cycling never resumes — not on re-appear
+    /// either (spec: tapping a tab stops the cycling).
+    private var userSelected = false
 
     /// Injectable for tests; production advances every 4 seconds.
     private let advanceIntervalNanos: UInt64
@@ -32,12 +35,14 @@ final class ConversationCardModel: ObservableObject {
     }
 
     func start() {
-        isCycling = true
+        isCycling = !userSelected
         guard !driverStarted else { return }
         driverStarted = true
         driver = Task { [weak self] in
-            guard let self else { return }
             while !Task.isCancelled {
+                // Re-bind each pass: a strong capture here would keep the model alive
+                // forever (deinit could then never cancel this driver).
+                guard let self else { return }
                 do {
                     try await self.sleep(self.advanceIntervalNanos)
                 } catch {
@@ -52,8 +57,10 @@ final class ConversationCardModel: ObservableObject {
         }
     }
 
-    /// Tapping a tab shows that item and stops the cycling.
+    /// Tapping a tab shows that item and stops the cycling — permanently, including
+    /// when the screen appears again.
     func select(_ tab: OnboardingConversationTab) {
+        userSelected = true
         isCycling = false
         currentTab = tab
     }

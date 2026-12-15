@@ -143,7 +143,7 @@ final class OnboardingDownloadStatusTests: XCTestCase {
             manifestRetryDelayNanos: 1_000_000,
             // Hermetic: the test host's container may hold a real cached release from an
             // earlier full install; this scenario must fail without a manifest.
-            cachedLfmRelease: nil
+            cachedLfmReleaseProvider: { nil }
         )
         status.startAtLaunch()
         for _ in 0..<150 {

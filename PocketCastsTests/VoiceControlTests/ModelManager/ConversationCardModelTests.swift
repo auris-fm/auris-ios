@@ -99,3 +99,32 @@ final class ConversationCardModelTests: XCTestCase {
         model.pause()
     }
 }
+
+// MARK: Round-2 review
+
+extension ConversationCardModelTests {
+    func test_select_thenPause_thenStart_neverResumesCycling() async throws {
+        let model = makeModel()
+        model.start()
+        await settle()
+        model.select(.find) // the user's tap: cycling stops for good
+        model.pause()       // screen goes away
+        model.start()       // screen appears again
+        await settle()
+        gate.release()
+        await settle()
+        XCTAssertEqual(model.currentTab, .find, "a user tap stops the cycling permanently")
+        XCTAssertEqual(model.isCycling, false)
+    }
+
+    func test_model_deallocates_whenReleased() async throws {
+        weak var weakModel: ConversationCardModel?
+        autoreleasepool {
+            let model = makeModel()
+            model.start()
+            weakModel = model
+        }
+        await settle()
+        XCTAssertNil(weakModel, "the driver must not keep the model alive after release")
+    }
+}

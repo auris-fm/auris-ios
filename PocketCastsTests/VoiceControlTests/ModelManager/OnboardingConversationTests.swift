@@ -14,6 +14,13 @@ final class OnboardingConversationTests: XCTestCase {
         XCTAssertEqual(language, "en")
     }
 
+    func test_regionSubtaggedAppLanguage_mapsToItsVoiceLanguage() {
+        // A zh-Hans phone must get zh lines (and agree with the download's language
+        // resolution, which uses the bare language code), not fall back to English.
+        XCTAssertEqual(OnboardingConversationLanguageResolver.lineLanguage(appLanguage: "zh-Hans", chosenVoiceLanguage: nil), "zh")
+        XCTAssertEqual(OnboardingConversationLanguageResolver.lineLanguage(appLanguage: "pt-BR", chosenVoiceLanguage: nil), "en")
+    }
+
     func test_unsupportedAppLanguage_noChoice_fallsBackToEnglish() {
         let language = OnboardingConversationLanguageResolver.lineLanguage(
             appLanguage: "it", chosenVoiceLanguage: nil
@@ -86,9 +93,12 @@ final class OnboardingConversationTests: XCTestCase {
         }
     }
 
-    func test_unknownLanguage_fallsBackToEnglishWithoutCrashing() {
+    func test_unknownLanguage_fallsBackToAppLanguageWithoutCrashing() {
+        // An unknown code misses its lproj, so strings resolve from the app's own
+        // localization (same as lineLanguage's app-language fallback step).
+        let appLanguage = Locale.current.language.languageCode?.identifier ?? "en"
         let strings = OnboardingConversationStrings(languageCode: "xx")
-        XCTAssertEqual(strings.tabsLabel, OnboardingConversationStrings.englishFallback.tabsLabel)
+        XCTAssertEqual(strings.tabsLabel, OnboardingConversationStrings(languageCode: appLanguage).tabsLabel)
     }
 
     // MARK: Choice store

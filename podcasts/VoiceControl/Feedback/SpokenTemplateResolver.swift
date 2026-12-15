@@ -19,9 +19,27 @@ class SpokenTemplateResolver {
     /// - Parameter localeBundle: injectable for tests; defaults to the bundle for
     ///   the current language, discovered explicitly so a missing translation can
     ///   be *detected* rather than silently falling back to the base language.
-    init(mainBundle: Bundle = .main, localeBundle: Bundle? = nil, locale: Locale = .current) {
+    /// When the user CHOSE a voice language (onboarding language offer; nil until then),
+    /// spoken lines resolve in that language rather than the phone's own locale
+    /// (onboarding spec: a phone in Italian with voice set to English hears the English
+    /// line). Injectable for tests; production reads the onboarding choice store.
+    private let chosenVoiceLanguageProvider: () -> String?
+
+    init(mainBundle: Bundle = .main, localeBundle: Bundle? = nil, locale: Locale = .current,
+         chosenVoiceLanguageProvider: @escaping () -> String? = { OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage }) {
         self.mainBundle = mainBundle
-        if let localeBundle {
+        self.chosenVoiceLanguageProvider = chosenVoiceLanguageProvider
+        // A chosen voice language wins over the user's own locale: a phone in Italian
+        // with voice set to English hears the English line (onboarding spec ruling).
+        // `localeBundle` stays the seam for the no-choice case.
+        let chosen = chosenVoiceLanguageProvider()
+        let chosenBundle: (name: String, bundle: Bundle)? = chosen.flatMap { name -> (String, Bundle)? in
+            mainBundle.path(forResource: name, ofType: "lproj").flatMap { Bundle(path: $0) }.map { (name, $0) }
+        }
+        if let chosenBundle {
+            self.resolvedLocalization = chosenBundle.name
+            self.localeBundle = chosenBundle.bundle
+        } else if let localeBundle {
             self.localeBundle = localeBundle
         } else {
             // A hyphenated tag (zh-Hans, pt-BR) never matches its own `.lproj` by
