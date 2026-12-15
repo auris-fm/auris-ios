@@ -64,10 +64,6 @@ class VoiceControlAssembly {
     /// engine; this method only warms it.
     @MainActor
     func buildVoiceControlService(
-        // The local TTS engine, required so no caller can forget it: the real
-        // engine's warmUp reaches the system speech service synchronously on a
-        // cooperative-pool worker (BK 558's stall), and tests must pass a stub.
-        ttsEngine injectedTtsEngine: any TtsEngineProtocol,
         audioSession: AudioSessionControlling = RealAudioSession(),
         sessionReactivator: (() throws -> Void)? = nil,
         lifecycleSink: MicLifecycleLogSink? = nil,
@@ -492,16 +488,76 @@ class VoiceControlAssembly {
         // the user had said it.
         earconPlayer.emittedPCMReference = echoReference
         earconPlayer.handoff = echoHandoff
-        let audioRenderer = injectedAudioFeedbackRenderer
-            ?? AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: injectedTtsEngine)
+        // The router (Supertonic + system fallback) is built ONLY when no renderer is
+        // injected. There is no `ttsEngine:` parameter, so no caller can hand the app a
+        // bare engine and silently disable the local voice. Tests that need a scripted
+        // speaker inject a full renderer (`audioFeedbackRenderer:`), and then the assembly
+        // builds no router and no model manager at all: constructing and warming an
+        // engine nobody uses would also be wrong in production.
+        func makeRoutingTtsEngine() -> (engine: any TtsEngineProtocol, manager: TtsModelManager) {
+            let ttsModelManager = TtsModelManager()
+            // ONE owner for the whole lifecycle: the engine ACTOR owns load,
+            // release, install and delete; the manager is only its file/network
+            // helper. The engine holds the manager strongly and the manager's
+            // back-reference is weak, so the pair lives as long as the routing
+            // engine and there is no hook registration window.
+            let localVoiceEngine = LocalVoiceTtsEngine(
+                model: .supertonic,
+                modelDirectoryProvider: { [weak ttsModelManager] in
+                    ttsModelManager?.supertonicModelDirectory()
+                },
+                modelManager: ttsModelManager
+            )
+            ttsModelManager.setEngineOwner(localVoiceEngine)
+            // Client-owned error lines (cloud_error_*), the spec's fixed prefill set:
+            // generated into the phrase cache in the background after a model load, so
+            // the common failure lines start at once.
+            let templateResolver = SpokenTemplateResolver()
+            let prefillLines: [String] = ["cloud_error_limit_exceeded", "cloud_error_conversation_expired",
+                                          "cloud_error_speech_unavailable", "cloud_error_internal_error",
+                                          "cloud_error_connection_lost", "cloud_error_no_answer",
+                                          "cloud_error_retrieval_unavailable", "cloud_error_queue_overflow",
+                                          "cloud_error_budget_exceeded", "cloud_error_turn_conflict",
+                                          "cloud_error_corrupt_record"]
+                .compactMap { key -> String? in
+                    let line = templateResolver.resolve(key)
+                    return line.isEmpty ? nil : line
+                }
+            let routing = RoutingTtsEngine(
+                system: AVSpeechTtsEngine(),
+                localEngines: [.supertonic: localVoiceEngine],
+                modelManager: ttsModelManager,
+                prefillLineProvider: { prefillLines }
+            )
+            // Delete retires active playback and releases the session THROUGH the
+            // router, awaited inside the engine actor before any bytes move.
+            // Synchronous wiring: a delete may run any time after assembly, so
+            // the router hook must exist before this function returns.
+            localVoiceEngine.setReleaseRouter { [weak routing] in
+                await routing?.releaseLocalModel()
+            }
+            return (routing, ttsModelManager)
+        }
+        // The router and its model manager exist only when no renderer is injected;
+        // a stub-renderer test builds neither (see the comment on makeRoutingTtsEngine).
+        let audioRenderer: AudioFeedbackRenderer
+        let assembledTtsManager: TtsModelManager?
+        if let injectedAudioFeedbackRenderer {
+            audioRenderer = injectedAudioFeedbackRenderer
+            assembledTtsManager = nil
+        } else {
+            let assembled = makeRoutingTtsEngine()
+            audioRenderer = AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: assembled.engine)
+            assembledTtsManager = assembled.manager
+        }
 
         // Pre-warm TTS engine so first speak has no init penalty.
         // Language matches the device locale (same as ASR pipeline).
         let language = Locale.current.language.languageCode?.identifier ?? "en"
         // Warmed off the launch path: resolving a voice reaches the system speech
         // service, so awaiting it here would hold up service construction.
-        Task { @MainActor in await injectedTtsEngine.warmUp(language: language) }
-
+        // Warmed THROUGH the renderer, so an injected renderer warms its own engine.
+        Task { @MainActor in await audioRenderer.warmUpEngine(language: language) }
         let service = VoiceControlService(
             conditionMonitor: conditionMonitor,
             routeMonitor: routeMonitor,
@@ -524,7 +580,8 @@ class VoiceControlAssembly {
             onInputBarrierSettled: onInputBarrierSettled,
             onInputTerminal: onInputTerminal,
             parsedIntentObserverFactory: parsedIntentObserverFactory,
-            preparedObserverFactory: preparedObserverFactory
+            preparedObserverFactory: preparedObserverFactory,
+            ttsModelManager: assembledTtsManager
         )
         // An absent sharing origin disables SHARING only. Returning nil here took out the whole Voice
         // Control service — a working feature broken because an unrelated one is unconfigured, which is

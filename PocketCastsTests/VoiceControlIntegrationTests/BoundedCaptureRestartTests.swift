@@ -28,12 +28,12 @@ final class BoundedCaptureRestartTests: XCTestCase {
         conditionMonitor: LiveConditionMonitor? = nil
     ) -> VoiceControlService {
         VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: session,
             conditionMonitor: conditionMonitor,
             capture: SucceedingCapture(),
             inference: FakeLfmInference(),
             modelManager: offlineModelManagerForTesting(),
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
             asrBackend: { FakeAsrBackend() }
         )!
     }
@@ -242,12 +242,12 @@ extension BoundedCaptureRestartTests {
         )
 
         let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: session,
             conditionMonitor: monitor,
             capture: FailingCaptureWithPlaybackTeardown(monitorSession: session),
             inference: FakeLfmInference(),
             modelManager: offlineModelManagerForTesting(),
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
             asrBackend: { FakeAsrBackend() }
         )!
         service.startIfAllowed()

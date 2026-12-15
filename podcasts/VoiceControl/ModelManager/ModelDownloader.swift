@@ -31,15 +31,21 @@ final class ModelDownloader {
 
     /// Downloads every file in `files` into `directory` (creating it if needed), applying the
     /// per-file download contract above. Short-circuits on the first failure.
-    func download(files: [ModelFile], to directory: URL) async -> Result<Void, Error> {
+    func download(files: [ModelFile], to directory: URL, progress: ((Double) -> Void)? = nil) async -> Result<Void, Error> {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         } catch {
             return .failure(error)
         }
+        let total = files.reduce(Int64(0)) { $0 + ($1.expectedBytes ?? 0) }
+        var done: Int64 = 0
         for file in files {
-            let result = await download(url: file.url, sha256: file.sha256 ?? "", to: directory)
+            let bytesBefore = done
+            let result = await download(url: file.url, sha256: file.sha256 ?? "", to: directory, progress: total > 0 ? { fraction in
+                progress?((Double(bytesBefore) + fraction * Double(file.expectedBytes ?? 0)) / Double(total))
+            } : nil)
             if case .failure = result { return result }
+            done += file.expectedBytes ?? 0
         }
         return .success(())
     }
@@ -108,6 +114,13 @@ final class ModelDownloader {
         finalURL.appendingPathExtension("verified")
     }
 
+    /// True when the file still matches its verified-file marker (pin, size
+    /// and mtime). Used by the TTS model owner to decide reopen readiness;
+    /// production-only, exercised through the owner's cache path.
+    func verifiedMarkerMatches(_ finalURL: URL, sha256: String) -> Bool {
+        markerMatches(finalURL, sha256: sha256)
+    }
+
     private func markerMatches(_ finalURL: URL, sha256: String) -> Bool {
         guard let data = try? Data(contentsOf: markerURL(for: finalURL)),
               let marker = try? JSONDecoder().decode(VerifiedMarker.self, from: data),
@@ -153,16 +166,26 @@ final class ModelDownloader {
         return .verified
     }
 
-    func download(url: URL, sha256: String, to directory: URL) async -> Result<Void, Error> {
+    func download(url: URL, sha256: String, to directory: URL, progress: ((Double) -> Void)? = nil) async -> Result<Void, Error> {
         let tmpURL = directory.appendingPathComponent(url.lastPathComponent + ".tmp")
         let finalURL = directory.appendingPathComponent(url.lastPathComponent)
         return await PathDownloads.shared.run(path: finalURL.path) { [weak self] in
             guard let self else { return .failure(ModelError.hashMismatch) }
-            return await self.downloadOne(url: url, sha256: sha256, tmpURL: tmpURL, finalURL: finalURL, directory: directory)
+            return await self.downloadOne(url: url, sha256: sha256, tmpURL: tmpURL, finalURL: finalURL, directory: directory, progress: progress)
         }
     }
 
-    private func downloadOne(url: URL, sha256: String, tmpURL: URL, finalURL: URL, directory: URL) async -> Result<Void, Error> {
+    /// Single-writer download that runs IN THE CALLER'S TASK: cancelling the
+    /// caller cancels the byte stream immediately. Used by the TTS install
+    /// loop, which is already single-flight through the engine actor, so the
+    /// delete's cancel reaches the in-flight asset instead of waiting it out.
+    func downloadExclusive(url: URL, sha256: String, to directory: URL, progress: ((Double) -> Void)? = nil) async -> Result<Void, Error> {
+        let tmpURL = directory.appendingPathComponent(url.lastPathComponent + ".tmp")
+        let finalURL = directory.appendingPathComponent(url.lastPathComponent)
+        return await downloadOne(url: url, sha256: sha256, tmpURL: tmpURL, finalURL: finalURL, directory: directory, progress: progress)
+    }
+
+    private func downloadOne(url: URL, sha256: String, tmpURL: URL, finalURL: URL, directory: URL, progress: ((Double) -> Void)? = nil) async -> Result<Void, Error> {
         // Skip when the final file is already present AND good. A pinned asset is verified
         // against its hash; a corrupt or truncated file is deleted and re-downloaded instead
         // of being trusted forever. Un-pinned assets keep the old trust behaviour.
@@ -195,7 +218,7 @@ final class ModelDownloader {
 
         do {
             do {
-                try await downloadResumable(url: url, tmpURL: tmpURL, resumeOffset: resumeOffset)
+                try await downloadResumable(url: url, tmpURL: tmpURL, resumeOffset: resumeOffset, progress: progress)
             } catch ModelError.rangeNotSatisfiable {
                 // The `.tmp` is already at (or past) the full length — a kill between the
                 // download and the rename leaves exactly this state. The bytes on disk are
@@ -206,7 +229,7 @@ final class ModelDownloader {
                 // would fail identically on every start (the stuck-forever case).
                 if sha256.isEmpty {
                     try? FileManager.default.removeItem(at: tmpURL)
-                    try await downloadResumable(url: url, tmpURL: tmpURL, resumeOffset: 0)
+                    try await downloadResumable(url: url, tmpURL: tmpURL, resumeOffset: 0, progress: progress)
                 }
             }
 
@@ -221,7 +244,7 @@ final class ModelDownloader {
                     // A full-size but corrupt `.tmp` (the 416 fall-through) is re-downloaded
                     // from scratch once, not kept and failed forever.
                     if resumeOffset > 0 {
-                        try await downloadResumable(url: url, tmpURL: tmpURL, resumeOffset: 0)
+                        try await downloadResumable(url: url, tmpURL: tmpURL, resumeOffset: 0, progress: progress)
                         guard streamedSHA256(of: tmpURL) == sha256 else {
                             try? FileManager.default.removeItem(at: tmpURL)
                             throw ModelError.hashMismatch
@@ -249,27 +272,33 @@ final class ModelDownloader {
 
     /// Streams `url` into `tmpURL`, resuming from `resumeOffset` when > 0. Retries transient
     /// failures with a small backoff, mirroring the Android `ModelManager.downloadFile`.
-    private func downloadResumable(url: URL, tmpURL: URL, resumeOffset: UInt64) async throws {
+    private func downloadResumable(url: URL, tmpURL: URL, resumeOffset: UInt64, progress: ((Double) -> Void)? = nil) async throws {
         var offset = resumeOffset
         var attempts = 0
         while attempts < 5 {
             attempts += 1
             do {
-                try await streamOnce(url: url, tmpURL: tmpURL, offset: offset)
+                try await streamOnce(url: url, tmpURL: tmpURL, offset: offset, progress: progress)
                 return
             } catch ModelError.rangeNotSatisfiable {
                 throw ModelError.rangeNotSatisfiable
             } catch {
+                // Cancellation ends the loop: a cancelled stream is never
+                // retried (each retry would be refused by the cancelled task
+                // anyway, but the loop must not spin through its attempts).
+                if Task.isCancelled {
+                    throw error
+                }
                 if attempts >= 5 {
                     throw error
                 }
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                try await Task.sleep(nanoseconds: 3_000_000_000)
                 offset = (try? tmpURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(UInt64.init) ?? offset
             }
         }
     }
 
-    private func streamOnce(url: URL, tmpURL: URL, offset: UInt64) async throws {
+    private func streamOnce(url: URL, tmpURL: URL, offset: UInt64, progress: ((Double) -> Void)? = nil) async throws {
         if !FileManager.default.fileExists(atPath: tmpURL.path) {
             FileManager.default.createFile(atPath: tmpURL.path, contents: nil)
         }
@@ -286,6 +315,10 @@ final class ModelDownloader {
         let code = http.statusCode
         if code == 416 { throw ModelError.rangeNotSatisfiable }
         guard code == 200 || code == 206 else { throw ModelError.downloadFailed }
+        // Content-Length covers only the bytes this response carries; with a
+        // resumed Range request the total file is offset + length.
+        let contentLength = Int64(http.value(forHTTPHeaderField: "Content-Length") ?? "") ?? 0
+        let totalLength = contentLength > 0 ? (UInt64(offset) + UInt64(contentLength)) : 0
         let isRange = code == 206
 
         // If the server ignored our Range (200), restart the file from scratch.
@@ -298,16 +331,21 @@ final class ModelDownloader {
 
         // Buffer into 1 MiB chunks to avoid a per-byte syscall.
         var buffer = Data()
+        var written: UInt64 = writeOffset
         for try await byte in bytes {
             buffer.append(byte)
             if buffer.count >= 1_048_576 {
                 try fileHandle.write(buffer)
+                written += UInt64(buffer.count)
+                progress?(totalLength > 0 ? Double(written) / Double(totalLength) : 0)
                 buffer.removeAll(keepingCapacity: true)
             }
         }
         if !buffer.isEmpty {
             try fileHandle.write(buffer)
+            written += UInt64(buffer.count)
         }
+        progress?(totalLength > 0 ? Double(written) / Double(totalLength) : 0)
     }
 }
 

@@ -144,13 +144,13 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
         // dispatch seam the sink owns. Invocation scoped, so an overlapping turn cannot fill it.
         let preparedRequestIds = LockedBox<[String]>([])
         guard let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: makeSession(),
             conditionMonitor: conditionMonitor,
             capture: SucceedingCapture(),
             inference: inference,
             modelManager: modelManager,
             clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
             asrBackend: { backend },
             onInputTerminal: { _, outcome in terminalOutcomes.append(String(describing: outcome)) },
             preparedObserverFactory: { input in
@@ -714,13 +714,13 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
         let inference = FakeLfmInference()
 
         guard let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: makeSession(),
             conditionMonitor: conditionMonitor,
             capture: SucceedingCapture(),
             inference: inference,
             modelManager: modelManager,
             clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
             asrBackend: { FailingAsrBackend() }
         ) else {
             XCTFail("the assembly built no service, so the case proves nothing")
@@ -787,13 +787,13 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
         let conditionMonitor = makeConditionMonitor()
         let inference = FakeLfmInference()
         guard let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: makeSession(),
             conditionMonitor: conditionMonitor,
             capture: SucceedingCapture(),
             inference: inference,
             modelManager: modelManager,
             clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
             asrBackend: { FailingAsrBackend() }
         ) else {
             XCTFail("the assembly built no service, so the case proves nothing")

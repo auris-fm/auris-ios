@@ -26,6 +26,7 @@
         "IAPHelperTests",
         "IAPHelperTests\/testPurchase()",
         "SampleTimeOriginProbe",
+        "SupertonicDeviceGateTests",
         "TapTimestampMappingProbe",
         "TokenHelperRetryTests",
         "VoiceResolvePoolStarvationReproTests/test_poolSaturatedByBlockedVoiceLookups_ordinaryAsyncWorkStillRuns()"

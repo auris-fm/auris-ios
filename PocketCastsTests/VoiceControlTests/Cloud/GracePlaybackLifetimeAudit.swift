@@ -62,7 +62,6 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
         let controls = CloudAudioPlayerControls()
         let audioPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
         let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: auditAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: FakeAudioCapture(),
@@ -75,6 +74,7 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
                 ).client
             },
             audioPlayer: audioPlayer,
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
             playbackSink: playback,
             cloudConfig: fixtureConfig,
             asrBackend: { FakeAsrBackend() }
@@ -209,7 +209,6 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
         let controls = CloudAudioPlayerControls()
         let audioPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
         let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: auditAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: FakeAudioCapture(),
@@ -222,6 +221,7 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
                 ).client
             },
             audioPlayer: audioPlayer,
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
             playbackSink: playback,
             graceTimeout: 0.5,
             cloudConfig: fixtureConfig,
@@ -334,7 +334,6 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
         let controls = CloudAudioPlayerControls()
         let audioPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
         let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: auditAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: FakeAudioCapture(),
@@ -350,6 +349,7 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
                 return stub.client
             },
             audioPlayer: audioPlayer,
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
             playbackSink: playback,
             graceTimeout: 0.5,
             cloudConfig: fixtureConfig,
@@ -487,7 +487,6 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
         let controls = CloudAudioPlayerControls()
         let audioPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
         let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: auditAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: FakeAudioCapture(),
@@ -502,6 +501,7 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
                 return stub.client
             },
             audioPlayer: audioPlayer,
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
             playbackSink: playback,
             graceTimeout: 5.0,
             cloudConfig: fixtureConfig,
@@ -571,7 +571,6 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
         let controls = CloudAudioPlayerControls()
         let audioPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
         let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: auditAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: FakeAudioCapture(),
@@ -588,6 +587,7 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
                 return stub.client
             },
             audioPlayer: audioPlayer,
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
             playbackSink: playback,
             graceTimeout: 5.0,
             cloudConfig: fixtureConfig,
@@ -732,7 +732,6 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
         let controls = CloudAudioPlayerControls()
         let audioPlayer = CloudAudioPlayer(outputIsAvailable: { true }, controls: controls)
         let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: auditAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: FakeAudioCapture(),
@@ -747,6 +746,7 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
                 ).client
             },
             audioPlayer: audioPlayer,
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
             playbackSink: playback,
             graceTimeout: 5.0,
             cloudConfig: fixtureConfig,

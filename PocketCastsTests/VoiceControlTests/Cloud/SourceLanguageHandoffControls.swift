@@ -84,7 +84,6 @@ final class SourceLanguageHandoffControls: XCTestCase {
         objc_setAssociatedObject(self, "cfg_\(suite)", (defaults, fixtureConfig), .OBJC_ASSOCIATION_RETAIN)
 
         let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: provenanceAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: FakeAudioCapture(),
@@ -97,6 +96,7 @@ final class SourceLanguageHandoffControls: XCTestCase {
                 box.tasks.append(stub.task)
                 return stub.client
             },
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
             cloudConfig: fixtureConfig,
             asrBackend: { FakeAsrBackend() }
         )
@@ -240,7 +240,6 @@ final class SourceLanguageHandoffControls: XCTestCase {
         objc_setAssociatedObject(self, "srclang_recinf", inference, .OBJC_ASSOCIATION_RETAIN)
 
         guard let service = VoiceControlAssembly().buildVoiceControlService(
-            ttsEngine: StubTtsEngine(),
             audioSession: provenanceAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: FakeAudioCapture(),
@@ -253,6 +252,7 @@ final class SourceLanguageHandoffControls: XCTestCase {
                 box.tasks.append(stub.task)
                 return stub.client
             },
+            audioFeedbackRenderer: AssembledServiceStubbing.stubRenderer(),
             playbackSink: recorder,
             cloudConfig: fixtureConfig,
             asrBackend: { FakeAsrBackend() }

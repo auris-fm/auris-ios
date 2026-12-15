@@ -56,9 +56,24 @@ class AudioFeedbackRenderer {
     /// one would grow for the life of the process purely to satisfy tests.
     var earconObserverForTesting: ((EarconId) -> Void)?
 
+    /// Warms the engine this renderer actually uses (system-voice lookup and an
+    /// empty silent utterance; a stub engine's warm-up is a no-op). The assembly
+    /// calls this instead of warming a separately-built engine, so an injected
+    /// renderer warms exactly the engine it will speak through.
+    func warmUpEngine(language: String) async {
+        await ttsEngine.warmUp(language: language)
+    }
+
     func playEarcon(_ id: EarconId) {
         earconObserverForTesting?(id)
         render(.earcon(id))
+    }
+
+    /// The recognition pipeline reached `ModelsReady`; forwarded to a routing
+    /// TTS engine so the local voice model download/load can start without
+    /// delaying the ready signal itself. No-op for a plain system engine.
+    func localVoiceModelsReady() {
+        (ttsEngine as? RoutingTtsEngine)?.recognitionModelsReady()
     }
 
     func release() {
