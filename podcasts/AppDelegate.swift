@@ -238,7 +238,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             }
         }
         voiceControlService?.startIfAllowed()
+        if voiceControlObserver == nil {
+            voiceControlObserver = NotificationCenter.default.addObserver(
+                forName: .onboardingVoiceLanguageChosen, object: nil, queue: .main
+            ) { [weak self] _ in
+                self?.setupVoiceControlIfNeeded()
+            }
+        }
     }
+
+    private var voiceControlObserver: NSObjectProtocol?
 
     /// SCRATCH acceptance operator entry.
     ///

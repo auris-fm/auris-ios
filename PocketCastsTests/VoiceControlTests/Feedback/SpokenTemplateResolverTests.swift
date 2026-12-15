@@ -87,6 +87,7 @@ extension SpokenTemplateResolverTests {
             )
             let line = resolver.resolveForUserLocale("general.sign_in_required")
             XCTAssertFalse(line.isEmpty, "\(language) chosen must resolve its own template")
+            XCTAssertNotNil(resolver.resolvedLocalization, "\(language) chosen must land on a bundle")
         }
     }
 

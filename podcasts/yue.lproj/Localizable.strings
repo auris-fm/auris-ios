@@ -19,3 +19,6 @@
 "onboarding_card_tabs_label" = "可以问什么";
 "onboarding_card_find_episode" = "罗马道路";
 "onboarding_card_player_at" = "节目 %@ 处";
+
+/* Unsupported-language onboarding offer */
+"onboarding_voice_offer_line" = "你嘅語言仲未支援語音。你可以用以下其中一種語言嚟講嘢：";

@@ -17,8 +17,38 @@ final class OnboardingConversationTests: XCTestCase {
     func test_regionSubtaggedAppLanguage_mapsToItsVoiceLanguage() {
         // A zh-Hans phone must get zh lines (and agree with the download's language
         // resolution, which uses the bare language code), not fall back to English.
-        XCTAssertEqual(OnboardingConversationLanguageResolver.lineLanguage(appLanguage: "zh-Hans", chosenVoiceLanguage: nil), "zh")
+        // For Chinese the full tag is kept so the script survives: Simplified for
+        // zh-Hans and bare zh, Traditional for zh-Hant/TW/HK/MO (spec ruling).
+        XCTAssertEqual(OnboardingConversationLanguageResolver.lineLanguage(appLanguage: "zh-Hans", chosenVoiceLanguage: nil), "zh-Hans")
         XCTAssertEqual(OnboardingConversationLanguageResolver.lineLanguage(appLanguage: "pt-BR", chosenVoiceLanguage: nil), "en")
+    }
+
+    /// Script selection (spec ruling, 2026-12-15): zh-Hant, zh-TW, zh-HK and
+    /// zh-MO phones read the Traditional card lines; every other zh reads
+    /// Simplified.
+    func test_traditionalScriptPhones_getTraditionalCardLines() {
+        for appLanguage in ["zh-Hant", "zh-TW", "zh-HK", "zh-MO"] {
+            let strings = OnboardingConversationStrings(
+                languageCode: OnboardingConversationLanguageResolver.lineLanguage(appLanguage: appLanguage, chosenVoiceLanguage: nil)
+            )
+            XCTAssertEqual(strings.tabsLabel, "可以問什麼", "\(appLanguage) must show Traditional lines")
+        }
+    }
+
+    func test_simplifiedScriptPhones_getSimplifiedCardLines() {
+        for appLanguage in ["zh", "zh-Hans", "zh-CN", "zh-SG"] {
+            let strings = OnboardingConversationStrings(
+                languageCode: OnboardingConversationLanguageResolver.lineLanguage(appLanguage: appLanguage, chosenVoiceLanguage: nil)
+            )
+            XCTAssertEqual(strings.tabsLabel, "可以问什么", "\(appLanguage) must show Simplified lines")
+        }
+    }
+
+    func test_chosenVoiceLanguage_zh_staysSimplified_regardlessOfPhoneScript() {
+        let strings = OnboardingConversationStrings(
+            languageCode: OnboardingConversationLanguageResolver.lineLanguage(appLanguage: "zh-Hant", chosenVoiceLanguage: "zh")
+        )
+        XCTAssertEqual(strings.tabsLabel, "可以问什么")
     }
 
     func test_unsupportedAppLanguage_noChoice_fallsBackToEnglish() {

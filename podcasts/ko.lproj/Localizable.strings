@@ -19,3 +19,6 @@
 "onboarding_card_tabs_label" = "물어볼 수 있는 것";
 "onboarding_card_find_episode" = "로마 도로";
 "onboarding_card_player_at" = "에피소드의 %@";
+
+/* Unsupported-language onboarding offer */
+"onboarding_voice_offer_line" = "아직 한국어로는 음성 기능을 사용할 수 없어요. 다음 언어 중 하나로 음성을 사용할 수 있어요:";

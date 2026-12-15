@@ -31,6 +31,14 @@ final class OnboardingDownloadStatus: ObservableObject {
     /// Guards `begin()` against concurrent runs: two quick Retry taps, or a tap while the
     /// launch `begin()` is still fetching the manifest, must build one scheduler, not two.
     private var beginInFlight = false
+    /// A choice that arrived while `begin()` was mid-flight: rerun once after it
+    /// settles, so a tap during the manifest fetch still starts the chosen
+    /// language's plan this launch (review round 4, blocker 2). Concurrent
+    /// retries keep the old semantics — they never queue a rerun.
+    private var choiceRerunQueued = false
+    /// The language whose plan was last built; observable for tests (the offer's
+    /// choose-during-fetch scenario asserts it flipped to the choice).
+    private(set) var builtPlanLanguage: String?
     /// Set (on the main actor) when the re-presented session's events finished before
     /// `handleBackgroundSession` stored the system's completion handler.
     private var eventsFinishedBeforeStore = false
@@ -91,7 +99,7 @@ final class OnboardingDownloadStatus: ObservableObject {
         // is parked and then discarded at the end of the plan. Closing the window fully
         // would mean delaying the plan until the session's redelivery settles.
         Task {
-            await self.begin()
+            await self.beginRetrying()
         }
     }
 
@@ -100,14 +108,39 @@ final class OnboardingDownloadStatus: ObservableObject {
     /// files are skipped, so repeat calls (offer, next launch) add no work.
     func startForChosenLanguage(_ language: String) {
         FileLog.shared.addMessage("[Onboarding] voice language chosen: \(language)")
-        Task { await self.begin() }
+        Task { await self.beginForChoice() }
+        // The voice pipeline is built once and keeps the ASR backend it picked at
+        // build time; a choice that changes the language (or first ENABLES it on an
+        // unsupported phone) must rebuild it now, not on some later activation.
+        NotificationCenter.default.post(name: .onboardingVoiceLanguageChosen, object: nil)
     }
 
-    private func begin() async {
+    /// The choice path: unlike `retry()`, a begin that arrives mid-flight queues a
+    /// rerun so the chosen language's plan is built on this launch.
+    private func beginForChoice() async {
+        guard !beginInFlight else {
+            choiceRerunQueued = true
+            return
+        }
+        beginInFlight = true
+        defer { beginInFlight = false }
+        while true {
+            await beginOnce()
+            guard choiceRerunQueued else { break }
+            choiceRerunQueued = false
+        }
+    }
+
+    /// Retry/launch path: a begin arriving mid-flight returns at once (concurrent
+    /// retries must run the manifest fetch once — no rerun).
+    private func beginRetrying() async {
         guard !beginInFlight else { return }
         beginInFlight = true
         defer { beginInFlight = false }
-        let language = languageOverride ?? chosenLanguageProvider() ?? Locale.current.language.languageCode?.identifier ?? ""
+        await beginOnce()
+    }
+
+    private func beginOnce() async {
         // The router release comes from the live manifest; a transient outage must not
         // stall the whole download. Retry, then fall back to the cached release, and only
         // fail outright when neither is available.
@@ -132,6 +165,9 @@ final class OnboardingDownloadStatus: ObservableObject {
             }
         }
         let resolved = release ?? cachedLfmReleaseProvider()
+        // Read only once the manifest has settled: a choice made while the fetch
+        // was in flight must shape THIS plan, not wait for the next launch.
+        let language = languageOverride ?? chosenLanguageProvider() ?? Locale.current.language.languageCode?.identifier ?? ""
         guard let resolved else {
             let error = lastError ?? LfmManifestError.invalidJSON
             FileLog.shared.addMessage("[Onboarding] launch download plan failed: \(error)")
@@ -150,6 +186,7 @@ final class OnboardingDownloadStatus: ObservableObject {
             return
         }
         FileLog.shared.addMessage("[Onboarding] plan built for \(language): \(plan.files.count) files")
+        await MainActor.run { self.builtPlanLanguage = language }
         let missingBytes = plan.files.reduce(UInt64(0)) { sum, file in
             let candidate = modelsRoot.appendingPathComponent(file.name)
             return sum + (FileManager.default.fileExists(atPath: candidate.path) ? 0 : file.bytes)
@@ -201,7 +238,7 @@ final class OnboardingDownloadStatus: ObservableObject {
         if let scheduler {
             await scheduler.retryAndWait()
         } else {
-            await begin()
+            await beginRetrying()
         }
     }
 

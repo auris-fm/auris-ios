@@ -62,5 +62,48 @@ final class VoiceLanguageOfferModelTests: XCTestCase {
         model.choose("en")
         model.choose("de")
         XCTAssertEqual(self.starts, ["en"], "the offer is once: a later choice never starts another download")
+        XCTAssertEqual(defaults.string(forKey: OnboardingVoiceLanguageStore.defaultsKey), "en",
+                       "the stored choice stays the first one")
+    }
+}
+
+// MARK: Recognition follows the choice (review round 4, blocker 1)
+
+extension VoiceLanguageOfferModelTests {
+    /// Spec c161a248: models, recognition and spoken lines all follow the choice.
+    /// An Italian phone with English chosen must get a working backend, not
+    /// "unsupported locale it".
+    @MainActor
+    func test_assemblyResolution_italianPhoneWithEnglishChosen_buildsSenseVoiceBackend() {
+        let assembly = VoiceControlAssembly()
+        let backend = assembly.resolveAsrBackend(
+            locale: Locale(identifier: "it_IT"),
+            chosenLanguageProvider: { "en" }
+        )
+        XCTAssertTrue(backend is SenseVoiceBackend, "English chosen must select SenseVoice, got \(String(describing: backend))")
+    }
+
+    @MainActor
+    func test_assemblyResolution_noChoice_keepsPhoneLocaleSemantics() {
+        let assembly = VoiceControlAssembly()
+        XCTAssertNil(assembly.resolveAsrBackend(
+            locale: Locale(identifier: "it_IT"),
+            chosenLanguageProvider: { nil }
+        ), "an Italian phone with no choice stays unsupported")
+
+        let german = assembly.resolveAsrBackend(
+            locale: Locale(identifier: "it_IT"),
+            chosenLanguageProvider: { "de" }
+        )
+        XCTAssertTrue(german is CanaryFlashBackend, "German chosen must select Canary Flash, got \(String(describing: german))")
+    }
+
+    @MainActor
+    func test_assemblyResolution_unsupportedChoice_isIgnored() {
+        let assembly = VoiceControlAssembly()
+        XCTAssertNil(assembly.resolveAsrBackend(
+            locale: Locale(identifier: "it_IT"),
+            chosenLanguageProvider: { "it" }
+        ), "a choice outside the voice matrix must not enable voice")
     }
 }

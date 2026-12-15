@@ -3422,6 +3422,14 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         var hookCount = 0
         // An explicit template bundle WITHOUT the key models a locale whose translation has
         // not shipped (the production resolver reads only the locale bundle, no en fallback).
+        // No onboarding choice may leak in here either: the resolver would resolve the
+        // chosen language's bundle and speak instead of using the earcon.
+        let defaults = UserDefaults.standard
+        let storedChoice = defaults.string(forKey: OnboardingVoiceLanguageStore.defaultsKey)
+        defaults.removeObject(forKey: OnboardingVoiceLanguageStore.defaultsKey)
+        defer {
+            if let storedChoice { defaults.set(storedChoice, forKey: OnboardingVoiceLanguageStore.defaultsKey) }
+        }
         let templates = SpokenTemplateResolver(
             localeBundle: makeTemplateBundle("general.some_other_key", "unused")
         )

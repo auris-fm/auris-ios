@@ -320,3 +320,71 @@ final class Locked<Value> {
     func set(_ v: Value) { lock.withLock { value = v } }
     func mutate(_ body: (inout Value) -> Void) { lock.withLock { body(&value) } }
 }
+
+// MARK: Choose-during-fetch (review round 4, blocker 2)
+
+extension OnboardingDownloadStatusTests {
+    /// The launch begin() can sit in manifest retries for ~9 s. A choice made during
+    /// that window must shape THIS launch's plan, not wait for the next one.
+    @MainActor
+    func test_chooseDuringManifestFetch_planIsBuiltForTheChosenLanguage() async throws {
+        let release = try release()
+        let entered = ManifestFetchSignal()
+        let gate = ManifestHoldGate()
+        var chosen: String?
+        let json = """
+        {"version":"v9","quant":"q8","assets":{
+          "model.gguf":{"url":"https://download.auris.fm/function-call/v9/model.gguf","bytes":10,"sha256":"\(Self.sha256Hex(Data("router".utf8)))"},
+          "classifier.bin":{"url":"https://download.auris.fm/function-call/v9/classifier.bin","bytes":5,"sha256":"\(Self.sha256Hex(Data("classifier".utf8)))"},
+          "label_map.json":{"url":"https://download.auris.fm/function-call/v9/label_map.json","bytes":5,"sha256":"\(Self.sha256Hex(Data("labels".utf8)))"}},
+         "router_input_format":"english_v1"}
+        """
+        let status = OnboardingDownloadStatus(
+            modelsRoot: root,
+            manifestData: { _ in
+                await entered.set()
+                await gate.hold()
+                return Data(json.utf8)
+            },
+            manifestRetryDelayNanos: 1_000_000,
+            cachedLfmReleaseProvider: { release },
+            chosenLanguageProvider: { chosen }
+        )
+        status.startAtLaunch()
+        for _ in 0..<100 { await ManifestHoldGate.sleep(0.02); if await entered.get() { break } }
+        // The tap lands while the manifest fetch is still held.
+        status.startForChosenLanguage("en")
+        chosen = "en"
+        await gate.open()
+        for _ in 0..<300 { await ManifestHoldGate.sleep(0.02); if await entered.get(), status.builtPlanLanguage != nil { break } }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(status.builtPlanLanguage, "en", "the choice made mid-fetch shaped this launch's plan")
+    }
+}
+
+/// Tiny helpers so the gate reads clearly; no test-only setters on production types.
+actor ManifestFetchSignal {
+    private var value = false
+    func set() { value = true }
+    func get() -> Bool { value }
+}
+
+actor ManifestHoldGate {
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var opened = false
+
+    func hold() async {
+        if opened { return }
+        await withCheckedContinuation { continuation = $0 }
+    }
+
+    func open() {
+        opened = true
+        continuation?.resume()
+        continuation = nil
+    }
+
+    static func sleep(_ seconds: Double) async {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+}

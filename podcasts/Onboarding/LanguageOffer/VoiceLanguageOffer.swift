@@ -17,6 +17,17 @@ final class VoiceLanguageOfferModel: ObservableObject {
             ?? languageCode
     }
 
+    /// Localized in every UI language the app ships (spec ruling, 2026-12-15):
+    /// the offer is shown to people whose phone language has no voice support,
+    /// but the app UI may well be in their language.
+    static var offerLine: String {
+        NSLocalizedString("onboarding_voice_offer_line",
+                          tableName: nil,
+                          bundle: .main,
+                          value: "Voice isn't supported in your language yet. You can use voice in one of these languages:",
+                          comment: "Unsupported-language onboarding offer")
+    }
+
     private let store: OnboardingVoiceLanguageStoring
     private let startDownload: (String) -> Void
     private var downloadStarted = false
@@ -50,14 +61,12 @@ struct VoiceLanguageOfferView: View {
     var body: some View {
         if model.showsOffer {
             VStack(spacing: 12) {
-                Text(NSLocalizedString("onboarding_voice_offer_line",
-                                       tableName: nil,
-                                       bundle: .main,
-                                       value: "Voice isn't supported in your language yet. You can use voice in one of these languages:",
-                                       comment: "Unsupported-language onboarding offer"))
+                Text(VoiceLanguageOfferModel.offerLine)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(theme.primaryText02)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(nil)
 
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
                     ForEach(VoiceLanguageOfferModel.offerLanguages, id: \.self) { language in

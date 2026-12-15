@@ -9,6 +9,8 @@ extension NSNotification.Name {
 
     /// When the updated onboarding flow dismisses
     static let onboardingFlowDidDismiss = NSNotification.Name("Onboarding.didDismiss")
+    /// The offer's choose: the voice pipeline must rebuild with the chosen language.
+    static let onboardingVoiceLanguageChosen = NSNotification.Name("Onboarding.voiceLanguageChosen")
 
     /// When the episode artwork is loaded
     static let episodeEmbeddedArtworkLoaded = NSNotification.Name(rawValue: "PCEpisodeEmbeddedArtworkLoaded")

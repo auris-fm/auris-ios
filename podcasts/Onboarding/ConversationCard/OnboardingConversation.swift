@@ -59,11 +59,16 @@ struct OnboardingConversationStrings: Equatable {
     /// Voice language → the app's localization folder. Chinese lives in zh-Hans; Cantonese
     /// has its own yue.lproj (the website wording has no separate yue file, so it carries
     /// the Chinese text).
+    /// Traditional-script tags (zh-Hant, zh-TW, zh-HK, zh-MO) pick the Traditional set;
+    /// every other zh picks Simplified (spec ruling, 2026-12-15).
     static func lprojName(for languageCode: String) -> String {
         switch languageCode {
-        case "zh": return "zh-Hans"
+        case "zh-Hant", "zh-TW", "zh-HK", "zh-MO": return "zh-Hant"
         case "yue": return "yue"
-        default: return languageCode
+        default:
+            // Any other zh region/script variant (zh-CN, zh-SG…) reads Simplified.
+            if languageCode.hasPrefix("zh") { return "zh-Hans" }
+            return languageCode
         }
     }
 }
@@ -90,7 +95,10 @@ enum OnboardingConversationLanguageResolver {
         // voice languages are bare codes, so compare on the primary subtag.
         let primary = appLanguage.split(separator: "-").first.map(String.init) ?? appLanguage
         if voiceSupportedLanguages.contains(primary) {
-            return primary
+            // Keep the full tag for Chinese so the script survives (a zh-Hant phone
+            // gets the Traditional card lines, not Simplified); other voice
+            // languages are bare codes.
+            return primary == "zh" ? appLanguage : primary
         }
         return "en"
     }

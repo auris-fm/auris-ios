@@ -19,9 +19,17 @@ struct VoiceReadyLine: View {
                 .font(.caption)
                 .foregroundColor(theme.primaryText02)
         case .failed:
-            Text(L10n.onboardingDownloadFailed)
-                .font(.caption)
-                .foregroundColor(theme.primaryText02)
+            // On an unsupported-language phone nothing has failed: no language has
+            // been picked yet (the launch plan is nil by design). Show the failure
+            // only once a choice exists — a chosen language's plan that failed is
+            // a real failure.
+            if OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage != nil {
+                Text(L10n.onboardingDownloadFailed)
+                    .font(.caption)
+                    .foregroundColor(theme.primaryText02)
+            } else {
+                EmptyView()
+            }
         default:
             EmptyView()
         }

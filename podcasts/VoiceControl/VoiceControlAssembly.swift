@@ -160,7 +160,7 @@ class VoiceControlAssembly {
 
         let locale = Locale.current
         guard let asrBackend = resolveAsrBackend(locale: locale, override: injectedBackend) else {
-            let lang = locale.language.languageCode?.identifier ?? "?"
+            let lang = OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage ?? (locale.language.languageCode?.identifier ?? "?")
             FileLog.shared.addMessage(
                 "[VoicePipeline] unsupported locale \(lang) — voice control disabled (no Whisper product route)"
             )
@@ -658,9 +658,20 @@ class VoiceControlAssembly {
     /// - Parameter override: PER-ASSEMBLY substitution; `nil` keeps the product selector, so
     /// production is unchanged. A per-instance parameter rather than a global static, so one
     /// fixture's substitution cannot leak into a concurrently running case.
-    func resolveAsrBackend(locale: Locale, override: (() -> AsrBackend?)? = nil) -> AsrBackend? {
+    func resolveAsrBackend(locale: Locale, override: (() -> AsrBackend?)? = nil, chosenLanguageProvider: () -> String? = { OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage }) -> AsrBackend? {
         if let override { return override() }
-        return AsrBackendSelector().select(locale: locale)
+        // The onboarding choice wins over the phone locale (spec c161a248): an
+        // Italian phone with English chosen must get a working backend. A choice
+        // outside the voice matrix is ignored — it must not ENABLE voice where
+        // the locale wouldn't.
+        let effective: Locale
+        if let chosen = chosenLanguageProvider(),
+           OnboardingConversationLanguageResolver.voiceSupportedLanguages.contains(chosen) {
+            effective = Locale(identifier: chosen)
+        } else {
+            effective = locale
+        }
+        return AsrBackendSelector().select(locale: effective)
     }
 
     private func bundleURL(_ filename: String) -> URL {

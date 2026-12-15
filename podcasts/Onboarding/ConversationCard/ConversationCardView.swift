@@ -84,11 +84,12 @@ struct ConversationCardView: View {
 
                     // The player row.
                     HStack(spacing: 10) {
-                        Image(AppTheme.pcLogoSmallHorizontalForBackgroundImageName())
+                        // The Auris mark (docs/misc/brand small cut) — nothing in
+                        // onboarding may show Pocket Casts branding.
+                        Image("auris-symbol-small")
                             .resizable()
                             .aspectRatio(contentMode: .fit)
                             .frame(height: 28)
-                            .cornerRadius(4)
                         VStack(alignment: .leading, spacing: 2) {
                             if let episode = item.episode {
                                 Text(episode)
