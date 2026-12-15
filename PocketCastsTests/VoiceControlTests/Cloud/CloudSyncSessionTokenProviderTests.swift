@@ -36,6 +36,10 @@ final class CloudSyncSessionTokenProviderTests: XCTestCase {
             acquire: { state.current = "tok-fresh"; return state.current })
         await provider.handleUnauthorized(rejectedToken: "tok-stale")
         XCTAssertEqual(state.rejected, "tok-stale")
+        // The reacquire runs off the turn path; poll briefly for it to land.
+        for _ in 0..<50 where state.current != "tok-fresh" {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
         XCTAssertEqual(state.current, "tok-fresh", "the rejection triggered a reacquire")
     }
 

@@ -38,12 +38,15 @@ final class ServerConstantsGatewayCutoverTests: XCTestCase {
         XCTAssertEqual(ServerConstants.Urls.files(), "https://files.pocketcasts.com/files/")
     }
 
-    func testKillSwitchRestoresDirectApiUpstream() {
+    /// The API host flip is unconditional (accounts plan): every build calls
+    /// api.auris.fm, so the local kill switch no longer moves `api()` — only
+    /// the resolvable overrides stop collapsing to the gateway.
+    func testKillSwitchKeepsTheAurisApiHost() {
         defaults.set("https://api.auris.fm", forKey: GatewayURLProvider.baseURLKey)
         defaults.set(true, forKey: GatewayURLProvider.directUpstreamKey)
         GatewayURLProvider.shared = GatewayURLProvider(defaults: defaults, buildDefaultGatewayURL: "")
 
-        XCTAssertTrue(ServerConstants.Urls.api().hasPrefix("https://api.pocketcasts."))
+        XCTAssertEqual(ServerConstants.Urls.api(), "https://api.auris.fm/")
         XCTAssertTrue(ServerConstants.Urls.discover().hasPrefix("https://static.pocketcasts."))
     }
 }
