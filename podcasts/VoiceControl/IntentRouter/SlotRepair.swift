@@ -143,7 +143,6 @@ enum SlotRepair {
             "subscription_count": [],
             "unplayed_total": [],
             "download_stats": [],
-            "queue_total": [],
             "new_episodes": ["timeframe"],
             "time_since_last_listen": [],
         ],

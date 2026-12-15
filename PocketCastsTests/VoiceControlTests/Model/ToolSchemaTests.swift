@@ -14,6 +14,22 @@ final class ToolSchemaTests: XCTestCase {
         XCTAssertNotNil(playback)
     }
 
+    func test_playbackQueryActionEnum_matchesCanonicalOrder() {
+        let tools = ToolSchema.tools()
+        let pq = tools.first { ($0["name"] as? String) == "playback_query" }
+        let action = pq?["parameters"] as? [[String: Any]]
+        let enumValues = action?.first { ($0["name"] as? String) == "action" }?["enum"] as? [String]
+        XCTAssertEqual(enumValues, ["whats_playing", "current_podcast", "position", "time_remaining", "episode_duration", "publish_date", "episode_description", "download_status", "episode_title"])
+    }
+
+    func test_statsQueryActionEnum_excludesQueueTotal() {
+        let tools = ToolSchema.tools()
+        let sq = tools.first { ($0["name"] as? String) == "stats_query" }
+        let action = sq?["parameters"] as? [[String: Any]]
+        let enumValues = action?.first { ($0["name"] as? String) == "action" }?["enum"] as? [String]
+        XCTAssertFalse(enumValues?.contains("queue_total") ?? true)
+    }
+
     func test_tools_containsEffects() {
         let tools = ToolSchema.tools()
         let effects = tools.first { ($0["name"] as? String) == "effects" }
