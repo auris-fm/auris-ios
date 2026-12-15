@@ -1484,7 +1484,7 @@ Nota: se in precedenza hai eliminato l'app Scorciatoie, ti verrà chiesto di rei
 3. Tocca la scheda Scorciatoie.
 4. Individua nell'elenco la scorciatoia "Da Apple Podcasts a Pocket Casts"
 5. Toccalo per avviare il processo di importazione.
-6. Una volta terminata l'esecuzione della scorciatoia, Pocket Casts si riaprirà e terminerà il processo di importazione.</string>
+6. Una volta terminata l'esecuzione della scorciatoia, Auris si riaprirà e terminerà il processo di importazione.</string>
     <key>import_instructions_breaker</key>
     <string>1. Tocca il pulsante Apri Breaker di seguito
 2. Tocca Impostazioni nella barra della scheda inferiore

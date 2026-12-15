@@ -129,10 +129,6 @@ final class AppNameRenameTests: XCTestCase {
         "upgrade_experiment_paywall_button",
         "upgrade_experiment_reviews_review_text_2", "watch_source_plus_info",
         "watch_source_refresh_account_info", "whats_new_page_one_7_20",
-        // Quotes the Shortcuts artifact users install, still literally named
-        // "Apple Podcasts to Pocket Casts" (hosted via pocketcasts.com) —
-        // stays literal until the shortcut is re-published under the new name.
-        "import_instructions_apple_podcasts_steps",
         "beta_purchase_disabled", "bookmarks_early_access_locked_message",
         "bookmarks_locked_message", "cancel_subscription_help_title",
         "cancel_subscription_offer_success_view_description",
@@ -147,17 +143,10 @@ final class AppNameRenameTests: XCTestCase {
     /// Static label text lives in XIBs/storyboards and bundle display names
     /// in the targets' Info.plists — outside every strings table, so the
     /// table sweep cannot see them. This walks the checkout's interface
-    /// files and plists and fails on the old name unless the file sits on
-    /// this list with a reason (e.g. "Pocket Casts Plus" product labels,
-    /// which the hold ruling keeps).
-    static let allowedSourceFiles: [(suffix: String, reason: String)] = [
-        ("CancelledAcknowledgeViewController.xib", "\"Pocket Casts Plus\" product label — hold ruling"),
-        ("PromotionFinishedViewController.xib", "\"Pocket Casts Plus\" product labels — hold ruling"),
-        ("LastSupporterPodcastCell.xib", "only \"Pocket Casts Plus\" product mentions — hold ruling"),
-        ("PlusLockedInfoView.xib", "\"Pocket Casts Plus\" product label — hold ruling"),
-        ("PromotionViewController.xib", "\"Sign Up To Pocket Casts Plus\" product label — hold ruling"),
-        ("AccountUpdatedViewController.xib", "\"Welcome to Pocket Casts Plus!\" product label — hold ruling"),
-    ]
+    /// files and plists and fails on the old name. The hold is on the
+    /// PRODUCT name, not the file: "Pocket Casts Plus" mentions are held by
+    /// the ruling; any other "Pocket Casts" occurrence fails.
+    static let heldProductName = "Pocket[\\s\u{00A0}\u{202F}]Casts Plus"
 
     func test_noUnexpectedPocketCastsText_inXibsStoryboardsAndPlists() throws {
         let root = URL(fileURLWithPath: #filePath)
@@ -173,15 +162,16 @@ final class AppNameRenameTests: XCTestCase {
             let relative = file.path.replacingOccurrences(of: root.path + "/", with: "")
             guard !relative.hasPrefix(".") else { continue }
             let text = try String(contentsOf: file, encoding: .utf8)
-            if containsPocketCasts(text) {
-                let allowed = Self.allowedSourceFiles.contains { relative.hasSuffix($0.suffix) }
-                if !allowed {
-                    failures.append(relative)
-                }
+            let withoutHeldProduct = text.replacingOccurrences(
+                of: Self.heldProductName,
+                with: "Plus",
+                options: .regularExpression)
+            if containsPocketCasts(withoutHeldProduct) {
+                failures.append(relative)
             }
         }
         XCTAssertTrue(failures.isEmpty,
-                      "interface files and plists still say \"Pocket Casts\" — rename the static text or add the file to the hold list with a reason:\n" + failures.joined(separator: "\n"))
+                      "interface files and plists still say \"Pocket Casts\" (only \"Pocket Casts Plus\" is held):\n" + failures.joined(separator: "\n"))
     }
 
     /// Every user-visible string-table value that says "Pocket Casts" must sit
@@ -192,10 +182,22 @@ final class AppNameRenameTests: XCTestCase {
     /// shortcut is re-published under the new name. Catches FUTURE occurrences too: an upstream
     /// merge that reintroduces the old app name in a new or existing key goes
     /// red here, not just the keys this rename touched.
+    /// The Apple Podcasts steps quote the Shortcuts artifact users install,
+    /// which is still literally "Apple Podcasts to Pocket Casts" (hosted via
+    /// pocketcasts.com) — that quoted name stays until the shortcut is
+    /// re-published. Strip it (the quoted name is "Apple Podcasts" + one
+    /// linking word + "Pocket Casts" in every locale) before matching, so
+    /// only the APP-referential mentions in the same value go red.
+    static let quotedShortcutName = "Apple[\\s\u{00A0}\u{202F}]Podcasts[\\s\u{00A0}\u{202F}]\\S+[\\s\u{00A0}\u{202F}]Pocket[\\s\u{00A0}\u{202F}]Casts"
+
     func test_noUnexpectedPocketCastsValues_inAnyLocale() throws {
         var failures: [String] = []
         for (lproj, table, dict) in try stringsDictionaries(tables: ["Localizable", "InfoPlist", "Intents"]) {
-            for (key, value) in dict where containsPocketCasts(value) {
+            for (key, value) in dict {
+                let matched = key == "import_instructions_apple_podcasts_steps"
+                    ? value.replacingOccurrences(of: Self.quotedShortcutName, with: "", options: .regularExpression)
+                    : value
+                guard containsPocketCasts(matched) else { continue }
                 guard Self.allowedPocketCastsKeys.contains(key) else {
                     failures.append("\(lproj)/\(table)/\(key) = \(value)")
                     continue
