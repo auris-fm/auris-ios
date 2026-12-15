@@ -1,18 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--Warning: Auto-generated file, do not edit.-->
 <plist version="1.0">
-<dict>
-	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Auris は近くの Google Cast 端末を検出するために Bluetooth にアクセスする必要があります。</string>
-	<key>NSCameraUsageDescription</key>
-	<string>これによりファイルにカスタム画像を追加できます</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>Auris はこれを使ってネットワークの Google Cast 端末を探します。 この機能を使わない場合は、オフにしてください。</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>Aurisは、アプリが開いているかエピソードが読み込まれている間、ヘッドフォンを通してあなたの音声リクエストを聞き取ります。音声はデバイス上で認識され、録音は「Share voice recordings」をオンにした場合にのみ共有されます。</string>
-	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Auris でこの画像をフォトライブラリに保存するには権限が必要です。</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Auris でこの画像をフォトライブラリに保存するには権限が必要です。</string>
-</dict>
+  <dict>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Auris は近くの Google Cast 端末を検出するために Bluetooth にアクセスする必要があります。</string>
+    <key>NSCameraUsageDescription</key>
+    <string>これによりファイルにカスタム画像を追加できます</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Auris はこれを使ってネットワークの Google Cast 端末を探します。 この機能を使わない場合は、オフにしてください。</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Aurisは、アプリが開いているかエピソードが読み込まれている間、ヘッドフォンを通してあなたの音声リクエストを聞き取ります。音声はデバイス上で認識され、録音は「Share voice recordings」をオンにした場合にのみ共有されます。</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Auris でこの画像をフォトライブラリに保存するには権限が必要です。</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Auris でこの画像をフォトライブラリに保存するには権限が必要です。</string>
+  </dict>
 </plist>

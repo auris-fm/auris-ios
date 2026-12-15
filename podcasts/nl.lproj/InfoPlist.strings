@@ -1,18 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--Warning: Auto-generated file, do not edit.-->
 <plist version="1.0">
-<dict>
-	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Auris heeft toegang nodig tot je bluetooth om Google Cast-apparaten in de buurt te kunnen detecteren.</string>
-	<key>NSCameraUsageDescription</key>
-	<string>Hiermee kan je aangepaste afbeeldingen aan je bestanden toevoegen</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>Auris gebruikt deze om Google Cast-apparaten binnen je netwerk te vinden. Als je deze functie niet gebruikt, kan je altijd nee zeggen.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>Auris luistert naar je spraakverzoeken via je koptelefoon terwijl de app geopend is of er een aflevering geladen is. Spraak wordt op je apparaat herkend; opnames worden alleen gedeeld als je "Share voice recordings" inschakelt.</string>
-	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Auris heeft toestemming nodig om deze afbeelding op te slaan in je fotobibliotheek.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Auris heeft toestemming nodig om deze afbeelding op te slaan in je fotobibliotheek.</string>
-</dict>
+  <dict>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Auris heeft toegang nodig tot je bluetooth om Google Cast-apparaten in de buurt te kunnen detecteren.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Hiermee kan je aangepaste afbeeldingen aan je bestanden toevoegen</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Auris gebruikt deze om Google Cast-apparaten binnen je netwerk te vinden. Als je deze functie niet gebruikt, kan je altijd nee zeggen.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Auris luistert naar je spraakverzoeken via je koptelefoon terwijl de app geopend is of er een aflevering geladen is. Spraak wordt op je apparaat herkend; opnames worden alleen gedeeld als je "Share voice recordings" inschakelt.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Auris heeft toestemming nodig om deze afbeelding op te slaan in je fotobibliotheek.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Auris heeft toestemming nodig om deze afbeelding op te slaan in je fotobibliotheek.</string>
+  </dict>
 </plist>
