@@ -10,6 +10,14 @@ import XCTest
 /// interval elapse, i.e. exactly one advance.
 @MainActor
 final class ConversationCardModelTests: XCTestCase {
+    /// The card's player row draws the Auris mark; a missing imageset ships a blank
+    /// space in a clean build, so the app bundle must carry it.
+    func test_conversationCard_aurisMarkExistsInTheBundle() {
+        XCTAssertNotNil(UIImage(named: "auris-symbol-small"),
+                        "auris-symbol-small.imageset is missing from the app bundle")
+    }
+
+
     private final class Gate {
         private var pending: [CheckedContinuation<Void, Never>] = []
         private var waiters = 0
