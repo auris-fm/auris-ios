@@ -374,7 +374,7 @@ private final class NoOpPlaybackQuerySink: VoicePlaybackQuerySink {
     func episodeDescription() -> VoiceResponse { .silent }
     func downloadStatus() -> VoiceResponse { .silent }
     func episodeTitle() -> VoiceResponse { .silent }
-    func currentPodcast() -> VoiceResponse { .spoken("The Daily") }
+    func currentPodcast() -> VoiceResponse { .silent }
 }
 
 private final class NoOpStatsQuerySink: VoiceStatsQuerySink {

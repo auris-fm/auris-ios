@@ -1,4 +1,5 @@
 import XCTest
+import PocketCastsDataModel
 @testable import podcasts
 
 // Mock PlaybackManagerProtocol that captures seekTo calls and provides controlled duration.
@@ -12,7 +13,9 @@ final class MockPlaybackManager: PlaybackManagerProtocol {
     var presentationTitle: String? = nil
     var skipOutcome: PlaybackManager.NextEpisodeSkipOutcome = .declined
     var isPlaying = false
+    var episode: BaseEpisode? = nil
 
+    var currentEpisode: BaseEpisode? { episode }
     var duration: TimeInterval { durationValue }
     var currentTime: TimeInterval { currentTimeValue }
     func seekTo(time: TimeInterval) { capturedSeekTime = time }
