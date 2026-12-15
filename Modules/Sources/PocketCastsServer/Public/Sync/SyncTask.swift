@@ -41,7 +41,10 @@ class SyncTask: ApiBaseTask, @unchecked Sendable {
     }
 
     func incrementalSyncRequest(token: String) -> URLRequest? {
-        guard let lastServerModified = UserDefaults.standard.string(forKey: ServerConstants.UserDefaults.lastModifiedServerDate), !lastServerModified.isEmpty, let url = URL(string: ServerConstants.Urls.api() + "user/sync/update") else {
+        // A first sync with an account has no cursor (sync.md): the guard that
+        // used to skip full syncs here is gone — the request below simply omits
+        // `lastModified` and the server returns every synced record.
+        guard let url = URL(string: ServerConstants.Urls.api() + "api/v1/sync") else {
             return nil
         }
 
@@ -54,126 +57,19 @@ class SyncTask: ApiBaseTask, @unchecked Sendable {
         return request
     }
 
-    /// Whether the next sync is a full sync, which imports every podcast from the server
+    /// Whether the next sync is a first sync with this account, whose single
+    /// `/api/v1/sync` call sends no cursor and imports every synced record.
     static func isFullSyncPending(defaults: UserDefaults = .standard) -> Bool {
-        defaults.string(forKey: ServerConstants.UserDefaults.lastModifiedServerDate)?.isEmpty ?? true
+        SyncAccountState.syncCursor(defaults: defaults) == nil
     }
 
     private func performSync(token: String) {
-        if Self.isFullSyncPending() {
-            performFullSync(token: token)
-        } else {
-            if ServerSettings.homeGridNeedsRefresh() {
-                performHomeGridRefresh()
-            }
-
-            performIncrementalSync(token: token)
-        }
-    }
-
-    private func performHomeGridRefresh() {
-        FileLog.shared.addMessage("Performing home grid refresh")
-        let retrievePodcastsTask = RetrievePodcastsTask()
-
-        retrievePodcastsTask.completion = { podcasts, folders, success in
-            if !success {
-                FileLog.shared.addMessage("Home grid refresh failed")
-                return
-            }
-
-            if let folders {
-                for folder in folders {
-                    FolderHelper.addFolderToDatabase(folder)
-                }
-            }
-
-            // then update the podcasts with folder info as well as addedDate if required
-            if let podcasts {
-                // If the server returns ALL `sortPosition` as `0`
-                // It means we should keep the local order for them to be synced later
-                let serverReturnsSortPosition: Bool = podcasts.compactMap { $0.sortPosition }.map { Int($0) }.reduce(0, +) > 0
-
-                for podcast in podcasts {
-                    guard let uuid = podcast.uuid, let localPodcast = DataManager.shared.findPodcast(uuid: uuid) else { continue }
-
-                    // If server's folderUuid is `nil` then we don't change
-                    if podcast.folderUuid?.isEmpty == false {
-                        localPodcast.folderUuid = podcast.folderUuid
-                    }
-
-                    // if the added date from the server is older than the one we have, replace it
-                    if let addedDate = podcast.dateAdded, addedDate.timeIntervalSince1970 < localPodcast.addedDate?.timeIntervalSince1970 ?? 0 {
-                        localPodcast.addedDate = addedDate
-                    }
-                    if let sortOrder = podcast.sortPosition, serverReturnsSortPosition {
-                        localPodcast.sortOrder = sortOrder
-                    }
-
-                    // mark podcast as unsynced so that if our addedDate or sortOrder was preserved that gets sent to the server
-                    localPodcast.syncStatus = SyncStatus.notSynced.rawValue
-
-                    DataManager.shared.save(podcast: localPodcast)
-                }
-            }
-
-            ServerSettings.setHomeGridNeedsRefresh(false)
-        }
-        retrievePodcastsTask.runTaskSynchronously()
-    }
-
-    private func performFullSync(token: String) {
-        FileLog.shared.addMessage("Performing initial full sync")
-
-        // grab the last sync date before we begin
-        let retrieveLastSyncTask = RetrieveLastSyncDateTask()
-        var lastSyncAt: String?
-        retrieveLastSyncTask.completion = { lastSync in
-            lastSyncAt = lastSync
-        }
-        retrieveLastSyncTask.runTaskSynchronously()
-        guard let lastSyncDate = lastSyncAt else {
-            status = .failed
-            return
-        }
-
-        FileLog.shared.addMessage("Last sync at is \(lastSyncDate)")
-
-        // in a full sync we first ask for all the users podcasts
-        let retrievePodcastsTask = RetrievePodcastsTask()
-        var podcastRetrieveCallSucceeded = false
-        retrievePodcastsTask.completion = { podcasts, folders, success in
-            podcastRetrieveCallSucceeded = success
-
-            if success {
-                self.processServerHomeGrid(podcasts: podcasts, folders: folders, lastSyncAt: lastSyncDate)
-            }
-        }
-        retrievePodcastsTask.runTaskSynchronously()
-
-        if !podcastRetrieveCallSucceeded {
-            status = .failed
-            return
-        }
-
-        // next we need their playlists
-        let retrievePlaylistsTask = RetrievePlaylistsTask()
-        retrievePlaylistsTask.completion = { playlists in
-            guard let playlists else { return }
-
-            self.processServerPlaylists(playlists)
-        }
-        retrievePlaylistsTask.runTaskSynchronously()
-
-        // Retrieve all the bookmarks
-        RetrieveBookmarksTask { bookmarks in
-            guard let bookmarks else { return }
-
-            self.processServerBookmarks(bookmarks)
-        }.runTaskSynchronously()
-
-        UserDefaults.standard.set(lastSyncDate, forKey: ServerConstants.UserDefaults.lastModifiedServerDate)
-
-        status = .successNewData
+        // One `/api/v1/sync` call covers both cases: with a cursor it is an
+        // incremental sync, without one it is a first sync whose response
+        // carries every synced record. The home-grid `user/podcast/list`
+        // refresh that used to run on every sync is gone — the grid comes
+        // from the sync records themselves.
+        performIncrementalSync(token: token)
     }
 
     private func performIncrementalSync(token: String) {
@@ -189,7 +85,7 @@ class SyncTask: ApiBaseTask, @unchecked Sendable {
             return
         }
 
-        let url = ServerConstants.Urls.api() + "user/sync/update"
+        let url = ServerConstants.Urls.api() + "api/v1/sync"
         let (data, httpStatus) = postToServer(url: url, token: token, data: dataToSend)
         status = processSyncData(data, httpStatus: httpStatus, episodesToSync: episodesToSync)
         if status == .failed {
@@ -227,7 +123,7 @@ class SyncTask: ApiBaseTask, @unchecked Sendable {
 
             UserDefaults.standard.set(Date(), forKey: ServerConstants.UserDefaults.lastSyncTime)
             if response.lastModified > 0 {
-                UserDefaults.standard.set("\(response.lastModified)", forKey: ServerConstants.UserDefaults.lastModifiedServerDate)
+                SyncAccountState.setSyncCursor(response.lastModified)
             }
 
             return .success
@@ -267,19 +163,10 @@ class SyncTask: ApiBaseTask, @unchecked Sendable {
         do {
             var syncRequest = Api_SyncUpdateRequest()
             syncRequest.records = records
-            if let lastModifiedStr = UserDefaults.standard.string(forKey: ServerConstants.UserDefaults.lastModifiedServerDate) {
-                if let lastModified = Int64(lastModifiedStr) {
-                    syncRequest.lastModified = lastModified
-                }
-                // previously the server was sending in a last modified two formats "2019-10-02T00:26:35.375Z" and "2019-10-02T00:26:35Z"
-                // we attempt to handle both below
-                else if let date = evenMoreLegacyLastModifiedFormatter.date(from: lastModifiedStr) {
-                    let utcMillis = date.timeIntervalSince1970 * 1000
-                    syncRequest.lastModified = Int64(utcMillis)
-                } else if let date = legacyLastModifiedFormatter.date(from: lastModifiedStr) {
-                    let utcMillis = date.timeIntervalSince1970 * 1000
-                    syncRequest.lastModified = Int64(utcMillis)
-                }
+            // The cursor is per account (sync.md); a first sync with an
+            // account omits it, which the protobuf default (0) encodes.
+            if let lastModified = SyncAccountState.syncCursor() {
+                syncRequest.lastModified = lastModified
             }
             syncRequest.deviceUtcTimeMs = TimeFormatter.currentUTCTimeInMillis()
             if let country = Locale.current.region?.identifier {

@@ -30,9 +30,10 @@ public class SyncManager {
 
     public class func isFirstSyncInProgress() -> Bool {
         let lastSyncStartDate = UserDefaults.standard.string(forKey: ServerConstants.UserDefaults.lastSyncStartDate)
-        let lastModifiedServerDate = UserDefaults.standard.string(forKey: ServerConstants.UserDefaults.lastModifiedServerDate)
 
-        return (lastSyncStartDate != nil && lastModifiedServerDate == nil)
+        // The sync cursor is per account now; nil means the first sync with
+        // this account has not stored one yet.
+        return (lastSyncStartDate != nil && SyncAccountState.syncCursor() == nil)
     }
 
     public class func isRefreshInProgress() -> Bool {
