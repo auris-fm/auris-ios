@@ -14,6 +14,16 @@ class PlaybackQuerySink: VoicePlaybackQuerySink {
         return .spoken(templates.resolve("playback.playing", episode.displayableTitle()))
     }
 
+    /// The podcast of the currently playing episode (canonical `playback_query.current_podcast`).
+    /// The title is spoken directly — a raw name needs no per-locale template.
+    func currentPodcast() -> VoiceResponse {
+        guard let episode = playbackManager.currentEpisode as? Episode,
+              let podcast = episode.parentPodcast() else {
+            return .spoken(templates.resolve("playback.nothing_playing"))
+        }
+        return .spoken(podcast.title ?? "")
+    }
+
     func position() -> VoiceResponse {
         let time = playbackManager.currentTime
         let minutes = Int(time) / 60

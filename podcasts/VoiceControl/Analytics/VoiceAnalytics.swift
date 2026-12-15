@@ -169,6 +169,7 @@ class VoiceAnalytics {
         case let pq as PlaybackQueryIntent:
             switch pq {
             case .whatsPlaying: return "whats_playing"
+            case .currentPodcast: return "current_podcast"
             case .position: return "position"
             case .timeRemaining: return "time_remaining"
             case .episodeDuration: return "episode_duration"

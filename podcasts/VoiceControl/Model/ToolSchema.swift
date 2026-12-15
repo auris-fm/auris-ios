@@ -1,13 +1,16 @@
 import Foundation
 
-/// Active voice tool schema for the LFM intent router.
+/// The schema of tool calls the app accepts (full canonical set).
 ///
-/// Mirrors `training/function-call/data/tools.json` exactly (12 tools, ordered
-/// parameters, per-parameter descriptions). Parameter order matters: the prompt
-/// contract renders declarations in schema order, so this order is part of the
-/// trained prompt bytes. `required` defaults to `["action"]` per voice-intents.md
-/// ("The `action` field is always required") and `return` is `OBJECT` for every
-/// tool, matching the tool schema in the recognition spec.
+/// This is NOT the LFM's trained prompt: the trained router prompt carries no
+/// tool list at all (core `training/function-call/_router.py` — a short system
+/// line, history turns, transcript; `LfmPrompt` reproduces it). Core's
+/// `tools.json` (7 tools) only feeds training data generation and the label
+/// map. The executor must accept every app action in voice-intents.md
+/// ("Tool Schema") because the cloud selects the `cloud`-only ones; SlotRepair's
+/// params table covers this schema. `required` defaults to `["action"]` per
+/// voice-intents.md ("The `action` field is always required") and `return` is
+/// `OBJECT` for every tool.
 enum ToolSchema {
     static func tools() -> [[String: Any]] {
         [
@@ -124,7 +127,7 @@ enum ToolSchema {
         "playback_query",
         "Query current playback state and stored episode metadata.",
         parameters: [
-            parameter("action", "string", enum: ["whats_playing", "position", "time_remaining", "episode_duration", "publish_date", "episode_description", "download_status", "episode_title"]),
+            parameter("action", "string", enum: ["whats_playing", "current_podcast", "position", "time_remaining", "episode_duration", "publish_date", "episode_description", "download_status", "episode_title"]),
         ]
     )
 

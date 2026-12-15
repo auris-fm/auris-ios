@@ -1,5 +1,6 @@
 protocol VoicePlaybackQuerySink {
     func whatsPlaying() -> VoiceResponse
+    func currentPodcast() -> VoiceResponse
     func position() -> VoiceResponse
     func timeRemaining() -> VoiceResponse
     func episodeDuration() -> VoiceResponse

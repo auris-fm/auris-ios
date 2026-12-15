@@ -18,6 +18,29 @@ final class LfmPromptTests: XCTestCase {
         XCTAssertTrue(text.hasSuffix("<|im_start|>assistant\n"))
     }
 
+    /// Drift guard against core `training/function-call/_router.py` +
+    /// `_format.py` (LFMFormat): the trained router prompt is the short system
+    /// line, up to `maxHistoryTurns` history turns, then the user transcript
+    /// and the open assistant turn — with no tool list anywhere. The trailing
+    /// "\n" and ChatML markers come from `build_sample()`/`_LFM_TURN_RE`.
+    func test_promptFormat_matchesCoreRouterPy() {
+        let text = LfmPrompt.render(transcript: "skip forward", history: [
+            DialogPromptTurn(role: "user", content: "pause"),
+            DialogPromptTurn(role: "assistant", content: "playback(action='pause')"),
+        ])
+        XCTAssertEqual(
+            text,
+            "<|startoftext|>"
+                + "<|im_start|>system\nYou map podcast voice commands to a tool call.<|im_end|>\n"
+                + "<|im_start|>user\npause<|im_end|>\n"
+                + "<|im_start|>assistant\nplayback(action='pause')<|im_end|>\n"
+                + "<|im_start|>user\nskip forward<|im_end|>\n"
+                + "<|im_start|>assistant\n"
+        )
+        XCTAssertFalse(text.contains("tool_call"))
+        XCTAssertFalse(text.contains("List of tools"))
+    }
+
     func test_request_includesHistoryUpToFourTurns() {
         let history = (1...5).map { index in
             DialogPromptTurn(
