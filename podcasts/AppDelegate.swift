@@ -170,6 +170,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
         setupSignOutListener()
 
+        // Pocket Casts sessions are not compatible with Auris accounts: a
+        // session stored by an earlier build is discarded once, and the app
+        // starts signed out (local data stays).
+        SyncManager.discardLegacySessionIfNeeded()
+
         if FeatureFlag.earlyReloadSubscriptionStatus.enabled,
            SyncManager.isUserLoggedIn(),
            appInstallState == .updated {
