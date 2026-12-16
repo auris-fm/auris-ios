@@ -158,11 +158,20 @@ test('the review model has no arbitrary-path reader, and the deny list is pinned
     + src.slice(src.indexOf('          persist-credentials: false') + '          persist-credentials: false\n'.length);
   assert.throws(() => check(noSpaceDup), /one checkout/);
 
-  // git diff back on the allow list: `git diff --no-index <path> /dev/null` prints any file.
-  const gitDiffBack = src.replace('Bash(git show:*),Bash(gh pr view:*)',
-                                  'Bash(git show:*),Bash(git diff:*),Bash(gh pr view:*)');
-  assert.notEqual(gitDiffBack, src, 'the git diff mutation matched nothing');
-  assert.throws(() => check(gitDiffBack), /git diff allow/);
+  // Any git command back on the allow list: `git diff --no-index <path> /dev/null` prints
+  // any file, and `git show --output=<path>` writes one the next step runs.
+  for (const gitAllow of ['Bash(git diff:*)', 'Bash(git show:*)']) {
+    const back = src.replace('Bash(gh pr view:*)', `${gitAllow},Bash(gh pr view:*)`);
+    assert.notEqual(back, src, `the ${gitAllow} mutation matched nothing`);
+    assert.throws(() => check(back), /only Bash\(gh pr view:\*\) takes no file argument/);
+  }
+  // No second Bash allow beyond `gh pr view`, whatever it is.
+  const stray = src.replace('Bash(gh pr view:*)', 'Bash(gh pr view:*),Bash(gh pr diff:*)');
+  assert.throws(() => check(stray), /only Bash\(gh pr view:\*\) takes no file argument/);
+  // The prompt must not tell the model to run git it cannot run.
+  const promptGit = src.replace('read the diff from that file', 'read the diff with git show');
+  assert.notEqual(promptGit, src, 'the prompt mutation matched nothing');
+  assert.throws(() => check(promptGit), /prompt tells the model to use git show/);
 
   // A single-slash /proc rule is anchored at the project root and denies nothing.
   const singleSlashProc = src.replace('Read(//proc/**)', 'Read(/proc/**)');

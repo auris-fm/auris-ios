@@ -104,10 +104,15 @@ export function check(text) {
   const allowLine = claudeArgsBlocks[0].split('\n').find(l => l.includes('--allowedTools'));
   assert.ok(!/Bash\(cat:\s*\*?\)/.test(allowLine),
     'the review model still has Bash(cat:*) allowed — it can print the token the action writes into .git/config');
-  // `git diff --no-index .git/config /dev/null` prints the same file; a deny on the
-  // --no-index prefix is bypassable with any flag before it, so the allow must not exist.
-  assert.ok(!/Bash\(git diff/.test(allowLine),
-    'the review model still has a git diff allow — `git diff --no-index <path> /dev/null` prints any file');
+  // Only `gh pr view` may be allowed: it takes no file argument. Every git shape has been
+  // shown to reach a path — `git diff --no-index <path> /dev/null` prints any file, and
+  // `git show --output=<path>` writes one the next step runs with the job token.
+  const bashAllows = (allowLine.match(/Bash\(([^)]*)\)/g) || []);
+  for (const allow of bashAllows) {
+    assert.equal(allow, 'Bash(gh pr view:*)',
+      `the review model has ${allow} allowed; only Bash(gh pr view:*) takes no file argument`);
+  }
+  assert.ok(!/Bash\(git[ )]/.test(allowLine), 'the review model has a git Bash allow; every git command can reach a path');
   assert.ok(!/\bRead\(/.test(allowLine),
     'the review model has a Read allow — Read reaches arbitrary paths including .git/**');
   // No Write allow at all. The model needs nothing written, and any write scope in the
@@ -119,11 +124,15 @@ export function check(text) {
   // filesystem path needs `//`: `Read(/proc/**)` denies nothing outside the checkout.
   const denyLine = claudeArgsBlocks[0].split('\n').find(l => l.includes('--disallowedTools'));
   assert.ok(Boolean(denyLine), 'the explicit deny list (Read(.git/**), Read(//proc/**), Write(.git/**), Edit(.git/**), Bash(cat:*)) is missing');
-  for (const rule of ['Read(.git/**)', 'Read(//proc/**)', 'Write(.git/**)', 'Edit(.git/**)', 'Bash(cat:*)']) {
+  for (const rule of ['Read(.git/**)', 'Read(//proc/**)', 'Write(.git/**)', 'Edit(.git/**)', 'Bash(cat:*)', 'Bash(git show:*)']) {
     assert.ok(denyLine.includes(rule), `the deny list does not contain ${rule}`);
   }
   assert.ok(!/Read\(\/proc\/\*\*\)/.test(denyLine),
     'a single-slash /proc rule denies nothing: it is anchored at the project root, not the filesystem root');
+  // git is denied outright, so a prompt that tells the model to use it asks for a
+  // command that cannot succeed.
+  assert.ok(!/git show/.test(claudeArgsBlocks[0].split('--allowedTools')[0]),
+    'the prompt tells the model to use git show, which is denied');
   // The model has no shell to expand a runner variable, so the prompt must name the file
   // with the template form the workflow itself resolves.
   assert.ok(!/\$RUNNER_TEMP/.test(claudeArgsBlocks[0]),
