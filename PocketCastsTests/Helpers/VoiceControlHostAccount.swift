@@ -16,8 +16,8 @@ import XCTest
 /// and leaves the route reading a signed-out host, so there is deliberately no
 /// scope-guarded variant to call mid-test.
 func installHostAccount(for testCase: XCTestCase) {
-    guard !UserDefaults.standard.bool(forKey: markerKey) else { return }
-    UserDefaults.standard.set(true, forKey: markerKey)
+    guard !installed else { return }
+    installed = true
 
     let previousEmail = ServerSettings.syncingEmail()
     let previousUserId = ServerSettings.userId
@@ -35,8 +35,10 @@ func installHostAccount(for testCase: XCTestCase) {
         ServerSettings.setSyncingEmail(email: previousEmail)
         ServerSettings.userId = previousUserId
         UserDefaults.standard.set(previousIncompleteWrite, forKey: "AurisIncompleteCredentialWrite")
-        UserDefaults.standard.removeObject(forKey: markerKey)
+        installed = false
     }
 }
 
-private let markerKey = "VoiceControlHostAccountInstalled"
+/// In-memory so a crashed or killed run cannot persist it: a persisted marker would
+/// silently disable every later install on this simulator.
+private var installed = false

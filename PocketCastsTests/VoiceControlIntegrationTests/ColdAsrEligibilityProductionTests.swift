@@ -147,23 +147,23 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
         let preparedRequestIds = LockedBox<[String]>([])
         let service = VoiceControlAssembly().buildVoiceControlService(
             ttsEngine: StubTtsEngine(),
-                audioSession: makeSession(),
-                conditionMonitor: conditionMonitor,
-                capture: SucceedingCapture(),
-                inference: inference,
-                modelManager: modelManager,
-                clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
-                asrBackend: { backend },
-                onInputTerminal: { _, output in terminalOutcomes.append(String(describing: output)) },
-                preparedObserverFactory: { input in
-                    { prepared in
-                        XCTAssertEqual(
-                            prepared.requestId, input.utteranceId,
-                            "the prepared request_id must BE the admitted utterance identity"
-                        )
-                        preparedRequestIds.withLock { $0.append(prepared.requestId) }
-                    }
+            audioSession: makeSession(),
+            conditionMonitor: conditionMonitor,
+            capture: SucceedingCapture(),
+            inference: inference,
+            modelManager: modelManager,
+            clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
+            asrBackend: { backend },
+            onInputTerminal: { _, output in terminalOutcomes.append(String(describing: output)) },
+            preparedObserverFactory: { input in
+                { prepared in
+                    XCTAssertEqual(
+                        prepared.requestId, input.utteranceId,
+                        "the prepared request_id must BE the admitted utterance identity"
+                    )
+                    preparedRequestIds.withLock { $0.append(prepared.requestId) }
                 }
+            }
         )
         guard let service else {
             XCTFail("the assembly built no service, so the case proves nothing")
@@ -725,7 +725,7 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
             modelManager: modelManager,
             clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
             asrBackend: { FailingAsrBackend() }
-         ) else {
+        ) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
@@ -798,7 +798,7 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
             modelManager: modelManager,
             clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
             asrBackend: { FailingAsrBackend() }
-         ) else {
+        ) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
