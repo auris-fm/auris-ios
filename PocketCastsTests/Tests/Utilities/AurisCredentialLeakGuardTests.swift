@@ -157,6 +157,53 @@ class AurisCredentialLeakGuardTests: XCTestCase {
         XCTAssertTrue(unrelatedAuths.isEmpty, "an unrelated host receives no credential")
     }
 
+    /// The fence's contract, pinned: a tokenless request still delivers the
+    /// upstream's real answer. A 200 comes back as a 200 with its data.
+    func testTokenlessRequestDeliversTheUpstreamResponse() throws {
+        let done = expectation(description: "call completed")
+        LeakRecordingStubURLProtocol.requestHandler = { request in
+            LeakRecordingStubURLProtocol.makeResponse(request, statusCode: 200, data: Data("ok".utf8))
+        }
+
+        var result: (HTTPURLResponse?, Data?, Error?)?
+        let pcURL = ServerHelper.asUrl(ServerConstants.Urls.main() + "user/update")
+        tokenHelper.callSecureUrl(request: URLRequest(url: pcURL)) { response, data, error in
+            result = (response, data, error)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+
+        let sent = try XCTUnwrap(LeakRecordingStubURLProtocol.requests.last)
+        XCTAssertNil(sent.value(forHTTPHeaderField: ServerConstants.HttpHeaders.authorization), "the Pocket Casts host still receives no credential")
+        let response = try XCTUnwrap(result?.0, "the caller receives the response, not nil")
+        XCTAssertEqual(response.statusCode, 200)
+        XCTAssertEqual(result?.1, Data("ok".utf8))
+        XCTAssertNil(result?.2)
+    }
+
+    /// A 401 from a Pocket Casts host reaches the caller as a 401 and must not
+    /// invalidate the stored Auris token or trigger a renewal: the credential
+    /// that could have been attached belongs to a different service.
+    func testA401FromAPocketCastsHostDoesNotInvalidateTheAurisToken() throws {
+        LeakRecordingStubURLProtocol.requestHandler = { request in
+            LeakRecordingStubURLProtocol.makeResponse(request, statusCode: 401)
+        }
+
+        var result: (HTTPURLResponse?, Data?, Error?)?
+        let done = expectation(description: "call completed")
+        let pcURL = ServerHelper.asUrl(ServerConstants.Urls.main() + "user/update")
+        tokenHelper.callSecureUrl(request: URLRequest(url: pcURL)) { response, data, error in
+            result = (response, data, error)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+
+        let response = try XCTUnwrap(result?.0, "the caller receives the response, not nil")
+        XCTAssertEqual(response.statusCode, 401, "the 401 reaches the caller as itself")
+        XCTAssertEqual(ServerSettings.syncingV2Token, Self.aurisAccessToken,
+                       "a Pocket Casts 401 must not invalidate or renew the Auris token")
+    }
+
     /// A renewal must never be triggered from a Pocket Casts host: with the
     /// access token missing, a call to such a host completes without a token
     /// and the account-refresh route is not contacted at all.
