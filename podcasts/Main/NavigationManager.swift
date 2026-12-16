@@ -179,12 +179,8 @@ class NavigationManager {
         } else if place == NavigationManager.subscriptionCancelledAcknowledgePageKey {
             mainController?.showSubscriptionCancelledAcknowledge()
         } else if place == NavigationManager.subscriptionRequiredPageKey {
-            if let data, let rootVC = data[NavigationManager.subscriptionUpgradeVCKey] as? UIViewController {
-                let source = (data["source"] as? PlusUpgradeViewSource) ?? .unknown
-                let context = data["context"] as? OnboardingFlow.Context
-                let flow = data["flow"] as? OnboardingFlow.Flow
-                mainController?.showSubscriptionRequired(rootVC, source: source, context: context, flow: flow ?? .plusUpsell)
-            }
+            // Plus is granted to everyone, so no route opens a paywall.
+            FileLog.shared.addMessage("Subscription paywall route ignored: Plus is granted to everyone")
         } else if place == NavigationManager.showPlusMarketingPageKey {
             mainController?.showPlusMarketingPage()
         } else if place == NavigationManager.showPrivacyPolicyPageKey {
@@ -322,7 +318,9 @@ class NavigationManager {
 // MARK: - Helpers
 
 extension NavigationManager {
+    /// Plus is granted to everyone, so nothing in the app may present a paywall.
+    /// Callers keep their shape; this is the one place that decides.
     func showUpsellView(from controller: UIViewController, source: PlusUpgradeViewSource, context: OnboardingFlow.Context? = nil, flow: OnboardingFlow.Flow = .plusUpsell) {
-        navigateTo(Self.subscriptionRequiredPageKey, data: [Self.subscriptionUpgradeVCKey: controller, "source": source, "flow": flow, "context": context ?? [:]])
+        FileLog.shared.addMessage("Upsell for \(source.rawValue) not shown: Plus is granted to everyone")
     }
 }

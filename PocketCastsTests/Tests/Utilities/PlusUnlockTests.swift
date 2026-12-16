@@ -76,12 +76,16 @@ final class PlusUnlockTests: XCTestCase {
         UserDefaults.standard.set(true, forKey: ServerConstants.UserDefaults.subscriptionPaid)
         ServerSettings.syncingV2Token = "token"
 
-        XCTAssertEqual(TranscriptViewController.generatedTranscriptsRequirePlus, FeatureFlag.generatedTranscripts.enabled,
-                       "with the flag on, generated transcripts stay behind the paywall overlay even for a signed-in Plus user, because their text comes from Pocket Casts")
+        XCTAssertFalse(TranscriptViewController.generatedTranscriptsRequirePlus,
+                       "generated transcripts are never put behind a paywall: while their Pocket Casts path is off they are unavailable, not purchasable")
         UserDefaults.standard.set(true, forKey: ServerConstants.UserDefaults.subscriptionPaid)
 
         let generatedChapters = try await ShowInfoCoordinator().loadChapters(podcastUuid: "p", episodeUuid: "e").2
         XCTAssertNil(generatedChapters, "generated chapters come from Pocket Casts' show-notes service and stay off whatever the entitlement says")
+
+        let transcripts = try await ShowInfoCoordinator().loadTranscriptsMetadata(podcastUuid: "p", episodeUuid: "e")
+        XCTAssertFalse(transcripts.hasGeneratedTranscripts, "generated transcript text comes from Pocket Casts' show-notes service and stays off whatever the entitlement says")
+        XCTAssertFalse(transcripts.isDisplayingGeneratedTranscript, "a generated transcript is never offered while that path is off")
     }
 
     // MARK: - Sync request body is independent of the entitlement

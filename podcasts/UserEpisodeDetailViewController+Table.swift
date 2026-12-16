@@ -101,9 +101,10 @@ extension UserEpisodeDetailViewController: UITableViewDelegate, UITableViewDataS
                 PlaybackActionHelper.upload(episodeUuid: episode.uuid)
                 close()
             } else {
-                Analytics.track(.userFileDetailOptionTapped, properties: ["option": "upload_upgrade_required"])
+                // Not offered: the cloud files path is off. Closing without a
+                // pitch is the whole response.
+                Analytics.track(.userFileDetailOptionTapped, properties: ["option": "upload_unavailable"])
                 close()
-                delegate?.showUpgradeRequired()
             }
         case .cancelUpload:
             PlaybackActionHelper.stopUpload(episodeUuid: episode.uuid)

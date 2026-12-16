@@ -84,7 +84,11 @@ actor ShowInfoCoordinator: ShowInfoCoordinating {
 #else
         let metadata = try await loadShowInfo(podcastUuid: podcastUuid, episodeUuid: episodeUuid)
 
-        if FeatureFlag.generatedTranscripts.enabled {
+        // Generated transcript text is fetched from Pocket Casts' show-notes
+        // service: while that path is off, a transcript is only an option when
+        // the publisher provides one, exactly like a show with none.
+        if FeatureFlag.generatedTranscripts.enabled,
+           SubscriptionHelper.pocketCastsServerPathEnabled(.generatedTranscripts) {
             let externalTranscripts = metadata?.transcripts ?? []
             var pocketCastsTranscripts: [Episode.Metadata.Transcript] = []
             if let episode = dataManager.findEpisode(uuid: episodeUuid),

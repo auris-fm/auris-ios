@@ -71,7 +71,6 @@ extension AddCustomViewController: UICollectionViewDelegate, UICollectionViewDat
         if artwork != nil, indexPath.item < 2 {
             return true
         }
-        showSubscriptionRequired()
         return false
     }
 }

@@ -1,10 +1,14 @@
 import XCTest
 @testable import PocketCastsDataModel
+import PocketCastsServer
 @testable import podcasts
 
 final class TranscriptManagerTests: XCTestCase {
 
     class MockShowCoordinator: ShowInfoCoordinating {
+    // Note: subclasses return a generated transcript to model the show-notes
+    // service; the app's own coordinator is what decides whether it is offered.
+
         func loadShowNotes(podcastUuid: String, episodeUuid: String) async throws -> String {
             return ""
         }
@@ -64,6 +68,27 @@ final class TranscriptManagerTests: XCTestCase {
 
         XCTAssertFalse(model.cues.isEmpty)
         XCTAssertEqual(model.cues.count, 13)
+    }
+
+    /// Generated transcript text comes from Pocket Casts' show-notes service, so
+    /// while that path is off a generated transcript is not offered at all — the
+    /// player shows the same "no transcript" state as an episode without one,
+    /// instead of opening the Plus paywall overlay.
+    /// The app's own coordinator is where "is a generated transcript offered?"
+    /// is decided: while the Pocket Casts path is off, the show-notes transcript
+    /// is not in the list at all, so no overlay and no paywall can appear.
+    @MainActor
+    func testGeneratedTranscriptIsNotOfferedWhileThePocketCastsPathIsOff() async throws {
+        let coordinator = ShowInfoCoordinator()
+
+        let withoutEpisode = await (try? coordinator.loadTranscriptsMetadata(podcastUuid: "p", episodeUuid: "e"))
+
+        XCTAssertEqual(withoutEpisode?.transcripts.count, 0,
+                       "no transcript may be offered while the Pocket Casts path is off")
+        XCTAssertEqual(withoutEpisode?.hasGeneratedTranscripts, false)
+        XCTAssertFalse(TranscriptViewController.generatedTranscriptsRequirePlus,
+                       "the Plus overlay must never be shown: generated transcripts are unavailable, not purchasable")
+
     }
 
     func testIsDisplayingGeneratedTranscriptPropagatesTrue() async throws {

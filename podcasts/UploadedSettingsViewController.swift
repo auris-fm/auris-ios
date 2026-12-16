@@ -3,14 +3,12 @@ import UIKit
 
 class UploadedSettingsViewController: PCViewController, UITableViewDelegate, UITableViewDataSource {
     private let switchCellId = "SwitchCell"
-    private let lockInfoCellId = "LockCell"
-    private enum TableSections: Int { case autoSync, autoAddToUpNext, afterPlaying, onlyOnWifi, lockedInfo }
-    private enum TableRows: Int { case autoDownload, autoUpload, autoAddToUpNext, removeFileAfterPlaying, removeFromCloudAfterPlaying, onlyOnWifi, lockedInfo }
+    private enum TableSections: Int { case autoSync, autoAddToUpNext, afterPlaying, onlyOnWifi }
+    private enum TableRows: Int { case autoDownload, autoUpload, autoAddToUpNext, removeFileAfterPlaying, removeFromCloudAfterPlaying, onlyOnWifi }
 
     @IBOutlet var settingsTable: UITableView! {
         didSet {
             settingsTable.register(UINib(nibName: "SwitchCell", bundle: nil), forCellReuseIdentifier: switchCellId)
-            settingsTable.register(UINib(nibName: "PlusLockedInfoCell", bundle: nil), forCellReuseIdentifier: lockInfoCellId)
 
             settingsTable.rowHeight = UITableView.automaticDimension
             settingsTable.estimatedRowHeight = UITableView.automaticDimension
@@ -40,13 +38,10 @@ class UploadedSettingsViewController: PCViewController, UITableViewDelegate, UIT
         }
     }
 
+    // Plus is granted to everyone and the cloud-files path is off, so this
+    // screen offers only what works: no locked-information card is reachable.
     private func tableSections() -> [TableSections] {
-        var sections: [TableSections] = [.autoAddToUpNext, .afterPlaying, .autoSync, .onlyOnWifi]
-        if !SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles), !Settings.plusInfoDismissedOnFilesSettings {
-            sections.append(.lockedInfo)
-        }
-
-        return sections
+        [.autoAddToUpNext, .afterPlaying, .autoSync, .onlyOnWifi]
     }
 
     private func tableRows() -> [[TableRows]] {
@@ -55,9 +50,6 @@ class UploadedSettingsViewController: PCViewController, UITableViewDelegate, UIT
         var rows: [[TableRows]] = [[.autoAddToUpNext], [.removeFileAfterPlaying], [.autoUpload, .autoDownload], [.onlyOnWifi]]
         if hasSubscription {
             rows[1].append(.removeFromCloudAfterPlaying)
-        }
-        if !hasSubscription, !Settings.plusInfoDismissedOnFilesSettings {
-            rows.append([.lockedInfo])
         }
 
         return rows
@@ -75,12 +67,6 @@ class UploadedSettingsViewController: PCViewController, UITableViewDelegate, UIT
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let row = tableRows()[indexPath.section][indexPath.row]
-
-        if row == .lockedInfo {
-            let cell = tableView.dequeueReusableCell(withIdentifier: lockInfoCellId, for: indexPath) as! PlusLockedInfoCell
-            cell.lockView.delegate = self
-            return cell
-        }
 
         let cell = tableView.dequeueReusableCell(withIdentifier: switchCellId, for: indexPath) as! SwitchCell
         cell.cellSwitch.removeTarget(self, action: nil, for: UIControl.Event.valueChanged)
@@ -120,8 +106,6 @@ class UploadedSettingsViewController: PCViewController, UITableViewDelegate, UIT
             cell.cellSwitch.addTarget(self, action: #selector(onlyOnWifiToggled(_:)), for: .valueChanged)
             cell.isLocked = SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles)
             cell.setImage(imageName: "settings_wifi")
-        case .lockedInfo:
-            break
         }
         return cell
     }
@@ -176,37 +160,24 @@ class UploadedSettingsViewController: PCViewController, UITableViewDelegate, UIT
         let section = tableSections()[section]
         switch section {
         case .autoSync:
-            title = L10n.plusFeatures
+            // The cloud-files sync behind these toggles is off, so the section
+            // no longer announces itself as a Plus feature.
+            title = ""
         case .afterPlaying:
             title = L10n.afterPlaying.localizedUppercase
         default:
             title = ""
         }
 
-        let showLockIcon = (!SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles) && section == .autoSync)
-        let headerView = SettingsTableHeader(frame: headerFrame, title: title, showLockedImage: showLockIcon, lockedSelector: #selector(showSubscriptionRequired), target: self)
+        let headerView = SettingsTableHeader(frame: headerFrame, title: title, showLockedImage: false, lockedSelector: nil, target: self)
 
         return headerView
     }
 
-    func tableView(_ tableView: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
-        let section = tableSections()[indexPath.section]
-        if section == .lockedInfo {
-            return nil
-        }
-        return indexPath
-    }
-
-    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        let section = tableSections()[indexPath.section]
-        if !SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles), section == .autoSync || section == .onlyOnWifi {
-            showSubscriptionRequired()
-        }
-    }
-
-    @objc func showSubscriptionRequired() {
-        NavigationManager.shared.showUpsellView(from: self, source: .files)
-    }
+    // The cloud-files path is off, so its settings rows never offer a pitch: the
+    // rows that only work with it are not built at all (see `tableRows()`), and a
+    // tap elsewhere is a no-op rather than an upsell.
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {}
 
     // MARK: - Switch Actions
 
