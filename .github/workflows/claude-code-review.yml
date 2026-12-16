@@ -127,10 +127,10 @@ jobs:
             tool. Do not run git — every git command is denied here, so a diff or file
             you cannot see is one you cannot review: say so rather than guessing.
             Record the reviewed head in your summary. Check the live PR head before
-            posting anything: `gh pr view <number> --json headRefOid` — that is the one
-            command here that reaches the API, and it reads no file. If the live head
-            differs from the reviewed head above, stop without posting a verdict or
-            inline findings on another head.
+            posting anything: `gh pr view <number> --json headRefOid` — the one Bash
+            command allowed here, and it reads no file. If the live head differs from
+            the reviewed head above, stop without posting a verdict or inline findings
+            on another head.
 
             Read AGENTS.md first - it carries this repo's conventions.
 
