@@ -491,7 +491,7 @@ class WatchManager: NSObject, WCSessionDelegate {
     private func handleUserEpisodeRequest() -> [String: Any] {
         let sortBy = UploadedSort(rawValue: Settings.userEpisodeSortBy) ?? UploadedSort.newestToOldest
         var episodes: [UserEpisode]
-        if SubscriptionHelper.hasActiveSubscription() {
+        if SubscriptionHelper.cloudFilesFeatureEnabled() {
             episodes = DataManager.shared.allUserEpisodes(sortedBy: sortBy, limit: Constants.Limits.maxListItemsToSendToWatch)
         } else {
             episodes = DataManager.shared.allUserEpisodesDownloaded(sortedBy: sortBy, limit: Constants.Limits.maxListItemsToSendToWatch)

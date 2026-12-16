@@ -95,7 +95,7 @@ final class PlusUnlockTests: XCTestCase {
 
     private func incrementalSyncRecords() throws -> [Data] {
         let task = SyncTask()
-        let data = try XCTUnwrap(task.testIncrementalSyncData(), "the sync body builder returned no data")
+        let data = try XCTUnwrap(task.createIncrementalSyncData(episodesToSync: []), "the sync body builder returned no data")
         let request = try Api_SyncUpdateRequest(serializedBytes: data)
         return try request.records.map { try $0.serializedBytes() }
     }

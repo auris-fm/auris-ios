@@ -32,7 +32,7 @@ struct UserEpisodeManager {
 
             DataManager.shared.save(episode: episode)
 
-            if SubscriptionHelper.hasActiveSubscription(), Settings.userFilesAutoUpload() {
+            if SubscriptionHelper.cloudFilesFeatureEnabled(), Settings.userFilesAutoUpload() {
                 uploadUserEpisode(userEpisode: episode)
             }
 

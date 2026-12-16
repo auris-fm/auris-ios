@@ -77,8 +77,10 @@ class TranscriptViewController: PlayerItemViewController, AnalyticsSourceProvide
 
     /// Whether generated transcripts show the Plus paywall instead of their text.
     static var generatedTranscriptsRequirePlus: Bool {
-        return FeatureFlag.generatedTranscripts.enabled &&
-        (!SubscriptionHelper.hasActiveSubscription() || !SyncManager.isUserLoggedIn())
+        // Generated transcript text is fetched from Pocket Casts, so it stays
+        // off whatever the Plus entitlement says: when the flag is on, the
+        // overlay always covers the text.
+        FeatureFlag.generatedTranscripts.enabled
     }
 
     private var shouldShowPremiumView: Bool {

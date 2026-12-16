@@ -38,7 +38,7 @@ extension UserEpisodeDetailViewController: UITableViewDelegate, UITableViewDataS
             cell.titleLabel.style = .primaryText01
             cell.actionImage?.image = UIImage(named: "plus_upload")
             cell.actionImage?.tintColor = ThemeColor.primaryIcon01()
-            cell.setLocked(locked: !SubscriptionHelper.hasActiveSubscription())
+            cell.setLocked(locked: !SubscriptionHelper.cloudFilesFeatureEnabled())
         case .removeFromCloud:
             cell.titleLabel.text = L10n.customEpisodeRemoveUpload
             cell.titleLabel.style = .primaryText01
@@ -96,7 +96,7 @@ extension UserEpisodeDetailViewController: UITableViewDelegate, UITableViewDataS
             PlaybackActionHelper.stopDownload(episodeUuid: episode.uuid)
             close()
         case .upload:
-            if SubscriptionHelper.hasActiveSubscription() {
+            if SubscriptionHelper.cloudFilesFeatureEnabled() {
                 Analytics.track(.userFileDetailOptionTapped, properties: ["option": "upload"])
                 PlaybackActionHelper.upload(episodeUuid: episode.uuid)
                 close()

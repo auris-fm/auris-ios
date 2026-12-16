@@ -137,7 +137,10 @@ class SyncTask: ApiBaseTask, @unchecked Sendable {
         return .failed
     }
 
-    private func createIncrementalSyncData(episodesToSync: [Episode]) -> Data? {
+    /// Builds the incremental sync request body from the current local
+    /// changes. Internal so tests can assert the body is independent of the
+    /// Plus entitlement.
+    func createIncrementalSyncData(episodesToSync: [Episode]) -> Data? {
         var records = [Api_Record]()
         if let podcastChanges = changedPodcasts() {
             records += podcastChanges

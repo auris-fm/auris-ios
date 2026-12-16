@@ -42,7 +42,7 @@ class UploadedSettingsViewController: PCViewController, UITableViewDelegate, UIT
 
     private func tableSections() -> [TableSections] {
         var sections: [TableSections] = [.autoAddToUpNext, .afterPlaying, .autoSync, .onlyOnWifi]
-        if !SubscriptionHelper.hasActiveSubscription(), !Settings.plusInfoDismissedOnFilesSettings {
+        if !SubscriptionHelper.cloudFilesFeatureEnabled(), !Settings.plusInfoDismissedOnFilesSettings {
             sections.append(.lockedInfo)
         }
 
@@ -50,7 +50,7 @@ class UploadedSettingsViewController: PCViewController, UITableViewDelegate, UIT
     }
 
     private func tableRows() -> [[TableRows]] {
-        let hasSubscription = SubscriptionHelper.hasActiveSubscription()
+        let hasSubscription = SubscriptionHelper.cloudFilesFeatureEnabled()
 
         var rows: [[TableRows]] = [[.autoAddToUpNext], [.removeFileAfterPlaying], [.autoUpload, .autoDownload], [.onlyOnWifi]]
         if hasSubscription {
@@ -90,14 +90,14 @@ class UploadedSettingsViewController: PCViewController, UITableViewDelegate, UIT
             cell.cellLabel?.text = L10n.settingsFilesAutoDownload
             cell.cellSwitch.isOn = ServerSettings.userEpisodeAutoDownload()
             cell.cellSwitch.addTarget(self, action: #selector(autoDownloadToggled(_:)), for: .valueChanged)
-            cell.isLocked = SubscriptionHelper.hasActiveSubscription()
+            cell.isLocked = SubscriptionHelper.cloudFilesFeatureEnabled()
             cell.setImage(imageName: "episode-download")
         case .autoUpload:
             cell.cellLabel?.text = L10n.settingsFilesAutoUpload
             cell.setImage(imageName: "plus_upload")
             cell.cellSwitch.isOn = Settings.userFilesAutoUpload()
             cell.cellSwitch.addTarget(self, action: #selector(autoUploadToggled(_:)), for: .valueChanged)
-            cell.isLocked = SubscriptionHelper.hasActiveSubscription()
+            cell.isLocked = SubscriptionHelper.cloudFilesFeatureEnabled()
         case .autoAddToUpNext:
             cell.cellLabel?.text = L10n.settingsAutoAdd
             cell.setImage(imageName: "settings_upnext")
@@ -118,7 +118,7 @@ class UploadedSettingsViewController: PCViewController, UITableViewDelegate, UIT
             cell.setNoImage()
             cell.cellSwitch.isOn = ServerSettings.userEpisodeOnlyOnWifi()
             cell.cellSwitch.addTarget(self, action: #selector(onlyOnWifiToggled(_:)), for: .valueChanged)
-            cell.isLocked = SubscriptionHelper.hasActiveSubscription()
+            cell.isLocked = SubscriptionHelper.cloudFilesFeatureEnabled()
             cell.setImage(imageName: "settings_wifi")
         case .lockedInfo:
             break
@@ -134,7 +134,7 @@ class UploadedSettingsViewController: PCViewController, UITableViewDelegate, UIT
                 + "\n"
                 + (ServerSettings.userEpisodeAutoDownload() ? L10n.settingsFilesAutoDownloadSubtitleOn : L10n.settingsFilesAutoDownloadSubtitleOff)
 
-            return SubscriptionHelper.hasActiveSubscription() ? syncFooter : nil
+            return SubscriptionHelper.cloudFilesFeatureEnabled() ? syncFooter : nil
         case .autoAddToUpNext:
             return L10n.settingsFilesAddUpNextSubtitle
         default:
@@ -148,7 +148,7 @@ class UploadedSettingsViewController: PCViewController, UITableViewDelegate, UIT
 
     func tableView(_ tableView: UITableView, viewForFooterInSection section: Int) -> UIView? {
         let section = tableSections()[section]
-        if section == .autoSync, !SubscriptionHelper.hasActiveSubscription() {
+        if section == .autoSync, !SubscriptionHelper.cloudFilesFeatureEnabled() {
             let fadedFooter = UIView(frame: CGRect(x: 0, y: 0, width: settingsTable.bounds.width, height: 60))
             let syncLabel = ThemeableLabel()
             syncLabel.style = .primaryText02
@@ -183,7 +183,7 @@ class UploadedSettingsViewController: PCViewController, UITableViewDelegate, UIT
             title = ""
         }
 
-        let showLockIcon = (!SubscriptionHelper.hasActiveSubscription() && section == .autoSync)
+        let showLockIcon = (!SubscriptionHelper.cloudFilesFeatureEnabled() && section == .autoSync)
         let headerView = SettingsTableHeader(frame: headerFrame, title: title, showLockedImage: showLockIcon, lockedSelector: #selector(showSubscriptionRequired), target: self)
 
         return headerView
@@ -199,7 +199,7 @@ class UploadedSettingsViewController: PCViewController, UITableViewDelegate, UIT
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         let section = tableSections()[indexPath.section]
-        if !SubscriptionHelper.hasActiveSubscription(), section == .autoSync || section == .onlyOnWifi {
+        if !SubscriptionHelper.cloudFilesFeatureEnabled(), section == .autoSync || section == .onlyOnWifi {
             showSubscriptionRequired()
         }
     }

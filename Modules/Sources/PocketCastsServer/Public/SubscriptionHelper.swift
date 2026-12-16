@@ -57,8 +57,23 @@ open class SubscriptionHelper: NSObject {
     }
 
     public class func hasActiveSubscription() -> Bool {
-        let status = UserDefaults.standard.bool(forKey: ServerConstants.UserDefaults.subscriptionPaid)
-        return status
+        // Accounts task 1 (Plus unlocked for everyone): one central grant.
+        // Every Plus-gated device feature is unlocked for everyone, signed in
+        // or not. Paths that call Pocket Casts' servers do NOT read this —
+        // they read the explicit switches below and stay off.
+        true
+    }
+
+    /// Files (cloud upload, storage) call Pocket Casts' servers: they stay off
+    /// whatever the Plus entitlement says until they move to Auris storage.
+    public class func cloudFilesFeatureEnabled() -> Bool {
+        false
+    }
+
+    /// Generated transcripts are fetched from Pocket Casts' show-notes service:
+    /// they stay off whatever the Plus entitlement says.
+    public class func generatedTranscriptsServerEnabled() -> Bool {
+        false
     }
 
     public class func hasRenewingSubscription() -> Bool {

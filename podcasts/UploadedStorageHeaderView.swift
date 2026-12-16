@@ -80,7 +80,7 @@ class UploadedStorageHeaderView: UIView {
     }
 
     @objc func update() {
-        if SubscriptionHelper.hasActiveSubscription() {
+        if SubscriptionHelper.cloudFilesFeatureEnabled() {
             plusView.isHidden = false
             noPlusView.isHidden = true
 
