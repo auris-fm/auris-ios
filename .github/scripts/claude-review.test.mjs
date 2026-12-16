@@ -153,6 +153,46 @@ test('the review model has no arbitrary-path reader, and the deny list is pinned
     + '          persist-credentials: false\n      - name: Checkout reviewed head mirror\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{steps.review.outputs.head}}\n          fetch-depth: 0\n          persist-credentials: false'
     + src.slice(src.indexOf('          persist-credentials: false') + '          persist-credentials: false\n'.length);
   assert.throws(() => check(noSpaceDup), /one checkout/);
+
+  // git diff back on the allow list: `git diff --no-index <path> /dev/null` prints any file.
+  const gitDiffBack = src.replace('Bash(git show:*),Bash(gh pr view:*)',
+                                  'Bash(git show:*),Bash(git diff:*),Bash(gh pr view:*)');
+  assert.notEqual(gitDiffBack, src, 'the git diff mutation matched nothing');
+  assert.throws(() => check(gitDiffBack), /git diff allow/);
+
+  // A single-slash /proc rule is anchored at the project root and denies nothing.
+  const singleSlashProc = src.replace('Read(//proc/**)', 'Read(/proc/**)');
+  assert.notEqual(singleSlashProc, src, 'the /proc mutation matched nothing');
+  assert.throws(() => check(singleSlashProc), /Read\(\/\/proc/);
+
+  // Writes to .git: a planted fsmonitor or hook runs on the job's next git command, with
+  // the token in its environment.
+  for (const rule of ['Write(.git/**)', 'Edit(.git/**)']) {
+    const dropped = src.replace(rule + ',', '');
+    assert.notEqual(dropped, src, `the ${rule} mutation matched nothing`);
+    assert.throws(() => check(dropped), /the deny list does not contain/);
+  }
+
+  // The model has no shell, so a runner variable in the prompt is literal text.
+  const runnerTemp = src.replace('${{ runner.temp }}/claude-review.diff', '$RUNNER_TEMP/claude-review.diff');
+  assert.notEqual(runnerTemp, src, 'the runner.temp mutation matched nothing');
+  assert.throws(() => check(runnerTemp), /\$RUNNER_TEMP/);
+
+  // The prompt must point at the saved diff, since the model cannot produce one itself.
+  const noDiffPointer = src.replace('${{ runner.temp }}/claude-review.diff', '${{ runner.temp }}/other.diff');
+  assert.throws(() => check(noDiffPointer), /saved diff file/);
+});
+
+// The posting step is ours, so it can refuse: an accidental paste of a token must not be
+// published as a PR comment. This is a backstop, not the control — the deny rules are.
+test('a comment carrying a credential pattern is never posted', async () => {
+  const {looksLikeToken} = await import('./claude-review.mjs');
+  for (const t of ['ghs_' + 'A'.repeat(20), 'ghp_' + 'b'.repeat(20), 'github_pat_' + 'c'.repeat(20),
+                   'https://x-access-token:abc@github.com/o/r']) {
+    assert.equal(looksLikeToken(`see ${t} here`), true, t);
+  }
+  assert.equal(looksLikeToken('The head moved; request /review.'), false);
+  assert.equal(looksLikeToken(''), false);
 });
 
 // The status payload must carry only fields the statuses API documents. `completion`

@@ -120,8 +120,10 @@ jobs:
             REVIEWED BASE: ${{ steps.review.outputs.base }}
 
             Review only the pinned head above. Its immutable diff is saved at
-            ${{ runner.temp }}/claude-review.diff. Read that diff, not a fresh
-            gh pr diff (the PR may have moved). Fetch files at the pinned commit.
+            ${{ runner.temp }}/claude-review.diff. Read that file — the git diff
+            and file-reading tools are denied here, so a diff it does not contain is
+            one you cannot see; say so rather than guessing. Fetch files at the pinned
+            commit with `git show <rev>:<path>`.
             Record the reviewed head in your summary. If the live PR head differs,
             stop without posting a verdict or inline findings on another head.
 
@@ -183,12 +185,18 @@ jobs:
 
           claude_args: |
             --model ${{ vars.ANTHROPIC_MODEL }}
-            # No tool that reads arbitrary paths: the action writes the job token into the
-            # checkout's .git/config (git-config.ts replaces the remote URL), and cat would
-            # print it. Reads at the pinned head go through git show; .git/** and /proc/**
-            # are denied explicitly in case a path-reading tool is added later.
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(git show:*),Bash(git diff:*),Bash(gh pr view:*)"
-            --disallowedTools "Read(.git/**),Read(/proc/**),Bash(cat:*)"
+            # The deny rules below are the control, not this allow list. The action's git
+            # config step writes the job token into the checkout's .git/config after
+            # checkout (it replaces the remote URL), so persist-credentials: false is
+            # defence in depth only, and tag mode adds its own readers (Read, Grep, Glob)
+            # whatever is listed here. Nothing that reads an arbitrary path is allowed:
+            # the diff is the saved file at ${{ runner.temp }}/claude-review.diff, and
+            # `git show <rev>:<path>` reads objects at the pinned commit, not the working
+            # tree. `git diff` is out — `git diff --no-index .git/config /dev/null` prints
+            # the token. Read/Edit/Write of `.git` are denied so the model cannot plant a
+            # hook or a fsmonitor that a later git command in this checkout would run.
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(git show:*),Bash(gh pr view:*)"
+            --disallowedTools "Read(.git/**),Read(//proc/**),Write(.git/**),Edit(.git/**),Bash(cat:*)"
 
       # The status records a COMPLETED review, not approval: it requires the action to
       # have succeeded AND the model to have reported success. A skip or a failure is an

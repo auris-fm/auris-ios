@@ -104,10 +104,27 @@ export function check(text) {
   const allowLine = claudeArgsBlocks[0].split('\n').find(l => l.includes('--allowedTools'));
   assert.ok(!/Bash\(cat:\s*\*?\)/.test(allowLine),
     'the review model still has Bash(cat:*) allowed — it can print the token the action writes into .git/config');
+  // `git diff --no-index .git/config /dev/null` prints the same file; a deny on the
+  // --no-index prefix is bypassable with any flag before it, so the allow must not exist.
+  assert.ok(!/Bash\(git diff/.test(allowLine),
+    'the review model still has a git diff allow — `git diff --no-index <path> /dev/null` prints any file');
   assert.ok(!/\bRead\(/.test(allowLine),
     'the review model has a Read allow — Read reaches arbitrary paths including .git/**');
-  assert.match(claudeArgsBlocks[0], /--disallowedTools ["']?Read\(\.git\/\*\*\),Read\(\/proc\/\*\*\),Bash\(cat:\*\)/,
-    'the explicit deny list (Read(.git/**), Read(/proc/**), Bash(cat:*)) is missing');
+  // A Read/Write rule's single leading `/` is relative to the settings root, so a
+  // filesystem path needs `//`: `Read(/proc/**)` denies nothing outside the checkout.
+  const denyLine = claudeArgsBlocks[0].split('\n').find(l => l.includes('--disallowedTools'));
+  assert.ok(Boolean(denyLine), 'the explicit deny list (Read(.git/**), Read(//proc/**), Write(.git/**), Edit(.git/**), Bash(cat:*)) is missing');
+  for (const rule of ['Read(.git/**)', 'Read(//proc/**)', 'Write(.git/**)', 'Edit(.git/**)', 'Bash(cat:*)']) {
+    assert.ok(denyLine.includes(rule), `the deny list does not contain ${rule}`);
+  }
+  assert.ok(!/Read\(\/proc\/\*\*\)/.test(denyLine),
+    'a single-slash /proc rule denies nothing: it is anchored at the project root, not the filesystem root');
+  // The model has no shell to expand a runner variable, so the prompt must name the file
+  // with the template form the workflow itself resolves.
+  assert.ok(!/\$RUNNER_TEMP/.test(claudeArgsBlocks[0]),
+    'the prompt names $RUNNER_TEMP; the model cannot expand it — use ${{ runner.temp }}');
+  assert.match(claudeArgsBlocks[0], /\$\{\{ runner\.temp \}\}\/claude-review\.diff/,
+    'the prompt does not point the model at the saved diff file');
 
   assert.equal(nameMatches[0], refMatches[0],
     'the reviewed ref is checked out by a differently named step — the guard cannot attribute the credential requirement');
