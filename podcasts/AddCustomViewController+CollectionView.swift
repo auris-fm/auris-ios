@@ -64,13 +64,8 @@ extension AddCustomViewController: UICollectionViewDelegate, UICollectionViewDat
     }
 
     func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath) -> Bool {
-        if SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles) {
-            return true
-        }
-
-        if artwork != nil, indexPath.item < 2 {
-            return true
-        }
-        return false
+        // Picking a colour is an on-device choice for a local file, unlocked
+        // for everyone.
+        true
     }
 }

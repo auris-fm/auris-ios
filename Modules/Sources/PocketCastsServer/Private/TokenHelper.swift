@@ -58,15 +58,17 @@ class TokenHelper {
         }
     }
 
-    /// A request to a Pocket Casts host never carries an Auris credential:
-    /// `syncingV2Token` holds the Auris session access token since Pocket Casts
-    /// sign-in was removed, and sending it (or renewing against) a Pocket Casts
-    /// host would hand that host an account credential it cannot legitimately
-    /// process. Such requests complete without a token, fail closed, and never
-    /// trigger a renewal.
-    static func isPocketCastsHost(_ url: URL?) -> Bool {
-        guard let host = url?.host?.lowercased() else { return false }
-        return host == "pocketcasts.com" || host.hasSuffix(".pocketcasts.com") || host.hasSuffix(".pocketcasts.net")
+    /// The session token belongs to Auris, so only the Auris host may receive it:
+    /// `syncingV2Token` holds the Auris access token since Pocket Casts sign-in was
+    /// removed. An allowlist, not a list of forbidden hosts — a host nobody has
+    /// thought about yet gets no credential. Every other host (Pocket Casts and
+    /// anything else) gets no token and never triggers a renewal.
+    static func hostMayReceiveCredential(_ url: URL?) -> Bool {
+        guard let host = url?.host?.lowercased(), !host.isEmpty else { return false }
+        let allowed = [GatewayURLProvider.shared.configuredGatewayURL(), ServerConstants.Urls.api()]
+            .compactMap(URL.init(string:))
+            .compactMap { $0.host?.lowercased() }
+        return allowed.contains(host)
     }
 
     private func performCallSecureUrl(request: URLRequest, retryOnUnauthorized: Bool = true, completion: @escaping ((HTTPURLResponse?, Data?, Error?) -> Void)) {
@@ -76,8 +78,8 @@ class TokenHelper {
             mutableRequest.setValue(privateUserAgent, forHTTPHeaderField: ServerConstants.HttpHeaders.userAgent)
         }
 
-        if Self.isPocketCastsHost(request.url) {
-            FileLog.shared.addMessage("TokenHelper: sending no credential to Pocket Casts host \(request.url?.host ?? "unknown")")
+        if !Self.hostMayReceiveCredential(request.url) {
+            FileLog.shared.addMessage("TokenHelper: sending no credential to \(request.url?.host ?? "unknown"), which is not the Auris host")
             urlConnection.send(request: mutableRequest) { data, _, error in
                 completion(nil, data, error)
             }

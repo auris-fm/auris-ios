@@ -52,14 +52,14 @@ final class PlusPaywallRoutingTests: XCTestCase {
         XCTAssertNil(presenter.presentedViewController, "the paywall route must be inert now that Plus is granted")
     }
 
-    /// The files settings screen: it no longer offers anything that needs the
-    /// Pocket Casts files path, so no locked-information card can be reached.
+    /// The files settings screen: only the on-device sections remain, so no
+    /// locked-information card and no cloud-only section is built.
     func testFilesSettingsOffersNoPlusCard() throws {
         let settings = UploadedSettingsViewController()
         settings.loadViewIfNeeded()
 
         let sections = try Self.sectionCount(of: settings)
-        XCTAssertEqual(sections, 4, "the locked-information section is never built while the cloud files path is off")
+        XCTAssertEqual(sections, 2, "only the on-device sections are built; the cloud-only sections are not")
 
         let plusSections = (0..<sections).filter { section in
             Self.titles(of: settings, section: section).contains { $0?.localizedLowercase.contains("plus") == true }

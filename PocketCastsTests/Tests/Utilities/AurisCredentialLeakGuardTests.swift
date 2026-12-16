@@ -52,6 +52,7 @@ class AurisCredentialLeakGuardTests: XCTestCase {
                                                           for: attempt))
         XCTAssertEqual(ServerSettings.syncingV2Token, Self.aurisAccessToken)
 
+        LeakRecordingStubURLProtocol._requests = []
         tokenHelper = TokenHelper(urlConnection: tokenHelperConnection())
     }
 
@@ -75,7 +76,6 @@ class AurisCredentialLeakGuardTests: XCTestCase {
         let recorded = expectation(description: "request recorded")
         let mainURL = ServerHelper.asUrl(ServerConstants.Urls.main() + "user/update")
         LeakRecordingStubURLProtocol.requestHandler = { request in
-            LeakRecordingStubURLProtocol.record(request)
             recorded.fulfill()
             return LeakRecordingStubURLProtocol.makeResponse(request)
         }
@@ -109,7 +109,6 @@ class AurisCredentialLeakGuardTests: XCTestCase {
                 let response = AuthenticationResponse(session: try await client.refresh(refreshToken: refreshToken))
                 return response
             } catch {
-                print("PROBE3 renewal error: \(error)")
                 throw error
             }
         })
@@ -133,6 +132,39 @@ class AurisCredentialLeakGuardTests: XCTestCase {
         }
     }
 
+    /// A renewal must never be triggered from a Pocket Casts host: with the
+    /// access token missing, a call to such a host completes without a token
+    /// and the account-refresh route is not contacted at all.
+    func testPocketCastsHostDoesNotTriggerARenewalOrCarryAToken() async throws {
+        XCTAssertTrue(KeychainHelper.removeKey(ServerConstants.Values.syncingV2TokenKey), "force what would be a renewal")
+
+        var refreshCalls = 0
+        let done = expectation(description: "call completed")
+        let tokenHelper = TokenHelper(urlConnection: tokenHelperConnection(),
+                                      accountRefresh: { _ in
+            refreshCalls += 1
+            throw RefreshRefusedError()
+        })
+        LeakRecordingStubURLProtocol.requestHandler = { request in
+            LeakRecordingStubURLProtocol.makeResponse(request)
+        }
+
+        let pcURL = ServerHelper.asUrl(ServerConstants.Urls.main() + "user/update")
+        tokenHelper.callSecureUrl(request: URLRequest(url: pcURL)) { _, _, _ in
+            done.fulfill()
+        }
+        await fulfillment(of: [done], timeout: 5)
+
+        XCTAssertEqual(refreshCalls, 0, "a Pocket Casts host must not trigger an account refresh")
+        let sent = try XCTUnwrap(LeakRecordingStubURLProtocol.requests.last)
+        XCTAssertNil(sent.value(forHTTPHeaderField: ServerConstants.HttpHeaders.authorization),
+                     "a Pocket Casts host receives no credential, including when the token is missing")
+        XCTAssertEqual(sent.url?.host, pcURL.host)
+        XCTAssertTrue(LeakRecordingStubURLProtocol.requests.allSatisfy { request in
+            request.value(forHTTPHeaderField: ServerConstants.HttpHeaders.authorization) == nil
+        })
+    }
+
     private func tokenHelperConnection() -> URLConnection {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [LeakRecordingStubURLProtocol.self]
@@ -140,6 +172,9 @@ class AurisCredentialLeakGuardTests: XCTestCase {
     }
 
 }
+
+/// Any throw marks a renewal attempt; the test asserts there is none.
+private struct RefreshRefusedError: Error {}
 
 /// Records the requests the account client sends.
 final class RenewalStubConnector: AccountAPIConnecting {

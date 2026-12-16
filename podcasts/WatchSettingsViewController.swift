@@ -44,10 +44,13 @@ class WatchSettingsViewController: PCViewController, UITableViewDelegate, UITabl
         }
     }
 
-    // Plus is granted to everyone, so the watch settings are all unlocked and no
-    // locked-information row is reachable.
     private func tableSections() -> [TableSections] {
-        [.upNext]
+        var sections: [TableSections] = [.upNext]
+        if !SubscriptionHelper.hasActiveSubscription(), !Settings.plusInfoDismissedOnWatch {
+            sections.append(.lockedInfo)
+        }
+
+        return sections
     }
 
     private func tableRows() -> [[TableRows]] {
@@ -57,6 +60,9 @@ class WatchSettingsViewController: PCViewController, UITableViewDelegate, UITabl
         if hasSubscription, Settings.watchAutoDownloadUpNextEnabled {
             rows[0].append(.numUpNextEpisodes)
             rows[0].append(.autoDeleteUpNext)
+        }
+        if !hasSubscription, !Settings.plusInfoDismissedOnWatch {
+            rows.append([.lockedInfo])
         }
 
         return rows
@@ -160,7 +166,8 @@ class WatchSettingsViewController: PCViewController, UITableViewDelegate, UITabl
             return nil
         }
 
-        let headerView = SettingsTableHeader(frame: headerFrame, title: title, showLockedImage: false, lockedSelector: nil, target: self)
+        let showLockIcon = (!SubscriptionHelper.hasActiveSubscription() && section == .upNext)
+        let headerView = SettingsTableHeader(frame: headerFrame, title: title, showLockedImage: showLockIcon, lockedSelector: #selector(showSubscriptionRequired), target: self)
 
         return headerView
     }
@@ -176,6 +183,10 @@ class WatchSettingsViewController: PCViewController, UITableViewDelegate, UITabl
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         let section = tableSections()[indexPath.section]
 
+        if !SubscriptionHelper.hasActiveSubscription(), section == .upNext {
+            showSubscriptionRequired()
+            return
+        }
         let row = tableRows()[indexPath.section][indexPath.row]
 
         switch row {
@@ -200,8 +211,12 @@ class WatchSettingsViewController: PCViewController, UITableViewDelegate, UITabl
                 upNextAutoDeleteToggled(cell.cellSwitch)
             }
         case .lockedInfo:
-            break
+            showSubscriptionRequired()
         }
+    }
+
+    @objc func showSubscriptionRequired() {
+        NavigationManager.shared.showUpsellView(from: self, source: .watch)
     }
 
     // MARK: - Switch Actions

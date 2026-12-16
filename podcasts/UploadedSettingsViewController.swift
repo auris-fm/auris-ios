@@ -38,21 +38,15 @@ class UploadedSettingsViewController: PCViewController, UITableViewDelegate, UIT
         }
     }
 
-    // Plus is granted to everyone and the cloud-files path is off, so this
-    // screen offers only what works: no locked-information card is reachable.
+    // Plus is granted to everyone and the cloud-files path is off, so this screen
+    // offers only what works on a device: no locked-information card, and no
+    // section that only makes sense for a file stored in the cloud.
     private func tableSections() -> [TableSections] {
-        [.autoAddToUpNext, .afterPlaying, .autoSync, .onlyOnWifi]
+        [.autoAddToUpNext, .afterPlaying]
     }
 
     private func tableRows() -> [[TableRows]] {
-        let hasSubscription = SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles)
-
-        var rows: [[TableRows]] = [[.autoAddToUpNext], [.removeFileAfterPlaying], [.autoUpload, .autoDownload], [.onlyOnWifi]]
-        if hasSubscription {
-            rows[1].append(.removeFromCloudAfterPlaying)
-        }
-
-        return rows
+        [[.autoAddToUpNext], [.removeFileAfterPlaying]]
     }
 
     // MARK: - UITableView Methods

@@ -294,17 +294,12 @@ class AddCustomViewController: PCViewController, UITextFieldDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
 
-            if SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles) {
-                self.addCustomlock.isHidden = true
-                self.lockView.isHidden = true
-                self.addCustomImageButton.alpha = 1
-            } else {
-                // The cloud-files path is off, so its controls are not offered at
-                // all rather than shown locked behind a Plus pitch.
-                self.addCustomImageButton.isHidden = true
-                self.addCustomlock.isHidden = true
-                self.lockView.isHidden = true
-            }
+            // Plus is granted to everyone, and custom artwork for a local file
+            // is an on-device feature, so the image button is offered and no
+            // lock is ever shown.
+            self.addCustomlock.isHidden = true
+            self.lockView.isHidden = true
+            self.addCustomImageButton.alpha = 1
         }
     }
 
@@ -361,7 +356,6 @@ class AddCustomViewController: PCViewController, UITextFieldDelegate {
     }
 
     @IBAction func addCustomImageClicked(_ sender: Any) {
-        guard SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles) else { return }
 
         if artwork == nil { // add image
             // Check permissions and add the actions
