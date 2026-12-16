@@ -152,7 +152,8 @@ class AurisCredentialLeakGuardTests: XCTestCase {
         let aurisAuth = try XCTUnwrap(byHost["api-staging.auris.fm"]?.compactMap { $0.value(forHTTPHeaderField: ServerConstants.HttpHeaders.authorization) }.first)
         XCTAssertEqual(aurisAuth, "Bearer \(Self.aurisAccessToken)", "the Auris host still receives the credential")
 
-        let unrelatedAuths = (byHost["example.com"] ?? []).compactMap { $0.value(forHTTPHeaderField: ServerConstants.HttpHeaders.authorization) }
+        let unrelatedRequests = try XCTUnwrap(byHost["example.com"], "the unrelated host must actually have been called")
+        let unrelatedAuths = unrelatedRequests.compactMap { $0.value(forHTTPHeaderField: ServerConstants.HttpHeaders.authorization) }
         XCTAssertTrue(unrelatedAuths.isEmpty, "an unrelated host receives no credential")
     }
 
@@ -220,7 +221,7 @@ final class LeakRecordingStubURLProtocol: URLProtocol {
         lock.lock(); defer { lock.unlock() }
         return _requests
     }
-    static var requestHandler: ((URLRequest) -> (HTTPURLResponse, Data))? 
+    static var requestHandler: ((URLRequest) -> (HTTPURLResponse, Data))?
     static func makeResponse(_ request: URLRequest, statusCode: Int = 200, data: Data = Data()) -> (HTTPURLResponse, Data) {
         (HTTPURLResponse(url: request.url!, statusCode: statusCode, httpVersion: nil, headerFields: nil)!, data)
     }
