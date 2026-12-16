@@ -6,10 +6,10 @@ import PocketCastsUtils
 
 fileprivate extension URL {
     static var userLogin: URL {
-        return ServerHelper.asUrl(ServerConstants.Urls.api() + "user/login_pocket_casts")
+        return ServerHelper.asUrl("https://api-staging.auris.fm/user/login_pocket_casts")
     }
     static var userUpdate: URL {
-        return ServerHelper.asUrl(ServerConstants.Urls.main() + "user/update")
+        return ServerHelper.asUrl("https://api-staging.auris.fm/user/update")
     }
 }
 

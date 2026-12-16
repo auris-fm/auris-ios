@@ -16,8 +16,8 @@ class TokenHelperRetryTests: XCTestCase {
     private static let email = "test@test.com"
     private static let freshToken = "fresh-token"
 
-    private var readStateURL: URL { ServerHelper.asUrl(ServerConstants.Urls.api() + "user/whats_new/read_state/list") }
-    private var loginURL: URL { ServerHelper.asUrl(ServerConstants.Urls.api() + "user/login") }
+    private var readStateURL: URL { ServerHelper.asUrl("https://api-staging.auris.fm/user/whats_new/read_state/list") }
+    private var loginURL: URL { ServerHelper.asUrl("https://api-staging.auris.fm/user/login") }
 
     private var tokenHelper: TokenHelper!
 

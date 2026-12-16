@@ -16,7 +16,7 @@ final class TokenHelperAuthFencingRetryTests: XCTestCase {
     private static let refreshToken = "stored-refresh"
     private static let refreshedRefresh = "fresh-refresh"
 
-    private var readStateURL: URL { ServerHelper.asUrl(ServerConstants.Urls.api() + "user/whats_new/read_state/list") }
+    private var readStateURL: URL { ServerHelper.asUrl("https://api-staging.auris.fm/user/whats_new/read_state/list") }
 
     private var tokenHelper: TokenHelper!
 

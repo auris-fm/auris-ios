@@ -58,11 +58,30 @@ class TokenHelper {
         }
     }
 
+    /// A request to a Pocket Casts host never carries an Auris credential:
+    /// `syncingV2Token` holds the Auris session access token since Pocket Casts
+    /// sign-in was removed, and sending it (or renewing against) a Pocket Casts
+    /// host would hand that host an account credential it cannot legitimately
+    /// process. Such requests complete without a token, fail closed, and never
+    /// trigger a renewal.
+    static func isPocketCastsHost(_ url: URL?) -> Bool {
+        guard let host = url?.host?.lowercased() else { return false }
+        return host == "pocketcasts.com" || host.hasSuffix(".pocketcasts.com") || host.hasSuffix(".pocketcasts.net")
+    }
+
     private func performCallSecureUrl(request: URLRequest, retryOnUnauthorized: Bool = true, completion: @escaping ((HTTPURLResponse?, Data?, Error?) -> Void)) {
         var mutableRequest = request
 
         if let privateUserAgent = ServerConfig.shared.syncDelegate?.privateUserAgent() {
             mutableRequest.setValue(privateUserAgent, forHTTPHeaderField: ServerConstants.HttpHeaders.userAgent)
+        }
+
+        if Self.isPocketCastsHost(request.url) {
+            FileLog.shared.addMessage("TokenHelper: sending no credential to Pocket Casts host \(request.url?.host ?? "unknown")")
+            urlConnection.send(request: mutableRequest) { data, _, error in
+                completion(nil, data, error)
+            }
+            return
         }
 
         if isLoggedIn() {
