@@ -141,6 +141,11 @@ export function check(text) {
     'the prompt names $RUNNER_TEMP; the model cannot expand it — use ${{ runner.temp }}');
   assert.match(claudeArgsBlocks[0], /\$\{\{ runner\.temp \}\}\/claude-review\.diff/,
     'the prompt does not point the model at the saved diff file');
+  // The prompt asks the model to stop if the live head moved, so it has to say how. `gh pr
+  // view` is the only allow that reaches the API and reads no file; git is denied, so a
+  // prompt that says "check the live head" without naming it asks for the impossible.
+  assert.match(claudeArgsBlocks[0], /gh pr view[^\n]*headRefOid/,
+    'the prompt does not name `gh pr view --json headRefOid`, so the live-head check it asks for cannot be done with the tools the model has');
 
   assert.equal(nameMatches[0], refMatches[0],
     'the reviewed ref is checked out by a differently named step — the guard cannot attribute the credential requirement');
