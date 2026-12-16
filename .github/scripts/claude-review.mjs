@@ -71,18 +71,6 @@ export function completion(pr, head, outcome, conclusion) {
 /// A skipped review records no status — correctly, since nothing was reviewed — so without
 /// a comment a declined run is invisible. The reason is included because "skipped" alone
 /// does not tell a reader what to do about it.
-/// GitHub token shapes an accidental paste could carry. This catches a paste, not a
-/// determined leak: an encoded or split token gets past a pattern match. The read and write
-/// deny rules in the workflow are the control; this is the backstop for the one path where
-/// text the model produced is published by a step we control.
-const TOKEN_PATTERNS = [/ghs_[A-Za-z0-9_]{16,}/, /ghp_[A-Za-z0-9_]{16,}/, /gho_[A-Za-z0-9_]{16,}/,
-  /github_pat_[A-Za-z0-9_]{16,}/, /x-access-token[:@]/];
-
-/// Whether `text` looks like it contains a credential we must not publish.
-export function looksLikeToken(text) {
-  return TOKEN_PATTERNS.some(p => p.test(text));
-}
-
 export function skippedNotice(pr, reason) {
   return {comment: `The Claude review was skipped: ${reason}. No review was performed and no status was recorded.`};
 }
@@ -128,10 +116,7 @@ async function main() {
       {state, description, context: contextName, target_url: url});
     // The comment is what makes a non-success visible; the status alone reaches only
     // whoever is looking at the checks list.
-    if (comment) {
-      if (looksLikeToken(comment)) throw new Error('refusing to post: the comment carries a credential pattern');
-      api(`repos/${repo}/issues/${process.env.REVIEW_NUMBER}/comments`, false, {body: comment});
-    }
+    if (comment) api(`repos/${repo}/issues/${process.env.REVIEW_NUMBER}/comments`, false, {body: comment});
   } else throw new Error('Expected prepare or finish');
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

@@ -141,6 +141,10 @@ test('the review model has no arbitrary-path reader, and the deny list is pinned
                               '--allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(cat:*),');
   assert.notEqual(catBack, src, 'the cat mutation matched nothing');
   assert.throws(() => check(catBack), /Bash\(cat:\*\) allowed/);
+  // A Write allow: the runner temp dir holds the control script the next step runs.
+  const writeAllowed = src.replace('--allowedTools "mcp__', '--allowedTools "Write(//${{ runner.temp }}/**),mcp__');
+  assert.notEqual(writeAllowed, src, 'the Write mutation matched nothing');
+  assert.throws(() => check(writeAllowed), /Write allow/);
   // A wildcard Read allowed.
   const readAllowed = src.replace('--allowedTools "mcp__', '--allowedTools "Read(**),mcp__');
   assert.throws(() => check(readAllowed), /Read allow/);
@@ -183,17 +187,6 @@ test('the review model has no arbitrary-path reader, and the deny list is pinned
   assert.throws(() => check(noDiffPointer), /saved diff file/);
 });
 
-// The posting step is ours, so it can refuse: an accidental paste of a token must not be
-// published as a PR comment. This is a backstop, not the control — the deny rules are.
-test('a comment carrying a credential pattern is never posted', async () => {
-  const {looksLikeToken} = await import('./claude-review.mjs');
-  for (const t of ['ghs_' + 'A'.repeat(20), 'ghp_' + 'b'.repeat(20), 'github_pat_' + 'c'.repeat(20),
-                   'https://x-access-token:abc@github.com/o/r']) {
-    assert.equal(looksLikeToken(`see ${t} here`), true, t);
-  }
-  assert.equal(looksLikeToken('The head moved; request /review.'), false);
-  assert.equal(looksLikeToken(''), false);
-});
 
 // The status payload must carry only fields the statuses API documents. `completion`
 // also returns `comment` for the issue-comment channel, and spreading the whole object

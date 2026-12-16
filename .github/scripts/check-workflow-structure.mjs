@@ -110,6 +110,11 @@ export function check(text) {
     'the review model still has a git diff allow — `git diff --no-index <path> /dev/null` prints any file');
   assert.ok(!/\bRead\(/.test(allowLine),
     'the review model has a Read allow — Read reaches arbitrary paths including .git/**');
+  // No Write allow at all. The model needs nothing written, and any write scope in the
+  // runner temp dir lets it overwrite claude-review.mjs, which the next step runs with the
+  // job token in its environment. Scoping to a subdirectory would be the fallback.
+  assert.ok(!/\bWrite\(/.test(allowLine),
+    'the review model has a Write allow — the runner temp dir holds claude-review.mjs, which a later step executes with the job token');
   // A Read/Write rule's single leading `/` is relative to the settings root, so a
   // filesystem path needs `//`: `Read(/proc/**)` denies nothing outside the checkout.
   const denyLine = claudeArgsBlocks[0].split('\n').find(l => l.includes('--disallowedTools'));
