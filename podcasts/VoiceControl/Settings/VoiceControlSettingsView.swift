@@ -59,19 +59,19 @@ struct VoiceControlSettingsView: View {
     private func onboardingStatusRows() -> some View {
         switch onboardingStatus.state {
         case .downloading:
-            statusRow(label: Text("Getting voice ready"), value: "\(onboardingStatus.percent)%")
+            statusRow(label: Text(L10n.onboardingGettingVoiceReady(onboardingStatus.percent)), value: "")
         case .needsFreeSpace(let needed):
             let size = ByteCountFormatter.string(fromByteCount: Int64(needed), countStyle: .file)
             HStack {
-                Text("Needs \(size) free space")
+                Text(L10n.onboardingNeedsFreeSpace(size))
                 Spacer()
-                Button("Retry") { onboardingStatus.retry() }
+                Button(L10n.onboardingRetry) { onboardingStatus.retry() }
             }
         case .failed:
             HStack {
-                Text("Download failed")
+                Text(L10n.onboardingDownloadFailed)
                 Spacer()
-                Button("Retry") { onboardingStatus.retry() }
+                Button(L10n.onboardingRetry) { onboardingStatus.retry() }
             }
         default:
             EmptyView()

@@ -236,6 +236,36 @@ final class ModelDownloaderBackgroundTests: XCTestCase {
         XCTAssertTrue(transport.discarded, "the plan ends with unclaimed-temp cleanup")
     }
 
+    func test_aFailedPlan_stillDiscardsUnclaimedTemps() async throws {
+        let transport = ParkedTransport(parked: [:])
+        let target = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fail-discard-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        let downloader = ModelDownloader(transport: transport)
+        let result = await downloader.download(
+            files: [ModelDownloadPlan.File(name: "never.bin", bytes: 10, url: URL(string: "https://example.invalid/never.bin")!, sha256: "")],
+            progress: nil,
+            to: target
+        )
+        guard case .failure = result else { return XCTFail("expected failure, got \(result)") }
+        XCTAssertTrue(transport.discarded,
+                      "a failed plan must run the unclaimed-temp cleanup on every exit, not only on success")
+    }
+
+    /// The progress fraction is clamped at the source: a retry race must never move the
+    /// line past 100% (the scheduler would print "101%").
+    func test_progressFractionNeverExceedsOne() {
+        let box = LockedBox<[Double]>([])
+        let accounting = ProgressAccounting(doneBytes: 0, totalBytes: 100, progress: { fraction in box.withLock { $0.append(fraction) } })
+        accounting.update(url: URL(string: "https://example.invalid/over.bin")!, bytes: 250)
+        accounting.markAllDone()
+        let reported = box.withLock { $0 }
+        XCTAssertFalse(reported.isEmpty, "the over-counting update must still report")
+        if let worst = reported.max() {
+            XCTAssertLessThanOrEqual(worst, 1.0, "the fraction must never exceed 1, got \(worst)")
+        }
+    }
+
     // MARK: - the liveness check must not defeat a racing completion
 
     func test_staleLivenessFailure_doesNotDefeatParkedSuccess() async throws {

@@ -37,17 +37,33 @@ final class ModelDownloader {
     /// Plan-driven download (onboarding spec): each file is fetched via the file transport
     /// (the background session), hash-verified when pinned, and installed with an atomic
     /// rename. Reports fractional progress across all files when a handler is given.
+    ///
+    /// Every exit — success or failure — passes through the discard at the end, so a
+    /// failed plan never leaves a parked temp behind.
     func download(
         files: [ModelDownloadPlan.File],
         progress: ((Double) -> Void)? = nil,
         to directory: URL
     ) async -> Result<Void, Error> {
+        let transport = fileTransport ?? BackgroundModelTransport.shared
+        let result = await downloadPlan(files: files, progress: progress, to: directory, transport: transport)
+        // Nothing claimed a parked temp? Delete it — never leak 239 MB in tmp.
+        await transport.discardUnclaimedResults()
+        return result
+    }
+
+    private func downloadPlan(
+        files: [ModelDownloadPlan.File],
+        progress: ((Double) -> Void)?,
+        to directory: URL,
+        transport: ModelFileTransport
+    ) async -> Result<Void, Error> {
+        var transport = transport
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         } catch {
             return .failure(error)
         }
-        var transport = fileTransport ?? BackgroundModelTransport.shared
         // Byte-weighted progress (review finding 2): each completed file advances the
         // fraction by its declared share of the total. Completed files are skipped, so a
         // retried plan resumes at its true position and the fraction never goes back.
@@ -121,8 +137,6 @@ final class ModelDownloader {
             // the in-flight bytes are moved to done instead of counted twice.
         }
         accounting.markAllDone()
-        // Nothing claimed a parked temp? Delete it — never leak 239 MB in tmp.
-        await transport.discardUnclaimedResults()
         return .success(())
     }
 
@@ -431,7 +445,8 @@ final class ProgressAccounting {
             lastReportedBytes = done
             return true
         }
-        if fire { progress?(Double(done) / Double(totalBytes)) }
+        // Clamped at the source: a retry race must never move the line past 100%.
+        if fire { progress?(min(1, Double(done) / Double(totalBytes))) }
     }
 
     private func report(_ done: UInt64) {
