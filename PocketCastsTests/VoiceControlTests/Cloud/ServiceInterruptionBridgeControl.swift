@@ -91,7 +91,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         // installed for the whole test and removed in tearDown — an install around
         // a single call ends before the turn's async hop and the route reads a
         // signed-out host.
-        installHostAccount()
+        installHostAccount(for: self)
         VoiceControlTestObservers.dispatchOwnership = { [dispatches] value in dispatches.record(value, .routed) }
         VoiceControlTestObservers.followUpTaken = { [bridgeTakes] value in bridgeTakes.record(value, .routed) }
         firstTurnLatch = HoldLatch()
@@ -112,7 +112,6 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         Self.startedServices.removeAll()
         VoiceControlTestObservers.dispatchOwnership = nil
         VoiceControlTestObservers.followUpTaken = nil
-        removeHostAccount()
         // UNCONDITIONAL RELEASE: a case that fails mid-way must not leave a turn parked forever
         // and wedge later cases in this file.
         firstTurnLatch.release()

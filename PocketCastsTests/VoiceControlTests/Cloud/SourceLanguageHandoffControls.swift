@@ -20,11 +20,10 @@ import PocketCastsServer
 final class SourceLanguageHandoffControls: XCTestCase {
     override func setUp() {
         super.setUp()
-        installHostAccount()
+        installHostAccount(for: self)
     }
 
     override func tearDown() {
-        removeHostAccount()
         super.tearDown()
     }
 
@@ -110,7 +109,7 @@ final class SourceLanguageHandoffControls: XCTestCase {
             },
             cloudConfig: fixtureConfig,
             asrBackend: { FakeAsrBackend() }
-         )
+        )
         return service!
     }
 
@@ -267,7 +266,7 @@ final class SourceLanguageHandoffControls: XCTestCase {
             playbackSink: recorder,
             cloudConfig: fixtureConfig,
             asrBackend: { FakeAsrBackend() }
-         ) else {
+        ) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }

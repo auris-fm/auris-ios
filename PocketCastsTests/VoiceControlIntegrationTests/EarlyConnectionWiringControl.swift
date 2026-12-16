@@ -47,8 +47,7 @@ final class EarlyConnectionWiringControl: XCTestCase {
         // The signed-out predicate reads the app's own state, so the account must be
         // present for the whole build, not just the call — the shared helper covers
         // the credential-write marker as well as the email and user id.
-        installHostAccount()
-        addTeardownBlock { removeHostAccount() }
+        installHostAccount(for: self)
         let defaultsSuite = "early_conn_cloud_\(UUID().uuidString)"
         let cloudDefaults = UserDefaults(suiteName: defaultsSuite)!
         cloudDefaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)

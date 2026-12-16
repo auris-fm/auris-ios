@@ -77,7 +77,7 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        installHostAccount()
+        installHostAccount(for: self)
         suiteName = "cold_asr_eligibility_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
@@ -145,8 +145,6 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
         // The prepared conversation identity of the turn THIS input dispatched, observed at the
         // dispatch seam the sink owns. Invocation scoped, so an overlapping turn cannot fill it.
         let preparedRequestIds = LockedBox<[String]>([])
-        installHostAccount()
-        defer { removeHostAccount() }
         let service = VoiceControlAssembly().buildVoiceControlService(
             ttsEngine: StubTtsEngine(),
                 audioSession: makeSession(),

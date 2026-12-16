@@ -72,7 +72,7 @@ final class SinglePredecessorInterruptionControl: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        installHostAccount()
+        installHostAccount(for: self)
         // RESET FIRST: `CloudRouteTestURLProtocol` is process-global, so a previous case's stubbed
         // fixture otherwise leaks into this one (measured: the refusal case's `invalid_request`
         // arriving during the undelivered case, which produced a spurious "interrupt sent").
@@ -223,7 +223,7 @@ final class SinglePredecessorInterruptionControl: XCTestCase {
                 queuedClassifications.record(input.utteranceId ?? "-")
                 return nil
             }
-         ) else {
+        ) else {
             XCTFail("the assembly built no service, so this case proves nothing")
             throw XCTSkip("unreachable")
         }
