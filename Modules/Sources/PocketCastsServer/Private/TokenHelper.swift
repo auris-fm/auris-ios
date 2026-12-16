@@ -92,8 +92,11 @@ class TokenHelper {
 
         if !Self.hostMayReceiveCredential(request.url) {
             FileLog.shared.addMessage("TokenHelper: sending no credential to \(request.url?.host ?? "unknown"), which is not the Auris host")
-            urlConnection.send(request: mutableRequest) { data, _, error in
-                completion(nil, data, error)
+            // The request itself still goes out and its answer is delivered: the
+            // caller sees the upstream's real status (a Pocket Casts host that
+            // needs a token answers 401, which callers handle as signed out).
+            urlConnection.send(request: mutableRequest) { data, response, error in
+                completion(response as? HTTPURLResponse, data, error)
             }
             return
         }
