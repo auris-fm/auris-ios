@@ -64,15 +64,19 @@ open class SubscriptionHelper: NSObject {
         true
     }
 
-    /// Files (cloud upload, storage) call Pocket Casts' servers: they stay off
-    /// whatever the Plus entitlement says until they move to Auris storage.
-    public class func cloudFilesFeatureEnabled() -> Bool {
-        false
+    /// The features whose execution would call Pocket Casts' servers. They stay
+    /// off whatever the Plus entitlement says until each one moves to an Auris
+    /// route — this switch is the one place that decides, and every such path
+    /// reads it.
+    public enum PocketCastsServerPath {
+        case cloudFiles            // user-episode upload, storage, cloud listing
+        case generatedTranscripts  // show-notes service transcript text
+        case generatedChapters     // show-notes service episode metadata
+        case bookmarkSync          // bookmark records to Pocket Casts sync
+        case endOfYearRatingsSync  // Playback 2026 ratings sync
     }
 
-    /// Generated transcripts are fetched from Pocket Casts' show-notes service:
-    /// they stay off whatever the Plus entitlement says.
-    public class func generatedTranscriptsServerEnabled() -> Bool {
+    public class func pocketCastsServerPathEnabled(_ path: PocketCastsServerPath) -> Bool {
         false
     }
 

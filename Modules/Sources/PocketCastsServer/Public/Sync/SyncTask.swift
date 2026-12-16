@@ -158,7 +158,10 @@ class SyncTask: ApiBaseTask, @unchecked Sendable {
             records.append(statsChanges)
         }
 
-        if let bookmarks = changedBookmarks() {
+        // Bookmark records would go to Pocket Casts' sync: they stay off
+        // whatever the Plus entitlement says until bookmark sync moves to
+        // Auris.
+        if SubscriptionHelper.pocketCastsServerPathEnabled(.bookmarkSync), let bookmarks = changedBookmarks() {
             records += bookmarks
             FileLog.shared.addMessage("SyncTask: Number of changed bookmarks: \(bookmarks.count)")
         }

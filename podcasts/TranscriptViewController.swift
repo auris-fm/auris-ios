@@ -80,7 +80,8 @@ class TranscriptViewController: PlayerItemViewController, AnalyticsSourceProvide
         // Generated transcript text is fetched from Pocket Casts, so it stays
         // off whatever the Plus entitlement says: when the flag is on, the
         // overlay always covers the text.
-        FeatureFlag.generatedTranscripts.enabled
+        FeatureFlag.generatedTranscripts.enabled &&
+            !SubscriptionHelper.pocketCastsServerPathEnabled(.generatedTranscripts)
     }
 
     private var shouldShowPremiumView: Bool {

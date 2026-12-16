@@ -61,26 +61,32 @@ final class PlusUnlockTests: XCTestCase {
 
     // MARK: - Server paths stay off
 
-    func testCloudFilesFeatureStaysOff() {
-        XCTAssertFalse(SubscriptionHelper.cloudFilesFeatureEnabled(), "files call Pocket Casts storage and stay off whatever the entitlement says")
-    }
-
-    func testGeneratedTranscriptsServerPathStaysOff() {
-        XCTAssertFalse(SubscriptionHelper.generatedTranscriptsServerEnabled(), "generated transcripts are fetched from Pocket Casts and stay off whatever the entitlement says")
+    func testEveryPocketCastsServerPathStaysOff() {
+        for path in [SubscriptionHelper.PocketCastsServerPath.cloudFiles,
+                     .generatedTranscripts,
+                     .generatedChapters,
+                     .bookmarkSync,
+                     .endOfYearRatingsSync] {
+            XCTAssertFalse(SubscriptionHelper.pocketCastsServerPathEnabled(path), "\(path) calls Pocket Casts' servers and stays off whatever the entitlement says")
+        }
     }
 
     @MainActor
-    func testGeneratedTranscriptsNeverBypassTheOverlayWhenEnabled() {
+    func testGeneratedTranscriptsNeverBypassTheOverlayWhenEnabled() async throws {
         UserDefaults.standard.set(true, forKey: ServerConstants.UserDefaults.subscriptionPaid)
         ServerSettings.syncingV2Token = "token"
 
         XCTAssertEqual(TranscriptViewController.generatedTranscriptsRequirePlus, FeatureFlag.generatedTranscripts.enabled,
                        "with the flag on, generated transcripts stay behind the paywall overlay even for a signed-in Plus user, because their text comes from Pocket Casts")
+        UserDefaults.standard.set(true, forKey: ServerConstants.UserDefaults.subscriptionPaid)
+
+        let generatedChapters = try await ShowInfoCoordinator().loadChapters(podcastUuid: "p", episodeUuid: "e").2
+        XCTAssertNil(generatedChapters, "generated chapters come from Pocket Casts' show-notes service and stay off whatever the entitlement says")
     }
 
     // MARK: - Sync request body is independent of the entitlement
 
-    func testSyncRequestBodyDoesNotChangeWithEntitlement() throws {
+    func testSyncRequestBodyDoesNotChangeWithEntitlement() async throws {
         dataManager.bookmarks.add(episodeUuid: "plus-unlock-seed-episode", podcastUuid: "plus-unlock-seed-podcast", title: "Plus unlock seed", time: 12)
 
         UserDefaults.standard.set(false, forKey: ServerConstants.UserDefaults.subscriptionPaid)
@@ -91,6 +97,23 @@ final class PlusUnlockTests: XCTestCase {
 
         XCTAssertEqual(recordsWithout, recordsWith,
                        "the sync request body must be identical with the entitlement granted and not granted")
+        // Whatever else changes, no record may carry a bookmark payload while
+        // bookmark sync to Pocket Casts is off.
+        for record in recordsWithout {
+            let parsed = try Api_Record(serializedBytes: record)
+            if case .bookmark = parsed.record {
+                XCTFail("bookmark records stay out of the sync body while bookmark sync to Pocket Casts is off")
+            }
+        }
+    }
+
+    func testSyncRequestTargetsTheAurisApiHost() throws {
+        UserDefaults.standard.set(true, forKey: ServerConstants.UserDefaults.subscriptionPaid)
+
+        let request = try XCTUnwrap(SyncTask().incrementalSyncRequest(token: "token"))
+
+        XCTAssertEqual(request.url?.host, URL(string: ServerConstants.Urls.api())?.host,
+                       "the sync call goes to the Auris API host: Pocket Casts' sync never sees the bookmark records")
     }
 
     private func incrementalSyncRecords() throws -> [Data] {

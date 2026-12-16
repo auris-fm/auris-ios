@@ -296,7 +296,7 @@ class AddCustomViewController: PCViewController, UITextFieldDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
 
-            if SubscriptionHelper.cloudFilesFeatureEnabled() {
+            if SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles) {
                 self.addCustomlock.isHidden = true
                 self.lockView.isHidden = true
                 self.addCustomImageButton.alpha = 1
@@ -371,7 +371,7 @@ class AddCustomViewController: PCViewController, UITextFieldDelegate {
     }
 
     @IBAction func addCustomImageClicked(_ sender: Any) {
-        guard SubscriptionHelper.cloudFilesFeatureEnabled() else {
+        guard SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles) else {
             showSubscriptionRequired()
             return
         }

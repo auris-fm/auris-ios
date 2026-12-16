@@ -112,7 +112,7 @@ class UploadedViewController: PCViewController, UserEpisodeDetailProtocol {
         title = L10n.files
         (view as? ThemeableView)?.style = .primaryUi02
 
-        if SubscriptionHelper.cloudFilesFeatureEnabled() {
+        if SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles) {
             let controller = UploadedFilesRefreshController(source: .files)
             tableRefreshController = controller
             uploadsTable.refreshControl = controller.refreshControl
@@ -237,7 +237,7 @@ class UploadedViewController: PCViewController, UserEpisodeDetailProtocol {
     }
 
     private func reloadAllFiles() {
-        if SubscriptionHelper.cloudFilesFeatureEnabled() {
+        if SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles) {
             UserEpisodeManager.updateUserEpisodes()
             updateHeaderView()
         } else {

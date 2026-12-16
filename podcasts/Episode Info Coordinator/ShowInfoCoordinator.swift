@@ -61,6 +61,9 @@ actor ShowInfoCoordinator: ShowInfoCoordinating {
 
         if FeatureFlag.generatedChapters.enabled,
            !Settings.disableAiChapters,
+           // The generated metadata comes from Pocket Casts' show-notes
+           // service: it stays off whatever the Plus entitlement says.
+           SubscriptionHelper.pocketCastsServerPathEnabled(.generatedChapters),
            let chapters = try? await generatedEpisodeMetadataRetriever.loadMetadata(podcastUuid: podcastUuid, episodeUuid: episodeUuid).chapters,
            !chapters.isEmpty {
             return (nil, nil, chapters)

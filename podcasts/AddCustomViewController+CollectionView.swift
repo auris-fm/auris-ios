@@ -54,7 +54,7 @@ extension AddCustomViewController: UICollectionViewDelegate, UICollectionViewDat
         } else {
             cell.imageView.image = UIImage(named: "locked")
             cell.imageView.contentMode = .center
-            cell.imageView.isHidden = SubscriptionHelper.cloudFilesFeatureEnabled()
+            cell.imageView.isHidden = SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles)
         }
         return cell
     }
@@ -64,7 +64,7 @@ extension AddCustomViewController: UICollectionViewDelegate, UICollectionViewDat
     }
 
     func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath) -> Bool {
-        if SubscriptionHelper.cloudFilesFeatureEnabled() {
+        if SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles) {
             return true
         }
 
