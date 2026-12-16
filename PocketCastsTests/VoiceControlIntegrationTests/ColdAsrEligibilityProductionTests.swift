@@ -1,6 +1,7 @@
 import AVFoundation
 import XCTest
 @testable import podcasts
+import PocketCastsServer
 
 /// A backend whose `transcribe` blocks until released, so recognition can be held open
 /// across a grace deadline — the cold-ASR sequencing the device log showed
@@ -76,6 +77,7 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        installHostAccount()
         suiteName = "cold_asr_eligibility_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
@@ -143,26 +145,29 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
         // The prepared conversation identity of the turn THIS input dispatched, observed at the
         // dispatch seam the sink owns. Invocation scoped, so an overlapping turn cannot fill it.
         let preparedRequestIds = LockedBox<[String]>([])
-        guard let service = VoiceControlAssembly().buildVoiceControlService(
+        installHostAccount()
+        defer { removeHostAccount() }
+        let service = VoiceControlAssembly().buildVoiceControlService(
             ttsEngine: StubTtsEngine(),
-            audioSession: makeSession(),
-            conditionMonitor: conditionMonitor,
-            capture: SucceedingCapture(),
-            inference: inference,
-            modelManager: modelManager,
-            clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
-            asrBackend: { backend },
-            onInputTerminal: { _, outcome in terminalOutcomes.append(String(describing: outcome)) },
-            preparedObserverFactory: { input in
-                { prepared in
-                    XCTAssertEqual(
-                        prepared.requestId, input.utteranceId,
-                        "the prepared request_id must BE the admitted utterance identity"
-                    )
-                    preparedRequestIds.withLock { $0.append(prepared.requestId) }
+                audioSession: makeSession(),
+                conditionMonitor: conditionMonitor,
+                capture: SucceedingCapture(),
+                inference: inference,
+                modelManager: modelManager,
+                clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
+                asrBackend: { backend },
+                onInputTerminal: { _, output in terminalOutcomes.append(String(describing: output)) },
+                preparedObserverFactory: { input in
+                    { prepared in
+                        XCTAssertEqual(
+                            prepared.requestId, input.utteranceId,
+                            "the prepared request_id must BE the admitted utterance identity"
+                        )
+                        preparedRequestIds.withLock { $0.append(prepared.requestId) }
+                    }
                 }
-            }
-        ) else {
+        )
+        guard let service else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
@@ -722,7 +727,7 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
             modelManager: modelManager,
             clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
             asrBackend: { FailingAsrBackend() }
-        ) else {
+         ) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
@@ -795,7 +800,7 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
             modelManager: modelManager,
             clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
             asrBackend: { FailingAsrBackend() }
-        ) else {
+         ) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
