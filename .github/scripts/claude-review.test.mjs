@@ -169,6 +169,10 @@ test('the review model has no arbitrary-path reader, and the deny list is pinned
   // No second Bash allow beyond `gh pr view`, whatever it is.
   const stray = src.replace('Bash(gh pr view:*)', 'Bash(gh pr view:*),Bash(gh pr diff:*)');
   assert.throws(() => check(stray), /only Bash\(gh pr view:\*\) takes no file argument/);
+  // The prompt asks for a live-head check; without the command it cannot be done.
+  const noLiveHead = src.replace('gh pr view <number> --json headRefOid', 'check the live head');
+  assert.notEqual(noLiveHead, src, 'the live-head mutation matched nothing');
+  assert.throws(() => check(noLiveHead), /headRefOid/);
   // The prompt must not tell the model to run git it cannot run.
   const promptGit = src.replace('read the diff from that file', 'read the diff with git show');
   assert.notEqual(promptGit, src, 'the prompt mutation matched nothing');
