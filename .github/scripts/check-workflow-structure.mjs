@@ -75,18 +75,40 @@ export function check(text) {
   assert.ok(permissions.includes('contents:'),
     'claude-review declares no permissions block (defaults apply — verify)');
 
+
   // The reviewed-head checkout must not persist the Actions token's credentials: the head
   // is PR-supplied, so a persisted credential sits in a tree the PR controls, readable by
   // every later step. Steps are split at their `name:` lines, then the guard keys on the
   // step's NAME and on the reviewed ref inside it — and BOTH detectors must match, so a
   // rename or a reflow turns into a loud failure rather than a skipped check.
-  const stepBlocks = commandLines.split(/(?=      - name:)/).filter(b => b.includes('      - name:'));
+  // Split at every 6-space-indented list item (a `- name:` OR a `- uses:`), so a
+  // `- uses:` duplicate checkout starts its own block instead of hiding in the one above.
+  // The claude_args prompt body is indented deeper, so its own `- ` bullets don't split.
+  const stepBlocks = commandLines.split(/\n(?=      - )/).filter(b => b.startsWith('      - '));
   const nameMatches = stepBlocks.filter(b => /name:\s*Checkout reviewed head\b/.test(b));
-  const refMatches = stepBlocks.filter(b => /ref:\s*\$\{\{ steps\.review\.outputs\.head \}\}/.test(b));
+  const refMatches = stepBlocks.filter(b => /ref:\s*\$\{\{\s*steps\.review\.outputs\.head\s*\}\}/.test(b));
   assert.ok(nameMatches.length >= 1 && refMatches.length >= 1,
     'reviewed-head checkout step not found — the credential guard matched nothing');
   assert.equal(nameMatches.length, 1, `expected one checkout named "Checkout reviewed head", found ${nameMatches.length}`);
   assert.equal(refMatches.length, 1, `expected one checkout of the reviewed ref, found ${refMatches.length}`);
+  // The review model must have no tool that reads arbitrary paths: the action writes the
+  // job token into the checkout's `.git/config` (its git-config replaces the remote URL
+  // unless credential-helper conditions apply), so a `cat` or a wildcard `Read` can print
+  // it. Reads at the pinned head go through `git show`; `.git/**` and `/proc/**` are denied
+  // explicitly. Both detectors (allow and deny) must match — a reflow of the claude_args
+  // block fails loud instead of skipping the check.
+  const claudeArgsBlocks = stepBlocks.filter(b => /--allowedTools\b/.test(b));
+  assert.equal(claudeArgsBlocks.length, 1, `expected exactly one allowedTools declaration, found ${claudeArgsBlocks.length}`);
+  // The ALLOW list alone: the deny list legitimately names Bash(cat:*), so the cat/Read
+  // prohibition is read from the --allowedTools line only.
+  const allowLine = claudeArgsBlocks[0].split('\n').find(l => l.includes('--allowedTools'));
+  assert.ok(!/Bash\(cat:\s*\*?\)/.test(allowLine),
+    'the review model still has Bash(cat:*) allowed — it can print the token the action writes into .git/config');
+  assert.ok(!/\bRead\(/.test(allowLine),
+    'the review model has a Read allow — Read reaches arbitrary paths including .git/**');
+  assert.match(claudeArgsBlocks[0], /--disallowedTools ["']?Read\(\.git\/\*\*\),Read\(\/proc\/\*\*\),Bash\(cat:\*\)/,
+    'the explicit deny list (Read(.git/**), Read(/proc/**), Bash(cat:*)) is missing');
+
   assert.equal(nameMatches[0], refMatches[0],
     'the reviewed ref is checked out by a differently named step — the guard cannot attribute the credential requirement');
   assert.match(nameMatches[0], /^          persist-credentials: false$/m,

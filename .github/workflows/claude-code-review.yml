@@ -90,7 +90,7 @@ jobs:
           fetch-depth: 0
           # The reviewed head is PR-supplied. Without this the Actions token's credentials
           # persist into the checkout's git config, readable by every later step of the job
-          # against a tree the PR controls. Mirrors the guard in security-audit.yml.
+          # against a tree the PR controls. Mirrors the flag on security-audit.yml's checkouts.
           persist-credentials: false
 
       - name: Save immutable review diff
@@ -183,7 +183,12 @@ jobs:
 
           claude_args: |
             --model ${{ vars.ANTHROPIC_MODEL }}
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(cat:*),Bash(git show:*),Bash(git diff:*),Bash(gh pr view:*)"
+            # No tool that reads arbitrary paths: the action writes the job token into the
+            # checkout's .git/config (git-config.ts replaces the remote URL), and cat would
+            # print it. Reads at the pinned head go through git show; .git/** and /proc/**
+            # are denied explicitly in case a path-reading tool is added later.
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(git show:*),Bash(git diff:*),Bash(gh pr view:*)"
+            --disallowedTools "Read(.git/**),Read(/proc/**),Bash(cat:*)"
 
       # The status records a COMPLETED review, not approval: it requires the action to
       # have succeeded AND the model to have reported success. A skip or a failure is an

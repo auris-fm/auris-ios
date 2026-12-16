@@ -128,6 +128,33 @@ test('the reviewed-head checkout does not persist credentials, and is the only c
   assert.throws(() => check(src.replace('Checkout reviewed head', 'Checkout something else')), /reviewed-head checkout/);
 });
 
+// The action writes the job token into the checkout's .git/config, so the review model's
+// tool list is the control that matters: no cat, no wildcard Read, and the explicit deny
+// list present. Each mutation here is a way the protection silently disappears.
+test('the review model has no arbitrary-path reader, and the deny list is pinned', async () => {
+  const {check} = await import('./check-workflow-structure.mjs');
+  const {readFileSync} = await import('node:fs');
+  const src = readFileSync(new URL('../../.github/workflows/claude-code-review.yml', import.meta.url), 'utf8');
+  assert.equal(check(src), true);
+  // cat back on the allow list (the exact regression this control exists for).
+  const catBack = src.replace('--allowedTools "mcp__github_inline_comment__create_inline_comment,',
+                              '--allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(cat:*),');
+  assert.notEqual(catBack, src, 'the cat mutation matched nothing');
+  assert.throws(() => check(catBack), /Bash\(cat:\*\) allowed/);
+  // A wildcard Read allowed.
+  const readAllowed = src.replace('--allowedTools "mcp__', '--allowedTools "Read(**),mcp__');
+  assert.throws(() => check(readAllowed), /Read allow/);
+  // Deny list dropped entirely.
+  const denyDropped = src.replace(/\n            --disallowedTools .*/, '');
+  assert.notEqual(denyDropped, src, 'the deny-drop mutation matched nothing');
+  assert.throws(() => check(denyDropped), /deny list/);
+  // A no-space `${{steps...}}` duplicate checkout gets past a spacing-sensitive ref regex.
+  const noSpaceDup = src.slice(0, src.indexOf('          persist-credentials: false'))
+    + '          persist-credentials: false\n      - name: Checkout reviewed head mirror\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{steps.review.outputs.head}}\n          fetch-depth: 0\n          persist-credentials: false'
+    + src.slice(src.indexOf('          persist-credentials: false') + '          persist-credentials: false\n'.length);
+  assert.throws(() => check(noSpaceDup), /one checkout/);
+});
+
 // The status payload must carry only fields the statuses API documents. `completion`
 // also returns `comment` for the issue-comment channel, and spreading the whole object
 // sent it to the statuses endpoint too — harmless only because the API tolerates the
