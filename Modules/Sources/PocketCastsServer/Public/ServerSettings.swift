@@ -521,7 +521,12 @@ public extension ServerSettings {
                                      password: String? = nil,
                                      read: (String) throws -> String? = { try KeychainHelper.string(for: $0) },
                                      write: ((String?, String) -> Bool)? = nil,
-                                     defaults: UserDefaults = .standard) -> Bool {
+                                     defaults: UserDefaults = .standard,
+                                     /// Durability seam for the unavailable marker: production flushes
+                                     /// UserDefaults so the marker reaches disk BEFORE the first keychain
+                                     /// write (crash-consistency, #ios:#4); controls inject a spy to
+                                     /// observe the ordering a real crash would expose.
+                                     persistMarker: (() -> Void)? = nil) -> Bool {
         var didCommit = false
         _ = authenticationLock.withLock { () -> Bool in
             guard attempt.generation == authenticationGeneration else {
@@ -549,6 +554,13 @@ public extension ServerSettings {
             let save = write ?? { KeychainHelper.save(string: $0, key: $1, accessibility: kSecAttrAccessibleAfterFirstUnlock) }
             let previouslyUnavailable = defaults.bool(forKey: incompleteCredentialWriteKey)
             defaults.set(true, forKey: incompleteCredentialWriteKey)
+            // DURABLE BEFORE EFFECT: the keychain writes below land on disk the moment they
+            // succeed, but UserDefaults coalesces this marker in memory — a crash between the
+            // first and second keychain write could otherwise strand a half-written pair under
+            // the stale false marker, which every reader treats as signed-in. Flushing the
+            // marker here makes any partial write fail CLOSED (marker=true, readers refuse);
+            // a crash after this line but before any write is the harmless no-op case.
+            (persistMarker ?? { defaults.synchronize() })()
             for (key, value) in zip(keys, values) {
                 guard save(value, key) else {
                     var restored = true

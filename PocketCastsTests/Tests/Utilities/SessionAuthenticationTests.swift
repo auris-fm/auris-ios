@@ -177,6 +177,33 @@ final class SessionAuthenticationTests: XCTestCase {
         XCTAssertEqual(values[refreshKey], "old-refresh")
     }
 
+    /// CRASH CONSISTENCY (task #ios:#4): the keychain writes land durably the moment they
+    /// succeed; UserDefaults does not — a marker set with `set(true, …)` can still be in the
+    /// coalesced in-memory cache when a crash interrupts the pair. The crash then leaves a
+    /// half-written pair on disk under a STALE HEALTHY marker (false), which every reader
+    /// treats as signed-in. The commit must therefore force the marker to the defaults store
+    /// BEFORE the first keychain write, so any partial write is stranded under marker=true —
+    /// the fail-closed state readers already refuse. `persist` is the observable seam: a
+    /// control records its call order against the keychain writes, because a real crash
+    /// cannot be simulated in-process.
+    func testMarkerIsPersistedBeforeTheFirstKeychainWriteSoACrashCannotStrandAHalfPairUnderAHealthyMarker() throws {
+        let attempt = try XCTUnwrap(ServerSettings.beginAuthentication(email: "b@example.com"))
+        var events: [String] = []
+        var writes = 0
+        let committed = ServerSettings.commitAuthentication(response(), for: attempt, password: "new-password", read: { self.values[$0] }, write: { value, key in
+            writes += 1
+            events.append("write\(writes):\(key == self.accessKey ? "access" : "refresh")")
+            self.values[key] = value
+            return true
+        }, defaults: defaults, persistMarker: { events.append("persist") })
+        XCTAssertTrue(committed)
+        XCTAssertEqual(
+            events.first, "persist",
+            "the unavailable marker must reach durable storage before the first keychain write; "
+                + "otherwise a crash after write1 leaves a mismatched pair under the stale false marker. Events: \(events)"
+        )
+    }
+
     func testFailedSecondWriteRollsBackBothTokensAndDoesNotReportSuccess() throws {
         let attempt = try XCTUnwrap(ServerSettings.beginAuthentication(email: "b@example.com"))
         XCTAssertFalse(commit(response(), attempt, failAt: 2))
