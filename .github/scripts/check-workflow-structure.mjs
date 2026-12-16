@@ -76,11 +76,13 @@ export function check(text) {
     'claude-review declares no permissions block (defaults apply — verify)');
 
 
-  // The reviewed-head checkout must not persist the Actions token's credentials: the head
-  // is PR-supplied, so a persisted credential sits in a tree the PR controls, readable by
-  // every later step. Steps are split at their `name:` lines, then the guard keys on the
-  // step's NAME and on the reviewed ref inside it — and BOTH detectors must match, so a
-  // rename or a reflow turns into a loud failure rather than a skipped check.
+  // The reviewed-head checkout must not leave its own credential in a PR-supplied tree.
+  // That flag is a second layer, not the control: the review action rewrites the origin URL
+  // with the job token afterwards, so the token is in `.git/config` while the model runs
+  // regardless, and the deny rules asserted further down are what cover it. Steps are split
+  // at their `name:` lines, then the guard keys on the step's NAME and on the reviewed ref
+  // inside it — and BOTH detectors must match, so a rename or a reflow turns into a loud
+  // failure rather than a skipped check.
   // Split at every 6-space-indented list item (a `- name:` OR a `- uses:`), so a
   // `- uses:` duplicate checkout starts its own block instead of hiding in the one above.
   // The claude_args prompt body is indented deeper, so its own `- ` bullets don't split.
@@ -143,7 +145,7 @@ export function check(text) {
   assert.equal(nameMatches[0], refMatches[0],
     'the reviewed ref is checked out by a differently named step — the guard cannot attribute the credential requirement');
   assert.match(nameMatches[0], /^          persist-credentials: false$/m,
-    'the reviewed-head checkout does not set persist-credentials: false — the Actions token persists into a PR-controlled tree');
+    'the reviewed-head checkout does not set persist-credentials: false — the second layer is gone, and the action writes the token into .git/config anyway, so the denies are carrying it alone');
   return true;
 }
 

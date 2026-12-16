@@ -88,9 +88,11 @@ jobs:
         with:
           ref: ${{ steps.review.outputs.head }}
           fetch-depth: 0
-          # The reviewed head is PR-supplied. Without this the Actions token's credentials
-          # persist into the checkout's git config, readable by every later step of the job
-          # against a tree the PR controls. Mirrors the flag on security-audit.yml's checkouts.
+          # The reviewed head is PR-supplied. This keeps the checkout from leaving its own
+          # credential in a tree the PR controls — a second layer, not the control: the review
+          # action rewrites the origin URL with the job token afterwards, so the token is in
+          # `.git/config` while the model runs either way, and the deny rules below are what
+          # cover it. Mirrors the flag on security-audit.yml's checkouts.
           persist-credentials: false
 
       - name: Save immutable review diff
