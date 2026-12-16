@@ -100,12 +100,13 @@ test('the workflow declares one job, and every status writer declares the permis
     "a preceding permissions block masked the defect");
 });
 
-// The reviewed-head checkout persists the Actions token into the checked-out repository's
-// git config unless it opts out, and every later step of the review job runs against that
-// checkout — including on heads supplied by the PR. A missing flag is not a style defect;
-// it is the token readable from a PR-controlled tree. The check keys on the step's name and
-// its ref, so a rename or a second checkout of the same ref turns into a loud failure
-// instead of a silently unguarded checkout.
+// The reviewed-head checkout carries no credential of its own, but the review action
+// rewrites the origin URL with the job token afterwards, so the token is in `.git/config`
+// while the model runs either way: the deny rules asserted below are the control, and the
+// flag is the second layer this test pins. What the test refuses is a second copy of the
+// PR-controlled tree, or a silent loss of the flag. The check keys on the step's name and
+// its ref, so a rename or a duplicate checkout turns into a loud failure instead of a
+// silently unguarded checkout.
 test('the reviewed-head checkout does not persist credentials, and is the only checkout of that ref', async () => {
   const {check} = await import('./check-workflow-structure.mjs');
   const {readFileSync} = await import('node:fs');
