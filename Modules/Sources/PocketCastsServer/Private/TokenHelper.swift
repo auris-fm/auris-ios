@@ -58,16 +58,28 @@ class TokenHelper {
         }
     }
 
-    /// The session token belongs to Auris, so only the Auris host may receive it:
-    /// `syncingV2Token` holds the Auris access token since Pocket Casts sign-in was
-    /// removed. An allowlist, not a list of forbidden hosts — a host nobody has
-    /// thought about yet gets no credential. Every other host (Pocket Casts and
-    /// anything else) gets no token and never triggers a renewal.
+    /// The session token belongs to Auris, so only the Auris API host may receive
+    /// it: `syncingV2Token` holds the Auris access token since Pocket Casts
+    /// sign-in was removed. An allowlist, not a list of forbidden hosts — a host
+    /// nobody has thought about yet gets no credential. The allowed host is the
+    /// fixed Auris upstream for this build (`api.auris.fm` in production,
+    /// `api-staging.auris.fm` otherwise): never a value read from UserDefaults,
+    /// so no runtime override can redirect a credential — except in DEBUG, where
+    /// a local gateway override may point at the same origin family on purpose.
+    /// Every other host (Pocket Casts and anything else) gets no token and never
+    /// triggers a renewal.
     static func hostMayReceiveCredential(_ url: URL?) -> Bool {
         guard let host = url?.host?.lowercased(), !host.isEmpty else { return false }
-        let allowed = [GatewayURLProvider.shared.configuredGatewayURL(), ServerConstants.Urls.api()]
-            .compactMap(URL.init(string:))
-            .compactMap { $0.host?.lowercased() }
+        let fixedUpstream = URL(string: ServerConstants.Urls.fixedAurisApiUpstream())?
+            .host?.lowercased()
+        var allowed: Set<String> = []
+        if let fixedUpstream { allowed.insert(fixedUpstream) }
+        #if DEBUG
+        if let override = GatewayURLProvider.shared.configuredGatewayURL().trimmingCharacters(in: .whitespacesAndNewlines) as String?,
+           !override.isEmpty, let overrideHost = URL(string: override)?.host?.lowercased() {
+            allowed.insert(overrideHost)
+        }
+        #endif
         return allowed.contains(host)
     }
 

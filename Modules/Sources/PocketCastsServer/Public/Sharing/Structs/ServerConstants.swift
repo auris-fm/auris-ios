@@ -13,9 +13,13 @@ public enum ServerConstants {
         /// UserDefaults/build-config override can repoint API-family calls in
         /// tests and local runs.
         public static func api() -> String {
-            GatewayURLProvider.shared.resolve(
-                upstream: production() ? "https://api.auris.fm/" : "https://api-staging.auris.fm/"
-            )
+            GatewayURLProvider.shared.resolve(upstream: fixedAurisApiUpstream())
+        }
+
+        /// The build's own Auris API upstream, unaffected by any runtime
+        /// override. The credential fence allows only hosts derived from this.
+        public static func fixedAurisApiUpstream() -> String {
+            production() ? "https://api.auris.fm/" : "https://api-staging.auris.fm/"
         }
 
         public static func cache() -> String {

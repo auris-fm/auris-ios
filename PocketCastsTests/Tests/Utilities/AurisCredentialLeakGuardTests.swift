@@ -132,6 +132,30 @@ class AurisCredentialLeakGuardTests: XCTestCase {
         }
     }
 
+    /// The fence is an allowlist with teeth both ways: the fixed Auris API host
+    /// still receives the signed-in credential, and an unrelated host receives
+    /// none.
+    func testAllowlistAdmitsTheAurisHostAndNothingElse() throws {
+        let recorded = expectation(description: "requests recorded")
+        LeakRecordingStubURLProtocol.requestHandler = { request in
+            LeakRecordingStubURLProtocol.makeResponse(request)
+        }
+
+        let aurisURL = URL(string: "https://api-staging.auris.fm/user/update")!
+        let unrelatedURL = URL(string: "https://example.com/user/update")!
+        tokenHelper.callSecureUrl(request: URLRequest(url: aurisURL)) { _, _, _ in }
+        tokenHelper.callSecureUrl(request: URLRequest(url: unrelatedURL)) { _, _, _ in }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { recorded.fulfill() }
+        wait(for: [recorded], timeout: 5)
+
+        let byHost = Dictionary(grouping: LeakRecordingStubURLProtocol.requests) { $0.url?.host ?? "" }
+        let aurisAuth = try XCTUnwrap(byHost["api-staging.auris.fm"]?.compactMap { $0.value(forHTTPHeaderField: ServerConstants.HttpHeaders.authorization) }.first)
+        XCTAssertEqual(aurisAuth, "Bearer \(Self.aurisAccessToken)", "the Auris host still receives the credential")
+
+        let unrelatedAuths = (byHost["example.com"] ?? []).compactMap { $0.value(forHTTPHeaderField: ServerConstants.HttpHeaders.authorization) }
+        XCTAssertTrue(unrelatedAuths.isEmpty, "an unrelated host receives no credential")
+    }
+
     /// A renewal must never be triggered from a Pocket Casts host: with the
     /// access token missing, a call to such a host completes without a token
     /// and the account-refresh route is not contacted at all.
