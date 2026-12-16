@@ -74,6 +74,23 @@ export function check(text) {
   assert.equal(blocks, 1, `expected one permissions block in claude-review, found ${blocks}`);
   assert.ok(permissions.includes('contents:'),
     'claude-review declares no permissions block (defaults apply — verify)');
+
+  // The reviewed-head checkout must not persist the Actions token's credentials: the head
+  // is PR-supplied, so a persisted credential sits in a tree the PR controls, readable by
+  // every later step. Steps are split at their `name:` lines, then the guard keys on the
+  // step's NAME and on the reviewed ref inside it — and BOTH detectors must match, so a
+  // rename or a reflow turns into a loud failure rather than a skipped check.
+  const stepBlocks = commandLines.split(/(?=      - name:)/).filter(b => b.includes('      - name:'));
+  const nameMatches = stepBlocks.filter(b => /name:\s*Checkout reviewed head\b/.test(b));
+  const refMatches = stepBlocks.filter(b => /ref:\s*\$\{\{ steps\.review\.outputs\.head \}\}/.test(b));
+  assert.ok(nameMatches.length >= 1 && refMatches.length >= 1,
+    'reviewed-head checkout step not found — the credential guard matched nothing');
+  assert.equal(nameMatches.length, 1, `expected one checkout named "Checkout reviewed head", found ${nameMatches.length}`);
+  assert.equal(refMatches.length, 1, `expected one checkout of the reviewed ref, found ${refMatches.length}`);
+  assert.equal(nameMatches[0], refMatches[0],
+    'the reviewed ref is checked out by a differently named step — the guard cannot attribute the credential requirement');
+  assert.match(nameMatches[0], /^          persist-credentials: false$/m,
+    'the reviewed-head checkout does not set persist-credentials: false — the Actions token persists into a PR-controlled tree');
   return true;
 }
 

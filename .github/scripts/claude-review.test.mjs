@@ -100,6 +100,34 @@ test('the workflow declares one job, and every status writer declares the permis
     "a preceding permissions block masked the defect");
 });
 
+// The reviewed-head checkout persists the Actions token into the checked-out repository's
+// git config unless it opts out, and every later step of the review job runs against that
+// checkout — including on heads supplied by the PR. A missing flag is not a style defect;
+// it is the token readable from a PR-controlled tree. The check keys on the step's name and
+// its ref, so a rename or a second checkout of the same ref turns into a loud failure
+// instead of a silently unguarded checkout.
+test('the reviewed-head checkout does not persist credentials, and is the only checkout of that ref', async () => {
+  const {check} = await import('./check-workflow-structure.mjs');
+  const {readFileSync} = await import('node:fs');
+  const src = readFileSync(new URL('../../.github/workflows/claude-code-review.yml', import.meta.url), 'utf8');
+  assert.equal(check(src), true);
+  // The guard's load-bearing case: flag stripped from the reviewed-head checkout.
+  assert.throws(() => check(src.replace('          persist-credentials: false\n', '')), /persist-credentials/,
+    'the reviewed-head checkout lost its flag and the guard stayed green');
+  // A second checkout of the reviewed ref splits what the guard can see: one copy guarded,
+  // one not. Both occurrences must carry the flag, and a duplicate at all is refused.
+  const flagAt = src.indexOf('          persist-credentials: false');
+  assert.ok(flagAt >= 0, 'the flag itself is missing from the workflow source');
+  const duplicated = src.slice(0, flagAt)
+    + '          persist-credentials: false\n      - name: Checkout reviewed head mirror\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ steps.review.outputs.head }}\n          fetch-depth: 0\n          persist-credentials: false'
+    + src.slice(flagAt + '          persist-credentials: false\n'.length);
+  assert.notEqual(duplicated, src, 'the duplicate-checkout mutation matched nothing');
+  assert.throws(() => check(duplicated), /one checkout named/);
+  // The detector must not go inert when the step is renamed or removed: an unmatched
+  // checkout step is a loud failure, not a pass.
+  assert.throws(() => check(src.replace('Checkout reviewed head', 'Checkout something else')), /reviewed-head checkout/);
+});
+
 // The status payload must carry only fields the statuses API documents. `completion`
 // also returns `comment` for the issue-comment channel, and spreading the whole object
 // sent it to the statuses endpoint too — harmless only because the API tolerates the
