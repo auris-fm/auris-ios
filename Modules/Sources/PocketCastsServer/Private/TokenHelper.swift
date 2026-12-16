@@ -75,8 +75,8 @@ class TokenHelper {
         var allowed: Set<String> = []
         if let fixedUpstream { allowed.insert(fixedUpstream) }
         #if DEBUG
-        if let override = GatewayURLProvider.shared.configuredGatewayURL().trimmingCharacters(in: .whitespacesAndNewlines) as String?,
-           !override.isEmpty, let overrideHost = URL(string: override)?.host?.lowercased() {
+        let override = GatewayURLProvider.shared.configuredGatewayURL().trimmingCharacters(in: .whitespacesAndNewlines)
+        if !override.isEmpty, let overrideHost = URL(string: override)?.host?.lowercased() {
             allowed.insert(overrideHost)
         }
         #endif
