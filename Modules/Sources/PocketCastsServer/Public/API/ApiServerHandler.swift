@@ -36,21 +36,23 @@ public class ApiServerHandler {
         }
     }
 
-    public func saveStarred(episode: Episode) {
-        let operation = StarredSyncTask(episode: episode)
-        apiQueue.addOperation(operation)
-    }
-
-    public func retrieveStarred(completion: @escaping ([Episode]?) -> Void) {
-        let retrieveTask = RetrieveStarredTask()
-        retrieveTask.completion = completion
-        apiQueue.addOperation(retrieveTask)
-    }
-
     public func deleteAccount(completion: @escaping (Bool, String?) -> Void) {
-        let deleteAccountTask = DeleteAccountTask()
-        deleteAccountTask.completion = completion
-        apiQueue.addOperation(deleteAccountTask)
+        // Auris account deletion: DELETE /api/v1/account with the session's
+        // access token (accounts.md). 204 removes the account server-side;
+        // the app then signs out and keeps local data.
+        guard let accessToken = ServerSettings.syncingV2Token, !accessToken.isEmpty else {
+            completion(false, nil)
+            return
+        }
+        Task {
+            do {
+                try await AccountApiClient().deleteAccount(accessToken: accessToken)
+                completion(true, nil)
+            } catch {
+                FileLog.shared.addMessage("Account deletion failed: \(error)")
+                completion(false, nil)
+            }
+        }
     }
 
     public func cancelPaidPodcastSubcription(bundleUuid: String, completion: @escaping (Bool) -> Void) {
@@ -68,11 +70,10 @@ public class ApiServerHandler {
         apiQueue.addOperation(subscriptionStatusTask)
     }
 
+    /// Stats are device-only in Auris (sync plan): `user/stats/summary` and
+    /// its refresh operation are gone, so there is no remote copy to load.
     public func loadStatsRequest(getFullData: Bool = false, completion: @escaping (RemoteStats?) -> Void) {
-        let statsOperation = RetrieveStatsTask()
-        statsOperation.getFullStatsData = getFullData
-        statsOperation.completion = completion
-        apiQueue.addOperation(statsOperation)
+        completion(nil)
     }
 
     public func retrieveEpisodeTaskSynchronouusly(podcastUuid: String) -> ([EpisodeSyncInfo]?) {
@@ -85,10 +86,9 @@ public class ApiServerHandler {
         return retrievedEpisodes
     }
 
-    public func syncSettings() {
-        let syncSettingsTask = SyncSettingsTask()
-        apiQueue.addOperation(syncSettingsTask)
-    }
+    /// Settings are device-only in Auris (sync plan): `user/named_settings`
+    /// has no Auris route, so syncing them is a no-op.
+    public func syncSettings() {}
 
     public func reloadFoldersFromServer() {
         ServerSettings.setHomeGridNeedsRefresh(true)

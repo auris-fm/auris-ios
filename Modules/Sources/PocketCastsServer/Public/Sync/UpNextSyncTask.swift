@@ -49,12 +49,14 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
         guard FeatureFlag.skipSyncWhenProtectedDataUnavailable.enabled, isProtectedDataAvailable == false else {
             return false
         }
-        return defaults.string(forKey: ServerConstants.UserDefaults.upNextServerLastModified) == nil
+        // nil = first sync with this account: the server_modified is per account.
+        return SyncAccountState.upNextServerModified(defaults: defaults) == nil
     }
 
     override func apiTokenAcquired(token: String) {
         let (syncRequest, latestActionTime) = createUpNextSyncRequest()
-        let url = ServerConstants.Urls.api() + "up_next/sync"
+        let url = ServerConstants.Urls.api() + "api/v1/sync/up-next"
+        FileLog.shared.addMessage("[UpNext-sync] X-Request-Id \(UUID().uuidString)")
         do {
             let data = try syncRequest.serializedData()
             let (response, httpStatus) = postToServer(url: url, token: token, data: data)
@@ -90,12 +92,13 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
     }
 
     func createUpNextUrlRequest(token: String) -> (urlRequest: URLRequest, latestActionTime: Int64)? {
-        guard let url = URL(string: ServerConstants.Urls.api() + "up_next/sync") else { return nil }
+        guard let url = URL(string: ServerConstants.Urls.api() + "api/v1/sync/up-next") else { return nil }
 
         let protoRequest = createUpNextSyncRequest()
         do {
             let data = try protoRequest.request.serializedData()
             var request = createRequest(url: url, method: "POST", token: token)
+            AurisRequestID.apply(to: &request, label: "UpNext")
             request.httpBody = data
 
             return (request, protoRequest.latestActionTime)
@@ -172,7 +175,7 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
             applyServerChanges(episodes: response.episodes)
 
             // save the server last modified so we can send it back next time. For legacy compatibility this is stored as a string
-            UserDefaults.standard.set("\(response.serverModified)", forKey: ServerConstants.UserDefaults.upNextServerLastModified)
+            SyncAccountState.setUpNextServerModified("\(response.serverModified)")
 
             clearSyncedData(latestActionTime: latestActionTime)
         } catch {
@@ -486,10 +489,7 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
     }
 
     private func upNextServerModified() -> Int64? {
-        if let modifiedStr = UserDefaults.standard.string(forKey: ServerConstants.UserDefaults.upNextServerLastModified), !modifiedStr.isEmpty {
-            return Int64(modifiedStr)
-        }
-
-        return nil
+        // Per account (sync.md): a first sync with an account sends none.
+        SyncAccountState.upNextServerModified().flatMap(Int64.init)
     }
 }

@@ -81,22 +81,14 @@
 		4007B060230E3A81008DDCF5 /* WhatsNewStructs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4007B05F230E3A81008DDCF5 /* WhatsNewStructs.swift */; };
 		400A3EFA22703D54007361C7 /* AccountUpdatedViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400A3EF822703D54007361C7 /* AccountUpdatedViewController.swift */; };
 		400A3EFB22703D54007361C7 /* AccountUpdatedViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = 400A3EF922703D54007361C7 /* AccountUpdatedViewController.xib */; };
-		400A3F032277CB3A007361C7 /* NewEmailViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400A3F012277CB3A007361C7 /* NewEmailViewController.swift */; };
 		400A3F042277CB3A007361C7 /* NewEmailViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = 400A3F022277CB3A007361C7 /* NewEmailViewController.xib */; };
 		400AB2FD220BA3050003EE21 /* UploadedViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400AB2FB220BA3050003EE21 /* UploadedViewController.swift */; };
 		400AB2FE220BA3050003EE21 /* UploadedViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = 400AB2FC220BA3050003EE21 /* UploadedViewController.xib */; };
 		400AB301220BA8DC0003EE21 /* UploadedViewController+Table.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400AB300220BA8DC0003EE21 /* UploadedViewController+Table.swift */; };
-		400E3D1123F0E6D900ADAA63 /* PromotionFinishedViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400E3D0F23F0E6D800ADAA63 /* PromotionFinishedViewController.swift */; };
-		400E3D1223F0E6D900ADAA63 /* PromotionFinishedViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = 400E3D1023F0E6D800ADAA63 /* PromotionFinishedViewController.xib */; };
 		4011B93B2164546E00661A7D /* FilterEditOptionsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4011B9392164546E00661A7D /* FilterEditOptionsViewController.swift */; };
 		4011B93C2164546E00661A7D /* FilterEditOptionsViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = 4011B93A2164546E00661A7D /* FilterEditOptionsViewController.xib */; };
 		4011B9432164641800661A7D /* EditFilterNameCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4011B9412164641800661A7D /* EditFilterNameCell.swift */; };
 		4011B9442164641800661A7D /* EditFilterNameCell.xib in Resources */ = {isa = PBXBuildFile; fileRef = 4011B9422164641800661A7D /* EditFilterNameCell.xib */; };
-		40164A6723D696E00043907B /* PromotionViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40164A6523D696E00043907B /* PromotionViewController.swift */; };
-		40164A6823D696E00043907B /* PromotionViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = 40164A6623D696E00043907B /* PromotionViewController.xib */; };
-		40164A6B23DAAF8B0043907B /* PromotionAcknowledgementViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40164A6923DAAF8B0043907B /* PromotionAcknowledgementViewController.swift */; };
-		40164A6C23DAAF8B0043907B /* PromotionAcknowledgementViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = 40164A6A23DAAF8B0043907B /* PromotionAcknowledgementViewController.xib */; };
-		40164A6E23E19C9A0043907B /* ProfileViewController+Promotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40164A6D23E19C9A0043907B /* ProfileViewController+Promotion.swift */; };
 		401EBA6923725C6400899F93 /* UpNextNowPlayingCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 401EBA6723725C6400899F93 /* UpNextNowPlayingCell.swift */; };
 		401EBA6A23725C6400899F93 /* UpNextNowPlayingCell.xib in Resources */ = {isa = PBXBuildFile; fileRef = 401EBA6823725C6400899F93 /* UpNextNowPlayingCell.xib */; };
 		4022A4C0236BA15800900734 /* SleepTimerViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4022A4BE236BA15800900734 /* SleepTimerViewController.swift */; };
@@ -106,9 +98,6 @@
 		40256C32223486A20091EFC6 /* UploadedStorageHeaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40256C31223486A10091EFC6 /* UploadedStorageHeaderView.swift */; };
 		40256C34223486DA0091EFC6 /* UploadedStorageHeaderView.xib in Resources */ = {isa = PBXBuildFile; fileRef = 40256C33223486DA0091EFC6 /* UploadedStorageHeaderView.xib */; };
 		402772D721B6105D00769811 /* PodcastManager+Delete.swift in Sources */ = {isa = PBXBuildFile; fileRef = 402772D621B6105D00769811 /* PodcastManager+Delete.swift */; };
-		4029E3E02292686C0003BEEB /* ChangeEmailViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4029E3DE2292686C0003BEEB /* ChangeEmailViewController.swift */; };
-		4029E3E42293AD410003BEEB /* ChangePasswordViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4029E3E22293AD410003BEEB /* ChangePasswordViewController.swift */; };
-		4029E3E52293AD410003BEEB /* ChangePasswordViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = 4029E3E32293AD410003BEEB /* ChangePasswordViewController.xib */; };
 		403086D02378EB1F009EF821 /* UpNextViewController+UserEpisode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 403086CF2378EB1F009EF821 /* UpNextViewController+UserEpisode.swift */; };
 		40334805240C83D200EE338E /* CommonUpNextItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD44A4442302DAC6004F55B2 /* CommonUpNextItem.swift */; };
 		4034503324BF33B6001265E2 /* ListeningHistoryViewController+MultiSelect.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4034503224BF33B4001265E2 /* ListeningHistoryViewController+MultiSelect.swift */; };
@@ -144,7 +133,6 @@
 		404367C323BAD4E200328B1D /* DiscoverCollectionHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 404367C123BAD4E200328B1D /* DiscoverCollectionHeader.swift */; };
 		404367C423BAD4E200328B1D /* DiscoverCollectionHeader.xib in Resources */ = {isa = PBXBuildFile; fileRef = 404367C223BAD4E200328B1D /* DiscoverCollectionHeader.xib */; };
 		4047E1782419B2F800B79177 /* ServerSyncManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4047E1772419B2F800B79177 /* ServerSyncManager.swift */; };
-		40484F0222F26911007DBD55 /* ChangeEmailViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = 4029E3DF2292686C0003BEEB /* ChangeEmailViewController.xib */; };
 		404A080724E215A200308722 /* CheckboxSubtitleCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 404A080524E215A200308722 /* CheckboxSubtitleCell.swift */; };
 		404A080824E215A200308722 /* CheckboxSubtitleCell.xib in Resources */ = {isa = PBXBuildFile; fileRef = 404A080624E215A200308722 /* CheckboxSubtitleCell.xib */; };
 		404A080A24E4C78000308722 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 404A080924E4C78000308722 /* SceneDelegate.swift */; };
@@ -979,8 +967,6 @@
 		FF32F3E92FAB86C700226E58 /* PlayerColorHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD2F3B9F2366C01400416633 /* PlayerColorHelper.swift */; };
 		FF32F3EB2FAB972700226E58 /* AuthenticationHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4647623028F70CD0006D005A /* AuthenticationHelper.swift */; };
 		FF40C0662C65175B003A9D93 /* TranscriptErrorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF40C0652C65175B003A9D93 /* TranscriptErrorView.swift */; };
-		FF46FCFF2FDB25E3004FCE17 /* DeviceApproveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF46FCFE2FDB25DC004FCE17 /* DeviceApproveView.swift */; };
-		FF46FD032FDB28F4004FCE17 /* DeviceApprove.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = FF46FD022FDB28F4004FCE17 /* DeviceApprove.xcassets */; };
 		FF49232D2F9BCC9500E68E0C /* XcodeTarget_Pocket Casts TV App in Frameworks */ = {isa = PBXBuildFile; productRef = FF49232C2F9BCC9500E68E0C /* XcodeTarget_Pocket Casts TV App */; };
 		FF492A7A2F9BDA9A00E68E0C /* Constants.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDF15A4D1B54E8F0000EC323 /* Constants.swift */; };
 		FF49FEAC2F9BBC9A00E68E0C /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 460C375526D831E3008B3609 /* Localizable.strings */; };
@@ -1358,22 +1344,14 @@
 		4007B05F230E3A81008DDCF5 /* WhatsNewStructs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewStructs.swift; sourceTree = "<group>"; };
 		400A3EF822703D54007361C7 /* AccountUpdatedViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AccountUpdatedViewController.swift; path = podcasts/AccountUpdatedViewController.swift; sourceTree = SOURCE_ROOT; };
 		400A3EF922703D54007361C7 /* AccountUpdatedViewController.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = AccountUpdatedViewController.xib; path = podcasts/AccountUpdatedViewController.xib; sourceTree = SOURCE_ROOT; };
-		400A3F012277CB3A007361C7 /* NewEmailViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NewEmailViewController.swift; path = podcasts/NewEmailViewController.swift; sourceTree = SOURCE_ROOT; };
 		400A3F022277CB3A007361C7 /* NewEmailViewController.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = NewEmailViewController.xib; path = podcasts/NewEmailViewController.xib; sourceTree = SOURCE_ROOT; };
 		400AB2FB220BA3050003EE21 /* UploadedViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = UploadedViewController.swift; path = podcasts/UploadedViewController.swift; sourceTree = SOURCE_ROOT; };
 		400AB2FC220BA3050003EE21 /* UploadedViewController.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = UploadedViewController.xib; sourceTree = "<group>"; };
 		400AB300220BA8DC0003EE21 /* UploadedViewController+Table.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UploadedViewController+Table.swift"; sourceTree = "<group>"; };
-		400E3D0F23F0E6D800ADAA63 /* PromotionFinishedViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromotionFinishedViewController.swift; sourceTree = "<group>"; };
-		400E3D1023F0E6D800ADAA63 /* PromotionFinishedViewController.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = PromotionFinishedViewController.xib; sourceTree = "<group>"; };
 		4011B9392164546E00661A7D /* FilterEditOptionsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterEditOptionsViewController.swift; sourceTree = "<group>"; };
 		4011B93A2164546E00661A7D /* FilterEditOptionsViewController.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = FilterEditOptionsViewController.xib; sourceTree = "<group>"; };
 		4011B9412164641800661A7D /* EditFilterNameCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditFilterNameCell.swift; sourceTree = "<group>"; };
 		4011B9422164641800661A7D /* EditFilterNameCell.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = EditFilterNameCell.xib; sourceTree = "<group>"; };
-		40164A6523D696E00043907B /* PromotionViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromotionViewController.swift; sourceTree = "<group>"; };
-		40164A6623D696E00043907B /* PromotionViewController.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = PromotionViewController.xib; sourceTree = "<group>"; };
-		40164A6923DAAF8B0043907B /* PromotionAcknowledgementViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromotionAcknowledgementViewController.swift; sourceTree = "<group>"; };
-		40164A6A23DAAF8B0043907B /* PromotionAcknowledgementViewController.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = PromotionAcknowledgementViewController.xib; sourceTree = "<group>"; };
-		40164A6D23E19C9A0043907B /* ProfileViewController+Promotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProfileViewController+Promotion.swift"; sourceTree = "<group>"; };
 		401EBA6723725C6400899F93 /* UpNextNowPlayingCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpNextNowPlayingCell.swift; sourceTree = "<group>"; };
 		401EBA6823725C6400899F93 /* UpNextNowPlayingCell.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = UpNextNowPlayingCell.xib; sourceTree = "<group>"; };
 		4022A4BE236BA15800900734 /* SleepTimerViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepTimerViewController.swift; sourceTree = "<group>"; };
@@ -1383,10 +1361,6 @@
 		40256C31223486A10091EFC6 /* UploadedStorageHeaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UploadedStorageHeaderView.swift; sourceTree = "<group>"; };
 		40256C33223486DA0091EFC6 /* UploadedStorageHeaderView.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = UploadedStorageHeaderView.xib; sourceTree = "<group>"; };
 		402772D621B6105D00769811 /* PodcastManager+Delete.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PodcastManager+Delete.swift"; sourceTree = "<group>"; };
-		4029E3DE2292686C0003BEEB /* ChangeEmailViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangeEmailViewController.swift; sourceTree = "<group>"; };
-		4029E3DF2292686C0003BEEB /* ChangeEmailViewController.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = ChangeEmailViewController.xib; sourceTree = "<group>"; };
-		4029E3E22293AD410003BEEB /* ChangePasswordViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangePasswordViewController.swift; sourceTree = "<group>"; };
-		4029E3E32293AD410003BEEB /* ChangePasswordViewController.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = ChangePasswordViewController.xib; sourceTree = "<group>"; };
 		403086CF2378EB1F009EF821 /* UpNextViewController+UserEpisode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UpNextViewController+UserEpisode.swift"; sourceTree = "<group>"; };
 		4034503224BF33B4001265E2 /* ListeningHistoryViewController+MultiSelect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ListeningHistoryViewController+MultiSelect.swift"; sourceTree = "<group>"; };
 		4036B0A325240F5D00AE08E6 /* WidgetHelper.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = WidgetHelper.swift; sourceTree = "<group>"; };
@@ -2121,8 +2095,6 @@
 		FF32F3E02FAB846400226E58 /* PlaylistArchiveViewCellPlaceholder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistArchiveViewCellPlaceholder.swift; sourceTree = "<group>"; };
 		FF32F3E42FAB850E00226E58 /* PlaylistHeaderViewCellPlaceholder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistHeaderViewCellPlaceholder.swift; sourceTree = "<group>"; };
 		FF40C0652C65175B003A9D93 /* TranscriptErrorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptErrorView.swift; sourceTree = "<group>"; };
-		FF46FCFE2FDB25DC004FCE17 /* DeviceApproveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceApproveView.swift; sourceTree = "<group>"; };
-		FF46FD022FDB28F4004FCE17 /* DeviceApprove.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = DeviceApprove.xcassets; sourceTree = "<group>"; };
 		FF4A73D52C8745D200587128 /* ReferralSendPassView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferralSendPassView.swift; sourceTree = "<group>"; };
 		FF4A73D72C87694300587128 /* ReferralCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferralCardView.swift; sourceTree = "<group>"; };
 		FF4A73D92C876D5E00587128 /* ReferralSendPassVC.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferralSendPassVC.swift; sourceTree = "<group>"; };
@@ -3044,7 +3016,6 @@
 		3F584D262F567EE1005A3593 /* Lists */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (FF603BAA2FAB4F7100EB3AD5 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = Lists; sourceTree = "<group>"; };
 		3F584DED2F56811B005A3593 /* End of Year */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = "End of Year"; sourceTree = "<group>"; };
 		3F584E3E2F568131005A3593 /* Whats New */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = "Whats New"; sourceTree = "<group>"; };
-		3F584E3E2F568131005A3594 /* Playback 2026 */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = "Playback 2026"; sourceTree = "<group>"; };
 		3F584E492F568154005A3593 /* Theme */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Theme; sourceTree = "<group>"; };
 		3F584E4D2F5682BA005A3593 /* Google Cast */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = "Google Cast"; sourceTree = "<group>"; };
 		3F584E4F2F568314005A3593 /* CarPlay */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = CarPlay; sourceTree = "<group>"; };
@@ -3312,8 +3283,6 @@
 			children = (
 				40251CEA22BB0F6E00551C51 /* CancelledAcknowledgeViewController.swift */,
 				40251CE922BB0F6E00551C51 /* CancelledAcknowledgeViewController.xib */,
-				400E3D0F23F0E6D800ADAA63 /* PromotionFinishedViewController.swift */,
-				400E3D1023F0E6D800ADAA63 /* PromotionFinishedViewController.xib */,
 			);
 			name = "Acknowledge Modals";
 			sourceTree = "<group>";
@@ -3373,16 +3342,7 @@
 				407CD7282266DF510033C18E /* CancelInfoViewController.xib */,
 				400A3EF822703D54007361C7 /* AccountUpdatedViewController.swift */,
 				400A3EF922703D54007361C7 /* AccountUpdatedViewController.xib */,
-				400A3F012277CB3A007361C7 /* NewEmailViewController.swift */,
 				400A3F022277CB3A007361C7 /* NewEmailViewController.xib */,
-				4029E3DE2292686C0003BEEB /* ChangeEmailViewController.swift */,
-				4029E3DF2292686C0003BEEB /* ChangeEmailViewController.xib */,
-				4029E3E22293AD410003BEEB /* ChangePasswordViewController.swift */,
-				4029E3E32293AD410003BEEB /* ChangePasswordViewController.xib */,
-				40164A6523D696E00043907B /* PromotionViewController.swift */,
-				40164A6623D696E00043907B /* PromotionViewController.xib */,
-				40164A6923DAAF8B0043907B /* PromotionAcknowledgementViewController.swift */,
-				40164A6A23DAAF8B0043907B /* PromotionAcknowledgementViewController.xib */,
 				408529A5247CA913007FE8AA /* Paid Podcasts */,
 				40251CE822BB0F5900551C51 /* Acknowledge Modals */,
 				91319B0A2C171F69000220A4 /* GravatarSafariViewController.swift */,
@@ -3614,7 +3574,6 @@
 				871975870906424F8C3C70B0 /* Modules */,
 				3F584DED2F56811B005A3593 /* End of Year */,
 				3F584E3E2F568131005A3593 /* Whats New */,
-				3F584E3E2F568131005A3594 /* Playback 2026 */,
 			);
 			name = Modules;
 			sourceTree = "<group>";
@@ -3970,7 +3929,6 @@
 		BD2A49EE1701AA8500C2F192 /* User Interface */ = {
 			isa = PBXGroup;
 			children = (
-				FF46FCFD2FDB25CD004FCE17 /* DeviceApprove */,
 				3F5850042F5689C2005A3593 /* Podcasts */,
 				3F584FFA2F5687F9005A3593 /* Common Components */,
 				3F584FF32F56869B005A3593 /* Folders */,
@@ -4260,7 +4218,6 @@
 				BD8139D01FB95C3900DBF0EC /* ProfileViewController.swift */,
 				FF9ED3542C86010F00B6E630 /* TipView.swift */,
 				BD8139D11FB95C3900DBF0EC /* ProfileViewController.xib */,
-				40164A6D23E19C9A0043907B /* ProfileViewController+Promotion.swift */,
 			);
 			name = Profile;
 			sourceTree = "<group>";
@@ -4802,7 +4759,6 @@
 			children = (
 				BDBD53F917019B2A0048C8C5 /* podcasts-Info.plist */,
 				40FFCDA722FA756300395CA5 /* Appearance.xcassets */,
-				FF46FD022FDB28F4004FCE17 /* DeviceApprove.xcassets */,
 				BD0D7AF31F6BC564006B673F /* AppIcon.xcassets */,
 				C7360CB72A42128300456930 /* Bookmarks.xcassets */,
 				BDEED1531EB06E26003FE87D /* Carplay.xcassets */,
@@ -5149,14 +5105,6 @@
 			path = Banner;
 			sourceTree = "<group>";
 		};
-		FF46FCFD2FDB25CD004FCE17 /* DeviceApprove */ = {
-			isa = PBXGroup;
-			children = (
-				FF46FCFE2FDB25DC004FCE17 /* DeviceApproveView.swift */,
-			);
-			path = DeviceApprove;
-			sourceTree = "<group>";
-		};
 		FF4A73D42C8745AE00587128 /* Referrals */ = {
 			isa = PBXGroup;
 			children = (
@@ -5438,7 +5386,6 @@
 				3F584D262F567EE1005A3593 /* Lists */,
 				3F584DED2F56811B005A3593 /* End of Year */,
 				3F584E3E2F568131005A3593 /* Whats New */,
-				3F584E3E2F568131005A3594 /* Playback 2026 */,
 				3F584E492F568154005A3593 /* Theme */,
 				3F584E4D2F5682BA005A3593 /* Google Cast */,
 				3F584E4F2F568314005A3593 /* CarPlay */,
@@ -5832,11 +5779,8 @@
 				40542E2C2265604700046330 /* AccountViewController.xib in Resources */,
 				BD8139D31FB95C3900DBF0EC /* ProfileViewController.xib in Resources */,
 				8BA55A1728CA92A7002BECC5 /* PrivacySettingsViewController.xib in Resources */,
-				40164A6C23DAAF8B0043907B /* PromotionAcknowledgementViewController.xib in Resources */,
-				FF46FD032FDB28F4004FCE17 /* DeviceApprove.xcassets in Resources */,
 				4084263B2138DBF90076D82E /* DiscoverFeaturedView.xib in Resources */,
 				BD98C5501BA8058800E85D3B /* PodcastHeaderListViewController.xib in Resources */,
-				40164A6823D696E00043907B /* PromotionViewController.xib in Resources */,
 				8B15E7222AD050EF0077F45A /* DMSans.ttf in Resources */,
 				4007B051230E201A008DDCF5 /* WhatsNewDetailViewController.xib in Resources */,
 				BD1F07FA1BAAA6F0007A768D /* CategoryPodcastsViewController.xib in Resources */,
@@ -5877,7 +5821,6 @@
 				40D1EF9922DC38E2000B9291 /* CustomStorage.xcassets in Resources */,
 				407B21E82231F6A300B4E492 /* UploadedSettingsViewController.xib in Resources */,
 				8B10E78628D9093E00702C54 /* GoogleService-Info.plist in Resources */,
-				4029E3E52293AD410003BEEB /* ChangePasswordViewController.xib in Resources */,
 				9A3050512EBE1D0E002E64A1 /* img_0.png in Resources */,
 				BD03DF8D1CACDB75005A127E /* ButtonCell.xib in Resources */,
 				BD95ED671BAFA228004335B0 /* CountrySummaryViewController.xib in Resources */,
@@ -5896,7 +5839,6 @@
 				BDEAA1871BB144AD001097D9 /* DisclosureCell.xib in Resources */,
 				BD0F6D7C24BD60FF00EDFB99 /* FilterDurationViewController.xib in Resources */,
 				4053CE032150AC4B001C92B1 /* CheckboxCell.xib in Resources */,
-				400E3D1223F0E6D900ADAA63 /* PromotionFinishedViewController.xib in Resources */,
 				BDDA14DD219B021A0066441E /* SearchLoadingCell.xib in Resources */,
 				BD42E31B1B940AFF000EA14F /* DiscoverPodcastTableCell.xib in Resources */,
 				4007B05C230E392E008DDCF5 /* aboutWhatsNew.json in Resources */,
@@ -5949,7 +5891,6 @@
 				404D74AE24809BC9009DF761 /* SupporterGratitudeViewController.xib in Resources */,
 				BD1EBD6F1CB7770B004F83D6 /* AppearanceViewController.xib in Resources */,
 				BDAA3CFD2122A2DA00649F81 /* effects_button.json in Resources */,
-				40484F0222F26911007DBD55 /* ChangeEmailViewController.xib in Resources */,
 				4006E31823AC935700174DEB /* DescriptiveCollectionCell.xib in Resources */,
 				BD1BA41B1D07F366001383F0 /* pc.aiff in Resources */,
 				BD98C54C1BA802AA00E85D3B /* DiscoverDisclosureCell.xib in Resources */,
@@ -6261,7 +6202,6 @@
 				A8E1B6C42D754F0397C2E5A1 /* SleepTimerIntentDuration.swift in Sources */,
 				A13200320100000000000005 /* PocketCastsAppShortcutsProvider.swift in Sources */,
 				BD424B0B2575F30800C9447B /* PodcastDisclosureCell.swift in Sources */,
-				4029E3E42293AD410003BEEB /* ChangePasswordViewController.swift in Sources */,
 				BD24E6F320E3474600A712E3 /* ArchiveHelper.swift in Sources */,
 				8BD7A2492C09190200CF84E8 /* FolderHistoryEntryView.swift in Sources */,
 				BD9CF8C2281FC6970000F29A /* AboutViewModel.swift in Sources */,
@@ -6308,7 +6248,6 @@
 				8BB4AA632BD17EC10091480A /* FadeOutManager.swift in Sources */,
 				C713D4F82A04C90500A78468 /* ProfileHeaderViewModel.swift in Sources */,
 				BDB5F0C7204504E900437669 /* MultipleActionView.swift in Sources */,
-				40164A6723D696E00043907B /* PromotionViewController.swift in Sources */,
 				BD93FDA920159B6B00F6EF55 /* PlaylistsViewController+Table.swift in Sources */,
 				FCE96E142D922FEF00AC50E3 /* HowToShareMenuImageView.swift in Sources */,
 				BD95ED661BAFA228004335B0 /* CountrySummaryViewController.swift in Sources */,
@@ -6443,7 +6382,6 @@
 				9A66BE612E96879A007516A5 /* PlaylistDetailViewModel+Archive.swift in Sources */,
 				9A156AB32CF8BEE3007BA8D9 /* CancelSubscriptionPlanRow.swift in Sources */,
 				0C52E9EE2FFD8DB600C2B9D1 /* OrphanedEpisodesListView.swift in Sources */,
-				400A3F032277CB3A007361C7 /* NewEmailViewController.swift in Sources */,
 				BDF9DDDB1B8AD29C00E77B35 /* TimeSliderLayer.swift in Sources */,
 				BDB1E4ED1B8C5BCF009AD30F /* FeaturedSummaryViewController.swift in Sources */,
 				BDD3018E1EFB9574004A9972 /* WatchConstants.swift in Sources */,
@@ -6484,7 +6422,6 @@
 				C713D4F52A04C90500A78468 /* ProfileImage.swift in Sources */,
 				466DE3F6278794D50046F722 /* EpisodeListTableViewCell.swift in Sources */,
 				9AD809AF2EA12D940050649B /* PlaylistDetailFetchOperation.swift in Sources */,
-				FF46FCFF2FDB25E3004FCE17 /* DeviceApproveView.swift in Sources */,
 				BD585C232047B9A400AC842C /* SharedItemImporter.swift in Sources */,
 				8B87C47C29F0129A00257B96 /* EpisodeArtwork.swift in Sources */,
 				4041FEA1218AA5EC0089D4A1 /* SiriShortcutAddCell.swift in Sources */,
@@ -6536,7 +6473,6 @@
 				BDDC1C652394B7F800F2D723 /* UpNextViewController+Swipe.swift in Sources */,
 				0CB804A62FB50B31007D0402 /* PlayerZoomAnimator.swift in Sources */,
 				8BD5A4E42A1E844D00F473C6 /* StatusPageView.swift in Sources */,
-				40164A6E23E19C9A0043907B /* ProfileViewController+Promotion.swift in Sources */,
 				C76400552A0EDFB90092A74B /* UserInfo.swift in Sources */,
 				F54E721F2CA749AA00CD5C86 /* DiscoverCollectionViewController+Categories.swift in Sources */,
 				46C3D556275EA6C400DDE116 /* DiscoverEpisodeViewModel.swift in Sources */,
@@ -6564,7 +6500,6 @@
 				40D9A4B1240746C30019E469 /* SignOutHelper.swift in Sources */,
 				FCCC80732DD56B380080EB2C /* HowToUploadView.swift in Sources */,
 				8BAB27202A40B3340079E5B3 /* EpisodesDataManager.swift in Sources */,
-				4029E3E02292686C0003BEEB /* ChangeEmailViewController.swift in Sources */,
 				4011B9432164641800661A7D /* EditFilterNameCell.swift in Sources */,
 				C7F4BAB528DA6BBB001C9785 /* BackgroundSignOutListener.swift in Sources */,
 				9A72B6632E214C580078FC84 /* PlaylistCellView.swift in Sources */,
@@ -6686,7 +6621,6 @@
 				BD2F3BAD2366CA5600416633 /* NowPlayingPlayerItemViewController+Seek.swift in Sources */,
 				9A1F6F502DBAB70200ADF727 /* CancelSubscriptionWinbackOfferView.swift in Sources */,
 				BD2F3BA02366C01400416633 /* PlayerColorHelper.swift in Sources */,
-				40164A6B23DAAF8B0043907B /* PromotionAcknowledgementViewController.swift in Sources */,
 				10756F852C5944660089D34F /* Podcast+Sortable.swift in Sources */,
 				FF0998322CEC026D00C1647B /* ManageDownloadsModalView.swift in Sources */,
 				8B484EF528D23BEF001AFA97 /* PlaybackTimeHelper.swift in Sources */,
@@ -6744,7 +6678,6 @@
 				BD83DE0E2068BBEB00012C06 /* MiniPlayerViewController+Positioning.swift in Sources */,
 				BD0A5B28239A0368006C8777 /* ShelfLoadState.swift in Sources */,
 				4084F68624DCE2F6006E5D97 /* StarredViewController+Multiselect.swift in Sources */,
-				400E3D1123F0E6D900ADAA63 /* PromotionFinishedViewController.swift in Sources */,
 				FFF23E8A2CC91E370046D3AD /* ServerPodcastManager+Subscription.swift in Sources */,
 				BDB5F0CD20450FDC00437669 /* Enumerations.swift in Sources */,
 				F5B312B42BF5B6D400290696 /* FirebaseManager.swift in Sources */,

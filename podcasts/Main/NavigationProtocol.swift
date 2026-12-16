@@ -35,8 +35,6 @@ protocol NavigationProtocol: AnyObject {
     func showPlusMarketingPage()
     func showSettings(row: SettingsViewController.TableRow?)
     func showSettingsAppearance(showThemeSelection: Bool)
-    func showPromotionPage(promoCode: String?)
-    func showPromotionFinishedAcknowledge()
     func showHeadphoneSettings()
     func showGeneralSettings(row: GeneralSettingsViewController.TableRow?)
     func showRedeemGuestPass(url: URL)

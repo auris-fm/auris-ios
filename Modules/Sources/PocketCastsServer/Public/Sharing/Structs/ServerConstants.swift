@@ -8,13 +8,18 @@ public enum ServerConstants {
             production() ? "https://refresh.pocketcasts.com/" : "https://refresh.pocketcasts.net/"
         }
 
-        /// API-family cutover only: collapses onto the Auris gateway when cutover
-        /// is active (Android `serverApiUrl` parity). Other Pocket Casts hosts stay
-        /// direct — the gateway has a single upstream (`api.pocketcasts.com`).
+        /// Auris accounts-and-sync: every build, release included, uses the Auris
+        /// API host (accounts plan). `GatewayURLProvider` still resolves so the
+        /// UserDefaults/build-config override can repoint API-family calls in
+        /// tests and local runs.
         public static func api() -> String {
-            GatewayURLProvider.shared.resolve(
-                upstream: production() ? "https://api.pocketcasts.com/" : "https://api.pocketcasts.net/"
-            )
+            GatewayURLProvider.shared.resolve(upstream: fixedAurisApiUpstream())
+        }
+
+        /// The build's own Auris API upstream, unaffected by any runtime
+        /// override. The credential fence allows only hosts derived from this.
+        public static func fixedAurisApiUpstream() -> String {
+            production() ? "https://api.auris.fm/" : "https://api-staging.auris.fm/"
         }
 
         public static func cache() -> String {

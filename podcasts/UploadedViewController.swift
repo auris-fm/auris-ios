@@ -112,7 +112,7 @@ class UploadedViewController: PCViewController, UserEpisodeDetailProtocol {
         title = L10n.files
         (view as? ThemeableView)?.style = .primaryUi02
 
-        if SubscriptionHelper.hasActiveSubscription() {
+        if SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles) {
             let controller = UploadedFilesRefreshController(source: .files)
             tableRefreshController = controller
             uploadsTable.refreshControl = controller.refreshControl
@@ -192,11 +192,15 @@ class UploadedViewController: PCViewController, UserEpisodeDetailProtocol {
 
         let optionsPicker = OptionsPicker(title: nil)
 
-        let addFileAction = OptionAction(label: L10n.fileUploadAddFile, icon: "filter_add") { [weak self] in
-            Analytics.track(.uploadedFilesOptionsModalOptionTapped, properties: ["option": "add_file"])
-            self?.addFile()
+        // Adding a file uploads it to Pocket Casts' storage, so the action is not
+        // offered while that path is off.
+        if SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles) {
+            let addFileAction = OptionAction(label: L10n.fileUploadAddFile, icon: "filter_add") { [weak self] in
+                Analytics.track(.uploadedFilesOptionsModalOptionTapped, properties: ["option": "add_file"])
+                self?.addFile()
+            }
+            optionsPicker.addAction(action: addFileAction)
         }
-        optionsPicker.addAction(action: addFileAction)
 
         let MultiSelectAction = OptionAction(label: L10n.selectEpisodes, icon: "option-multiselect") { [weak self] in
             Analytics.track(.uploadedFilesOptionsModalOptionTapped, properties: ["option": "select_episodes"])
@@ -237,7 +241,7 @@ class UploadedViewController: PCViewController, UserEpisodeDetailProtocol {
     }
 
     private func reloadAllFiles() {
-        if SubscriptionHelper.hasActiveSubscription() {
+        if SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles) {
             UserEpisodeManager.updateUserEpisodes()
             updateHeaderView()
         } else {
@@ -318,7 +322,9 @@ class UploadedViewController: PCViewController, UserEpisodeDetailProtocol {
     }
 
     func showUpgradeRequired() {
-        NavigationManager.shared.showUpsellView(from: self, source: .files)
+        // The cloud-files upload path is off: uploads are not offered, and the
+        // caller's message already says so. No paywall.
+        FileLog.shared.addMessage("Upload not offered: the cloud files path is off")
     }
 
     func userEpisodeDetailClosed() {

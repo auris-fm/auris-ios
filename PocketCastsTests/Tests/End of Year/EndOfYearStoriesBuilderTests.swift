@@ -224,72 +224,22 @@ class EndOfYearStoriesBuilderTests: XCTestCase {
         XCTAssertNotNil(model.data.episodesStartedAndCompleted)
     }
 
-    func testSyncWhenNeeded() async throws {
-        try skipWithoutKeychainEntitlement()
-        var syncCalled = false
+    /// `history/*` has no Auris route (sync plan): there is no server
+    /// listening history to sync, so the stories build from local data.
+    func testBuildsFromLocalDataWithoutSyncing() async throws {
+        let key = String(format: Constants.UserDefaults.hasSyncedEpisodesForPlayback, 2023)
+        UserDefaults.standard.removeObject(forKey: key)
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+
         let endOfYearManager = EndOfYearManagerMock()
         let dataManager = DataManagerMock(endOfYearManager: endOfYearManager)
         let model = EndOfYear2023StoriesModel()
-        let builder = EndOfYearStoriesBuilder(dataManager: dataManager, model: model, sync: { _ in syncCalled = true; return true })
-        Settings.setHasSyncedEpisodesForPlayback(true, year: 2023)
+        let builder = EndOfYearStoriesBuilder(dataManager: dataManager, model: model)
 
-        endOfYearManager.isFullListeningHistoryToReturn = false
-        _ = await builder.build()
+        await builder.build()
 
-        XCTAssertTrue(syncCalled)
-    }
-
-    func testDontSyncWhenAlreadySynced() async throws {
-        try skipWithoutKeychainEntitlement()
-        var syncCalled = false
-        let endOfYearManager = EndOfYearManagerMock()
-        let dataManager = DataManagerMock(endOfYearManager: endOfYearManager)
-        let model = EndOfYear2023StoriesModel()
-        let builder = EndOfYearStoriesBuilder(dataManager: dataManager, model: model, sync: { _ in syncCalled = true; return true })
-        Settings.setHasSyncedEpisodesForPlayback(true, year: 2023)
-
-        endOfYearManager.isFullListeningHistoryToReturn = false
-        _ = await builder.build()
-
-        XCTAssertFalse(syncCalled)
-    }
-
-    /// When a user syncs their listening history but aren't Plus users
-    /// the app doesn't sync their 2022 data.
-    /// So if they become Plus we should re-sync again.
-    func testSyncWhenAlreadySyncedButAsFreeUser() async throws {
-        try skipWithoutKeychainEntitlement()
-        var syncCalledTimes = 0
-        var plusUser = false
-        let endOfYearManager = EndOfYearManagerMock()
-        let dataManager = DataManagerMock(endOfYearManager: endOfYearManager)
-        let model = EndOfYear2023StoriesModel()
-        let builder = EndOfYearStoriesBuilder(dataManager: dataManager, model: model, sync: { _ in syncCalledTimes += 1; return true }, hasActiveSubscription: { plusUser })
-        Settings.setHasSyncedEpisodesForPlayback(false, year: 2023)
-        endOfYearManager.isFullListeningHistoryToReturn = false
-        _ = await builder.build()
-
-        plusUser = true
-        _ = await builder.build()
-
-        XCTAssertEqual(syncCalledTimes, 2)
-    }
-
-    func testDontSyncAgainWhenSubscriptionStatusDontChange() async throws {
-        try skipWithoutKeychainEntitlement()
-        var syncCalledTimes = 0
-        let plusUser = false
-        let endOfYearManager = EndOfYearManagerMock()
-        let dataManager = DataManagerMock(endOfYearManager: endOfYearManager)
-        let model = EndOfYear2023StoriesModel()
-        let builder = EndOfYearStoriesBuilder(dataManager: dataManager, model: model, sync: { _ in syncCalledTimes += 1; return true }, hasActiveSubscription: { plusUser })
-        Settings.setHasSyncedEpisodesForPlayback(false, year: 2023)
-        endOfYearManager.isFullListeningHistoryToReturn = false
-        _ = await builder.build()
-
-        _ = await builder.build()
-
-        XCTAssertEqual(syncCalledTimes, 1)
+        // Building must not touch the sync bookkeeping: there is nothing to sync.
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: key))
     }
 }
 

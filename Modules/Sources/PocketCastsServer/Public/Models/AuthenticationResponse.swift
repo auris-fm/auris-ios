@@ -45,4 +45,17 @@ public struct AuthenticationResponse: Codable {
         refreshToken = apiResponse.refreshToken
         isNewAccount = apiResponse.isNew
     }
+
+    /// From an Auris account session (`/api/v1/account/*`, accounts.md).
+    /// The Auris routes never create an account as a side effect of sign-in
+    /// except through first-use; `isNewAccount` is true only on the very first
+    /// sign-in of an identity, which the session alone cannot tell us, so it is
+    /// false and the account-created flow is driven elsewhere.
+    public init(session: AccountSession) {
+        token = session.accessToken
+        uuid = session.accountId
+        email = session.accountEmail
+        refreshToken = session.refreshToken
+        isNewAccount = false
+    }
 }

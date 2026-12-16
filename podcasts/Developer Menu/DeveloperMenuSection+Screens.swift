@@ -27,9 +27,6 @@ extension DeveloperMenuSection {
                     },
                     .sheet("Cancel Subscription Survey") { _ in
                         CancelSubscriptionSurveyView(viewModel: CancelSubscriptionSurveyViewModel(navigationController: nil))
-                    },
-                    .sheet("TV Device Approval") { _ in
-                        DeviceApproveView(userCode: "", model: DeviceApproveViewModel(presentingViewController: SceneHelper.rootViewController(includeTopMost: true) ?? UIViewController()))
                     }
                 ])
             ]),

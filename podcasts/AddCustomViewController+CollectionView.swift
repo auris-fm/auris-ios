@@ -54,7 +54,7 @@ extension AddCustomViewController: UICollectionViewDelegate, UICollectionViewDat
         } else {
             cell.imageView.image = UIImage(named: "locked")
             cell.imageView.contentMode = .center
-            cell.imageView.isHidden = SubscriptionHelper.hasActiveSubscription()
+            cell.imageView.isHidden = SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles)
         }
         return cell
     }
@@ -64,14 +64,8 @@ extension AddCustomViewController: UICollectionViewDelegate, UICollectionViewDat
     }
 
     func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath) -> Bool {
-        if SubscriptionHelper.hasActiveSubscription() {
-            return true
-        }
-
-        if artwork != nil, indexPath.item < 2 {
-            return true
-        }
-        showSubscriptionRequired()
-        return false
+        // Picking a colour is an on-device choice for a local file, unlocked
+        // for everyone.
+        true
     }
 }

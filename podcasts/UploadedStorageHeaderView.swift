@@ -38,8 +38,6 @@ class UploadedStorageHeaderView: UIView {
     @IBOutlet var noPlusView: ThemeableView! {
         didSet {
             noPlusView.style = .primaryUi02
-            let tapGesture = UITapGestureRecognizer(target: self, action: #selector(headerTapped))
-            noPlusView.addGestureRecognizer(tapGesture)
         }
     }
 
@@ -73,14 +71,8 @@ class UploadedStorageHeaderView: UIView {
         NotificationCenter.default.removeObserver(self)
     }
 
-    @objc private func headerTapped() {
-        if let controllerForPresenting {
-            NavigationManager.shared.showUpsellView(from: controllerForPresenting, source: .files)
-        }
-    }
-
     @objc func update() {
-        if SubscriptionHelper.hasActiveSubscription() {
+        if SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles) {
             plusView.isHidden = false
             noPlusView.isHidden = true
 

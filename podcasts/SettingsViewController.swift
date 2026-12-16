@@ -8,7 +8,7 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
     enum TableRow: String {
         case general, notifications, appearance, storageAndDataUse
         case autoArchive, autoDownload, autoAddToUpNext, siriShortcuts
-        case watch, customFiles, importSteps, opml
+        case watch, importSteps, opml
         case about, pocketCastsPlus, privacy
         case upNextHistory, foldersHistory
         case headphoneControls
@@ -67,8 +67,6 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
                 return (L10n.settingsAbout, UIImage(named: "settings_about"))
             case .siriShortcuts:
                 return (L10n.settingsSiriShortcuts, UIImage(named: "settings_shortcuts"))
-            case .customFiles:
-                return (L10n.files, UIImage(named: "profile_files"))
             case .watch:
                 return (L10n.appleWatch, UIImage(named: "settings_watch"))
             case .pocketCastsPlus:
@@ -104,7 +102,7 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
             [.pocketCastsPlus],
             [.general, .voiceControl, .notifications, .appearance],
             [.autoArchive, .autoDownload, .autoAddToUpNext],
-            [.storageAndDataUse, .siriShortcuts, .headphoneControls, .watch, .customFiles],
+            [.storageAndDataUse, .siriShortcuts, .headphoneControls, .watch],
             [.importSteps, .opml],
             [.upNextHistory, .foldersHistory],
             [.privacy, .about]
@@ -157,7 +155,7 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
         cell.settingsImage.image = tableRow.display.image
 
         switch tableRow {
-        case .appearance, .customFiles, .watch:
+        case .appearance, .watch:
             cell.showsPlusIndicator = !SubscriptionHelper.hasActiveSubscription()
         default:
             break
@@ -216,8 +214,6 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
             navigationController?.present(hostingController, animated: true, completion: nil)
         case .siriShortcuts:
             navigationController?.pushViewController(SiriSettingsViewController(), animated: true)
-        case .customFiles:
-            navigationController?.pushViewController(UploadedSettingsViewController(), animated: true)
         case .watch:
             navigationController?.pushViewController(WatchSettingsViewController(), animated: true)
         case .pocketCastsPlus:

@@ -18,11 +18,20 @@ class TokenHelper {
     /// state the test does not own (a persisted account uuid from the host or an earlier suite
     /// turns every renewal into an identity mismatch — a local-only failure with CI green).
     private let isLoggedIn: () -> Bool
+    /// The Auris session refresh (`/api/v1/account/refresh`). Injectable for tests.
+    private let accountRefresh: (String) async throws -> AuthenticationResponse
 
-    init(urlConnection: URLConnection, backgroundState: (() -> Bool)? = nil, isLoggedIn: @escaping () -> Bool = { SyncManager.isUserLoggedIn() }) {
+    init(urlConnection: URLConnection, backgroundState: (() -> Bool)? = nil, isLoggedIn: @escaping () -> Bool = { SyncManager.isUserLoggedIn() }, accountRefresh: @escaping (String) async throws -> AuthenticationResponse = { refreshToken in
+        do {
+            return AuthenticationResponse(session: try await AccountApiClient().refresh(refreshToken: refreshToken))
+        } catch let error as AccountAPIError {
+            throw APIError(accountError: error)
+        }
+    }) {
         self.urlConnection = urlConnection
         self.backgroundState = backgroundState
         self.isLoggedIn = isLoggedIn
+        self.accountRefresh = accountRefresh
     }
 
     func callSecureUrl(request: URLRequest, completion: @escaping ((HTTPURLResponse?, Data?, Error?) -> Void)) {
@@ -49,11 +58,47 @@ class TokenHelper {
         }
     }
 
+    /// The session token belongs to Auris, so only the Auris API host may receive
+    /// it: `syncingV2Token` holds the Auris access token since Pocket Casts
+    /// sign-in was removed. An allowlist, not a list of forbidden hosts — a host
+    /// nobody has thought about yet gets no credential. The allowed host is the
+    /// fixed Auris upstream for this build (`api.auris.fm` in production,
+    /// `api-staging.auris.fm` otherwise): never a value read from UserDefaults,
+    /// so no runtime override can redirect a credential — except in DEBUG, where
+    /// a local gateway override may point at the same origin family on purpose.
+    /// Every other host (Pocket Casts and anything else) gets no token and never
+    /// triggers a renewal.
+    static func hostMayReceiveCredential(_ url: URL?) -> Bool {
+        guard let host = url?.host?.lowercased(), !host.isEmpty else { return false }
+        let fixedUpstream = URL(string: ServerConstants.Urls.fixedAurisApiUpstream())?
+            .host?.lowercased()
+        var allowed: Set<String> = []
+        if let fixedUpstream { allowed.insert(fixedUpstream) }
+        #if DEBUG
+        let override = GatewayURLProvider.shared.configuredGatewayURL().trimmingCharacters(in: .whitespacesAndNewlines)
+        if !override.isEmpty, let overrideHost = URL(string: override)?.host?.lowercased() {
+            allowed.insert(overrideHost)
+        }
+        #endif
+        return allowed.contains(host)
+    }
+
     private func performCallSecureUrl(request: URLRequest, retryOnUnauthorized: Bool = true, completion: @escaping ((HTTPURLResponse?, Data?, Error?) -> Void)) {
         var mutableRequest = request
 
         if let privateUserAgent = ServerConfig.shared.syncDelegate?.privateUserAgent() {
             mutableRequest.setValue(privateUserAgent, forHTTPHeaderField: ServerConstants.HttpHeaders.userAgent)
+        }
+
+        if !Self.hostMayReceiveCredential(request.url) {
+            FileLog.shared.addMessage("TokenHelper: sending no credential to \(request.url?.host ?? "unknown"), which is not the Auris host")
+            // The request itself still goes out and its answer is delivered: the
+            // caller sees the upstream's real status (a Pocket Casts host that
+            // needs a token answers 401, which callers handle as signed out).
+            urlConnection.send(request: mutableRequest) { data, response, error in
+                completion(response as? HTTPURLResponse, data, error)
+            }
+            return
         }
 
         if isLoggedIn() {
@@ -181,32 +226,9 @@ class TokenHelper {
         return isBackgrounded
     }
 
-    // MARK: - Email / Password Token
-
-    func acquirePasswordToken() throws -> AuthenticationResponse? {
-        guard let email = ServerSettings.syncingEmail(), let password = ServerSettings.syncingPassword() else {
-            // if the user doesn't have an email and password, then we'll check if they're using SSO
-            return nil
-        }
-
-        let request = try ApiServerHandler.shared.passwordLoginRequest(username: email, password: password, scope: ServerConstants.Values.apiScope)
-        let (data, response) = try urlConnection.sendSynchronousRequest(with: request)
-        return try ApiServerHandler.shared.decodePasswordLogin(data: data, response: response)
-    }
-
-    // MARK: - Email / Password Token
-
     func asyncAcquireToken(completion: @escaping (Result<AuthenticationResponse?, Error>) -> Void) {
-        do {
-            if (try? ServerSettings.refreshToken()) == nil, let authenticationResponse = try acquirePasswordToken() {
-                completion(.success(authenticationResponse))
-                return
-            }
-        } catch {
-            completion(.failure(error))
-            return
-        }
-
+        // Password sign-in is gone (accounts.md): the only credential is the
+        // Auris session refresh token, exchanged through /api/v1/account/refresh.
         Task {
             do {
                 let authenticationResponse = try await acquireIdentityToken()
@@ -217,10 +239,19 @@ class TokenHelper {
         }
     }
 
-    // MARK: - SSO Identity Token
+    // MARK: - Auris session refresh
 
+    /// `POST /api/v1/account/refresh` (accounts.md): the one session refresh —
+    /// the same session serves sync, the cloud assistant and voice sharing.
+    /// Rotation means the presented refresh token is consumed and a new one
+    /// comes back; a 401 (replayed/revoked chain) answers TOKEN_DEAUTH, which
+    /// the caller treats as sign-out, exactly like the old refresh grant.
     private func acquireIdentityToken() async throws -> AuthenticationResponse {
-        return try await ApiServerHandler.shared.refreshIdentityToken(connection: urlConnection)
+        guard let refreshToken = try ServerSettings.refreshToken(), !refreshToken.isEmpty else {
+            FileLog.shared.addMessage("Unable to locate refresh token in Keychain")
+            throw APIError.TOKEN_DEAUTH
+        }
+        return try await accountRefresh(refreshToken)
     }
 
     // MARK: Cleanup

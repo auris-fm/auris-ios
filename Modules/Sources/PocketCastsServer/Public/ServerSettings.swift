@@ -472,6 +472,10 @@ public extension ServerSettings {
     /// same session look like a different account).
     private static var committedAccount: String?
     private static let incompleteCredentialWriteKey = "AurisIncompleteCredentialWrite"
+    /// Set by an explicit (sign-in) credential commit: the stored session is an
+    /// Auris account session. Absent ⇒ any stored session is a legacy Pocket
+    /// Casts one, discarded at launch.
+    private static let aurisSessionCreatedKey = "AurisSessionCreated"
 
     private static var passwordSessionMigration: (generation: Int, retryAfter: Date, inFlight: Bool)?
 
@@ -559,7 +563,13 @@ public extension ServerSettings {
                     return false
                 }
             }
-            if attempt.explicit { defaults.set(uuid, forKey: ServerConstants.UserDefaults.userId) }
+            if attempt.explicit {
+                defaults.set(uuid, forKey: ServerConstants.UserDefaults.userId)
+                // An explicit commit is a real sign-in: the session is an
+                // Auris account session, not a legacy Pocket Casts one (the
+                // launch-time legacy discard never touches it).
+                defaults.set(true, forKey:aurisSessionCreatedKey)
+            }
             // Captured from what this commit WROTE, not re-read afterwards.
             committedAccount = Self.accountKey(uuid: uuid, email: email)
             defaults.set(false, forKey: incompleteCredentialWriteKey)
