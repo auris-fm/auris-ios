@@ -100,6 +100,104 @@ test('the workflow declares one job, and every status writer declares the permis
     "a preceding permissions block masked the defect");
 });
 
+// The reviewed-head checkout carries no credential of its own, but the review action
+// rewrites the origin URL with the job token afterwards, so the token is in `.git/config`
+// while the model runs either way: the deny rules asserted below are the control, and the
+// flag is the second layer this test pins. What the test refuses is a second copy of the
+// PR-controlled tree, or a silent loss of the flag. The check keys on the step's name and
+// its ref, so a rename or a duplicate checkout turns into a loud failure instead of a
+// silently unguarded checkout.
+test('the reviewed-head checkout does not persist credentials, and is the only checkout of that ref', async () => {
+  const {check} = await import('./check-workflow-structure.mjs');
+  const {readFileSync} = await import('node:fs');
+  const src = readFileSync(new URL('../../.github/workflows/claude-code-review.yml', import.meta.url), 'utf8');
+  assert.equal(check(src), true);
+  // The guard's load-bearing case: flag stripped from the reviewed-head checkout.
+  assert.throws(() => check(src.replace('          persist-credentials: false\n', '')), /persist-credentials/,
+    'the reviewed-head checkout lost its flag and the guard stayed green');
+  // A second checkout of the reviewed ref splits what the guard can see: one copy guarded,
+  // one not. Both occurrences must carry the flag, and a duplicate at all is refused.
+  const flagAt = src.indexOf('          persist-credentials: false');
+  assert.ok(flagAt >= 0, 'the flag itself is missing from the workflow source');
+  const duplicated = src.slice(0, flagAt)
+    + '          persist-credentials: false\n      - name: Checkout reviewed head mirror\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ steps.review.outputs.head }}\n          fetch-depth: 0\n          persist-credentials: false'
+    + src.slice(flagAt + '          persist-credentials: false\n'.length);
+  assert.notEqual(duplicated, src, 'the duplicate-checkout mutation matched nothing');
+  assert.throws(() => check(duplicated), /one checkout named/);
+  // The detector must not go inert when the step is renamed or removed: an unmatched
+  // checkout step is a loud failure, not a pass.
+  assert.throws(() => check(src.replace('Checkout reviewed head', 'Checkout something else')), /reviewed-head checkout/);
+});
+
+// The action writes the job token into the checkout's .git/config, so the review model's
+// tool list is the control that matters: no cat, no wildcard Read, and the explicit deny
+// list present. Each mutation here is a way the protection silently disappears.
+test('the review model has no arbitrary-path reader, and the deny list is pinned', async () => {
+  const {check} = await import('./check-workflow-structure.mjs');
+  const {readFileSync} = await import('node:fs');
+  const src = readFileSync(new URL('../../.github/workflows/claude-code-review.yml', import.meta.url), 'utf8');
+  assert.equal(check(src), true);
+  // cat back on the allow list (the exact regression this control exists for).
+  const catBack = src.replace('--allowedTools "mcp__github_inline_comment__create_inline_comment,',
+                              '--allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(cat:*),');
+  assert.notEqual(catBack, src, 'the cat mutation matched nothing');
+  assert.throws(() => check(catBack), /Bash\(cat:\*\) allowed/);
+  // A Write allow: the runner temp dir holds the control script the next step runs.
+  const writeAllowed = src.replace('--allowedTools "mcp__', '--allowedTools "Write(//${{ runner.temp }}/**),mcp__');
+  assert.notEqual(writeAllowed, src, 'the Write mutation matched nothing');
+  assert.throws(() => check(writeAllowed), /Write allow/);
+  // A wildcard Read allowed.
+  const readAllowed = src.replace('--allowedTools "mcp__', '--allowedTools "Read(**),mcp__');
+  assert.throws(() => check(readAllowed), /Read allow/);
+  // Deny list dropped entirely.
+  const denyDropped = src.replace(/\n            --disallowedTools .*/, '');
+  assert.notEqual(denyDropped, src, 'the deny-drop mutation matched nothing');
+  assert.throws(() => check(denyDropped), /deny list/);
+  // A no-space `${{steps...}}` duplicate checkout gets past a spacing-sensitive ref regex.
+  const noSpaceDup = src.slice(0, src.indexOf('          persist-credentials: false'))
+    + '          persist-credentials: false\n      - name: Checkout reviewed head mirror\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{steps.review.outputs.head}}\n          fetch-depth: 0\n          persist-credentials: false'
+    + src.slice(src.indexOf('          persist-credentials: false') + '          persist-credentials: false\n'.length);
+  assert.throws(() => check(noSpaceDup), /one checkout/);
+
+  // Any git command back on the allow list: `git diff --no-index <path> /dev/null` prints
+  // any file, and `git show --output=<path>` writes one the next step runs.
+  for (const gitAllow of ['Bash(git diff:*)', 'Bash(git show:*)']) {
+    const back = src.replace('Bash(gh pr view:*)', `${gitAllow},Bash(gh pr view:*)`);
+    assert.notEqual(back, src, `the ${gitAllow} mutation matched nothing`);
+    assert.throws(() => check(back), /only Bash\(gh pr view:\*\) takes no file argument/);
+  }
+  // No second Bash allow beyond `gh pr view`, whatever it is.
+  const stray = src.replace('Bash(gh pr view:*)', 'Bash(gh pr view:*),Bash(gh pr diff:*)');
+  assert.throws(() => check(stray), /only Bash\(gh pr view:\*\) takes no file argument/);
+  // The prompt must not tell the model to run git it cannot run.
+  const promptGit = src.replace('read the diff from that file', 'read the diff with git show');
+  assert.notEqual(promptGit, src, 'the prompt mutation matched nothing');
+  assert.throws(() => check(promptGit), /prompt tells the model to use git show/);
+
+  // A single-slash /proc rule is anchored at the project root and denies nothing.
+  const singleSlashProc = src.replace('Read(//proc/**)', 'Read(/proc/**)');
+  assert.notEqual(singleSlashProc, src, 'the /proc mutation matched nothing');
+  assert.throws(() => check(singleSlashProc), /Read\(\/\/proc/);
+
+  // Writes to .git: a planted fsmonitor or hook runs on the job's next git command, with
+  // the token in its environment.
+  for (const rule of ['Write(.git/**)', 'Edit(.git/**)']) {
+    const dropped = src.replace(rule + ',', '');
+    assert.notEqual(dropped, src, `the ${rule} mutation matched nothing`);
+    assert.throws(() => check(dropped), /the deny list does not contain/);
+  }
+
+  // The model has no shell, so a runner variable in the prompt is literal text.
+  const runnerTemp = src.replace('${{ runner.temp }}/claude-review.diff', '$RUNNER_TEMP/claude-review.diff');
+  assert.notEqual(runnerTemp, src, 'the runner.temp mutation matched nothing');
+  assert.throws(() => check(runnerTemp), /\$RUNNER_TEMP/);
+
+  // The prompt must point at the saved diff, since the model cannot produce one itself.
+  const noDiffPointer = src.replace('${{ runner.temp }}/claude-review.diff', '${{ runner.temp }}/other.diff');
+  assert.throws(() => check(noDiffPointer), /saved diff file/);
+});
+
+
 // The status payload must carry only fields the statuses API documents. `completion`
 // also returns `comment` for the issue-comment channel, and spreading the whole object
 // sent it to the statuses endpoint too — harmless only because the API tolerates the
