@@ -43,6 +43,41 @@ test('current permission is checked before PR access; ready pins head; workflow 
   assert.deepEqual(await run(ready), {run: true, number: 9, head: pr.head.sha, base: pr.base.sha});
 });
 
+// A declined review request must carry the skip reason on its return, so the caller can
+// post it: a declined run records no status and no failure, so without the comment the
+// run is indistinguishable from a PR that was never requested for review. This was
+// observed live: a `/review` on a draft PR showed a green run that reviewed nothing.
+test('every declined review request carries its skip reason as a comment', async () => {
+  // `serverPr` is what the PR fetch returns; `event.pull_request` is what the event
+  // carried. The stale case needs them to differ, exactly as on a live run.
+  const run = async (event, {files = [], statuses = [], permission = 'write', serverPr = pr} = {}) =>
+    prepare({event, name: event.action === 'created' ? 'issue_comment' : 'pull_request', repo: 'owner/repo',
+      api: async path => path.endsWith('/permission') ? {permission}
+        : path.includes('/statuses') ? statuses : path.includes('/files') ? files
+        : path.includes('/pulls/') ? serverPr : null});
+  const caseList = [
+    ['untrusted commenter', {action: 'created', issue: {number: 9, pull_request: {}}, comment: {body: '/review', user: {login: 'reader'}}}, {permission: 'read'}, /`reader`/],
+    ['draft', {action: 'ready_for_review', pull_request: pr}, {serverPr: {...pr, draft: true}}, /is a draft/],
+    ['closed', {action: 'ready_for_review', pull_request: pr}, {serverPr: {...pr, state: 'closed'}}, /is closed/],
+    ['fork', {action: 'ready_for_review', pull_request: pr}, {serverPr: {...pr, head: {...pr.head, repo: null}}}, /from a fork/],
+    ['dependabot', {action: 'ready_for_review', pull_request: pr}, {serverPr: {...pr, user: {login: 'dependabot[bot]'}}}, /dependabot/],
+    ['stale head', {action: 'ready_for_review', pull_request: {...pr, head: {...pr.head, sha: 'old'}}}, {}, /no longer the PR's head/],
+    ['workflow edit', {action: 'ready_for_review', pull_request: pr}, {files: ['.github/scripts/claude-review.mjs']}, /workflow or its script/],
+    ['already reviewed', {action: 'ready_for_review', pull_request: pr}, {statuses: [{context: 'Claude review', state: 'success'}]}, /already has a completed review/],
+  ];
+  for (const [label, event, options, reason] of caseList) {
+    const result = await run(event, options);
+    assert.equal(result.run, false, `${label} must decline`);
+    assert.match(String(result.comment), reason, `${label} must name its own reason`);
+    assert.match(String(result.comment), /No review was performed/);
+  }
+  // A non-request event stays silent: nothing was asked, so nothing is declined.
+  const silent = await prepare({event: {action: 'synchronize', pull_request: pr}, name: 'pull_request',
+    repo: 'owner/repo', api: async () => null});
+  assert.equal(silent.run, false);
+  assert.equal(silent.comment, undefined);
+});
+
 test('only successful action and model conclusion on the unchanged head records completion', () => {
   assert.equal(completion(pr, pr.head.sha, 'success', 'success').state, 'success');
   for (const [outcome, conclusion] of [['failure','success'], ['success','failure'], ['cancelled','success'], ['success','']])
