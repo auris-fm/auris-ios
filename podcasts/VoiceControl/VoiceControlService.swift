@@ -1879,6 +1879,17 @@ class VoiceControlService: ObservableObject {
         // no longer covers.
         let ranMs = captureStartedAt.map { Int(Date().timeIntervalSince($0) * 1000) } ?? 0
         captureStartedAt = nil
+        // Clear the acquisition dedup: the granted restart must reach capture
+        // through acquisition, exactly like an exempt restart. Stopping
+        // capture releases the route and the re-entrant gate emission can see
+        // `.off(noMicrophone)` — a release restores `.playback`, which exposes
+        // no `availableInputs`, on a device as much as in the harness. With
+        // the dedup set, that emission skips acquisition and the gate stays
+        // off; the restart then finds `.off` and silently never happens. A
+        // withheld restart cannot acquire anyway (`mayStart` is false), so
+        // clearing here cannot start the acquire→fail→release loop.
+        acquisitionAttemptedRoute = nil
+
         var withheldMs: Int?
         if case .withhold(let ms) = restartPolicy.captureEndedAutonomously(ranMs: ranMs) {
             withheldMs = ms
