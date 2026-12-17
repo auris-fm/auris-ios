@@ -1847,18 +1847,21 @@ class VoiceControlService: ObservableObject {
         // entirely. Re-arm-then-account would spend the fresh budget on the
         // very death the exemption exists for, so a genuine later death
         // within 60 s would be wrongly withheld.
+        guard isListening, !isStopping else { return }
         if processRestartTriggers(posture: gatePosture) {
             captureStartedAt = nil
             stopCapture()
             // The next run is not a restart run: like a user stop, a
             // device-caused death is never counted against the budget.
             restartPolicy.stopWasUserOrInterruption()
-            if restartPolicy.mayStart {
-                start(in: listeningMode)
+            // Same rule as the autonomous branch below: only a still-listening
+            // gate re-enters capture, with its mode — a device change may be
+            // exactly what moves the gate out of .listening.
+            if case .listening(let mode) = gateState, restartPolicy.mayStart {
+                start(in: mode)
             }
             return
         }
-        guard isListening, !isStopping else { return }
         FileLog.shared.addMessage("[VoicePipeline] capture interrupted: \(reason)")
         // ACCOUNT BEFORE TEARDOWN. `stopCapture` can publish a re-entrant gate
         // emission (releasing the acquired route flips exposure), and that

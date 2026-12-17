@@ -22,7 +22,9 @@ final class CaptureEngineRecoveryTests: XCTestCase {
     /// route-change path running, so the gate has not processed the change
     /// when the interruption report arrives.
     private final class BumpableRouteMonitor: IOSAudioRouteMonitor {
-        func bumpDeviceEpoch() { physicalDeviceChangeEpoch += 1 }
+        private var bumps: UInt = 0
+        func bumpDeviceEpoch() { bumps += 1 }
+        override var physicalDeviceChangeEpoch: UInt { super.physicalDeviceChangeEpoch + bumps }
     }
 
     private func makeService(capture: NativeAudioCapture, routeMonitor: IOSAudioRouteMonitor? = nil) -> VoiceControlService {
@@ -219,9 +221,11 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         XCTAssertTrue(service.isListening, "the device-caused death restarts without accounting")
 
         // A genuine fault of the new run within 60 s: granted, not withheld —
-        // the exempt death spent nothing.
+        // the exempt death spent nothing. Wait for the NEXT session (captured
+        // before the fire) so the assertion proves a second restart happened.
+        let restartedSession = capture.tapSession
         capture.fireEngineConfigurationChange()
-        await waitUntil(timeout: 5) { capture.tapSession != 1 }
+        await waitUntil(timeout: 5) { capture.tapSession != restartedSession }
         await settle()
         XCTAssertTrue(service.isListening, "a later death within 60 s is not withheld")
     }

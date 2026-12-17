@@ -241,9 +241,7 @@ class IOSAudioRouteMonitor: ObservableObject {
     /// evidence that an external device is genuinely gone: `availableInputs` is empty whenever the
     /// session is not input-capable, including the `.playback` restore after a failed capture, so a
     /// missing candidate UID alone is not proof of removal.
-    /// Setter is module-internal so tests can stage an epoch advance
-    /// without driving the gate's own route-change path.
-    internal(set) var physicalDeviceChangeEpoch: UInt = 0
+    private(set) var physicalDeviceChangeEpoch: UInt = 0
     /// UID of the external input the last acquisition selected. Retained across
     /// the preferred-input release so a failed capture start can be keyed to the
     /// physical device rather than the transient live route (which reverts to the
