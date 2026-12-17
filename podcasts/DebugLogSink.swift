@@ -193,7 +193,11 @@ final class DebugLogSink: @unchecked Sendable {
     /// timer, which may not get another tick.
     func flushForBackground(completion: (() -> Void)? = nil) {
         timerQueue.async { [weak self] in
-            let task = self?.flush()
+            guard let self else {
+                Task { @MainActor in completion?() }
+                return
+            }
+            let task = self.flush()
             Task { [task] in
                 _ = await task?.value
                 await MainActor.run { completion?() }

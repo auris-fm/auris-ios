@@ -189,14 +189,17 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     func applicationDidEnterBackground(_ application: UIApplication) {
         #if STAGING
         // The timer will not get another tick, so the queued lines go out now. The send
-        // must not be suspended mid-flight, so it runs under a background-task assertion
-        // that ends when the send does (or at expiration, so the cap never trips).
+        // must not be suspended mid-flight, so it runs under a background-task assertion.
+        // Both the send finishing and expiration end the assertion — an unended one gets
+        // the app terminated — and ending is idempotent, so the two paths cannot race it.
         var assertion = UIBackgroundTaskIdentifier.invalid
-        assertion = application.beginBackgroundTask(expirationHandler: nil)
-        DebugLogUpload.flushForBackground { [weak application] in
+        let endAssertion = { [weak application] in
             guard let application, assertion != .invalid else { return }
             application.endBackgroundTask(assertion)
+            assertion = .invalid
         }
+        assertion = application.beginBackgroundTask(expirationHandler: endAssertion)
+        DebugLogUpload.flushForBackground(completion: endAssertion)
         #endif
 
         handleEnterBackground()

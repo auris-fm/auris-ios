@@ -15,7 +15,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 # Each control is a real archive layout: <archive>/Products/<name>.app, the
 # same shape the check is pointed at in the beta step.
-make_app() { # make_app <archive_dir> <app_name> <bundle_id> <display_name> <app_group> [route_string] [symbol_name]
+make_app() { # make_app <archive_dir> <app_name> <bundle_id> <display_name> <app_group> [route_string] [symbol_name] [rodata_string]
 	local archive="$1" appname="$2" id="$3" name="$4" group="$5" route="${6:-}"
 	mkdir -p "$archive/Products/$appname.app"
 	local dir="$archive/Products/$appname.app"
@@ -35,9 +35,14 @@ PLIST
 	if [ -n "${7:-}" ]; then
 		symbol_src="int $7(void) { return 0; }"
 	fi
+	rodata_src=""
+	if [ -n "${8:-}" ]; then
+		rodata_src="const char *meta = \"$8\";"
+	fi
 	cc -o "$dir/auris" -x c - <<CC
 const char *route = "${route}";
 $symbol_src
+$rodata_src
 int main(void) { return route[0] == 'x' ? 1 : 0; }
 CC
 	cat > "$dir/entitlements.plist" <<ENT
@@ -163,6 +168,11 @@ expect_fail "$WORK/unsigned.xcarchive" "an unsigned bundle is rejected"
 # compiled out (`#if STAGING`), so the check greps nm, not just the route string.
 make_app "$WORK/symbol.xcarchive" symbol fm.auris Auris group.fm.auris "" "DebugLogSink_unused"
 expect_fail "$WORK/symbol.xcarchive" "a binary carrying a staging log-sink symbol is rejected"
+
+# Control 5c: only the mangled Swift type name in the metadata strings — what a stripped
+# release binary shows when the type survived. No symbol carries the name.
+make_app "$WORK/rodata.xcarchive" rodata fm.auris Auris group.fm.auris "" "" '_$s8podcasts12DebugLogSinkC'
+expect_fail "$WORK/rodata.xcarchive" "a binary carrying the mangled log-sink name is rejected"
 
 # Control 6: a faithful release bundle passes.
 make_app "$WORK/clean.xcarchive" clean fm.auris Auris group.fm.auris

@@ -64,7 +64,11 @@ enum DebugLogUpload {
 
     /// The app is going to the background: send what is queued now.
     static func flushForBackground(completion: (() -> Void)? = nil) {
-        sink?.flushForBackground(completion: completion)
+        guard let sink else {
+            Task { @MainActor in completion?() }
+            return
+        }
+        sink.flushForBackground(completion: completion)
     }
 
     /// Tags the log lines produced while a voice turn is live with that turn's `request_id`.

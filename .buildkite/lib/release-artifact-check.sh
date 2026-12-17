@@ -67,8 +67,16 @@ fi
 # they are compiled out (`#if STAGING`), and the binary is checked for their symbols so
 # the guarantee is verified, not assumed. The route-string check above only guards the
 # string that happens to live in the gated uploader.
+if ! nm "$binary" >/dev/null 2>&1; then
+	fail "nm cannot read the release binary"
+fi
+# A stripped binary may not list these as symbols at all while the mangled Swift type
+# names still sit in the metadata strings, so both surfaces are checked.
 if nm "$binary" 2>/dev/null | grep -q "DebugLogSink\|DebugLogRedactor"; then
 	fail "the release binary carries staging log-sink symbols"
+fi
+if strings "$binary" | grep -q "DebugLogSink\|DebugLogRedactor"; then
+	fail "the release binary carries staging log-sink names"
 fi
 
 # Every embedded bundle that links SharedConstants (each extension and the App

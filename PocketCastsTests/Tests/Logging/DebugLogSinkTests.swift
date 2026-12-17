@@ -170,17 +170,23 @@ final class DebugLogSinkTests: XCTestCase {
     /// newer turn's attribution from lines logged after it.
     func testATurnSettlingKeepsANewerTurnsRequestID() async throws {
         let sink = makeSink()
+        // Turn A is admitted and logged; turn B barges in and is admitted while A is
+        // still settling; A then settles. A's clear must not erase B's attribution,
+        // and B settling later must leave the log unattributed.
         sink.setCurrentRequestId("turn-a")
         sink.record(level: "info", tag: "", message: "a1")
-        sink.clearCurrentRequestId(if: "turn-b")
-        sink.record(level: "info", tag: "", message: "still a")
+        sink.setCurrentRequestId("turn-b")
+        sink.record(level: "info", tag: "", message: "b1")
         sink.clearCurrentRequestId(if: "turn-a")
+        sink.record(level: "info", tag: "", message: "b2")
+        sink.clearCurrentRequestId(if: "turn-b")
         sink.record(level: "info", tag: "", message: "unattributed")
         await awaitFlush(sink)
 
         let lines = try XCTUnwrap(StubTransport.recorder.bodies.first?["lines"] as? [[String: Any]])
         XCTAssertEqual(lines.first?["request_id"] as? String, "turn-a")
-        XCTAssertEqual(lines.dropFirst().first?["request_id"] as? String, "turn-a")
+        XCTAssertEqual(lines.dropFirst().first?["request_id"] as? String, "turn-b")
+        XCTAssertEqual(lines.dropFirst(2).first?["request_id"] as? String, "turn-b")
         XCTAssertNil(lines.last?["request_id"])
     }
 
