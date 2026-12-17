@@ -15,10 +15,8 @@ enum GeneratedChapterSeeker {
     /// Whether generated-chapter navigation should resolve via fingerprinting
     /// rather than seeking to the raw reference start.
     static var isEnabled: Bool {
-        // Deliberately not gated on syncedTranscripts: chapter seek resolution
-        // rides on the fingerprint preparation that runs for every episode, so
-        // it no longer depends on Pocket Casts' transcript feature flag.
         FeatureFlag.generatedChapters.enabled
+            && FeatureFlag.syncedTranscripts.enabled
             && PlaybackManager.shared.chaptersAreGenerated
             && PlaybackManager.shared.currentEpisode != nil
     }
