@@ -12,11 +12,11 @@
 	</array>
 	<key>com.apple.developer.parent-application-identifiers</key>
 	<array>
-		<string>$(AppIdentifierPrefix)fm.auris</string>
+		<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER_ROOT)</string>
 	</array>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.fm.auris</string>
+		<string>group.$(PRODUCT_BUNDLE_IDENTIFIER_ROOT)</string>
 	</array>
 </dict>
 </plist>

@@ -37,6 +37,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         ImageManager.readDisplayScale()
         ImageManager.setUpMemoryStorage()
 
+        #if STAGING
+        // The staging build's log uploader, on from launch (debug-log-upload.md). A release build
+        // does not compile this, so it has no uploader at all.
+        DebugLogUpload.start()
+        #endif
+
         // The alternate app icons were removed: anyone who picked one falls back to the
         // default icon on their next foreground launch (the system shows its own
         // confirmation alert). Background launches can be refused, so the attempt is
@@ -181,6 +187,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {
+        #if STAGING
+        // The timer will not get another tick, so the queued lines go out now.
+        DebugLogUpload.flushForBackground()
+        #endif
+
         handleEnterBackground()
     }
 

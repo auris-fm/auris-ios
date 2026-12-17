@@ -1,11 +1,23 @@
 #include "PocketCasts.base.xcconfig"
 
-// The staging/debug install IS this configuration now (Debug bakes the staging gateway and
-// carries the STAGING semantics — see below), so its launcher name is deliberately distinct
-// from the base app the hosted unit tests install alongside it.
-APP_DISPLAY_NAME = Auris Debug
+// This configuration IS the staging variant (build-variants.md): Debug bakes the staging gateway,
+// carries the STAGING semantics and names itself, its icon and its app ID apart from production,
+// so both install side by side and keep separate data, including what their extensions share.
 
+// The staging variant's name on the launcher (build-variants.md).
+APP_DISPLAY_NAME = Auris Staging
+
+// One app ID decides everything that has to differ: the app group and the App Clip's parent
+// identifier are both derived from it in the entitlements, so the two variants never share data.
+APP_BUNDLE_IDENTIFIER = fm.auris.debug
+PRODUCT_BUNDLE_IDENTIFIER_ROOT = $(APP_BUNDLE_IDENTIFIER)
 PRODUCT_BUNDLE_IDENTIFIER = $(PRODUCT_BUNDLE_IDENTIFIER_ROOT)
+
+// The same mark on an Amber 500 tile (build-variants.md), as Pocket Casts colours its staging
+// builds. The app target turns this into its ASSETCATALOG_COMPILER_APPICON_NAME and its
+// CFBundleIconName; extensions inherit the project level, which has no such icon, so the name
+// stays out of it.
+STAGING_APP_ICON = StagingAppIcon
 
 // -D STAGING (review 4371027569): Debug IS the staging build, so it must carry the STAGING
 // semantics the retired StagingDebug configuration used to supply. Without it a Debug build
