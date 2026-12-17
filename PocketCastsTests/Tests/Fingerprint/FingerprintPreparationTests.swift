@@ -287,6 +287,46 @@ final class FingerprintPreparationTests: XCTestCase {
         XCTAssertTrue(manager.debugMappingSnapshot().isEmpty)
     }
 
+    /// The playback trigger registers the current episode on play — the transcript
+    /// view is closed by default and the flag may be off, so nothing else reaches
+    /// `prepare` for a streamed play.
+    func testPlaybackStartPreparesTheCurrentEpisodeEvenWithTheFlagOff() async throws {
+        featureFlags.set(.syncedTranscripts, value: false)
+        try prepareFixture(duration: Self.episodeDuration) { fixture in
+            try fixture.writeAudio(seconds: Self.episodeDuration)
+            try fixture.writeReference()
+        }
+
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+
+        await waitUntil("preparation to commit the mapping") { !self.manager.debugMappingSnapshot().isEmpty }
+        XCTAssertFalse(manager.debugMappingSnapshot().isEmpty)
+    }
+
+    /// `playbackStarted` also fires on resumes and seeks of the same episode;
+    /// re-preparing then would tear down a running pass.
+    func testRepeatedPlaybackStartsForTheSameEpisodeDoNotRestartThePass() async throws {
+        try prepareFixture(duration: Self.episodeDuration) { fixture in
+            try fixture.writeAudio(seconds: Self.episodeDuration)
+            try fixture.writeReference()
+        }
+
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        await waitUntil("preparation to commit the mapping") { !self.manager.debugMappingSnapshot().isEmpty }
+        let mappingAfterFirstPlay = manager.debugMappingSnapshot()
+
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        // Give a wrongly-triggered restart the chance to tear the mapping down:
+        // `prepare` resets first, so the committed mapping would collapse and
+        // then rebuild from zero. A live pass only ever adds entries.
+        try await Task.sleep(nanoseconds: 800_000_000)
+        XCTAssertGreaterThanOrEqual(
+            manager.debugMappingSnapshot().count,
+            mappingAfterFirstPlay.count,
+            "the mapping shrank — a second playback start restarted the pass"
+        )
+    }
+
     /// Preparation is the cloud assistant's episode registration, so it must run
     /// wherever the assistant runs — Pocket Casts' `synced_transcripts` flag must
     /// not switch it off.

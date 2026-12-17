@@ -208,11 +208,22 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
             name: Constants.Notifications.playbackProgress,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handlePlaybackStarted),
+            name: Constants.Notifications.playbackStarted,
+            object: nil
+        )
     }
 
     deinit {
         NotificationCenter.default.removeObserver(self)
     }
+
+    /// The episode the playback trigger last prepared. `playbackStarted` also
+    /// fires on resumes and seeks of the same episode; re-preparing then would
+    /// tear down a running pass, so only a genuinely new episode re-prepares.
+    private var playbackPreparedUuid: String?
 
     // MARK: - Public API
 
@@ -237,6 +248,19 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
             self.updateState(.idle)
             FileLog.shared.addMessage("FingerprintTimingManager: stopped")
         }
+    }
+
+    /// Registration trigger: when playback of an episode starts, prepare it —
+    /// streamed or downloaded — independent of the synced-transcripts flag and of
+    /// whether a transcript view is open. Preparation is the cloud assistant's
+    /// episode registration, so it must run for every listener and every episode.
+    @objc private func handlePlaybackStarted() {
+        guard let episode = PlaybackManager.shared.currentEpisode else { return }
+        let uuid = episode.uuid
+        guard uuid != playbackPreparedUuid else { return }
+        playbackPreparedUuid = uuid
+        FileLog.shared.addMessage("FingerprintTimingManager: preparing \(uuid) on playback start")
+        prepareForCurrentEpisode()
     }
 
     /// When an episode download completes while the transcript flow has already requested
