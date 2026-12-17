@@ -1821,6 +1821,11 @@ class VoiceControlService: ObservableObject {
         return true
     }
 
+    /// Set for the whole of `captureInterrupted`: its `stopCapture` can make
+    /// the gate re-enter capture synchronously through its own emission, and
+    /// that restart is as invisible as any interruption restart.
+    private var restartingAfterInterruption = false
+
     /// The engine died under us with no route change and no user action —
     /// an `AVAudioEngineConfigurationChange` or a media-services reset
     /// (reported by `AudioCaptureSource.onCaptureInterrupted`). The gate
@@ -1829,11 +1834,6 @@ class VoiceControlService: ObservableObject {
     /// accounted HERE as autonomous — the restart budget applies, exactly as
     /// for a capture fault — and the granted restart re-enters the
     /// still-listening gate through the same start path.
-    /// Set for the whole of `captureInterrupted`: its `stopCapture` can make
-    /// the gate re-enter capture synchronously through its own emission, and
-    /// that restart is as invisible as any interruption restart.
-    private var restartingAfterInterruption = false
-
     @MainActor
     private func captureInterrupted(reason: String, session: Int) {
         // FENCE AT THE POINT OF ACTION. The report passed the engine's fence
@@ -1842,6 +1842,7 @@ class VoiceControlService: ObservableObject {
         // CURRENT session here, where the death would be accounted, so a
         // report can never kill the capture that replaced it.
         guard session == asrEngine.currentCaptureSession else {
+            FileLog.shared.addMessage("[VoicePipeline] dropped capture interruption from superseded session=\(session) current=\(asrEngine.currentCaptureSession)")
             return
         }
         // A device change fires the SAME notification the gate handles through
