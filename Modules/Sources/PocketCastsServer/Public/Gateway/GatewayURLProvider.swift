@@ -8,8 +8,6 @@ import PocketCastsUtils
 /// (`auris_gateway_direct_upstream`) turns the resolved base URL off. Pocket
 /// Casts hosts, including [ServerConstants.Urls.api], are always direct.
 public final class GatewayURLProvider {
-    public static var shared = GatewayURLProvider()
-
     /// Runtime override / configured gateway URL (same key as `CloudConfig`).
     public static let baseURLKey = "auris_cloud_base_url"
     /// Local-first kill switch: force direct upstream without reinstalling.

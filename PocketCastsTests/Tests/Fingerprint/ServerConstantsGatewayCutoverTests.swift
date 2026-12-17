@@ -8,17 +8,14 @@ import XCTest
 final class ServerConstantsGatewayCutoverTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suiteName: String!
-    private var previousShared: GatewayURLProvider!
 
     override func setUp() {
         super.setUp()
         suiteName = "server_constants_cutover_\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)!
-        previousShared = GatewayURLProvider.shared
     }
 
     override func tearDown() {
-        GatewayURLProvider.shared = previousShared
         defaults.removePersistentDomain(forName: suiteName)
         super.tearDown()
     }
@@ -28,7 +25,6 @@ final class ServerConstantsGatewayCutoverTests: XCTestCase {
     /// onto the gateway here.
     func testApiStaysDirectEvenWhenAGatewayIsConfigured() {
         defaults.set("https://api-staging.auris.fm", forKey: GatewayURLProvider.baseURLKey)
-        GatewayURLProvider.shared = GatewayURLProvider(defaults: defaults, buildDefaultGatewayURL: "https://api-staging.auris.fm")
 
         XCTAssertTrue(ServerConstants.Urls.api().hasPrefix("https://api.pocketcasts."),
                       "api() must be the direct Pocket Casts upstream, got \(ServerConstants.Urls.api())")
@@ -37,7 +33,6 @@ final class ServerConstantsGatewayCutoverTests: XCTestCase {
     /// The other Pocket Casts hosts were always direct; they stay so.
     func testOtherHostsStayDirect() {
         defaults.set("https://api-staging.auris.fm", forKey: GatewayURLProvider.baseURLKey)
-        GatewayURLProvider.shared = GatewayURLProvider(defaults: defaults, buildDefaultGatewayURL: "https://api-staging.auris.fm")
 
         XCTAssertTrue(ServerConstants.Urls.discover().hasPrefix("https://static.pocketcasts."))
         XCTAssertTrue(ServerConstants.Urls.discover().hasSuffix("/discover/"))
@@ -54,9 +49,9 @@ final class ServerConstantsGatewayCutoverTests: XCTestCase {
     func testKillSwitchLeavesApiDirect() {
         defaults.set("https://api-staging.auris.fm", forKey: GatewayURLProvider.baseURLKey)
         defaults.set(true, forKey: GatewayURLProvider.directUpstreamKey)
-        GatewayURLProvider.shared = GatewayURLProvider(defaults: defaults, buildDefaultGatewayURL: "https://api-staging.auris.fm")
+        let provider = GatewayURLProvider(defaults: defaults, buildDefaultGatewayURL: "https://api-staging.auris.fm")
 
         XCTAssertTrue(ServerConstants.Urls.api().hasPrefix("https://api.pocketcasts."))
-        XCTAssertFalse(GatewayURLProvider.shared.isCutoverActive())
+        XCTAssertFalse(provider.isCutoverActive())
     }
 }
