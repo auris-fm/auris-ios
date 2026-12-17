@@ -5,18 +5,24 @@ import XCTest
 /// stub transport, so no test needs the staging route.
 final class DebugLogSinkTests: XCTestCase {
 
-    /// Answers with a fixed status and records what it was sent.
+    /// Answers with a fixed status, records what it was sent, and can park inside a request so a
+    /// test can hold a send open.
     private final class StubTransport: URLProtocol, @unchecked Sendable {
         static let recorder = StubRecorder()
         static var status = 204
+        /// When set, each request parks on this semaphore (up to 5s) before answering.
+        static var parkOn: DispatchSemaphore?
 
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
         override func startLoading() {
-            if let body = Self.recorder.record(request),
-               let payload = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
-                Self.recorder.recordBody(payload)
+            if let park = Self.parkOn { _ = park.wait(timeout: .now() + 5) }
+            if let body = Self.recorder.record(request) {
+                Self.recorder.recordSize(body.count)
+                if let payload = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+                    Self.recorder.recordBody(payload)
+                }
             }
             let response = HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -31,6 +37,7 @@ final class DebugLogSinkTests: XCTestCase {
         private let lock = NSLock()
         private(set) var requests: [URLRequest] = []
         private(set) var bodies: [[String: Any]] = []
+        private(set) var payloadSizes: [Int] = []
 
         @discardableResult
         func record(_ request: URLRequest) -> Data? {
@@ -59,10 +66,17 @@ final class DebugLogSinkTests: XCTestCase {
             lock.unlock()
         }
 
+        func recordSize(_ size: Int) {
+            lock.lock()
+            payloadSizes.append(size)
+            lock.unlock()
+        }
+
         func reset() {
             lock.lock()
             requests = []
             bodies = []
+            payloadSizes = []
             lock.unlock()
         }
 
@@ -81,26 +95,31 @@ final class DebugLogSinkTests: XCTestCase {
         commit: "abcdef"
     )
 
+    private var signedInToken: String? = "tok"
+
     override func setUp() {
         super.setUp()
         StubTransport.recorder.reset()
         StubTransport.status = 204
+        StubTransport.parkOn = nil
+        signedInToken = "tok"
         URLProtocol.registerClass(StubTransport.self)
     }
 
     override func tearDown() {
         URLProtocol.unregisterClass(StubTransport.self)
         StubTransport.recorder.reset()
+        StubTransport.parkOn = nil
         super.tearDown()
     }
 
-    private func makeSink(token: String? = "tok", transform: @escaping (String) -> String = { $0 }) -> DebugLogSink {
+    private func makeSink(transform: @escaping (String) -> String = { $0 }) -> DebugLogSink {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubTransport.self]
         return DebugLogSink(
             endpoint: URL(string: "https://api-staging.auris.fm/api/v1/debug/logs")!,
             fields: { self.fields },
-            token: { token },
+            token: { [weak self] _ in self?.signedInToken },
             session: URLSession(configuration: configuration),
             transform: transform
         )
@@ -160,6 +179,7 @@ final class DebugLogSinkTests: XCTestCase {
     }
 
     /// A full queue drops the oldest lines and says how many, rather than growing without bound.
+    /// The drain takes the whole queue, newest kept: the first line is the first survivor.
     func testAFullQueueDropsTheOldestLinesAndReportsTheCount() async throws {
         let sink = makeSink()
         for index in 0..<(DebugLogSink.maxQueueLines + 25) {
@@ -169,8 +189,9 @@ final class DebugLogSinkTests: XCTestCase {
 
         let body = try XCTUnwrap(StubTransport.recorder.bodies.first)
         XCTAssertEqual(body["dropped"] as? Int, 25)
+        let totalLines = StubTransport.recorder.bodies.compactMap { ($0["lines"] as? [[String: Any]])?.count }.reduce(0, +)
+        XCTAssertEqual(totalLines, DebugLogSink.maxQueueLines)
         let lines = try XCTUnwrap(body["lines"] as? [[String: Any]])
-        XCTAssertEqual(lines.count, DebugLogSink.maxBatchLines)
         XCTAssertEqual(lines.first?["message"] as? String, "line 25")
     }
 
@@ -186,22 +207,72 @@ final class DebugLogSinkTests: XCTestCase {
         XCTAssertLessThanOrEqual((line["message"] as? String)?.utf8.count ?? .max, DebugLogSink.maxLineBytes)
     }
 
+    /// One batch is bounded by the route's byte limit, not just the line count: a full batch of
+    /// long lines is split so no payload can draw a 413 that would drop the whole drain.
+    func testABatchTooBigForOnePayloadIsSplitWithinTheRouteLimit() async {
+        let sink = makeSink()
+        for index in 0..<150 {
+            sink.record(level: "info", tag: "", message: String(repeating: "x", count: 1200) + " \(index)")
+        }
+        await awaitFlush(sink)
+
+        XCTAssertGreaterThanOrEqual(StubTransport.recorder.payloadSizes.count, 2, "an over-limit drain must be split")
+        for size in StubTransport.recorder.payloadSizes {
+            XCTAssertLessThanOrEqual(size, DebugLogSink.maxBatchBytes, "a payload exceeded the route's byte limit")
+        }
+    }
+
+    /// When a drain splits, the drop count rides on the first payload only, so the server
+    /// cannot add it up once per batch.
+    func testTheDropCountRidesOnlyOnTheFirstSplitPayload() async throws {
+        let sink = makeSink()
+        for index in 0..<(DebugLogSink.maxQueueLines + 25) {
+            sink.record(level: "info", tag: "", message: String(repeating: "x", count: 1200) + " \(index)")
+        }
+        await awaitFlush(sink)
+
+        let bodies = StubTransport.recorder.bodies
+        XCTAssertGreaterThanOrEqual(bodies.count, 2)
+        XCTAssertEqual(try XCTUnwrap(bodies.first?["dropped"] as? Int), 25)
+        for body in bodies.dropFirst() {
+            XCTAssertEqual(body["dropped"] as? Int, 0)
+        }
+    }
+
     // MARK: - Failure and sign-in
 
     func testNothingIsSentWhileSignedOut() async {
-        let sink = makeSink(token: nil)
+        signedInToken = nil
+        let sink = makeSink()
         sink.record(level: "info", tag: "", message: "signed out")
         await awaitFlush(sink)
 
         XCTAssertEqual(StubTransport.recorder.count, 0)
     }
 
+    /// A signed-out tick keeps no lines of its own: the queue is not drained at all, so the drop
+    /// count it suppressed must still reach the server on the next signed-in send.
+    func testASignedOutTickKeepsTheDropCountForTheNextSignedInSend() async throws {
+        signedInToken = nil
+        let sink = makeSink()
+        for index in 0..<(DebugLogSink.maxQueueLines + 25) {
+            sink.record(level: "info", tag: "", message: "line \(index)")
+        }
+        await awaitFlush(sink)
+        XCTAssertEqual(StubTransport.recorder.count, 0)
+
+        signedInToken = "tok"
+        await awaitFlush(sink)
+        let body = try XCTUnwrap(StubTransport.recorder.bodies.first)
+        XCTAssertEqual(try XCTUnwrap(body["dropped"] as? Int), 25)
+    }
+
     func testATransientFailureIsRetriedOnce() async {
         StubTransport.status = 503
         let sink = makeSink()
         sink.record(level: "info", tag: "", message: "flaky")
+        // The retry is inline in the same ordered flow, so awaiting the flush covers it.
         await awaitFlush(sink)
-        // The retry runs on its own task after the one-second spacing.
         try? await Task.sleep(nanoseconds: UInt64(DebugLogSink.minimumSendSpacing * 1_100_000_000))
 
         XCTAssertEqual(StubTransport.recorder.count, 2, "a 5xx is retried exactly once")
@@ -217,15 +288,24 @@ final class DebugLogSinkTests: XCTestCase {
         XCTAssertEqual(StubTransport.recorder.count, 1)
     }
 
-    /// The uploader must never slow the app: 10,000 log calls on the calling thread return within
-    /// a fixed bound.
-    func testRecordingNeverBlocksTheLoggingThread() {
+    /// The uploader must never slow the app: 10,000 log calls return within a fixed bound even
+    /// while a send is genuinely stalled inside its request, and the test cleans up after itself.
+    func testRecordingNeverBlocksWhileASendIsStalled() async throws {
+        StubTransport.parkOn = DispatchSemaphore(value: 0)
+        defer { StubTransport.parkOn = nil }
         let sink = makeSink()
+        sink.record(level: "info", tag: "", message: "the stalled one")
+        let sendTask = sink.flush()
+        // Give the sender time to reach the parked request.
+        try await Task.sleep(nanoseconds: 200_000_000)
+
         let started = Date()
         for index in 0..<10_000 {
             sink.record(level: "info", tag: "", message: "line \(index)")
         }
         let elapsed = Date().timeIntervalSince(started)
-        XCTAssertLessThan(elapsed, 2.0, "10,000 log calls took \(elapsed)s")
+        StubTransport.parkOn?.signal()
+        _ = await sendTask?.value
+        XCTAssertLessThan(elapsed, 2.0, "10,000 log calls took \(elapsed)s while a send was stalled")
     }
 }

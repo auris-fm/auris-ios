@@ -9,9 +9,13 @@ import PocketCastsUtils
 /// release build has no sink, no route string and no code that could dial it.
 enum DebugLogUpload {
 
-    /// The route exists only on the staging deployment, so this is also the host the build talks to.
+    /// The route exists only on the staging deployment; the host is the build's own cloud base
+    /// URL (`AurisCloudBaseURL` from Info.plist), which the Debug configuration points at staging.
     static let routePath = "/api/v1/debug/logs"
-    private static let host = "https://api-staging.auris.fm"
+    private static var host: String? {
+        let url = (Bundle.main.object(forInfoDictionaryKey: "AurisCloudBaseURL") as? String) ?? ""
+        return url.isEmpty ? nil : url
+    }
 
     private static let installIdKey = "debugLogUploadInstallId"
 
@@ -28,7 +32,7 @@ enum DebugLogUpload {
 
     /// Attaches the sink to `FileLog` and starts its timer. Called once, from launch.
     static func start() {
-        guard sink == nil, let endpoint = URL(string: host + routePath) else { return }
+        guard sink == nil, let host, let endpoint = URL(string: host + routePath) else { return }
         let sink = DebugLogSink(
             endpoint: endpoint,
             fields: {
@@ -40,7 +44,14 @@ enum DebugLogUpload {
                     commit: Settings.sourceCommit()
                 )
             },
-            token: { await CloudTokenProviderRouter.fingerprintReferenceProvider().token() },
+            token: { forceRefresh in
+                let provider = CloudTokenProviderRouter.debugLogProvider()
+                if forceRefresh {
+                    // The cached token was just refused (401); the provider must mint a new one.
+                    await provider.handleUnauthorized()
+                }
+                return await provider.token()
+            },
             // Redaction runs on the sender's queue, between the queue and the request.
             transform: { DebugLogRedactor.redact($0) }
         )
@@ -54,6 +65,12 @@ enum DebugLogUpload {
     /// The app is going to the background: send what is queued now.
     static func flushForBackground() {
         sink?.flushForBackground()
+    }
+
+    /// Tags the log lines produced while a voice turn is live with that turn's `request_id`.
+    /// Called at the turn's admission, and with nil at each of its settles.
+    static func setActiveRequestId(_ requestId: String?) {
+        sink?.setCurrentRequestId(requestId)
     }
 }
 #endif

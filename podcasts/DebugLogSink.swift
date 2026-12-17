@@ -7,8 +7,8 @@ import Foundation
 /// Compiled only under `STAGING`, which only the `Debug` configuration sets, so a store build has
 /// no uploader in it at all. The route exists only on the staging deployment.
 ///
-/// The line's own thread never blocks: appending to the queue is a constant-time operation behind
-/// a lock, and redaction, cutting and serialising happen on the sender's queue.
+/// The line's own thread never blocks: appending to the queue is a constant-time ring-buffer
+/// operation behind a lock, and redaction, cutting and serialising happen off it.
 final class DebugLogSink: @unchecked Sendable {
 
     // MARK: - Limits (spec: the Worker refuses anything past these, so the client never sends it)
@@ -41,21 +41,66 @@ final class DebugLogSink: @unchecked Sendable {
         let commit: String
     }
 
-    private let queueLock = NSLock()
-    private var queue: [Line] = []
-    private var droppedSinceLastBatch = 0
+    struct Batch {
+        let lines: [Line]
+        let dropped: Int
+    }
 
-    private let senderQueue = DispatchQueue(label: "fm.auris.debug-log-send", qos: .utility)
+    /// A fixed-capacity ring: appending is O(1) even when full, and the evicted (oldest) line
+    /// comes back so its count can be reported with the next batch.
+    private struct Ring<Element> {
+        private var storage: [Element?]
+        private var head = 0
+        private(set) var count = 0
+        let capacity: Int
+
+        init(capacity: Int) {
+            self.capacity = capacity
+            storage = Array(repeating: nil, count: capacity)
+        }
+
+        var isEmpty: Bool { count == 0 } // swiftlint:disable:this empty_count
+
+        /// Appends and returns the oldest line if the ring was full.
+        mutating func append(_ value: Element) -> Element? {
+            let evicted = storage[head]
+            storage[head] = value
+            head = (head + 1) % capacity
+            if count != capacity { count += 1 }
+            return evicted
+        }
+
+        func snapshot() -> [Element] {
+            var lines: [Element] = []
+            lines.reserveCapacity(count)
+            var index = (head - count + capacity) % capacity
+            for _ in 0..<count {
+                if let value = storage[index] { lines.append(value) }
+                index = (index + 1) % capacity
+            }
+            return lines
+        }
+    }
+
+    private let queueLock = NSLock()
+    private var queue = Ring<Line>(capacity: maxQueueLines)
+    private var droppedSinceLastBatch = 0
+    /// A flush that is still sending: later flushes skip their tick rather than drain mid-send.
+    private var sending = false
+    private var lastSendAt: Date?
+
     private let fields: () -> BatchFields
-    private let token: () async -> String?
+    /// The bearer credential. `true` means the previous token was refused (401): the provider
+    /// must not hand the same cached value back.
+    private let token: (_ forceRefresh: Bool) async -> String?
     private let session: URLSession
     private let endpoint: URL
     private let now: () -> Date
-    /// Applied to each line's message on the sender's queue, never on the logging thread.
+    /// Applied to each line's message off the logging thread, before anything leaves the device.
     private let transform: (String) -> String
 
     private var timer: DispatchSourceTimer?
-    private var lastSendAt: Date?
+    private let timerQueue = DispatchQueue(label: "fm.auris.debug-log-send", qos: .utility)
 
     /// The voice turn whose `request_id` new lines carry. Set by the voice pipeline for the length
     /// of a turn, so lines logged during it can be found together with the turn's own lines.
@@ -65,7 +110,7 @@ final class DebugLogSink: @unchecked Sendable {
     init(
         endpoint: URL,
         fields: @escaping () -> BatchFields,
-        token: @escaping () async -> String?,
+        token: @escaping (_ forceRefresh: Bool) async -> String?,
         session: URLSession = .shared,
         now: @escaping () -> Date = Date.init,
         transform: @escaping (String) -> String = { $0 }
@@ -98,11 +143,9 @@ final class DebugLogSink: @unchecked Sendable {
     func record(level: String, tag: String, message: String) {
         let line = Line(timestamp: now(), level: level, tag: tag, message: message, requestId: activeRequestId)
         queueLock.lock()
-        queue.append(line)
-        if queue.count > Self.maxQueueLines {
-            let overflow = queue.count - Self.maxQueueLines
-            queue.removeFirst(overflow)
-            droppedSinceLastBatch += overflow
+        if let evicted = queue.append(line) {
+            _ = evicted
+            droppedSinceLastBatch += 1
         }
         queueLock.unlock()
     }
@@ -111,9 +154,9 @@ final class DebugLogSink: @unchecked Sendable {
 
     /// Starts the timer that sends while lines are queued. Called once, at launch.
     func start() {
-        senderQueue.async { [weak self] in
+        timerQueue.async { [weak self] in
             guard let self else { return }
-            let timer = DispatchSource.makeTimerSource(queue: self.senderQueue)
+            let timer = DispatchSource.makeTimerSource(queue: self.timerQueue)
             timer.schedule(deadline: .now() + Self.sendInterval, repeating: Self.sendInterval)
             timer.setEventHandler { [weak self] in self?.flush() }
             timer.resume()
@@ -124,111 +167,144 @@ final class DebugLogSink: @unchecked Sendable {
     /// The app is leaving the foreground, so send what is queued now rather than waiting for the
     /// timer, which may not get another tick.
     func flushForBackground() {
-        senderQueue.async { [weak self] in self?.flush() }
+        timerQueue.async { [weak self] in self?.flush() }
     }
 
-    /// Synchronous variant for tests and for the last chance before suspension. Returns the
-    /// request it sent, if it sent one, so a test can await the outcome.
+    /// Sends what is queued, if anything and if allowed to. Everything — the spacing check, the
+    /// sign-in check, the drain, the send and its one retry — happens in order here, so a retry
+    /// is never overtaken by a newer batch.
     @discardableResult
     func flush() -> Task<Void, Never>? {
-        guard let batch = takeBatch() else { return nil }
-        // Two sends are always at least a second apart, so the timer and a background send never
-        // collide on the server's view of the rate.
-        if let lastSendAt, now().timeIntervalSince(lastSendAt) < Self.minimumSendSpacing {
-            putBack(batch.lines, dropped: batch.dropped)
-            return nil
-        }
-        lastSendAt = now()
-        return Task { [weak self] in
-            guard let self else { return }
-            await self.send(batch)
-        }
+        Task { [weak self] in await self?.sendQueued() }
     }
 
-    struct Batch {
-        let lines: [Line]
-        let dropped: Int
-    }
-
-    private func takeBatch() -> Batch? {
+    private func sendQueued() async {
         queueLock.lock()
-        defer { queueLock.unlock() }
-        guard !queue.isEmpty else { return nil }
-        let lines = Array(queue.prefix(Self.maxBatchLines))
-        queue.removeFirst(lines.count)
-        let dropped = droppedSinceLastBatch
-        droppedSinceLastBatch = 0
-        return Batch(lines: lines, dropped: dropped)
-    }
-
-    private func putBack(_ lines: [Line], dropped: Int) {
-        queueLock.lock()
-        queue.insert(contentsOf: lines, at: 0)
-        droppedSinceLastBatch += dropped
-        if queue.count > Self.maxQueueLines {
-            queue.removeFirst(queue.count - Self.maxQueueLines)
-        }
-        queueLock.unlock()
-    }
-
-    private func send(_ batch: Batch) async {
-        guard let accessToken = await token(), !accessToken.isEmpty else {
-            // Signed out: nothing is sent, and the queue keeps only its newest lines.
-            let kept = Array(batch.lines.suffix(Self.maxQueueLines))
-            queueLock.lock()
-            queue = kept + queue
-            if queue.count > Self.maxQueueLines {
-                queue.removeFirst(queue.count - Self.maxQueueLines)
-            }
+        if sending {
             queueLock.unlock()
             return
         }
+        sending = true
+        queueLock.unlock()
+        defer {
+            queueLock.lock()
+            sending = false
+            queueLock.unlock()
+        }
+
+        // Two sends are always at least a second apart, so the timer and a background send never
+        // collide on the server's view of the rate.
+        queueLock.lock()
+        let last = lastSendAt
+        queueLock.unlock()
+        if let last, now().timeIntervalSince(last) < Self.minimumSendSpacing { return }
+
+        // Sign-in is checked BEFORE draining, so a signed-out tick never touches the queue: it
+        // keeps its newest lines under the queue's own drop-oldest rule, and no drop count is lost.
+        guard let accessToken = await token(false), !accessToken.isEmpty else { return }
+        markSent()
+        let batch = drain()
+        guard !batch.lines.isEmpty else { return }
+
+        let fields = fields()
         let redacted = Batch(
             lines: batch.lines.map {
                 Line(timestamp: $0.timestamp, level: $0.level, tag: $0.tag, message: transform($0.message), requestId: $0.requestId)
             },
             dropped: batch.dropped
         )
-        guard let body = Self.body(redacted, fields: fields()) else { return }
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.setValue("Bearer " + accessToken, forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = body
+        // Split on the REAL serialised size, so no payload can draw a 413 that would drop the
+        // whole drain. The drop count rides on the first payload only.
+        for part in Self.splitByBytes(redacted, fields: fields) {
+            guard let body = Self.body(part, fields: fields) else { continue }
+            await post(body, token: accessToken)
+        }
+    }
 
+    private func markSent() {
+        queueLock.lock()
+        lastSendAt = now()
+        queueLock.unlock()
+    }
+
+    /// Takes everything queued, including the accumulated drop count.
+    private func drain() -> Batch {
+        queueLock.lock()
+        defer { queueLock.unlock() }
+        let lines = queue.snapshot()
+        queue = Ring(capacity: Self.maxQueueLines)
+        let dropped = droppedSinceLastBatch
+        droppedSinceLastBatch = 0
+        return Batch(lines: lines, dropped: dropped)
+    }
+
+    private func post(_ body: Data, token accessToken: String) async {
+        let request = Self.request(url: endpoint, body: body, token: accessToken)
         do {
             let (_, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else { return }
             if http.statusCode == 401 {
-                // A 401 refreshes the token and re-sends the batch once; that re-send is its one retry.
-                if let refreshed = await token(), !refreshed.isEmpty, refreshed != accessToken {
-                    request.setValue("Bearer " + refreshed, forHTTPHeaderField: "Authorization")
-                    _ = try? await session.data(for: request)
-                }
+                // The provider must mint a fresh token — the same cached value was just refused —
+                // and the batch is re-sent once. That re-send is its one retry.
+                guard let refreshed = await token(true), !refreshed.isEmpty else { return }
+                let retry = Self.request(url: endpoint, body: body, token: refreshed)
+                markSent()
+                _ = try? await session.data(for: retry)
                 return
             }
             if (500..<600).contains(http.statusCode) {
-                retryOnce(batch, request)
+                await retryOnce(request)
             }
             // Any other 4xx is dropped without a retry.
         } catch {
-            // A transient failure (no connection, timeout) is retried once, on its own.
+            // A transient failure (no connection, timeout) is retried once.
             if let urlError = error as? URLError,
                [.notConnectedToInternet, .timedOut, .networkConnectionLost, .cannotConnectToHost].contains(urlError.code) {
-                retryOnce(batch, request)
+                await retryOnce(request)
             }
         }
     }
 
-    private func retryOnce(_ batch: Batch, _ request: URLRequest) {
-        Task { [weak self] in
-            guard let self else { return }
-            try? await Task.sleep(nanoseconds: UInt64(Self.minimumSendSpacing * 1_000_000_000))
-            _ = try? await self.session.data(for: request)
-        }
+    /// Inline on the same ordered flow as the first send, after the same spacing, and the retry
+    /// counts as a send for the spacing that follows it.
+    private func retryOnce(_ request: URLRequest) async {
+        try? await Task.sleep(nanoseconds: UInt64(Self.minimumSendSpacing * 1_000_000_000))
+        markSent()
+        _ = try? await session.data(for: request)
     }
 
-    // MARK: - Body
+    private static func request(url: URL, body: Data, token: String) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        return request
+    }
+
+    // MARK: - Batching and body
+
+    /// Splits a drained batch so no payload passes the route's line or byte limit. The size is
+    /// measured on the real encoded body, not estimated, and `dropped` rides on the first part
+    /// only so the server cannot add it up once per part.
+    static func splitByBytes(_ batch: Batch, fields: BatchFields) -> [Batch] {
+        var parts: [Batch] = []
+        var current: [Line] = []
+        var currentDropped = batch.dropped
+        for line in batch.lines {
+            let candidate = current + [line]
+            let size = body(Batch(lines: candidate, dropped: currentDropped), fields: fields)?.count ?? Int.max
+            if !current.isEmpty, size > maxBatchBytes || candidate.count > maxBatchLines {
+                parts.append(Batch(lines: current, dropped: currentDropped))
+                current = [line]
+                currentDropped = 0
+            } else {
+                current = candidate
+            }
+        }
+        if !current.isEmpty { parts.append(Batch(lines: current, dropped: currentDropped)) }
+        return parts
+    }
 
     static func body(_ batch: Batch, fields: BatchFields) -> Data? {
         let encoder = JSONEncoder()
@@ -249,11 +325,11 @@ final class DebugLogSink: @unchecked Sendable {
                 )
             }
         )
-        // Timestamps are written by the encoder's custom strategy on the lines; the outer object
-        // keeps the fields flat, as the route reads them.
         return try? encoder.encode(payload)
     }
 
+    /// The cut is in UTF-8 bytes, on a character boundary, so a multibyte message never ends
+    /// mid-character.
     private static func cutToLimit(_ message: String) -> (String, Bool) {
         guard message.utf8.count > maxLineBytes else { return (message, false) }
         var cut = ""
@@ -270,6 +346,7 @@ final class DebugLogSink: @unchecked Sendable {
     private static func iso8601(_ date: Date) -> String {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        formatter.timeZone = TimeZone(identifier: "UTC")
         return formatter.string(from: date)
     }
 

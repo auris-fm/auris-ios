@@ -2,7 +2,11 @@ import Foundation
 
 enum SharedConstants {
     enum GroupUserDefaults {
-        public static let groupContainerId = "group.fm.auris"
+        /// The app group of whichever variant this build is: one lookup, from the build
+        /// setting baked into each bundle's Info.plist (arch/ios.md, build variants).
+        public static var groupContainerId: String {
+            (Bundle.main.object(forInfoDictionaryKey: "AurisAppGroup") as? String) ?? ""
+        }
         public static let upNextItems = "upNextItems"
         public static let upNextItemsCount = "upNextItemsCount"
         public static let siriSearchItems = "siriSearchItems"

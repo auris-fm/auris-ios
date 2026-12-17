@@ -781,6 +781,9 @@ class VoiceControlService: ObservableObject {
                     } else {
                         self?.gracePeriodSignal.releaseInFlightTurn(utteranceId: input.utteranceId)
                     }
+                    #if STAGING
+                    DebugLogUpload.setActiveRequestId(nil)
+                    #endif
                     if let notifyTerminal { Task { @MainActor in notifyTerminal(input, terminal) } }
                     if terminal == .routed, let notifyFinished {
                         Task { @MainActor in notifyFinished(input) }
@@ -1018,6 +1021,9 @@ class VoiceControlService: ObservableObject {
         // its terminal outcome below, so eligibility lasts exactly as long as the work is live.
         asrEngine.onTurnAdmitted = { [weak self] utteranceId, origin, earlyConnectionTag, speechEndedAt, endpointDecisionAt in
             guard let self else { return }
+            #if STAGING
+            DebugLogUpload.setActiveRequestId(utteranceId)
+            #endif
             self.gracePeriodSignal.admitInFlightTurn(utteranceId: utteranceId, origin: origin)
             // Pin the connection to this utterance at the first instant its identity exists, so
             // this turn's cloud route may take it and any other utterance is refused it. A real
@@ -1032,6 +1038,9 @@ class VoiceControlService: ObservableObject {
         // reservation here, so it cannot leak for the life of the process.
         asrEngine.onTurnReleased = { [weak self] utteranceId, earlyConnectionTag in
             guard let self else { return }
+            #if STAGING
+            DebugLogUpload.setActiveRequestId(nil)
+            #endif
             self.gracePeriodSignal.releaseInFlightTurn(utteranceId: utteranceId)
             guard let tag = earlyConnectionTag else { return }
             // The turn left the engine without reaching routing, so the connection it opened will
@@ -1240,6 +1249,9 @@ class VoiceControlService: ObservableObject {
         // submission settles — success, silent stale drop, or any other terminal. The
         // suppression/failed-send discards release through the interruption state's hook.
         gracePeriodSignal.releaseInFlightTurn(utteranceId: released.utteranceId)
+        #if STAGING
+        DebugLogUpload.setActiveRequestId(nil)
+        #endif
     }
 
     /// Returns the actual routing disposition, distinguishing capture loss from interruption suppression.

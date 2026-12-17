@@ -67,6 +67,15 @@ enum CloudTokenProviderRouter {
         sharedAurisProvider
     }
 
+    /// The credential for the staging debug-log uploader (debug-log-upload.md). The SAME shared
+    /// Auris provider as the fingerprint reference fetch: the staging log route verifies tokens,
+    /// so the router's legacy branch would send a `user_<uuid>` the route must refuse. Its 401
+    /// path drives `handleUnauthorized` through this same provider, so the refresh chain stays
+    /// single-flight with every other caller.
+    static func debugLogProvider() -> any CloudTokenProviding {
+        sharedAurisProvider
+    }
+
     private static func nonEmpty(_ value: String) -> String? {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
