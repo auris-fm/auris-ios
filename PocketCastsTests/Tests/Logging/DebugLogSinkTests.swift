@@ -38,6 +38,7 @@ final class DebugLogSinkTests: XCTestCase {
         private(set) var requests: [URLRequest] = []
         private(set) var bodies: [[String: Any]] = []
         private(set) var payloadSizes: [Int] = []
+
         @discardableResult
         func record(_ request: URLRequest) -> Data? {
             lock.lock()
@@ -161,6 +162,25 @@ final class DebugLogSinkTests: XCTestCase {
 
         let lines = try XCTUnwrap(StubTransport.recorder.bodies.first?["lines"] as? [[String: Any]])
         XCTAssertEqual(lines.first?["request_id"] as? String, "turn-1")
+        XCTAssertNil(lines.last?["request_id"])
+    }
+
+    /// A turn settling clears the id only if it is still its own: with barge-in a newer turn
+    /// is admitted while the older one settles, and an unconditional clear would erase the
+    /// newer turn's attribution from lines logged after it.
+    func testATurnSettlingKeepsANewerTurnsRequestID() async throws {
+        let sink = makeSink()
+        sink.setCurrentRequestId("turn-a")
+        sink.record(level: "info", tag: "", message: "a1")
+        sink.clearCurrentRequestId(if: "turn-b")
+        sink.record(level: "info", tag: "", message: "still a")
+        sink.clearCurrentRequestId(if: "turn-a")
+        sink.record(level: "info", tag: "", message: "unattributed")
+        await awaitFlush(sink)
+
+        let lines = try XCTUnwrap(StubTransport.recorder.bodies.first?["lines"] as? [[String: Any]])
+        XCTAssertEqual(lines.first?["request_id"] as? String, "turn-a")
+        XCTAssertEqual(lines.dropFirst().first?["request_id"] as? String, "turn-a")
         XCTAssertNil(lines.last?["request_id"])
     }
 

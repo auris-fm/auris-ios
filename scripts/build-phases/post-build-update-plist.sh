@@ -3,7 +3,7 @@ PLIST_FILE="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
 
 # Record the source commit so a debug-log batch can say exactly which build sent it
 # (debug-log-upload.md). Short, since a human reads it and the route caps the field.
-if [ -f "$PLIST_FILE" ] && [ -d "$SRCROOT/.git" ]; then
+if [ -f "$PLIST_FILE" ] && [ -e "$SRCROOT/.git" ]; then
 	commit=$(git -C "$SRCROOT" rev-parse --short=8 HEAD 2>/dev/null || true)
 	if [ -n "$commit" ]; then
 		plutil -remove AurisSourceCommit "$PLIST_FILE" 2>/dev/null || true

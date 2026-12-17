@@ -1,3 +1,4 @@
+#if STAGING
 import Foundation
 
 
@@ -146,6 +147,15 @@ final class DebugLogSink: @unchecked Sendable {
         requestIdLock.unlock()
     }
 
+    /// Clears the request id only if it is still this turn's. A turn settling must not
+    /// wipe a newer turn's id: with barge-in, turn B is admitted while turn A is still
+    /// settling, so an unconditional clear erases B's attribution.
+    func clearCurrentRequestId(if requestId: String) {
+        requestIdLock.lock()
+        if currentRequestId == requestId { currentRequestId = nil }
+        requestIdLock.unlock()
+    }
+
     private var activeRequestId: String? {
         requestIdLock.lock()
         defer { requestIdLock.unlock() }
@@ -181,8 +191,14 @@ final class DebugLogSink: @unchecked Sendable {
 
     /// The app is leaving the foreground, so send what is queued now rather than waiting for the
     /// timer, which may not get another tick.
-    func flushForBackground() {
-        timerQueue.async { [weak self] in self?.flush() }
+    func flushForBackground(completion: (() -> Void)? = nil) {
+        timerQueue.async { [weak self] in
+            let task = self?.flush()
+            Task { [task] in
+                _ = await task?.value
+                await MainActor.run { completion?() }
+            }
+        }
     }
 
     /// Sends what is queued, if anything and if allowed to. Everything — the spacing check, the
@@ -452,3 +468,4 @@ final class DebugLogSink: @unchecked Sendable {
         }
     }
 }
+#endif

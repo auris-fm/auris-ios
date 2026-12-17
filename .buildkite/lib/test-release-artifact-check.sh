@@ -15,7 +15,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 # Each control is a real archive layout: <archive>/Products/<name>.app, the
 # same shape the check is pointed at in the beta step.
-make_app() { # make_app <archive_dir> <app_name> <bundle_id> <display_name> <app_group> [route_string]
+make_app() { # make_app <archive_dir> <app_name> <bundle_id> <display_name> <app_group> [route_string] [symbol_name]
 	local archive="$1" appname="$2" id="$3" name="$4" group="$5" route="${6:-}"
 	mkdir -p "$archive/Products/$appname.app"
 	local dir="$archive/Products/$appname.app"
@@ -31,8 +31,13 @@ make_app() { # make_app <archive_dir> <app_name> <bundle_id> <display_name> <app
 PLIST
 	# A real Mach-O: the signature must land on it, and a poison string must be
 	# part of the code so `strings` sees it the way it would in a real binary.
+		symbol_src=""
+	if [ -n "${7:-}" ]; then
+		symbol_src="int $7(void) { return 0; }"
+	fi
 	cc -o "$dir/auris" -x c - <<CC
 const char *route = "${route}";
+$symbol_src
 int main(void) { return route[0] == 'x' ? 1 : 0; }
 CC
 	cat > "$dir/entitlements.plist" <<ENT
@@ -153,6 +158,11 @@ expect_fail "$WORK/wrongkey.xcarchive" "an embedded bundle with a wrong app grou
 make_app "$WORK/unsigned.xcarchive" unsigned fm.auris Auris group.fm.auris
 codesign --remove-signature "$WORK/unsigned.xcarchive/Products/unsigned.app/auris"
 expect_fail "$WORK/unsigned.xcarchive" "an unsigned bundle is rejected"
+
+# Control 5b: a staging log-sink symbol in the release binary. The sink and redactor are
+# compiled out (`#if STAGING`), so the check greps nm, not just the route string.
+make_app "$WORK/symbol.xcarchive" symbol fm.auris Auris group.fm.auris "" "DebugLogSink_unused"
+expect_fail "$WORK/symbol.xcarchive" "a binary carrying a staging log-sink symbol is rejected"
 
 # Control 6: a faithful release bundle passes.
 make_app "$WORK/clean.xcarchive" clean fm.auris Auris group.fm.auris

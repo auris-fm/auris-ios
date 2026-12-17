@@ -782,7 +782,7 @@ class VoiceControlService: ObservableObject {
                         self?.gracePeriodSignal.releaseInFlightTurn(utteranceId: input.utteranceId)
                     }
                     #if STAGING
-                    DebugLogUpload.setActiveRequestId(nil)
+                    DebugLogUpload.clearActiveRequestId(if: input.utteranceId)
                     #endif
                     if let notifyTerminal { Task { @MainActor in notifyTerminal(input, terminal) } }
                     if terminal == .routed, let notifyFinished {
@@ -1039,7 +1039,7 @@ class VoiceControlService: ObservableObject {
         asrEngine.onTurnReleased = { [weak self] utteranceId, earlyConnectionTag in
             guard let self else { return }
             #if STAGING
-            DebugLogUpload.setActiveRequestId(nil)
+            DebugLogUpload.clearActiveRequestId(if: utteranceId)
             #endif
             self.gracePeriodSignal.releaseInFlightTurn(utteranceId: utteranceId)
             guard let tag = earlyConnectionTag else { return }
@@ -1250,7 +1250,7 @@ class VoiceControlService: ObservableObject {
         // suppression/failed-send discards release through the interruption state's hook.
         gracePeriodSignal.releaseInFlightTurn(utteranceId: released.utteranceId)
         #if STAGING
-        DebugLogUpload.setActiveRequestId(nil)
+        DebugLogUpload.clearActiveRequestId(if: released.utteranceId)
         #endif
     }
 

@@ -188,8 +188,15 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func applicationDidEnterBackground(_ application: UIApplication) {
         #if STAGING
-        // The timer will not get another tick, so the queued lines go out now.
-        DebugLogUpload.flushForBackground()
+        // The timer will not get another tick, so the queued lines go out now. The send
+        // must not be suspended mid-flight, so it runs under a background-task assertion
+        // that ends when the send does (or at expiration, so the cap never trips).
+        var assertion = UIBackgroundTaskIdentifier.invalid
+        assertion = application.beginBackgroundTask(expirationHandler: nil)
+        DebugLogUpload.flushForBackground { [weak application] in
+            guard let application, assertion != .invalid else { return }
+            application.endBackgroundTask(assertion)
+        }
         #endif
 
         handleEnterBackground()

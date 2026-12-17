@@ -63,14 +63,19 @@ enum DebugLogUpload {
     }
 
     /// The app is going to the background: send what is queued now.
-    static func flushForBackground() {
-        sink?.flushForBackground()
+    static func flushForBackground(completion: (() -> Void)? = nil) {
+        sink?.flushForBackground(completion: completion)
     }
 
     /// Tags the log lines produced while a voice turn is live with that turn's `request_id`.
     /// Called at the turn's admission, and with nil at each of its settles.
     static func setActiveRequestId(_ requestId: String?) {
         sink?.setCurrentRequestId(requestId)
+    }
+
+    static func clearActiveRequestId(if requestId: String?) {
+        guard let requestId else { return }
+        sink?.clearCurrentRequestId(if: requestId)
     }
 }
 #endif

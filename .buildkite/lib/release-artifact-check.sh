@@ -63,6 +63,14 @@ if strings "$binary" | grep -q "api-staging.auris.fm"; then
 	fail "the release binary contains the staging host"
 fi
 
+# The staging log sink and its redactor must not merely be dead-stripped into absence:
+# they are compiled out (`#if STAGING`), and the binary is checked for their symbols so
+# the guarantee is verified, not assumed. The route-string check above only guards the
+# string that happens to live in the gated uploader.
+if nm "$binary" 2>/dev/null | grep -q "DebugLogSink\|DebugLogRedactor"; then
+	fail "the release binary carries staging log-sink symbols"
+fi
+
 # Every embedded bundle that links SharedConstants (each extension and the App
 # Clip) reads its app group from its own Info.plist's AurisAppGroup key. A
 # bundle without the key would fall out of the app group entirely, so each

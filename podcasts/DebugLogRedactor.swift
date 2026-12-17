@@ -1,3 +1,4 @@
+#if STAGING
 import Foundation
 
 /// Replaces the three things a log line must never carry off the device (debug-log-upload.md):
@@ -28,3 +29,4 @@ enum DebugLogRedactor {
         return result
     }
 }
+#endif
