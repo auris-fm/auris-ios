@@ -8,13 +8,14 @@ public enum ServerConstants {
             production() ? "https://refresh.pocketcasts.com/" : "https://refresh.pocketcasts.net/"
         }
 
-        /// API-family cutover only: collapses onto the Auris gateway when cutover
-        /// is active (Android `serverApiUrl` parity). Other Pocket Casts hosts stay
-        /// direct — the gateway has a single upstream (`api.pocketcasts.com`).
+        /// Direct Pocket Casts upstream, never the gateway: the staging gateway
+        /// serves only the catalogue and static/discover routes, so a cutover here
+        /// turned every legacy sync path (`user/sync/update`, `user/podcast/episodes`,
+        /// `up_next/sync`, `history/sync`, `user/named_settings/update`) into a local
+        /// 404 — signed in, behaving signed out. The accounts work reintroduces
+        /// exactly the routing its `/api/v1` paths need when it merges.
         public static func api() -> String {
-            GatewayURLProvider.shared.resolve(
-                upstream: production() ? "https://api.pocketcasts.com/" : "https://api.pocketcasts.net/"
-            )
+            production() ? "https://api.pocketcasts.com/" : "https://api.pocketcasts.net/"
         }
 
         public static func cache() -> String {
