@@ -1067,6 +1067,16 @@ class VoiceControlService: ObservableObject {
         asrEngine.onSegmentationFault = { [weak self] fault in
             Task { @MainActor in self?.presentSegmentationFault(fault) }
         }
+        // The engine died with no route change and no user action (engine
+        // reconfiguration or a media-services reset). Without this the tap
+        // goes silent and nothing accounts the end: no gate emission fires
+        // (route and exposure are unchanged), so the bounded restart rule
+        // never sees the death and listening stays dead. Accounted as an
+        // AUTONOMOUS end — the same class as a capture fault, never a user
+        // stop — with the restart re-entering the still-listening gate.
+        asrEngine.onCaptureInterrupted = { [weak self] reason in
+            Task { @MainActor in self?.captureInterrupted(reason: reason) }
+        }
         intentRouter.onMetrics = { [weak self] metrics in
             self?.latestRouterMetrics = metrics
         }
@@ -1824,6 +1834,55 @@ class VoiceControlService: ObservableObject {
     /// moving away without any device change — grants the one automatic
     /// restart, or withholds when the dying run was itself a restart that
     /// ran under 60 s (`mic_restart_withheld`).
+/// The engine died under us with no route change and no user action —
+    /// an `AVAudioEngineConfigurationChange` or a media-services reset
+    /// (reported by `AudioCaptureSource.onCaptureInterrupted`). The gate
+    /// cannot see this death: the route and exposure are unchanged, so no
+    /// emission runs and `accountCaptureEnd` is never reached. The end is
+    /// accounted HERE as autonomous — the restart budget applies, exactly as
+    /// for a capture fault — and the granted restart re-enters the
+    /// still-listening gate through the same start path.
+    @MainActor
+    private func captureInterrupted(reason: String) {
+        guard isListening, !isStopping else { return }
+        FileLog.shared.addMessage("[VoicePipeline] capture interrupted: \(reason)")
+        // ACCOUNT BEFORE TEARDOWN. `stopCapture` can publish a re-entrant gate
+        // emission (releasing the acquired route flips exposure), and that
+        // emission must see the POST-accounting policy state: accounted first,
+        // a withhold leaves `mayStart` false, so the re-entrant `.listening`
+        // takes the withheld branch instead of starting a capture the budget
+        // no longer covers.
+        let ranMs = captureStartedAt.map { Int(Date().timeIntervalSince($0) * 1000) } ?? 0
+        captureStartedAt = nil
+        var withheldMs: Int?
+        if case .withhold(let ms) = restartPolicy.captureEndedAutonomously(ranMs: ranMs) {
+            withheldMs = ms
+        }
+        stopCapture()
+        if let withheldMs {
+            lifecycleLogger.withheldRestart(
+                reasons: [reason],
+                ranMs: withheldMs,
+                posture: gatePosture,
+                route: routeDescription()
+            )
+            return
+        }
+        // Same rule as the gate path: when the budget is spent, no restart
+        // runs until a trigger re-arms. `captureEndedAutonomously` can still
+        // answer `.restart` here (the disarmed state is the gate's concern,
+        // not the policy's), so the armed check is ours.
+        guard restartPolicy.mayStart, !isListening else { return }
+        // The granted restart: the gate still holds the posture we were
+        // listening under, so re-enter its start path. If the gate moved on
+        // (a user stop raced us), `gateState` is no longer listening and
+        // nothing restarts; if the re-entrant emission already restarted
+        // through the gate path, `isListening` is true and nothing doubles.
+        if case .listening(let mode) = gateState {
+            start(in: mode)
+        }
+    }
+
     private func accountCaptureEnd(posture: GatePosture, wasCapturing: Bool) {
         guard wasCapturing else { return }
         let userRequested = !posture.setup.enabledByUser.isAllowed

@@ -1,0 +1,170 @@
+import AVFoundation
+import XCTest
+@testable import podcasts
+
+/// Capture recovery after an `AVAudioEngineConfigurationChange` or an
+/// `AVAudioSession.mediaServicesWereResetNotification` (plan voice-control-core
+/// Step 7 follow-up to PR 73). Both notifications kill the engine and its tap
+/// without any route change or exposure flip, so no gate emission runs, the
+/// end is never accounted, and the bounded restart rule never fires: listening
+/// dies silently. Each fix's test fails without it.
+///
+/// The service must treat both as an *autonomous* capture end — the same
+/// accounting as a capture fault, not a user stop — granting exactly one
+/// automatic restart through the same start path, and withholding (with
+/// `mic_restart_withheld`) when the dying run was itself an under-60 s
+/// restart. Nothing here changes the route or the gate: the restart re-enters
+/// the still-`.listening` gate state.
+@MainActor
+final class CaptureEngineRecoveryTests: XCTestCase {
+
+    private func makeService(capture: NativeAudioCapture) -> VoiceControlService {
+        // Mirror the bounded-restart harness: a BT mic route so capture starts
+        // isolated, deterministically, without touching the shared session.
+        let session = FakeAudioSessionControlling()
+        session.outputs = [AudioPort(portType: .bluetoothA2DP, uid: "bt-out")]
+        session.inputs = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic")]
+        session.available = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic")]
+        return VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
+            audioSession: session,
+            capture: capture,
+            inference: FakeLfmInference(),
+            modelManager: offlineModelManagerForTesting(),
+            asrBackend: { FakeAsrBackend() }
+        )!
+    }
+
+    private func settle() async {
+        try? await Task.sleep(for: .milliseconds(300))
+    }
+
+    /// An engine configuration change while listening is an autonomous end:
+    /// one restart through the same start path. A second quick death is
+    /// withheld, and a device trigger re-arms.
+    func test_engineConfigurationChange_restartsOnce_thenSecondDeathIsWithheld() async throws {
+        let capture = InterruptibleCapture()
+        let service = makeService(capture: capture)
+        service.startIfAllowed()
+
+        await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(service.isListening, "the first capture runs")
+
+        // Death 1: the engine is reconfigured (e.g. the route's hardware
+        // description changed under a live engine). Autonomous end → restart.
+        capture.fireEngineConfigurationChange()
+        await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(service.isListening, "the interrupted capture restarts through the same start path")
+
+        // Death 2: the restarted capture dies quickly. Withheld: no restart,
+        // and it stays off even if the engine dies again — the budget is spent.
+        capture.fireEngineConfigurationChange()
+        await settle()
+        XCTAssertFalse(service.isListening, "a withheld restart does not restart again")
+        capture.fireEngineConfigurationChange()
+        await settle()
+        XCTAssertFalse(service.isListening, "still withheld: the budget is spent until a trigger")
+
+        // A device trigger re-arms; capture comes back.
+        postRouteChange(reason: .newDeviceAvailable)
+        await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(service.isListening, "a genuine trigger re-arms the withheld restarts")
+    }
+
+    /// A media-services reset (mediaserverd restarted) is the same autonomous
+    /// end through the same path; the next start reconfigures the invalidated
+    /// session through the normal capture start.
+    func test_mediaServicesReset_restartsThroughTheSamePath() async throws {
+        let capture = InterruptibleCapture()
+        let service = makeService(capture: capture)
+        service.startIfAllowed()
+
+        await waitUntil(timeout: 5) { service.isListening }
+
+        capture.fireMediaServicesReset()
+        await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(service.isListening, "the reset-recapture restart runs through the same start path")
+    }
+
+    /// The live capture registers its observers when capture runs and forwards
+    /// the posted engine notification to the seam, stopping the engine.
+    func test_liveCapture_forwardsEngineConfigurationChangeToTheSeam() throws {
+        let capture = NativeAudioCapture(session: FakeCaptureAudioSession())
+        let fired = XCTestExpectation(description: "onCaptureInterrupted fired")
+        var reasons: [String] = []
+        capture.onCaptureInterrupted = { reason in
+            reasons.append(reason)
+            fired.fulfill()
+        }
+
+        capture.registerInterruptionObservers()
+        defer { capture.removeInterruptionObservers() }
+
+        NotificationCenter.default.post(
+            name: NSNotification.Name.AVAudioEngineConfigurationChange,
+            object: capture.engine
+        )
+
+        wait(for: [fired], timeout: 2)
+        XCTAssertEqual(reasons, ["engine_configuration_change"])
+    }
+
+    /// While not capturing, no observers are registered (they live only
+    /// between `start()` and `stop()`), so the same notification is ignored.
+    func test_engineConfigurationChange_whileNotRunning_isIgnored() throws {
+        let capture = NativeAudioCapture(session: FakeCaptureAudioSession())
+        capture.onCaptureInterrupted = { _ in
+            XCTFail("a notification while not capturing must not fire the seam")
+        }
+
+        NotificationCenter.default.post(
+            name: NSNotification.Name.AVAudioEngineConfigurationChange,
+            object: capture.engine
+        )
+    }
+
+    // MARK: helpers
+
+
+    private func postRouteChange(reason: AVAudioSession.RouteChangeReason) {
+        NotificationCenter.default.post(
+            name: AVAudioSession.routeChangeNotification,
+            object: nil,
+            userInfo: [AVAudioSessionRouteChangeReasonKey: reason.rawValue]
+        )
+    }
+
+    @MainActor
+    private func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition(), Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+}
+
+/// Capture double whose start/stop never touch the real engine, and whose
+/// interruptions the test fires directly. The overrides keep the real
+/// observer lifecycle — the seam only reports while observers are live —
+/// without starting the shared engine.
+final class InterruptibleCapture: NativeAudioCapture {
+    init() { super.init(session: FakeCaptureAudioSession()) }
+
+    override func start() throws {
+        registerInterruptionObservers()
+    }
+
+    override func stop() {
+        removeInterruptionObservers()
+    }
+
+    /// Simulates `AVAudioEngineConfigurationChange` reaching the live capture.
+    func fireEngineConfigurationChange() {
+        engineConfigurationDidChange()
+    }
+
+    /// Simulates `AVAudioSession.mediaServicesWereResetNotification`.
+    func fireMediaServicesReset() {
+        mediaServicesWereReset()
+    }
+}

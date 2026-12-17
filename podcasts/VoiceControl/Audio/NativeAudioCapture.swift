@@ -22,6 +22,12 @@ protocol CaptureAudioSession: AnyObject {
 /// behaviourally what the production object does; nothing about the listening or provenance
 /// semantics changes.
 protocol AudioCaptureSource: AnyObject {
+    /// The engine died without a route change or user action — an
+    /// `AVAudioEngineConfigurationChange` or a media-services reset. The
+    /// carrier reports the reason string (`engine_configuration_change` or
+    /// `media_services_reset`) so the owner can account the end as autonomous
+    /// and run the bounded restart rule. Fired only while capture runs.
+    var onCaptureInterrupted: ((String) -> Void)? { get set }
     /// Session the next installed tap belongs to; set by the engine when capture starts.
     var tapSession: Int { get set }
 
@@ -92,6 +98,15 @@ class NativeAudioCapture: AudioCaptureSource {
     /// buffer's own `AVAudioTime`), or nil when that host time is invalid on the route, plus the
     /// session of the tap that produced them.
     var onCapturedSamples: (([Float], MonotonicTime?, Int) -> Void)?
+
+    /// See `AudioCaptureSource.onCaptureInterrupted`. Reported on no
+    /// particular thread; the owner hops itself.
+    var onCaptureInterrupted: ((String) -> Void)?
+
+    /// Observation tokens for the two engine-death notifications, live only
+    /// between `registerInterruptionObservers()` and
+    /// `removeInterruptionObservers()`.
+    private var interruptionObservers: [NSObjectProtocol] = []
 
     /// Session of the currently installed tap; see `AudioCaptureSource.onCapturedSamples`.
     var tapSession: Int = 0
@@ -218,18 +233,77 @@ class NativeAudioCapture: AudioCaptureSource {
         }
         tapInstalled = true
 
+        registerInterruptionObservers()
         engine.prepare()
         try engine.start()
         FileLog.shared.addMessage("[VoicePipeline] Audio engine started (input: \(formatDescription) → \(sampleRate)Hz)")
     }
 
     func stop() {
+        removeInterruptionObservers()
         if tapInstalled {
             engine.inputNode.removeTap(onBus: 0)
             tapInstalled = false
         }
         engine.stop()
         teardownSession()
+    }
+
+    /// Observes the two notifications that kill the engine without any route
+    /// change or user action. Registered while capture runs, so a notification
+    /// from an older engine can never interrupt a session that is not
+    /// capturing. Reported, not handled here: the owner owns the teardown and
+    /// the restart rule, and one path (its `stop`) owns the engine.
+    func registerInterruptionObservers() {
+        removeInterruptionObservers()
+        let center = NotificationCenter.default
+        interruptionObservers = [
+            center.addObserver(
+                forName: NSNotification.Name.AVAudioEngineConfigurationChange,
+                object: engine,
+                queue: nil
+            ) { [weak self] _ in
+                self?.engineConfigurationDidChange()
+            },
+            center.addObserver(
+                forName: AVAudioSession.mediaServicesWereResetNotification,
+                object: nil,
+                queue: nil
+            ) { [weak self] _ in
+                self?.mediaServicesWereReset()
+            },
+        ]
+    }
+
+    func removeInterruptionObservers() {
+        for token in interruptionObservers {
+            NotificationCenter.default.removeObserver(token)
+        }
+        interruptionObservers = []
+    }
+
+    deinit {
+        removeInterruptionObservers()
+    }
+
+    /// The engine was reconfigured under a live capture (the system stopped
+    /// it). The observers live only while capture runs, so a notification
+    /// queued by an older engine cannot interrupt a session that is not
+    /// capturing. Not stopped here — the engine is dead either way; the
+    /// report is what matters, and the owner's `stop` owns the engine.
+    func engineConfigurationDidChange() {
+        guard !interruptionObservers.isEmpty else { return }
+        FileLog.shared.addMessage("[VoicePipeline] engine configuration changed — capture interrupted")
+        onCaptureInterrupted?("engine_configuration_change")
+    }
+
+    /// mediaserverd restarted: the shared session is invalidated (category,
+    /// activation, taps all gone) and the engine is dead. The next capture
+    /// start reconfigures the session through the normal path.
+    func mediaServicesWereReset() {
+        guard !interruptionObservers.isEmpty else { return }
+        FileLog.shared.addMessage("[VoicePipeline] media services were reset — capture interrupted")
+        onCaptureInterrupted?("media_services_reset")
     }
 
     /// Ownership-aware session teardown. Restoring the playback-friendly category

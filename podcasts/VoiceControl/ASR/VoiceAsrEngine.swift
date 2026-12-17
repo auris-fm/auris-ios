@@ -718,6 +718,12 @@ class VoiceAsrEngine {
     /// Announces that the surfaced fault ended, so a listener can clear the interruption.
     var onSegmentationFaultRecovered: (() -> Void)?
 
+    /// The capture engine died without a route change or user action (an
+    /// `AVAudioEngineConfigurationChange` or a media-services reset). The
+    /// argument is the capture's reason string. No particular thread; the
+    /// consumer hops itself.
+    var onCaptureInterrupted: ((String) -> Void)?
+
     /// Surfaces that speech classification cannot run at all.
     ///
     /// Distinct from a segmentation fault: no classifier means no trustworthy endpoint, so the
@@ -770,6 +776,11 @@ class VoiceAsrEngine {
         routeChangeObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.refreshRouteDelay() }
+        // Forward the engine-death seam: the service owns the restart rule, so
+        // the report crosses this boundary unchanged.
+        capture.onCaptureInterrupted = { [weak self] reason in
+            self?.onCaptureInterrupted?(reason)
+        }
     }
 
     deinit {
