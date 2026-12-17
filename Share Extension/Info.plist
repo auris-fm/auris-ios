@@ -8,8 +8,8 @@
 	<dict>
 		<key>NSExtensionAttributes</key>
 		<dict>
-			<key>NSExtensionActivationRule</key>
-			<string>SUBQUERY (
+            <key>NSExtensionActivationRule</key>
+            <string>SUBQUERY (
                 extensionItems,
                 $extensionItem,
                 SUBQUERY (

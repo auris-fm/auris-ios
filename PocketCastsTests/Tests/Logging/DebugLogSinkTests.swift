@@ -19,7 +19,6 @@ final class DebugLogSinkTests: XCTestCase {
         override func startLoading() {
             if let park = Self.parkOn { _ = park.wait(timeout: .now() + 5) }
             if let body = Self.recorder.record(request) {
-                Self.recorder.recordRaw(body)
                 Self.recorder.recordSize(body.count)
                 if let payload = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
                     Self.recorder.recordBody(payload)
@@ -39,8 +38,6 @@ final class DebugLogSinkTests: XCTestCase {
         private(set) var requests: [URLRequest] = []
         private(set) var bodies: [[String: Any]] = []
         private(set) var payloadSizes: [Int] = []
-        private(set) var rawBodies: [Data] = []
-
         @discardableResult
         func record(_ request: URLRequest) -> Data? {
             lock.lock()
@@ -68,12 +65,6 @@ final class DebugLogSinkTests: XCTestCase {
             lock.unlock()
         }
 
-        func recordRaw(_ body: Data) {
-            lock.lock()
-            rawBodies.append(body)
-            lock.unlock()
-        }
-
         func recordSize(_ size: Int) {
             lock.lock()
             payloadSizes.append(size)
@@ -85,7 +76,6 @@ final class DebugLogSinkTests: XCTestCase {
             requests = []
             bodies = []
             payloadSizes = []
-            rawBodies = []
             lock.unlock()
         }
 
@@ -272,6 +262,32 @@ final class DebugLogSinkTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(secondLines.allSatisfy { ($0["message"] as? String)?.hasPrefix("new") ?? false }))
     }
 
+    /// Refilling the ring after a drain that put lines back must count only real evictions:
+    /// slots left stale by the drain must not be reported as dropped lines.
+    func testAQueueThatRefillsAfterAPutBackCountsOnlyRealEvictions() async throws {
+        let sink = makeSink()
+        let heavy = String(repeating: "h", count: 1200)
+        for index in 0..<250 {
+            sink.record(level: "info", tag: "", message: heavy + " old\(index)")
+        }
+        await awaitFlush(sink)
+        let taken = (StubTransport.recorder.bodies.first?["lines"] as? [[String: Any]])?.count ?? 0
+        XCTAssertLessThan(taken, 250, "the byte limit must split, leaving a tail to put back")
+
+        // The tail went back in front; filling past capacity now evicts exactly the overflow.
+        for index in 0..<DebugLogSink.maxQueueLines {
+            sink.record(level: "info", tag: "", message: "new\(index)")
+        }
+        try? await Task.sleep(nanoseconds: UInt64(DebugLogSink.minimumSendSpacing * 1_100_000_000))
+        await awaitFlush(sink)
+
+        let second = try XCTUnwrap(StubTransport.recorder.bodies.last)
+        let evictions = 250 - taken
+        XCTAssertEqual(second["dropped"] as? Int, evictions, "only the \(evictions) genuinely evicted lines are counted")
+        let secondLines = try XCTUnwrap(second["lines"] as? [[String: Any]])
+        XCTAssertEqual(secondLines.first?["message"] as? String, "new0")
+    }
+
     /// The byte limit splits at the exact line, with every comma and the whole fixed prefix
     /// counted: Android's running total hid two undercounts (missing commas, a zero-byte
     /// prefix) until a test like this compared the real encoded body to the arithmetic.
@@ -311,17 +327,8 @@ final class DebugLogSinkTests: XCTestCase {
         XCTAssertLessThan(expected, 200, "the byte limit, not the line count, must decide the split")
 
         await awaitFlush(sink)
-        let bodyData = StubTransport.recorder.requests.first?.httpBody
         let sentBody = StubTransport.recorder.payloadSizes.first ?? 0
         let lines = try XCTUnwrap(StubTransport.recorder.bodies.first?["lines"] as? [[String: Any]])
-        if let raw = StubTransport.recorder.rawBodies.first,
-           let string = String(data: raw, encoding: .utf8) {
-            let head = FileManager.default.temporaryDirectory.appendingPathComponent("ios2-body-head.txt")
-            let tail = FileManager.default.temporaryDirectory.appendingPathComponent("ios2-body-tail.txt")
-            try? string.write(to: head, atomically: true, encoding: .utf8)
-            try? string.suffix(120).write(to: tail, atomically: true, encoding: .utf8)
-            print("BODYPATH \(head.path) \(tail.path)")
-        }
         XCTAssertLessThanOrEqual(sentBody, DebugLogSink.maxBatchBytes)
         XCTAssertEqual(sentBody, total, "the real body must match prefix + lines + commas exactly")
         XCTAssertEqual(lines.count, expected, "the split must land on the exact line the arithmetic says")
