@@ -77,6 +77,19 @@ final class FakeAudioSessionControlling: AudioSessionControlling {
 
     func restorePlaybackCategory() {
         restorePlaybackCount += 1
+        // A real release restores `.playback`, which exposes no inputs, and
+        // posts `routeChangeNotification` with reason `categoryChange`. The
+        // route monitor only re-reads on that notification, so a silent fake
+        // would leave every gate test with a stale exposure.
+        available = []
+        NotificationCenter.default.post(
+            name: AVAudioSession.routeChangeNotification,
+            object: nil,
+            userInfo: [
+                AVAudioSessionRouteChangeReasonKey:
+                    AVAudioSession.RouteChangeReason.categoryChange.rawValue
+            ]
+        )
     }
 }
 
