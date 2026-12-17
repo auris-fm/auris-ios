@@ -220,6 +220,12 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
         NotificationCenter.default.removeObserver(self)
     }
 
+    /// The episode whose preparation is in flight or done, from when
+    /// `prepare(for:)` starts until `resetState()`. `context` alone can't dedupe
+    /// because it only exists once a reference has configured a pass — a
+    /// resume or seek during the fetch would otherwise cancel and restart it.
+    private var preparedEpisodeUuid: String?
+
     // MARK: - Public API
 
     func prepareForCurrentEpisode() {
@@ -259,7 +265,7 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
         guard let episode = PlaybackManager.shared.currentEpisode else { return }
         queue.async { [weak self] in
             guard let self else { return }
-            if let ctx = self.context, ctx.episodeUuid == episode.uuid { return }
+            if episode.uuid == self.preparedEpisodeUuid { return }
             FileLog.shared.addMessage("FingerprintTimingManager: preparing \(episode.uuid) on playback start")
             self.resetState()
             self.prepare(for: episode)
@@ -944,6 +950,7 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
     // MARK: - State Management
 
     private func resetState() {
+        preparedEpisodeUuid = nil
         fetchTask?.cancel()
         fetchTask = nil
         cancellationFlag.cancel()
@@ -1012,6 +1019,7 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
 
     private func prepare(for episode: BaseEpisode?) {
         updateState(.idle)
+        preparedEpisodeUuid = episode?.uuid
 
         // Not gated on FeatureFlag.syncedTranscripts: this preparation also
         // registers the episode with the cloud assistant, which must work
