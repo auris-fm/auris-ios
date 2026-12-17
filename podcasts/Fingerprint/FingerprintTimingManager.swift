@@ -208,11 +208,23 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
             name: Constants.Notifications.playbackProgress,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handlePlaybackStarted),
+            name: Constants.Notifications.playbackStarted,
+            object: nil
+        )
     }
 
     deinit {
         NotificationCenter.default.removeObserver(self)
     }
+
+    /// The episode whose preparation is in flight or done, from when
+    /// `prepare(for:)` starts until `resetState()`. `context` alone can't dedupe
+    /// because it only exists once a reference has configured a pass — a
+    /// resume or seek during the fetch would otherwise cancel and restart it.
+    private var preparedEpisodeUuid: String?
 
     // MARK: - Public API
 
@@ -236,6 +248,27 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
             self.resetState()
             self.updateState(.idle)
             FileLog.shared.addMessage("FingerprintTimingManager: stopped")
+        }
+    }
+
+    /// Registration trigger: when playback of an episode starts, prepare it —
+    /// streamed or downloaded — independent of the synced-transcripts flag and of
+    /// whether a transcript view is open. Preparation is the cloud assistant's
+    /// episode registration, so it must run for every listener and every episode.
+    ///
+    /// Dedupe is the manager's own state, not a separate variable: a pass is
+    /// live exactly while its context exists, and `resetState` clears it — so
+    /// after a `stop()` (or any other teardown) the next `playbackStarted`
+    /// prepares the same episode again, while resumes and seeks of an episode
+    /// with a running pass are ignored.
+    @objc private func handlePlaybackStarted() {
+        guard let episode = PlaybackManager.shared.currentEpisode else { return }
+        queue.async { [weak self] in
+            guard let self else { return }
+            if episode.uuid == self.preparedEpisodeUuid { return }
+            FileLog.shared.addMessage("FingerprintTimingManager: preparing \(episode.uuid) on playback start")
+            self.resetState()
+            self.prepare(for: episode)
         }
     }
 
@@ -917,6 +950,7 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
     // MARK: - State Management
 
     private func resetState() {
+        preparedEpisodeUuid = nil
         fetchTask?.cancel()
         fetchTask = nil
         cancellationFlag.cancel()
@@ -985,13 +1019,12 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
 
     private func prepare(for episode: BaseEpisode?) {
         updateState(.idle)
+        preparedEpisodeUuid = episode?.uuid
 
-        guard FeatureFlag.syncedTranscripts.enabled else {
-            updateState(.unavailable)
-            track(.syncedTranscriptsUnavailable, properties: ["reason": "feature_disabled"])
-            return
-        }
-
+        // Not gated on FeatureFlag.syncedTranscripts: this preparation also
+        // registers the episode with the cloud assistant, which must work
+        // wherever the assistant does, independently of Pocket Casts' own
+        // transcript feature flag.
         guard let episode else {
             updateState(.unavailable)
             track(.syncedTranscriptsUnavailable, properties: ["reason": "no_episode"])

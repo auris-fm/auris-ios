@@ -40,6 +40,7 @@ final class FingerprintPreparationTests: XCTestCase {
     }
 
     override func tearDown() {
+        ReferenceServingURLProtocol.releaseHeldRequests()
         manager?.stop()
         manager = nil
         currentEpisode?.restore()
@@ -287,9 +288,126 @@ final class FingerprintPreparationTests: XCTestCase {
         XCTAssertTrue(manager.debugMappingSnapshot().isEmpty)
     }
 
-    /// The entry point's first guard — with the flag off nothing is read, fetched
-    /// or decoded.
-    func testPrepareForCurrentEpisodeIsUnavailableWhenTheFeatureFlagIsOff() async throws {
+    /// The playback trigger registers the current episode on play — the transcript
+    /// view is closed by default and the flag may be off, so nothing else reaches
+    /// `prepare` for a streamed play.
+    func testPlaybackStartPreparesTheCurrentEpisodeEvenWithTheFlagOff() async throws {
+        featureFlags.set(.syncedTranscripts, value: false)
+        try prepareFixture(duration: Self.episodeDuration) { fixture in
+            try fixture.writeAudio(seconds: Self.episodeDuration)
+            try fixture.writeReference()
+        }
+
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+
+        await waitUntil("preparation to commit the mapping") { !self.manager.debugMappingSnapshot().isEmpty }
+        XCTAssertFalse(manager.debugMappingSnapshot().isEmpty)
+    }
+
+    /// A resume or seek while the reference fetch is still in flight must NOT
+    /// cancel and restart it — dedup covers the whole pass, not just the part
+    /// after `context` exists.
+    func testAResumeDuringTheReferenceFetchDoesNotRestartPreparation() async throws {
+        featureFlags.set(.syncedTranscripts, value: false)
+        try prepareFixture(duration: Self.episodeDuration) { fixture in
+            try fixture.writeAudio(seconds: Self.episodeDuration)
+            try fixture.writeReference()
+        }
+        ReferenceServingURLProtocol.body = try Data(contentsOf: fixture!.referenceURL)
+        ReferenceServingURLProtocol.holdRequests = true
+        URLProtocol.registerClass(ReferenceServingURLProtocol.self)
+        defer {
+            ReferenceServingURLProtocol.releaseHeldRequests()
+            URLProtocol.unregisterClass(ReferenceServingURLProtocol.self)
+            ReferenceServingURLProtocol.body = nil
+        }
+
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        await waitUntil("the reference fetch to start") { ReferenceServingURLProtocol.requestCount == 1 }
+
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        ReferenceServingURLProtocol.releaseHeldRequests()
+        await waitUntil("preparation to commit the mapping") { !self.manager.debugMappingSnapshot().isEmpty }
+        XCTAssertEqual(ReferenceServingURLProtocol.requestCount, 1, "a second playback start restarted the fetch")
+    }
+
+    /// An episode with no reference anywhere ends `.unavailable`; resuming it
+    /// must not silently re-run the fetch every time. Android parity: prepare
+    /// once per episode start.
+    func testAnUnavailableEpisodeIsNotFetchedAgainOnResume() async throws {
+        featureFlags.set(.syncedTranscripts, value: false)
+        try prepareFixture(duration: Self.episodeDuration) { fixture in
+            try fixture.writeAudio(seconds: Self.episodeDuration)
+            // No reference written: the server answers nothing usable.
+        }
+        ReferenceServingURLProtocol.holdRequests = false
+        URLProtocol.registerClass(ReferenceServingURLProtocol.self)
+        defer {
+            URLProtocol.unregisterClass(ReferenceServingURLProtocol.self)
+            ReferenceServingURLProtocol.body = nil
+        }
+
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        await waitUntil("preparation to report unavailable") { self.manager.state.analyticsName == "unavailable" }
+        let fetchesAfterFirstPlay = ReferenceServingURLProtocol.requestCount
+        XCTAssertGreaterThan(fetchesAfterFirstPlay, 0)
+
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        try await Task.sleep(nanoseconds: 800_000_000)
+        XCTAssertEqual(ReferenceServingURLProtocol.requestCount, fetchesAfterFirstPlay, "a resume re-fetched the reference")
+    }
+
+    /// The transcript teardown (and a failed transcript load) no longer touch the
+    /// manager, so a pass owned by playback survives them; and if anything does
+    /// stop the manager, the next playback start must prepare the same episode
+    /// again — dedupe lives on the manager's own live-pass state, not a
+    /// once-only flag.
+    func testPlaybackStartAfterStopPreparesTheSameEpisodeAgain() async throws {
+        try prepareFixture(duration: Self.episodeDuration) { fixture in
+            try fixture.writeAudio(seconds: Self.episodeDuration)
+            try fixture.writeReference()
+        }
+
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        await waitUntil("preparation to commit the mapping") { !self.manager.debugMappingSnapshot().isEmpty }
+
+        manager.stop()
+        try await Task.sleep(nanoseconds: 800_000_000)
+        XCTAssertTrue(manager.debugMappingSnapshot().isEmpty, "stop() should have cleared the mapping")
+
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        await waitUntil("the same episode to prepare again") { !self.manager.debugMappingSnapshot().isEmpty }
+        XCTAssertFalse(manager.debugMappingSnapshot().isEmpty)
+    }
+
+    /// `playbackStarted` also fires on resumes and seeks of the same episode;
+    /// re-preparing then would tear down a running pass.
+    func testRepeatedPlaybackStartsForTheSameEpisodeDoNotRestartThePass() async throws {
+        try prepareFixture(duration: Self.episodeDuration) { fixture in
+            try fixture.writeAudio(seconds: Self.episodeDuration)
+            try fixture.writeReference()
+        }
+
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        await waitUntil("preparation to commit the mapping") { !self.manager.debugMappingSnapshot().isEmpty }
+        let mappingAfterFirstPlay = manager.debugMappingSnapshot()
+
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        // Give a wrongly-triggered restart the chance to tear the mapping down:
+        // `prepare` resets first, so the committed mapping would collapse and
+        // then rebuild from zero. A live pass only ever adds entries.
+        try await Task.sleep(nanoseconds: 800_000_000)
+        XCTAssertGreaterThanOrEqual(
+            manager.debugMappingSnapshot().count,
+            mappingAfterFirstPlay.count,
+            "the mapping shrank — a second playback start restarted the pass"
+        )
+    }
+
+    /// Preparation is the cloud assistant's episode registration, so it must run
+    /// wherever the assistant runs — Pocket Casts' `synced_transcripts` flag must
+    /// not switch it off.
+    func testPreparationRunsWhenTheSyncedTranscriptsFlagIsOff() async throws {
         featureFlags.set(.syncedTranscripts, value: false)
         try prepareFixture(duration: Self.episodeDuration) { fixture in
             try fixture.writeAudio(seconds: Self.episodeDuration)
@@ -298,8 +416,8 @@ final class FingerprintPreparationTests: XCTestCase {
 
         manager.prepareForCurrentEpisode()
 
-        await waitUntil("preparation to report unavailable") { self.manager.state.analyticsName == "unavailable" }
-        XCTAssertTrue(manager.debugMappingSnapshot().isEmpty)
+        await waitUntil("preparation to commit the mapping") { !self.manager.debugMappingSnapshot().isEmpty }
+        XCTAssertFalse(manager.debugMappingSnapshot().isEmpty)
     }
 
     /// Puts an episode's files where the manager looks for them, makes it the
@@ -623,11 +741,27 @@ final class FingerprintPreparationTests: XCTestCase {
 /// production hook; unregistered by the test that installs it.
 private final class ReferenceServingURLProtocol: URLProtocol {
     static var body: Data?
+    /// Test-visible request counter, and a gate that holds responses open so a
+    /// test can fire `playbackStarted` while the reference fetch is in flight.
+    static var requestCount = 0
+    static var holdRequests = false
+    private static let gate = DispatchSemaphore(value: 0)
+
+    static func releaseHeldRequests() {
+        if holdRequests {
+            holdRequests = false
+            for _ in 0..<100 { gate.signal() }
+        }
+    }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
+        Self.requestCount += 1
+        if Self.holdRequests {
+            _ = Self.gate.wait(timeout: .now() + 30)
+        }
         guard let body = Self.body else {
             client?.urlProtocol(self, didFailWithError: URLError(.fileDoesNotExist))
             return

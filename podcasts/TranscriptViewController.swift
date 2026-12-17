@@ -629,17 +629,16 @@ class TranscriptViewController: PlayerItemViewController, AnalyticsSourceProvide
     override func willBeRemovedFromPlayer() {
         removeAllCustomObservers()
         stopHighlightDisplayLink()
-        if FeatureFlag.syncedTranscripts.enabled {
-            FingerprintTimingManager.shared.stop()
-        }
 #if DEBUG
         debugTimer?.invalidate()
         debugTimer = nil
 #endif
     }
 
+    /// The transcript view no longer stops fingerprint preparation: the pass is
+    /// owned by playback (it registers the episode with the cloud assistant),
+    /// so teardown only stops the highlight timer.
     private func stopSyncedTranscripts() {
-        FingerprintTimingManager.shared.stop()
         stopHighlightDisplayLink()
     }
 
