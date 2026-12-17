@@ -69,10 +69,8 @@ fi
 # embedded bundle must carry the key with exactly the release value.
 shopt -s nullglob
 embedded=()
-for kind in appex app; do
-	for dir in "$APP"/PlugIns/*."$kind" "$APP"/Extensions/*."$kind"; do
-		embedded+=("$dir")
-	done
+for dir in "$APP"/PlugIns/*.appex "$APP"/Extensions/*.appex "$APP"/AppClips/*.app "$APP"/Watch/*.app; do
+	embedded+=("$dir")
 done
 shopt -u nullglob
 if [ "${#embedded[@]}" -eq 0 ]; then

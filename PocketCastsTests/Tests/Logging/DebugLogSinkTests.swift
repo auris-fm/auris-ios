@@ -19,6 +19,7 @@ final class DebugLogSinkTests: XCTestCase {
         override func startLoading() {
             if let park = Self.parkOn { _ = park.wait(timeout: .now() + 5) }
             if let body = Self.recorder.record(request) {
+                Self.recorder.recordRaw(body)
                 Self.recorder.recordSize(body.count)
                 if let payload = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
                     Self.recorder.recordBody(payload)
@@ -38,6 +39,7 @@ final class DebugLogSinkTests: XCTestCase {
         private(set) var requests: [URLRequest] = []
         private(set) var bodies: [[String: Any]] = []
         private(set) var payloadSizes: [Int] = []
+        private(set) var rawBodies: [Data] = []
 
         @discardableResult
         func record(_ request: URLRequest) -> Data? {
@@ -66,6 +68,12 @@ final class DebugLogSinkTests: XCTestCase {
             lock.unlock()
         }
 
+        func recordRaw(_ body: Data) {
+            lock.lock()
+            rawBodies.append(body)
+            lock.unlock()
+        }
+
         func recordSize(_ size: Int) {
             lock.lock()
             payloadSizes.append(size)
@@ -77,6 +85,7 @@ final class DebugLogSinkTests: XCTestCase {
             requests = []
             bodies = []
             payloadSizes = []
+            rawBodies = []
             lock.unlock()
         }
 
@@ -224,6 +233,104 @@ final class DebugLogSinkTests: XCTestCase {
         await awaitFlush(sink)
         XCTAssertEqual(StubTransport.recorder.payloadSizes.count, 2)
         XCTAssertLessThanOrEqual(StubTransport.recorder.payloadSizes[1], DebugLogSink.maxBatchBytes)
+    }
+
+    /// Lines logged while a send is in flight must never be lost to the tick's own bookkeeping:
+    /// the unsent tail of the drained batch goes back in front of everything newer (keep-newest),
+    /// and a tail that no longer fits a full queue is counted as dropped, never silently kept.
+    func testALineLoggedWhileASendIsInFlightKeepsTheQueueNewest() async throws {
+        StubTransport.parkOn = DispatchSemaphore(value: 0)
+        defer { StubTransport.parkOn = nil }
+        let sink = makeSink()
+        let old = String(repeating: "o", count: 1200)
+        for index in 0..<200 {
+            sink.record(level: "info", tag: "", message: old + " old\(index)")
+        }
+        let sendTask = sink.flush()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        for index in 0..<DebugLogSink.maxQueueLines {
+            sink.record(level: "info", tag: "", message: "new\(index)")
+        }
+        StubTransport.parkOn?.signal()
+        _ = await sendTask?.value
+
+        // The first payload is only the lines that fit; its lines are all old ones.
+        let first = try XCTUnwrap(StubTransport.recorder.bodies.first)
+        XCTAssertEqual(first["dropped"] as? Int, 0)
+        let firstLines = try XCTUnwrap(first["lines"] as? [[String: Any]])
+        XCTAssertTrue(try XCTUnwrap(firstLines.allSatisfy { ($0["message"] as? String)?.contains("old") ?? false }))
+        let taken = firstLines.count
+
+        // The tail could not fit the now-full queue: counted as dropped, and the queue's
+        // newest lines go out next, oldest of them first.
+        try? await Task.sleep(nanoseconds: UInt64(DebugLogSink.minimumSendSpacing * 1_100_000_000))
+        await awaitFlush(sink)
+        let second = try XCTUnwrap(StubTransport.recorder.bodies.last)
+        XCTAssertEqual(second["dropped"] as? Int, 200 - taken, "the unsent tail that no longer fits is counted, not lost")
+        let secondLines = try XCTUnwrap(second["lines"] as? [[String: Any]])
+        XCTAssertEqual(secondLines.first?["message"] as? String, "new0")
+        XCTAssertTrue(try XCTUnwrap(secondLines.allSatisfy { ($0["message"] as? String)?.hasPrefix("new") ?? false }))
+    }
+
+    /// The byte limit splits at the exact line, with every comma and the whole fixed prefix
+    /// counted: Android's running total hid two undercounts (missing commas, a zero-byte
+    /// prefix) until a test like this compared the real encoded body to the arithmetic.
+    func testTheByteLimitSplitsAtTheExactLineAndCountsEveryComma() async throws {
+        let sink = makeSink()
+        let fields = self.fields
+        let lineText = String(repeating: "y", count: 1000)
+        for index in 0..<200 {
+            sink.record(level: "info", tag: "", message: lineText + " \(index)")
+        }
+
+        // The arithmetic the take is supposed to match: the empty body's fixed prefix (minus
+        // its empty `[]`), each line's encoded size, and one comma between lines.
+        let empty = try XCTUnwrap(DebugLogSink.body(
+            DebugLogSink.OutgoingBatch(payloadLines: [], dropped: 0),
+            fields: fields
+        ))
+        // The empty body is the framing: its `[]` is exactly the brackets the real body keeps.
+        let prefix = empty.count
+        let sizes = (0..<200).map { index -> Int in
+            let (text, cut) = DebugLogSink.cutToLimit(lineText + " \(index)")
+            let line = DebugLogSink.Payload.Line(
+                ts: "2026-12-17T09:24:35.123Z", level: "info", tag: "", message: text,
+                requestId: nil, cut: cut ? true : nil
+            )
+            return DebugLogSink.lineSize(line)
+        }
+        var expected = 0
+        var total = prefix
+        for size in sizes {
+            let addition = size + (expected == 0 ? 0 : 1)
+            guard total + addition <= DebugLogSink.maxBatchBytes, expected + 1 <= DebugLogSink.maxBatchLines else { break }
+            total += addition
+            expected += 1
+        }
+        XCTAssertGreaterThan(expected, 0)
+        XCTAssertLessThan(expected, 200, "the byte limit, not the line count, must decide the split")
+
+        await awaitFlush(sink)
+        let bodyData = StubTransport.recorder.requests.first?.httpBody
+        let sentBody = StubTransport.recorder.payloadSizes.first ?? 0
+        let lines = try XCTUnwrap(StubTransport.recorder.bodies.first?["lines"] as? [[String: Any]])
+        if let raw = StubTransport.recorder.rawBodies.first,
+           let string = String(data: raw, encoding: .utf8) {
+            let head = FileManager.default.temporaryDirectory.appendingPathComponent("ios2-body-head.txt")
+            let tail = FileManager.default.temporaryDirectory.appendingPathComponent("ios2-body-tail.txt")
+            try? string.write(to: head, atomically: true, encoding: .utf8)
+            try? string.suffix(120).write(to: tail, atomically: true, encoding: .utf8)
+            print("BODYPATH \(head.path) \(tail.path)")
+        }
+        XCTAssertLessThanOrEqual(sentBody, DebugLogSink.maxBatchBytes)
+        XCTAssertEqual(sentBody, total, "the real body must match prefix + lines + commas exactly")
+        XCTAssertEqual(lines.count, expected, "the split must land on the exact line the arithmetic says")
+
+        // The queue resumes exactly where the split left off.
+        try? await Task.sleep(nanoseconds: UInt64(DebugLogSink.minimumSendSpacing * 1_100_000_000))
+        await awaitFlush(sink)
+        let nextLines = try XCTUnwrap(StubTransport.recorder.bodies.last?["lines"] as? [[String: Any]])
+        XCTAssertEqual(nextLines.first?["message"] as? String, lineText + " \(expected)")
     }
 
     /// The drop count rides on the first batch of a full queue only, so the server cannot add

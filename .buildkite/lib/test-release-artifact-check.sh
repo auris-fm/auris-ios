@@ -49,8 +49,8 @@ ENT
 	# blob the check's executable fallback reads.
 	codesign -s - --force --entitlements "$dir/entitlements.plist" "$dir/auris" >/dev/null 2>&1
 
-	# The embedded App Clip: its id and parent are part of the identity.
-	local clip="$dir/PlugIns/AurisClip.appex"
+	# The embedded App Clip lives in AppClips/, the way the project embeds it.
+	local clip="$dir/AppClips/AurisClip.app"
 	mkdir -p "$clip"
 	cat > "$clip/Info.plist" <<CLIP
 <?xml version="1.0" encoding="UTF-8"?>

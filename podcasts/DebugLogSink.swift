@@ -61,9 +61,10 @@ final class DebugLogSink: @unchecked Sendable {
 
         var isEmpty: Bool { count == 0 } // swiftlint:disable:this empty_count
 
-        /// Appends and returns the oldest line if the ring was full.
+        /// Appends and returns the oldest line if the ring was full. Slots beyond `count`
+        /// hold stale values from a drain, so only a full ring has a real line to evict.
         mutating func append(_ value: Element) -> Element? {
-            let evicted = storage[head]
+            let evicted = count == capacity ? storage[head] : nil
             storage[head] = value
             head = (head + 1) % capacity
             if count != capacity { count += 1 }
@@ -83,6 +84,17 @@ final class DebugLogSink: @unchecked Sendable {
             return storage[index]
         }
 
+        /// Puts older lines back in front of everything queued. The caller must have left room;
+        /// these are the oldest lines in play, so if the queue filled meanwhile, the tail's
+        /// oldest give way first (never the newer lines recorded during the send).
+        mutating func prepend(_ values: [Element]) {
+            var position = (head - count + capacity + capacity - 1) % capacity
+            for value in values.reversed() {
+                storage[position] = value
+                position = (position + capacity - 1) % capacity
+                count += 1
+            }
+        }
     }
 
     private let queueLock = NSLock()
@@ -225,53 +237,78 @@ final class DebugLogSink: @unchecked Sendable {
     }
 
     /// Takes at most one batch — `maxBatchLines` lines within `maxBatchBytes` of encoded body —
-    /// from the queue. The size is a running total of the fixed body plus each encoded line and
-    /// its joining comma, so it is exact without re-encoding the whole candidate for every line.
+    /// from the queue. The queue is touched under one lock (a bounded drain plus the drop
+    /// count); redaction and sizing happen outside it, because the logging thread must never
+    /// wait behind them. Whatever does not fit goes back in front of everything queued,
+    /// keep-newest: if the queue filled while the batch was being built, the tail's oldest
+    /// lines give way and are counted, never the newer ones recorded during the send. The size
+    /// is a running total of the fixed body plus each encoded line and its joining comma, so
+    /// it is exact without re-encoding the whole candidate for every line.
     private func takeBatch(fields: BatchFields) -> OutgoingBatch {
-        let dropped = dropCountSnapshot()
+        let (drained, dropped) = drainUpTo(Self.maxBatchLines)
         guard let empty = Self.body(OutgoingBatch(payloadLines: [], dropped: dropped), fields: fields) else {
+            // Nothing goes out: hand the whole tick's state back to the queue untouched.
+            putBack(drained, droppedExtra: dropped)
             return OutgoingBatch(payloadLines: [], dropped: dropped)
         }
-        // The empty body's `[]` is replaced by the lines and their commas.
-        var total = empty.count - 2
+        guard !drained.isEmpty else {
+            // No lines to send; the drop count stays queued for the next tick.
+            queueLock.lock()
+            droppedSinceLastBatch += dropped
+            queueLock.unlock()
+            return OutgoingBatch(payloadLines: [], dropped: dropped)
+        }
+        // The framing (everything but the line array's contents) is the empty body itself:
+        // its `[]` is exactly the brackets the real body keeps, so the running total starts
+        // at the empty body and adds each line plus its joining comma.
+        var total = empty.count
         var payloadLines: [Payload.Line] = []
-        while payloadLines.count < Self.maxBatchLines, let next = firstQueued() {
-            let (text, cut) = Self.cutToLimit(transform(next.message))
-            let line = Payload.Line(
-                ts: Self.iso8601(next.timestamp),
-                level: next.level,
-                tag: next.tag,
+        for line in drained {
+            let (text, cut) = Self.cutToLimit(transform(line.message))
+            let payloadLine = Payload.Line(
+                ts: Self.iso8601(line.timestamp),
+                level: line.level,
+                tag: line.tag,
                 message: text,
-                requestId: next.requestId,
+                requestId: line.requestId,
                 cut: cut ? true : nil
             )
-            let lineBytes = Self.lineSize(line) + (payloadLines.isEmpty ? 0 : 1)
-            if !payloadLines.isEmpty, total + lineBytes > Self.maxBatchBytes { break }
-            _ = popQueued()
-            payloadLines.append(line)
+            let lineBytes = Self.lineSize(payloadLine) + (payloadLines.isEmpty ? 0 : 1)
+            if !payloadLines.isEmpty, total + lineBytes > Self.maxBatchBytes {
+                putBack(Array(drained[payloadLines.count...]), droppedExtra: 0)
+                break
+            }
+            payloadLines.append(payloadLine)
             total += lineBytes
         }
         return OutgoingBatch(payloadLines: payloadLines, dropped: dropped)
     }
 
-    private func dropCountSnapshot() -> Int {
+    /// One locked drain of at most `maxLines` raw lines, taking the accumulated drop count
+    /// with it.
+    private func drainUpTo(_ maxLines: Int) -> ([Line], Int) {
         queueLock.lock()
         defer { queueLock.unlock() }
+        var lines: [Line] = []
+        lines.reserveCapacity(min(maxLines, queue.count))
+        while lines.count < maxLines, let line = queue.popFirst() {
+            lines.append(line)
+        }
         let dropped = droppedSinceLastBatch
-        return dropped
+        droppedSinceLastBatch = 0
+        return (lines, dropped)
     }
 
-    private func firstQueued() -> Line? {
+    /// Puts undrained lines back at the front, keep-newest, counting whatever had to give way.
+    private func putBack(_ lines: [Line], droppedExtra: Int) {
+        guard !lines.isEmpty else { return }
         queueLock.lock()
         defer { queueLock.unlock() }
-        return queue.first
-    }
-
-    private func popQueued() {
-        queueLock.lock()
-        _ = queue.popFirst()
-        droppedSinceLastBatch = 0
-        queueLock.unlock()
+        let room = queue.capacity - queue.count
+        if lines.count > room {
+            droppedSinceLastBatch += lines.count - room
+        }
+        queue.prepend(Array(lines.suffix(room)))
     }
 
     private func markSent() {
@@ -347,7 +384,7 @@ final class DebugLogSink: @unchecked Sendable {
 
     /// The cut is in UTF-8 bytes, on a character boundary, so a multibyte message never ends
     /// mid-character.
-    private static func cutToLimit(_ message: String) -> (String, Bool) {
+    static func cutToLimit(_ message: String) -> (String, Bool) {
         guard message.utf8.count > maxLineBytes else { return (message, false) }
         var cut = ""
         var bytes = 0
