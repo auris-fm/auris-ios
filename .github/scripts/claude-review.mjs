@@ -23,16 +23,24 @@ export function completed(statuses) {
 export async function prepare({event, name, repo, api}) {
   if (!requested(event, name)) return {run: false};
   const number = event.pull_request?.number ?? event.issue.number;
+  // Every decline past this line carries skippedNotice's comment on its return. A declined
+  // run records no status and no failure — without the comment it is a green run that
+  // reviewed nothing, observed live on a draft PR. A non-request event stays silent.
+  const declined = reason => ({run: false, comment: skippedNotice(null, reason).comment, number});
   if (name === 'issue_comment') {
     const permission = await api(`repos/${repo}/collaborators/${encodeURIComponent(event.comment.user.login)}/permission`);
-    if (!trusted(permission.permission)) return {run: false};
+    if (!trusted(permission.permission)) return declined(`the commenter \`${event.comment.user.login}\` does not hold write or better on this repository`);
   }
   const pr = await api(`repos/${repo}/pulls/${number}`);
-  if (!eligible(pr, repo)) return {run: false};
+  if (!eligible(pr, repo)) {
+    const reason = pr.state !== 'open' ? 'the PR is closed' : pr.draft ? 'the PR is a draft'
+      : pr.head.repo?.full_name !== repo ? 'the PR is from a fork' : 'the PR author is dependabot';
+    return declined(reason);
+  }
   // A ready event for an old head must not spend review tokens on its replacement.
-  if (name === 'pull_request' && event.pull_request.head.sha !== pr.head.sha) return {run: false};
+  if (name === 'pull_request' && event.pull_request.head.sha !== pr.head.sha) return declined("the ready event's head is no longer the PR's head; request /review again");
   const statuses = await api(`repos/${repo}/commits/${pr.head.sha}/statuses?per_page=100`, true);
-  if (completed(statuses)) return {run: false};
+  if (completed(statuses)) return declined('this head already has a completed review');
   // FILENAMES ONLY (core PR #131, reviewed delta 8c98e97a): the paginated files
   // payload carries every file's full patch, and execFileSync's 1 MiB buffer
   // overflows (spawnSync gh ENOBUFS) on a large-diff PR before the guard even
@@ -40,7 +48,7 @@ export async function prepare({event, name, repo, api}) {
   // --jq so the buffer sees kilobytes.
   const filenames = await api(`repos/${repo}/pulls/${number}/files?per_page=100`, true, null, '.[].filename');
   if (filenames.some(n => n === '.github/workflows/claude-code-review.yml' ||
-    n.startsWith('.github/scripts/claude-review'))) return {run: false};
+    n.startsWith('.github/scripts/claude-review'))) return declined('the PR touches the review workflow or its script, so it cannot be reviewed by it');
   return {run: true, number, head: pr.head.sha, base: pr.base.sha};
 }
 export function completion(pr, head, outcome, conclusion) {
@@ -97,9 +105,12 @@ async function main() {
   const repo = process.env.GITHUB_REPOSITORY;
   const url = `${process.env.GITHUB_SERVER_URL}/${repo}/actions/runs/${process.env.GITHUB_RUN_ID}`;
   if (process.argv[2] === 'prepare') {
-    const result = await prepare({event: JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)),
+    const {comment, ...result} = await prepare({event: JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)),
       name: process.env.GITHUB_EVENT_NAME, repo, api});
     output(result);
+    // The skip comment is what makes a declined request visible; it is not a workflow
+    // output, so it is stripped before GITHUB_OUTPUT (newlines would corrupt it).
+    if (comment) api(`repos/${repo}/issues/${result.number}/comments`, false, {body: comment});
     if (result.run) api(`repos/${repo}/statuses/${result.head}`, false,
       {state: 'pending', context: contextName, description: 'Reviewing this head', target_url: url});
   } else if (process.argv[2] === 'finish') {
