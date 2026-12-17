@@ -86,15 +86,22 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         XCTAssertTrue(service.isListening, "the reset-recapture restart runs through the same start path")
     }
 
-    /// The live capture registers its observers when capture runs and forwards
-    /// the posted engine notification to the seam, stopping the engine.
-    func test_liveCapture_forwardsEngineConfigurationChangeToTheSeam() throws {
+    /// Both live observers forward to the seam with their reason: the engine
+    /// configuration change (scoped to the engine) and the media-services
+    /// reset (session-wide). The capture deliberately does NOT stop the
+    /// engine here — the owner's teardown owns the engine; the seam only
+    /// reports.
+    func test_liveCapture_forwardsBothNotificationsToTheSeam() throws {
         let capture = NativeAudioCapture(session: FakeCaptureAudioSession())
-        let fired = XCTestExpectation(description: "onCaptureInterrupted fired")
+        let both = XCTestExpectation(description: "both observers fired")
+        both.expectedFulfillmentCount = 2
         var reasons: [String] = []
-        capture.onCaptureInterrupted = { reason in
+        let lock = NSLock()
+        capture.onCaptureInterrupted = { reason, _ in
+            lock.lock()
             reasons.append(reason)
-            fired.fulfill()
+            lock.unlock()
+            both.fulfill()
         }
 
         capture.registerInterruptionObservers()
@@ -104,16 +111,20 @@ final class CaptureEngineRecoveryTests: XCTestCase {
             name: NSNotification.Name.AVAudioEngineConfigurationChange,
             object: capture.engine
         )
+        NotificationCenter.default.post(
+            name: AVAudioSession.mediaServicesWereResetNotification,
+            object: nil
+        )
 
-        wait(for: [fired], timeout: 2)
-        XCTAssertEqual(reasons, ["engine_configuration_change"])
+        wait(for: [both], timeout: 2)
+        XCTAssertEqual(reasons, ["engine_configuration_change", "media_services_reset"])
     }
 
     /// While not capturing, no observers are registered (they live only
     /// between `start()` and `stop()`), so the same notification is ignored.
     func test_engineConfigurationChange_whileNotRunning_isIgnored() throws {
         let capture = NativeAudioCapture(session: FakeCaptureAudioSession())
-        capture.onCaptureInterrupted = { _ in
+        capture.onCaptureInterrupted = { _, _ in
             XCTFail("a notification while not capturing must not fire the seam")
         }
 
@@ -121,6 +132,37 @@ final class CaptureEngineRecoveryTests: XCTestCase {
             name: NSNotification.Name.AVAudioEngineConfigurationChange,
             object: capture.engine
         )
+    }
+
+    /// A stale report must not kill the capture that replaced it. The engine
+    /// configuration change ALSO fires on ordinary hardware changes — exactly
+    /// when the gate stops and restarts capture through its own path — so a
+    /// notification queued by the old capture can arrive after the restart,
+    /// carrying its (now old) session. The fence drops it; without the fence
+    /// it accounts the RESTARTED capture's death (ran_ms near 0) and
+    /// withholds, leaving listening off.
+    func test_staleReport_afterGateRestart_isDropped() async throws {
+        let capture = InterruptibleCapture()
+        let service = makeService(capture: capture)
+        service.startIfAllowed()
+
+        await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(service.isListening, "the first capture runs")
+
+        // A live report for the first session restarts capture (generation 2,
+        // budget half-spent — one restart granted).
+        capture.fireEngineConfigurationChange()
+        // Wait for the RESTART itself (a new tap session), not isListening:
+        // the original capture is still listening until the queued handler
+        // stops it, so isListening is true from the start.
+        await waitUntil(timeout: 5) { capture.tapSession != 1 }
+        XCTAssertTrue(service.isListening, "the first interruption restarts once")
+
+        // Now the OLD capture's report arrives (session 1, the generation the
+        // restart replaced). Dropped: the restarted capture survives.
+        capture.fireStale("engine_configuration_change", session: 1)
+        await settle()
+        XCTAssertTrue(service.isListening, "the stale report does not kill the restarted capture")
     }
 
     // MARK: helpers
@@ -166,5 +208,11 @@ final class InterruptibleCapture: NativeAudioCapture {
     /// Simulates `AVAudioSession.mediaServicesWereResetNotification`.
     func fireMediaServicesReset() {
         mediaServicesWereReset()
+    }
+
+    /// Delivers a report with an EXPLICIT session, simulating a notification
+    /// queued by an older registration that runs after a stop/restart.
+    func fireStale(_ reason: String, session: Int) {
+        onCaptureInterrupted?(reason, session)
     }
 }

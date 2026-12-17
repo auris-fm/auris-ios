@@ -1821,20 +1821,7 @@ class VoiceControlService: ObservableObject {
         return true
     }
 
-    /// Accounts one capturing→off transition against the restart budget.
-    /// Only a MICROPHONE-EXPOSURE loss is an autonomous capture end in the
-    /// spec's sense (a route change, a capture fault, a stream that stopped):
-    /// a stop caused by a conflict, context loss, or setup blocker appearing
-    /// is listening no longer being allowed — its clearing is a trigger that
-    /// re-arms anyway, so it neither spends the budget nor withholds. Nor
-    /// does a stop the user's own device change caused: if the physical
-    /// device epoch advanced during the dying run (a headset unplug mid-run),
-    /// the trigger re-arms and the budget is not spent. A user-requested stop
-    /// (voice control disabled) is never counted. What remains — the route
-    /// moving away without any device change — grants the one automatic
-    /// restart, or withholds when the dying run was itself a restart that
-    /// ran under 60 s (`mic_restart_withheld`).
-/// The engine died under us with no route change and no user action —
+    /// The engine died under us with no route change and no user action —
     /// an `AVAudioEngineConfigurationChange` or a media-services reset
     /// (reported by `AudioCaptureSource.onCaptureInterrupted`). The gate
     /// cannot see this death: the route and exposure are unchanged, so no
@@ -1844,6 +1831,7 @@ class VoiceControlService: ObservableObject {
     /// still-listening gate through the same start path.
     @MainActor
     private func captureInterrupted(reason: String) {
+        print("DBGSVC reason=\(reason) listening=\(isListening)")
         guard isListening, !isStopping else { return }
         FileLog.shared.addMessage("[VoicePipeline] capture interrupted: \(reason)")
         // ACCOUNT BEFORE TEARDOWN. `stopCapture` can publish a re-entrant gate
@@ -1883,6 +1871,19 @@ class VoiceControlService: ObservableObject {
         }
     }
 
+    /// Accounts one capturing→off transition against the restart budget.
+    /// Only a MICROPHONE-EXPOSURE loss is an autonomous capture end in the
+    /// spec's sense (a route change, a capture fault, a stream that stopped):
+    /// a stop caused by a conflict, context loss, or setup blocker appearing
+    /// is listening no longer being allowed — its clearing is a trigger that
+    /// re-arms anyway, so it neither spends the budget nor withholds. Nor
+    /// does a stop the user's own device change caused: if the physical
+    /// device epoch advanced during the dying run (a headset unplug mid-run),
+    /// the trigger re-arms and the budget is not spent. A user-requested stop
+    /// (voice control disabled) is never counted. What remains — the route
+    /// moving away without any device change — grants the one automatic
+    /// restart, or withholds when the dying run was itself a restart that
+    /// ran under 60 s (`mic_restart_withheld`).
     private func accountCaptureEnd(posture: GatePosture, wasCapturing: Bool) {
         guard wasCapturing else { return }
         let userRequested = !posture.setup.enabledByUser.isAllowed

@@ -721,7 +721,9 @@ class VoiceAsrEngine {
     /// The capture engine died without a route change or user action (an
     /// `AVAudioEngineConfigurationChange` or a media-services reset). The
     /// argument is the capture's reason string. No particular thread; the
-    /// consumer hops itself.
+    /// consumer hops itself. Reports are already fenced to the current
+    /// session here: a report queued by a stopped capture is dropped, so a
+    /// consumer can never kill the capture that replaced it.
     var onCaptureInterrupted: ((String) -> Void)?
 
     /// Surfaces that speech classification cannot run at all.
@@ -776,10 +778,15 @@ class VoiceAsrEngine {
         routeChangeObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.refreshRouteDelay() }
-        // Forward the engine-death seam: the service owns the restart rule, so
-        // the report crosses this boundary unchanged.
-        capture.onCaptureInterrupted = { [weak self] reason in
-            self?.onCaptureInterrupted?(reason)
+        // Forward the engine-death seam behind the same session fence the
+        // buffers use: a report queued by a capture that has already been
+        // stopped and replaced must not kill the capture that replaced it.
+        capture.onCaptureInterrupted = { [weak self] reason, session in
+            guard let self, session == self.currentSession() else {
+                FileLog.shared.addMessage("[VoicePipeline] dropped capture interruption from stale tap session=\(session)")
+                return
+            }
+            self.onCaptureInterrupted?(reason)
         }
     }
 
@@ -859,6 +866,7 @@ class VoiceAsrEngine {
 
     /// Serializes segmenter mutation between queued capture processing and stop/start.
     private let segmenterLock = NSLock()
+
 
     private func currentSession() -> Int {
         sessionLock.lock()

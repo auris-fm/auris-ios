@@ -704,7 +704,7 @@ final class CountingClassifier: SpeechFrameClassifier {
 
 final class HoldableCapture: AudioCaptureSource {
     var onCapturedSamples: (([Float], MonotonicTime?, Int) -> Void)?
-    var onCaptureInterrupted: ((String) -> Void)?
+    var onCaptureInterrupted: ((String, Int) -> Void)?
     var tapSession: Int = 0
     private var held: [Float]?
     private var heldAt: MonotonicTime?
@@ -727,7 +727,7 @@ final class HoldableCapture: AudioCaptureSource {
 
 final class RecordingCapture: AudioCaptureSource {
     var onCapturedSamples: (([Float], MonotonicTime?, Int) -> Void)?
-    var onCaptureInterrupted: ((String) -> Void)?
+    var onCaptureInterrupted: ((String, Int) -> Void)?
     var tapSession: Int = 0
     private(set) var startCount = 0
     func start() throws { startCount += 1 }
