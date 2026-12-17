@@ -8,13 +8,9 @@ public enum ServerConstants {
             production() ? "https://refresh.pocketcasts.com/" : "https://refresh.pocketcasts.net/"
         }
 
-        /// API-family cutover only: collapses onto the Auris gateway when cutover
-        /// is active (Android `serverApiUrl` parity). Other Pocket Casts hosts stay
-        /// direct — the gateway has a single upstream (`api.pocketcasts.com`).
+        /// Always the direct Pocket Casts upstream; Auris `/api/v1` calls resolve via CloudConfig.
         public static func api() -> String {
-            GatewayURLProvider.shared.resolve(
-                upstream: production() ? "https://api.pocketcasts.com/" : "https://api.pocketcasts.net/"
-            )
+            production() ? "https://api.pocketcasts.com/" : "https://api.pocketcasts.net/"
         }
 
         public static func cache() -> String {
