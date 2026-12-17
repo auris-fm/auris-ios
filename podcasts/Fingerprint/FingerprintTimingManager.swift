@@ -220,11 +220,6 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
         NotificationCenter.default.removeObserver(self)
     }
 
-    /// The episode the playback trigger last prepared. `playbackStarted` also
-    /// fires on resumes and seeks of the same episode; re-preparing then would
-    /// tear down a running pass, so only a genuinely new episode re-prepares.
-    private var playbackPreparedUuid: String?
-
     // MARK: - Public API
 
     func prepareForCurrentEpisode() {
@@ -254,13 +249,21 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
     /// streamed or downloaded — independent of the synced-transcripts flag and of
     /// whether a transcript view is open. Preparation is the cloud assistant's
     /// episode registration, so it must run for every listener and every episode.
+    ///
+    /// Dedupe is the manager's own state, not a separate variable: a pass is
+    /// live exactly while its context exists, and `resetState` clears it — so
+    /// after a `stop()` (or any other teardown) the next `playbackStarted`
+    /// prepares the same episode again, while resumes and seeks of an episode
+    /// with a running pass are ignored.
     @objc private func handlePlaybackStarted() {
         guard let episode = PlaybackManager.shared.currentEpisode else { return }
-        let uuid = episode.uuid
-        guard uuid != playbackPreparedUuid else { return }
-        playbackPreparedUuid = uuid
-        FileLog.shared.addMessage("FingerprintTimingManager: preparing \(uuid) on playback start")
-        prepareForCurrentEpisode()
+        queue.async { [weak self] in
+            guard let self else { return }
+            if let ctx = self.context, ctx.episodeUuid == episode.uuid { return }
+            FileLog.shared.addMessage("FingerprintTimingManager: preparing \(episode.uuid) on playback start")
+            self.resetState()
+            self.prepare(for: episode)
+        }
     }
 
     /// When an episode download completes while the transcript flow has already requested

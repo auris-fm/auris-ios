@@ -303,6 +303,29 @@ final class FingerprintPreparationTests: XCTestCase {
         XCTAssertFalse(manager.debugMappingSnapshot().isEmpty)
     }
 
+    /// The transcript teardown (and a failed transcript load) no longer touch the
+    /// manager, so a pass owned by playback survives them; and if anything does
+    /// stop the manager, the next playback start must prepare the same episode
+    /// again — dedupe lives on the manager's own live-pass state, not a
+    /// once-only flag.
+    func testPlaybackStartAfterStopPreparesTheSameEpisodeAgain() async throws {
+        try prepareFixture(duration: Self.episodeDuration) { fixture in
+            try fixture.writeAudio(seconds: Self.episodeDuration)
+            try fixture.writeReference()
+        }
+
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        await waitUntil("preparation to commit the mapping") { !self.manager.debugMappingSnapshot().isEmpty }
+
+        manager.stop()
+        try await Task.sleep(nanoseconds: 800_000_000)
+        XCTAssertTrue(manager.debugMappingSnapshot().isEmpty, "stop() should have cleared the mapping")
+
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        await waitUntil("the same episode to prepare again") { !self.manager.debugMappingSnapshot().isEmpty }
+        XCTAssertFalse(manager.debugMappingSnapshot().isEmpty)
+    }
+
     /// `playbackStarted` also fires on resumes and seeks of the same episode;
     /// re-preparing then would tear down a running pass.
     func testRepeatedPlaybackStartsForTheSameEpisodeDoNotRestartThePass() async throws {
