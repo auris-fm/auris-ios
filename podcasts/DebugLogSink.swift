@@ -70,16 +70,19 @@ final class DebugLogSink: @unchecked Sendable {
             return evicted
         }
 
-        func snapshot() -> [Element] {
-            var lines: [Element] = []
-            lines.reserveCapacity(count)
-            var index = (head - count + capacity) % capacity
-            for _ in 0..<count {
-                if let value = storage[index] { lines.append(value) }
-                index = (index + 1) % capacity
-            }
-            return lines
+        var first: Element? {
+            guard count > 0 else { return nil } // swiftlint:disable:this empty_count
+            return storage[(head - count + capacity) % capacity] ?? nil
         }
+
+        /// Removes and returns the oldest element.
+        mutating func popFirst() -> Element? {
+            guard count > 0 else { return nil } // swiftlint:disable:this empty_count
+            let index = (head - count + capacity) % capacity
+            defer { count -= 1 }
+            return storage[index]
+        }
+
     }
 
     private let queueLock = NSLock()
@@ -202,40 +205,79 @@ final class DebugLogSink: @unchecked Sendable {
         // Sign-in is checked BEFORE draining, so a signed-out tick never touches the queue: it
         // keeps its newest lines under the queue's own drop-oldest rule, and no drop count is lost.
         guard let accessToken = await token(false), !accessToken.isEmpty else { return }
-        markSent()
-        let batch = drain()
-        guard !batch.lines.isEmpty else { return }
 
+        // One batch per tick, within both limits: the rest of the queue waits for the next tick.
+        // Spacing then holds by construction — every tick sends at most one request — and the
+        // drop count (which belongs to the first batch of a full queue) is exact.
         let fields = fields()
-        let redacted = Batch(
-            lines: batch.lines.map {
-                Line(timestamp: $0.timestamp, level: $0.level, tag: $0.tag, message: transform($0.message), requestId: $0.requestId)
-            },
-            dropped: batch.dropped
-        )
-        // Split on the REAL serialised size, so no payload can draw a 413 that would drop the
-        // whole drain. The drop count rides on the first payload only.
-        for part in Self.splitByBytes(redacted, fields: fields) {
-            guard let body = Self.body(part, fields: fields) else { continue }
-            await post(body, token: accessToken)
+        let batch = takeBatch(fields: fields)
+        guard !batch.payloadLines.isEmpty else { return }
+        markSent()
+        guard let body = Self.body(batch, fields: fields) else { return }
+        await post(body, token: accessToken)
+    }
+
+    /// A batch ready for the wire: the already-redacted, already-cut lines plus the drop count
+    /// that accumulated before it.
+    struct OutgoingBatch {
+        let payloadLines: [Payload.Line]
+        let dropped: Int
+    }
+
+    /// Takes at most one batch — `maxBatchLines` lines within `maxBatchBytes` of encoded body —
+    /// from the queue. The size is a running total of the fixed body plus each encoded line and
+    /// its joining comma, so it is exact without re-encoding the whole candidate for every line.
+    private func takeBatch(fields: BatchFields) -> OutgoingBatch {
+        let dropped = dropCountSnapshot()
+        guard let empty = Self.body(OutgoingBatch(payloadLines: [], dropped: dropped), fields: fields) else {
+            return OutgoingBatch(payloadLines: [], dropped: dropped)
         }
+        // The empty body's `[]` is replaced by the lines and their commas.
+        var total = empty.count - 2
+        var payloadLines: [Payload.Line] = []
+        while payloadLines.count < Self.maxBatchLines, let next = firstQueued() {
+            let (text, cut) = Self.cutToLimit(transform(next.message))
+            let line = Payload.Line(
+                ts: Self.iso8601(next.timestamp),
+                level: next.level,
+                tag: next.tag,
+                message: text,
+                requestId: next.requestId,
+                cut: cut ? true : nil
+            )
+            let lineBytes = Self.lineSize(line) + (payloadLines.isEmpty ? 0 : 1)
+            if !payloadLines.isEmpty, total + lineBytes > Self.maxBatchBytes { break }
+            _ = popQueued()
+            payloadLines.append(line)
+            total += lineBytes
+        }
+        return OutgoingBatch(payloadLines: payloadLines, dropped: dropped)
+    }
+
+    private func dropCountSnapshot() -> Int {
+        queueLock.lock()
+        defer { queueLock.unlock() }
+        let dropped = droppedSinceLastBatch
+        return dropped
+    }
+
+    private func firstQueued() -> Line? {
+        queueLock.lock()
+        defer { queueLock.unlock() }
+        return queue.first
+    }
+
+    private func popQueued() {
+        queueLock.lock()
+        _ = queue.popFirst()
+        droppedSinceLastBatch = 0
+        queueLock.unlock()
     }
 
     private func markSent() {
         queueLock.lock()
         lastSendAt = now()
         queueLock.unlock()
-    }
-
-    /// Takes everything queued, including the accumulated drop count.
-    private func drain() -> Batch {
-        queueLock.lock()
-        defer { queueLock.unlock() }
-        let lines = queue.snapshot()
-        queue = Ring(capacity: Self.maxQueueLines)
-        let dropped = droppedSinceLastBatch
-        droppedSinceLastBatch = 0
-        return Batch(lines: lines, dropped: dropped)
     }
 
     private func post(_ body: Data, token accessToken: String) async {
@@ -284,48 +326,23 @@ final class DebugLogSink: @unchecked Sendable {
 
     // MARK: - Batching and body
 
-    /// Splits a drained batch so no payload passes the route's line or byte limit. The size is
-    /// measured on the real encoded body, not estimated, and `dropped` rides on the first part
-    /// only so the server cannot add it up once per part.
-    static func splitByBytes(_ batch: Batch, fields: BatchFields) -> [Batch] {
-        var parts: [Batch] = []
-        var current: [Line] = []
-        var currentDropped = batch.dropped
-        for line in batch.lines {
-            let candidate = current + [line]
-            let size = body(Batch(lines: candidate, dropped: currentDropped), fields: fields)?.count ?? Int.max
-            if !current.isEmpty, size > maxBatchBytes || candidate.count > maxBatchLines {
-                parts.append(Batch(lines: current, dropped: currentDropped))
-                current = [line]
-                currentDropped = 0
-            } else {
-                current = candidate
-            }
-        }
-        if !current.isEmpty { parts.append(Batch(lines: current, dropped: currentDropped)) }
-        return parts
-    }
-
-    static func body(_ batch: Batch, fields: BatchFields) -> Data? {
+    static func body(_ batch: OutgoingBatch, fields: BatchFields) -> Data? {
         let encoder = JSONEncoder()
         // camelCase would rename `request_id` on the way out; the coding keys are the route's.
         encoder.keyEncodingStrategy = .useDefaultKeys
         let payload = Payload(
             fields: fields,
             dropped: batch.dropped,
-            lines: batch.lines.map { line in
-                let (text, cut) = cutToLimit(line.message)
-                return Payload.Line(
-                    ts: iso8601(line.timestamp),
-                    level: line.level,
-                    tag: line.tag,
-                    message: text,
-                    requestId: line.requestId,
-                    cut: cut ? true : nil
-                )
-            }
+            lines: batch.payloadLines
         )
         return try? encoder.encode(payload)
+    }
+
+    /// The encoded size of one line inside the body, for the running batch total.
+    static func lineSize(_ line: Payload.Line) -> Int {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .useDefaultKeys
+        return (try? encoder.encode(line))?.count ?? 0
     }
 
     /// The cut is in UTF-8 bytes, on a character boundary, so a multibyte message never ends

@@ -63,12 +63,38 @@ if strings "$binary" | grep -q "api-staging.auris.fm"; then
 	fail "the release binary contains the staging host"
 fi
 
-# The App Clip is part of the variant identity: its bundle id follows the root,
-# and its parent-application-identifiers name exactly this app id.
-clip="$(find "$APP" -maxdepth 3 -name '*.appex' -print -quit 2>/dev/null || true)"
-[ -n "$clip" ] || fail "no App Clip appex embedded in the archive"
-clip_id="$(plutil -extract CFBundleIdentifier raw "$clip/Info.plist" 2>/dev/null || true)"
-[ "$clip_id" == "fm.auris.Clip" ] || fail "App Clip bundle id is '$clip_id', expected exactly fm.auris.Clip"
+# Every embedded bundle that links SharedConstants (each extension and the App
+# Clip) reads its app group from its own Info.plist's AurisAppGroup key. A
+# bundle without the key would fall out of the app group entirely, so each
+# embedded bundle must carry the key with exactly the release value.
+shopt -s nullglob
+embedded=()
+for kind in appex app; do
+	for dir in "$APP"/PlugIns/*."$kind" "$APP"/Extensions/*."$kind"; do
+		embedded+=("$dir")
+	done
+done
+shopt -u nullglob
+if [ "${#embedded[@]}" -eq 0 ]; then
+	fail "no embedded extensions found under the app"
+fi
+for dir in "${embedded[@]}"; do
+	name="$(basename "$dir")"
+	plist="$dir/Info.plist"
+	[ -f "$plist" ] || fail "$name has no Info.plist"
+	value="$(plutil -extract AurisAppGroup raw "$plist" 2>/dev/null || true)"
+	[ "$value" == "group.fm.auris" ] || fail "$name's AurisAppGroup is '$value', expected exactly group.fm.auris"
+done
+
+# The App Clip is part of the variant identity: exactly one embedded bundle is
+# the clip — id exactly fm.auris.Clip, parent naming exactly this app id —
+# whichever order the archive lists them in.
+clip=""
+for dir in "${embedded[@]}"; do
+	id="$(plutil -extract CFBundleIdentifier raw "$dir/Info.plist" 2>/dev/null || true)"
+	if [ "$id" == "fm.auris.Clip" ]; then clip="$dir"; break; fi
+done
+[ -n "$clip" ] || fail "no embedded bundle with id fm.auris.Clip"
 clip_binary="$clip/$(plutil -extract CFBundleExecutable raw "$clip/Info.plist" 2>/dev/null || true)"
 clip_ent="$(codesign -d --entitlements - --xml "$clip" 2>/dev/null || true)"
 [ -n "$clip_ent" ] || clip_ent="$(codesign -d --entitlements - --xml "$clip_binary" 2>/dev/null || true)"
@@ -78,5 +104,6 @@ parents="$(echo "$clip_ent" | python3 -c 'import plistlib,sys,json; print(json.d
 if ! echo "$parents" | grep -q '"[^"]*\.fm\.auris"\]'; then
 	fail "App Clip parents are $parents, expected one naming exactly fm.auris"
 fi
+
 
 echo "release artifact check passed: fm.auris / Auris, group.fm.auris, App Clip fm.auris.Clip, no debug-log route"

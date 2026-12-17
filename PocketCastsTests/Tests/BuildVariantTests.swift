@@ -110,10 +110,12 @@ final class BuildVariantTests: XCTestCase {
     }
 
     /// The app group of whichever variant this is, from the built Info.plist — the value both
-    /// the app and every embedded extension must agree on.
+    /// the app and every embedded extension must agree on. `SharedConstants` reads the same key,
+    /// and fails loudly when a bundle lacks it, so the key must be present here.
     func testTheVariantPinsItsAppGroupInItsOwnPlist() throws {
         let group = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "AurisAppGroup") as? String)
         XCTAssertEqual(group, isStagingHost ? "group.fm.auris.debug" : "group.fm.auris")
+        XCTAssertEqual(SharedConstants.GroupUserDefaults.groupContainerId, group)
     }
 
     // MARK: - Helpers

@@ -58,6 +58,7 @@ ENT
 <dict>
 	<key>CFBundleIdentifier</key><string>fm.auris.Clip</string>
 	<key>CFBundleExecutable</key><string>clip</string>
+	<key>AurisAppGroup</key><string>group.fm.auris</string>
 </dict>
 </plist>
 CLIP
@@ -74,6 +75,31 @@ CC2
 </plist>
 PARENT
 	codesign -s - --force --entitlements "$clip/parent.plist" "$clip/clip" >/dev/null 2>&1
+
+	# A share extension alongside it, also carrying the key: every embedded
+	# bundle that links SharedConstants must carry AurisAppGroup.
+	local share="$dir/PlugIns/Share.appex"
+	mkdir -p "$share"
+	cat > "$share/Info.plist" <<SHARE
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key><string>fm.auris.Share</string>
+	<key>CFBundleExecutable</key><string>share</string>
+	<key>AurisAppGroup</key><string>group.fm.auris</string>
+</dict>
+</plist>
+SHARE
+	cc -o "$share/share" -x c - <<'CC3'
+int main(void) { return 0; }
+CC3
+}
+
+# remove the key from one embedded bundle, so the missing-key control can reuse the faithful app
+strip_embedded_key() { # strip_embedded_key <archive> <bundle name>
+	local app
+	app="$(find "$1/Products" -maxdepth 2 -name '*.app' -print -quit)"
+	plutil -remove AurisAppGroup "$app/PlugIns/$2/Info.plist" >/dev/null
 }
 
 expect_pass() {
@@ -111,7 +137,19 @@ expect_fail "$WORK/route.xcarchive" "a binary carrying the debug-log route is re
 make_app "$WORK/host.xcarchive" host fm.auris Auris group.fm.auris "https://api-staging.auris.fm"
 expect_fail "$WORK/host.xcarchive" "a binary carrying the staging host is rejected"
 
-# Control 5: an unsigned bundle cannot vouch for its entitlements.
+# Control 5: an embedded bundle without the AurisAppGroup key is rejected — it
+# would fall out of the app group silently.
+make_app "$WORK/nokey.xcarchive" nokey fm.auris Auris group.fm.auris
+strip_embedded_key "$WORK/nokey.xcarchive" Share.appex
+expect_fail "$WORK/nokey.xcarchive" "an embedded bundle missing the app-group key is rejected"
+
+# Control 6: an embedded bundle with a WRONG app group is rejected too.
+make_app "$WORK/wrongkey.xcarchive" wrongkey fm.auris Auris group.fm.auris
+wrongkey_app="$(find "$WORK/wrongkey.xcarchive/Products" -maxdepth 2 -name '*.app' -print -quit)"
+plutil -replace AurisAppGroup -string group.fm.auris.prototype "$wrongkey_app/PlugIns/Share.appex/Info.plist" >/dev/null
+expect_fail "$WORK/wrongkey.xcarchive" "an embedded bundle with a wrong app group is rejected"
+
+# Control 7: an unsigned bundle cannot vouch for its entitlements.
 make_app "$WORK/unsigned.xcarchive" unsigned fm.auris Auris group.fm.auris
 codesign --remove-signature "$WORK/unsigned.xcarchive/Products/unsigned.app/auris"
 expect_fail "$WORK/unsigned.xcarchive" "an unsigned bundle is rejected"

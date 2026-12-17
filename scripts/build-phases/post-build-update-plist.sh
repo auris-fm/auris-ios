@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 PLIST_FILE="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
 
-
 # Record the source commit so a debug-log batch can say exactly which build sent it
 # (debug-log-upload.md). Short, since a human reads it and the route caps the field.
 if [ -f "$PLIST_FILE" ] && [ -d "$SRCROOT/.git" ]; then

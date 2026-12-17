@@ -179,7 +179,7 @@ final class DebugLogSinkTests: XCTestCase {
     }
 
     /// A full queue drops the oldest lines and says how many, rather than growing without bound.
-    /// The drain takes the whole queue, newest kept: the first line is the first survivor.
+    /// The queue keeps its newest lines: the first line sent is the first survivor.
     func testAFullQueueDropsTheOldestLinesAndReportsTheCount() async throws {
         let sink = makeSink()
         for index in 0..<(DebugLogSink.maxQueueLines + 25) {
@@ -189,8 +189,6 @@ final class DebugLogSinkTests: XCTestCase {
 
         let body = try XCTUnwrap(StubTransport.recorder.bodies.first)
         XCTAssertEqual(body["dropped"] as? Int, 25)
-        let totalLines = StubTransport.recorder.bodies.compactMap { ($0["lines"] as? [[String: Any]])?.count }.reduce(0, +)
-        XCTAssertEqual(totalLines, DebugLogSink.maxQueueLines)
         let lines = try XCTUnwrap(body["lines"] as? [[String: Any]])
         XCTAssertEqual(lines.first?["message"] as? String, "line 25")
     }
@@ -207,36 +205,40 @@ final class DebugLogSinkTests: XCTestCase {
         XCTAssertLessThanOrEqual((line["message"] as? String)?.utf8.count ?? .max, DebugLogSink.maxLineBytes)
     }
 
-    /// One batch is bounded by the route's byte limit, not just the line count: a full batch of
-    /// long lines is split so no payload can draw a 413 that would drop the whole drain.
-    func testABatchTooBigForOnePayloadIsSplitWithinTheRouteLimit() async {
+    /// A batch is bounded by the route's byte limit, not just the line count, and a tick sends
+    /// at most one: the rest of an over-limit queue waits for the next tick, so two sends are
+    /// always at least a second apart.
+    func testAnOverLimitQueueGoesOutOneBoundedBatchPerTick() async {
         let sink = makeSink()
         for index in 0..<150 {
             sink.record(level: "info", tag: "", message: String(repeating: "x", count: 1200) + " \(index)")
         }
         await awaitFlush(sink)
 
-        XCTAssertGreaterThanOrEqual(StubTransport.recorder.payloadSizes.count, 2, "an over-limit drain must be split")
-        for size in StubTransport.recorder.payloadSizes {
-            XCTAssertLessThanOrEqual(size, DebugLogSink.maxBatchBytes, "a payload exceeded the route's byte limit")
-        }
+        XCTAssertEqual(StubTransport.recorder.payloadSizes.count, 1, "a tick sends exactly one batch")
+        XCTAssertLessThanOrEqual(StubTransport.recorder.payloadSizes[0], DebugLogSink.maxBatchBytes, "the payload exceeded the route's byte limit")
+        XCTAssertEqual(StubTransport.recorder.bodies.first?["dropped"] as? Int, 0)
+
+        // The next tick takes the rest, still within the limit and still one payload.
+        try? await Task.sleep(nanoseconds: UInt64(DebugLogSink.minimumSendSpacing * 1_100_000_000))
+        await awaitFlush(sink)
+        XCTAssertEqual(StubTransport.recorder.payloadSizes.count, 2)
+        XCTAssertLessThanOrEqual(StubTransport.recorder.payloadSizes[1], DebugLogSink.maxBatchBytes)
     }
 
-    /// When a drain splits, the drop count rides on the first payload only, so the server
-    /// cannot add it up once per batch.
-    func testTheDropCountRidesOnlyOnTheFirstSplitPayload() async throws {
+    /// The drop count rides on the first batch of a full queue only, so the server cannot add
+    /// it up once per batch.
+    func testTheDropCountRidesOnlyOnTheFirstBatchOfAFullQueue() async throws {
         let sink = makeSink()
         for index in 0..<(DebugLogSink.maxQueueLines + 25) {
             sink.record(level: "info", tag: "", message: String(repeating: "x", count: 1200) + " \(index)")
         }
         await awaitFlush(sink)
+        XCTAssertEqual(try XCTUnwrap(StubTransport.recorder.bodies.first?["dropped"] as? Int), 25)
 
-        let bodies = StubTransport.recorder.bodies
-        XCTAssertGreaterThanOrEqual(bodies.count, 2)
-        XCTAssertEqual(try XCTUnwrap(bodies.first?["dropped"] as? Int), 25)
-        for body in bodies.dropFirst() {
-            XCTAssertEqual(body["dropped"] as? Int, 0)
-        }
+        try? await Task.sleep(nanoseconds: UInt64(DebugLogSink.minimumSendSpacing * 1_100_000_000))
+        await awaitFlush(sink)
+        XCTAssertEqual(try XCTUnwrap(StubTransport.recorder.bodies.last?["dropped"] as? Int), 0)
     }
 
     // MARK: - Failure and sign-in
