@@ -1,17 +1,12 @@
 import Foundation
 import PocketCastsUtils
 
-/// Resolves the Pocket Casts **API-family** base URL for Auris gateway cutover
-/// (cloud-catalog.md#mobile-client-cutover).
-///
-/// When cutover is active, [ServerConstants.Urls.api] collapses onto the configured
-/// gateway host. Other Pocket Casts hosts (static/CDN, search, refresh, lists,
-/// files, shownotes) stay on their original upstreams until the gateway supports
-/// multi-upstream host routing — collapsing them onto the single configured
-/// upstream (`api.pocketcasts.com`) turns public CDN/discover 200s into 401s.
-///
-/// Auris-owned routes (`/api/v1/cloud/...`) use [CloudConfig.baseUrl] (host only)
-/// plus their absolute path — not this resolver.
+/// Holds the configured Auris gateway URL and the direct-upstream kill switch.
+/// Read only by [CloudConfig] for the voice/fingerprint cloud client: the base
+/// URL resolution order is the UserDefaults `auris_cloud_base_url` override,
+/// then the build-time `AurisCloudBaseURL`; the kill switch
+/// (`auris_gateway_direct_upstream`) turns the resolved base URL off. Pocket
+/// Casts hosts, including [ServerConstants.Urls.api], are always direct.
 public final class GatewayURLProvider {
     public static var shared = GatewayURLProvider()
 
