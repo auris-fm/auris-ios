@@ -230,6 +230,43 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         XCTAssertTrue(service.isListening, "a later death within 60 s is not withheld")
     }
 
+    /// Each observer closure reports the session it was REGISTERED for, not
+    /// whatever the tap session is at fire time: a closure still in flight
+    /// when the gate stops and restarts capture must deliver the OLD identity
+    /// (which the fences then drop), never the replacing session's.
+    func test_observerClosure_reportsItsRegistrationSession() throws {
+        let capture = InterruptibleCapture()
+        var reported: [Int] = []
+        let lock = NSLock()
+        capture.onCaptureInterrupted = { _, session in
+            lock.lock()
+            reported.append(session)
+            lock.unlock()
+        }
+
+        capture.tapSession = 1
+        capture.registerInterruptionObservers()
+        // The gate's stop+restart races the in-flight delivery: the tap
+        // session has moved on by the time the notification fires. The
+        // closure must still report ITS registration's session.
+        capture.tapSession = 2
+        NotificationCenter.default.post(
+            name: NSNotification.Name.AVAudioEngineConfigurationChange,
+            object: capture.engine
+        )
+        XCTAssertEqual(reported, [1], "the session-N closure reports N, not the fire-time tap session")
+
+        // Re-register for N+1: the old closure is gone; the new one reports
+        // the new registration's session even though the post is identical.
+        capture.registerInterruptionObservers()
+        NotificationCenter.default.post(
+            name: NSNotification.Name.AVAudioEngineConfigurationChange,
+            object: capture.engine
+        )
+        XCTAssertEqual(reported, [1, 2], "each registration stamps its own session")
+        capture.removeInterruptionObservers()
+    }
+
     // MARK: helpers
 
 
@@ -265,14 +302,18 @@ final class InterruptibleCapture: NativeAudioCapture {
         removeInterruptionObservers()
     }
 
-    /// Simulates `AVAudioEngineConfigurationChange` reaching the live capture.
+    /// Simulates the notification reaching a REGISTERED observer: only a live
+    /// capture has observers, and the closure delivers the session it was
+    /// registered for (the tap session at its registration).
     func fireEngineConfigurationChange() {
-        engineConfigurationDidChange()
+        guard interruptionObserversAreLive else { return }
+        engineConfigurationDidChange(session: tapSession)
     }
 
     /// Simulates `AVAudioSession.mediaServicesWereResetNotification`.
     func fireMediaServicesReset() {
-        mediaServicesWereReset()
+        guard interruptionObserversAreLive else { return }
+        mediaServicesWereReset(session: tapSession)
     }
 
     /// Delivers a report with an EXPLICIT session, simulating a notification

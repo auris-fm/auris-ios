@@ -1110,7 +1110,10 @@ class VoiceControlService: ObservableObject {
     }
 
     @MainActor
-    private func start(in mode: ListeningMode) {
+    /// `silentRestart`: an interruption-driven restart (engine death or the
+    /// device change that killed it) is invisible to the user — no
+    /// `.listeningStart` earcon, or every headset plug/unplug replays it.
+    private func start(in mode: ListeningMode, silentRestart: Bool = false) {
         guard !isListening else {
             if listeningMode != mode {
                 FileLog.shared.addMessage("[VoicePipeline] mode updated to \(mode)")
@@ -1148,7 +1151,7 @@ class VoiceControlService: ObservableObject {
         listeningMode = mode
         captureStartedAt = Date()
         restartPolicy.captureStarted()
-        if mode == .wakeWord {
+        if mode == .wakeWord, !silentRestart {
             audioRenderer.playEarcon(.listeningStart)
         }
     }
@@ -1858,7 +1861,7 @@ class VoiceControlService: ObservableObject {
             // gate re-enters capture, with its mode — a device change may be
             // exactly what moves the gate out of .listening.
             if case .listening(let mode) = gateState, restartPolicy.mayStart {
-                start(in: mode)
+                start(in: mode, silentRestart: true)
             }
             return
         }
@@ -1896,7 +1899,7 @@ class VoiceControlService: ObservableObject {
         // nothing restarts; if the re-entrant emission already restarted
         // through the gate path, `isListening` is true and nothing doubles.
         if case .listening(let mode) = gateState {
-            start(in: mode)
+            start(in: mode, silentRestart: true)
         }
     }
 

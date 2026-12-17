@@ -110,11 +110,10 @@ class NativeAudioCapture: AudioCaptureSource {
     /// between `registerInterruptionObservers()` and
     /// `removeInterruptionObservers()`.
     private var interruptionObservers: [NSObjectProtocol] = []
-    /// The session the live observers belong to: `tapSession` snapshotted at
-    /// registration. Read by the handlers at FIRE time — a queued notification
-    /// from an older registration must carry the OLD session, or it would pass
-    /// the owner's fence and kill the capture that replaced it.
-    private var observersSession: Int = 0
+    /// Whether the engine-death observers are registered (capture is live).
+    /// Tests stage notification delivery only for a live capture, mirroring
+    /// the real notification path, where no observers means no delivery.
+    var interruptionObserversAreLive: Bool { !interruptionObservers.isEmpty }
 
     /// Session of the currently installed tap; see `AudioCaptureSource.onCapturedSamples`.
     var tapSession: Int = 0
@@ -264,10 +263,15 @@ class NativeAudioCapture: AudioCaptureSource {
     /// the restart rule, and one path (its `stop`) owns the engine.
     func registerInterruptionObservers() {
         removeInterruptionObservers()
-        // Stamp the observers with THIS registration's session, exactly as the
-        // tap is stamped at install: the engine sets `tapSession` before
-        // `start()`, so the value here is the session whose engine we watch.
-        observersSession = tapSession
+        // Stamp each closure with THIS registration's session as a CONSTANT,
+        // exactly as the tap is stamped at install (`tapSessionCapturedAtInstall`):
+        // the engine sets `tapSession` before `start()`, so the value here is the
+        // session whose engine we watch. Reading it at FIRE time would be an
+        // unsynchronized cross-thread read that reports the REPLACING session
+        // once a stop+restart has re-registered — the stale death would then
+        // pass both session fences under the new identity. A closure only ever
+        // reports the session it was registered for.
+        let session = tapSession
         let center = NotificationCenter.default
         interruptionObservers = [
             center.addObserver(
@@ -275,14 +279,14 @@ class NativeAudioCapture: AudioCaptureSource {
                 object: engine,
                 queue: nil
             ) { [weak self] _ in
-                self?.engineConfigurationDidChange()
+                self?.engineConfigurationDidChange(session: session)
             },
             center.addObserver(
                 forName: AVAudioSession.mediaServicesWereResetNotification,
                 object: nil,
                 queue: nil
             ) { [weak self] _ in
-                self?.mediaServicesWereReset()
+                self?.mediaServicesWereReset(session: session)
             },
         ]
     }
@@ -303,19 +307,17 @@ class NativeAudioCapture: AudioCaptureSource {
     /// queued by an older engine cannot interrupt a session that is not
     /// capturing. Not stopped here — the engine is dead either way; the
     /// report is what matters, and the owner's `stop` owns the engine.
-    func engineConfigurationDidChange() {
-        guard !interruptionObservers.isEmpty else { return }
+    func engineConfigurationDidChange(session: Int) {
         FileLog.shared.addMessage("[VoicePipeline] engine configuration changed — capture interrupted")
-        onCaptureInterrupted?("engine_configuration_change", observersSession)
+        onCaptureInterrupted?("engine_configuration_change", session)
     }
 
     /// mediaserverd restarted: the shared session is invalidated (category,
     /// activation, taps all gone) and the engine is dead. The next capture
     /// start reconfigures the session through the normal path.
-    func mediaServicesWereReset() {
-        guard !interruptionObservers.isEmpty else { return }
+    func mediaServicesWereReset(session: Int) {
         FileLog.shared.addMessage("[VoicePipeline] media services were reset — capture interrupted")
-        onCaptureInterrupted?("media_services_reset", observersSession)
+        onCaptureInterrupted?("media_services_reset", session)
     }
 
     /// Ownership-aware session teardown. Restoring the playback-friendly category
