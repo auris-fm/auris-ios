@@ -56,19 +56,19 @@ test('every declined review request carries its skip reason as a comment', async
         : path.includes('/statuses') ? statuses : path.includes('/files') ? files
         : path.includes('/pulls/') ? serverPr : null});
   const caseList = [
-    ['untrusted commenter', {action: 'created', issue: {number: 9, pull_request: {}}, comment: {body: '/review', user: {login: 'reader'}}}, {permission: 'read'}],
-    ['draft', {action: 'ready_for_review', pull_request: pr}, {serverPr: {...pr, draft: true}}],
-    ['closed', {action: 'ready_for_review', pull_request: pr}, {serverPr: {...pr, state: 'closed'}}],
-    ['fork', {action: 'ready_for_review', pull_request: pr}, {serverPr: {...pr, head: {...pr.head, repo: null}}}],
-    ['dependabot', {action: 'ready_for_review', pull_request: pr}, {serverPr: {...pr, user: {login: 'dependabot[bot]'}}}],
-    ['stale head', {action: 'ready_for_review', pull_request: {...pr, head: {...pr.head, sha: 'old'}}}, {}],
-    ['workflow edit', {action: 'ready_for_review', pull_request: pr}, {files: ['.github/scripts/claude-review.mjs']}],
-    ['already reviewed', {action: 'ready_for_review', pull_request: pr}, {statuses: [{context: 'Claude review', state: 'success'}]}],
+    ['untrusted commenter', {action: 'created', issue: {number: 9, pull_request: {}}, comment: {body: '/review', user: {login: 'reader'}}}, {permission: 'read'}, /`reader`/],
+    ['draft', {action: 'ready_for_review', pull_request: pr}, {serverPr: {...pr, draft: true}}, /is a draft/],
+    ['closed', {action: 'ready_for_review', pull_request: pr}, {serverPr: {...pr, state: 'closed'}}, /is closed/],
+    ['fork', {action: 'ready_for_review', pull_request: pr}, {serverPr: {...pr, head: {...pr.head, repo: null}}}, /from a fork/],
+    ['dependabot', {action: 'ready_for_review', pull_request: pr}, {serverPr: {...pr, user: {login: 'dependabot[bot]'}}}, /dependabot/],
+    ['stale head', {action: 'ready_for_review', pull_request: {...pr, head: {...pr.head, sha: 'old'}}}, {}, /no longer the PR's head/],
+    ['workflow edit', {action: 'ready_for_review', pull_request: pr}, {files: ['.github/scripts/claude-review.mjs']}, /workflow or its script/],
+    ['already reviewed', {action: 'ready_for_review', pull_request: pr}, {statuses: [{context: 'Claude review', state: 'success'}]}, /already has a completed review/],
   ];
-  for (const [label, event, options] of caseList) {
+  for (const [label, event, options, reason] of caseList) {
     const result = await run(event, options);
     assert.equal(result.run, false, `${label} must decline`);
-    assert.match(String(result.comment), /skipped/i, `${label} must carry a reason comment`);
+    assert.match(String(result.comment), reason, `${label} must name its own reason`);
     assert.match(String(result.comment), /No review was performed/);
   }
   // A non-request event stays silent: nothing was asked, so nothing is declined.
