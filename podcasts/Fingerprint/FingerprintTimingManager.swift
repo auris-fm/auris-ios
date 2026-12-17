@@ -986,12 +986,10 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
     private func prepare(for episode: BaseEpisode?) {
         updateState(.idle)
 
-        guard FeatureFlag.syncedTranscripts.enabled else {
-            updateState(.unavailable)
-            track(.syncedTranscriptsUnavailable, properties: ["reason": "feature_disabled"])
-            return
-        }
-
+        // Not gated on FeatureFlag.syncedTranscripts: this preparation also
+        // registers the episode with the cloud assistant, which must work
+        // wherever the assistant does, independently of Pocket Casts' own
+        // transcript feature flag.
         guard let episode else {
             updateState(.unavailable)
             track(.syncedTranscriptsUnavailable, properties: ["reason": "no_episode"])

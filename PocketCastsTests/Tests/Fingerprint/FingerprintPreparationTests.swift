@@ -287,9 +287,10 @@ final class FingerprintPreparationTests: XCTestCase {
         XCTAssertTrue(manager.debugMappingSnapshot().isEmpty)
     }
 
-    /// The entry point's first guard — with the flag off nothing is read, fetched
-    /// or decoded.
-    func testPrepareForCurrentEpisodeIsUnavailableWhenTheFeatureFlagIsOff() async throws {
+    /// Preparation is the cloud assistant's episode registration, so it must run
+    /// wherever the assistant runs — Pocket Casts' `synced_transcripts` flag must
+    /// not switch it off.
+    func testPreparationRunsWhenTheSyncedTranscriptsFlagIsOff() async throws {
         featureFlags.set(.syncedTranscripts, value: false)
         try prepareFixture(duration: Self.episodeDuration) { fixture in
             try fixture.writeAudio(seconds: Self.episodeDuration)
@@ -298,8 +299,8 @@ final class FingerprintPreparationTests: XCTestCase {
 
         manager.prepareForCurrentEpisode()
 
-        await waitUntil("preparation to report unavailable") { self.manager.state.analyticsName == "unavailable" }
-        XCTAssertTrue(manager.debugMappingSnapshot().isEmpty)
+        await waitUntil("preparation to commit the mapping") { !self.manager.debugMappingSnapshot().isEmpty }
+        XCTAssertFalse(manager.debugMappingSnapshot().isEmpty)
     }
 
     /// Puts an episode's files where the manager looks for them, makes it the
