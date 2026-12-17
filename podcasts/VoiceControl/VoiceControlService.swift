@@ -1840,16 +1840,23 @@ class VoiceControlService: ObservableObject {
             return
         }
         // A device change fires the SAME notification the gate handles through
-        // its own path. If this report wins the race against that emission, the
-        // death is attributable to the user's device change, not instability:
-        // grant the same exemption the gate would (fresh budget), so a later
-        // genuine death within 60 s is not wrongly withheld.
-        // Same baseline the gate's trigger evaluation uses: the epoch only
-        // counts as changed when the gate has not processed it yet.
-        if let baseline = lastTriggerSignature?.deviceChangeEpoch,
-           routeMonitor.physicalDeviceChangeEpoch != baseline {
-            FileLog.shared.addMessage("[VoicePipeline] capture interruption follows a device change; re-arming restart budget")
-            restartPolicy.reArm()
+        // its own path, and this report can win the race against that
+        // emission. Run the gate's own trigger evaluation: a fired trigger
+        // means the death is the user's device change's doing, not an
+        // autonomous fault — mirror the .off path and skip accounting
+        // entirely. Re-arm-then-account would spend the fresh budget on the
+        // very death the exemption exists for, so a genuine later death
+        // within 60 s would be wrongly withheld.
+        if processRestartTriggers(posture: gatePosture) {
+            captureStartedAt = nil
+            stopCapture()
+            // The next run is not a restart run: like a user stop, a
+            // device-caused death is never counted against the budget.
+            restartPolicy.stopWasUserOrInterruption()
+            if restartPolicy.mayStart {
+                start(in: listeningMode)
+            }
+            return
         }
         guard isListening, !isStopping else { return }
         FileLog.shared.addMessage("[VoicePipeline] capture interrupted: \(reason)")

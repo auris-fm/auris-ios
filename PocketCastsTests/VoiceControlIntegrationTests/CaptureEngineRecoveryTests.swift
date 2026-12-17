@@ -18,7 +18,14 @@ import XCTest
 @MainActor
 final class CaptureEngineRecoveryTests: XCTestCase {
 
-    private func makeService(capture: NativeAudioCapture) -> VoiceControlService {
+    /// Stages the device-change race: the epoch advances without the gate's
+    /// route-change path running, so the gate has not processed the change
+    /// when the interruption report arrives.
+    private final class BumpableRouteMonitor: IOSAudioRouteMonitor {
+        func bumpDeviceEpoch() { physicalDeviceChangeEpoch += 1 }
+    }
+
+    private func makeService(capture: NativeAudioCapture, routeMonitor: IOSAudioRouteMonitor? = nil) -> VoiceControlService {
         // Mirror the bounded-restart harness: a BT mic route so capture starts
         // isolated, deterministically, without touching the shared session.
         let session = FakeAudioSessionControlling()
@@ -29,6 +36,7 @@ final class CaptureEngineRecoveryTests: XCTestCase {
             ttsEngine: StubTtsEngine(),
             audioSession: session,
             capture: capture,
+            routeMonitor: routeMonitor,
             inference: FakeLfmInference(),
             modelManager: offlineModelManagerForTesting(),
             asrBackend: { FakeAsrBackend() }
@@ -188,6 +196,34 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         await waitUntil(timeout: 5) { capture.tapSession != 1 }
         await settle()
         XCTAssertTrue(service.isListening, "the queued-after-restart report does not kill the restarted capture")
+    }
+
+    /// The device-change race, staged per the exemption's contract: the epoch
+    /// moves, the report wins the race against the gate's emission, and the
+    /// death must not count — no accounting, and the restarted run is not a
+    /// restart run, so the NEXT death (a genuine fault within 60 s) is
+    /// granted, not withheld.
+    func test_deviceChangeRace_restartsWithoutSpendingTheBudget() async throws {
+        let monitor = BumpableRouteMonitor()
+        let capture = InterruptibleCapture()
+        let service = makeService(capture: capture, routeMonitor: monitor)
+        service.startIfAllowed()
+
+        await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(service.isListening, "the first capture runs")
+
+        monitor.bumpDeviceEpoch()
+        capture.fireEngineConfigurationChange()
+        await waitUntil(timeout: 5) { capture.tapSession != 1 }
+        await settle()
+        XCTAssertTrue(service.isListening, "the device-caused death restarts without accounting")
+
+        // A genuine fault of the new run within 60 s: granted, not withheld —
+        // the exempt death spent nothing.
+        capture.fireEngineConfigurationChange()
+        await waitUntil(timeout: 5) { capture.tapSession != 1 }
+        await settle()
+        XCTAssertTrue(service.isListening, "a later death within 60 s is not withheld")
     }
 
     // MARK: helpers
