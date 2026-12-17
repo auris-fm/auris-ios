@@ -27,14 +27,16 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         override var physicalDeviceChangeEpoch: UInt { super.physicalDeviceChangeEpoch + bumps }
     }
 
-    private func makeService(capture: NativeAudioCapture, routeMonitor: IOSAudioRouteMonitor? = nil) -> VoiceControlService {
+    private func makeService(capture: NativeAudioCapture, routeMonitor: IOSAudioRouteMonitor? = nil) -> (service: VoiceControlService, session: FakeAudioSessionControlling) {
         // Mirror the bounded-restart harness: a BT mic route so capture starts
         // isolated, deterministically, without touching the shared session.
         let session = FakeAudioSessionControlling()
         session.outputs = [AudioPort(portType: .bluetoothA2DP, uid: "bt-out")]
         session.inputs = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic")]
         session.available = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic")]
-        return VoiceControlAssembly().buildVoiceControlService(
+        session.availableAfterConfigure = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic")]
+        session.availableAfterActivate = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic")]
+        let service = VoiceControlAssembly().buildVoiceControlService(
             ttsEngine: StubTtsEngine(),
             audioSession: session,
             capture: capture,
@@ -43,6 +45,7 @@ final class CaptureEngineRecoveryTests: XCTestCase {
             modelManager: offlineModelManagerForTesting(),
             asrBackend: { FakeAsrBackend() }
         )!
+        return (service, session)
     }
 
     private func settle() async {
@@ -54,7 +57,7 @@ final class CaptureEngineRecoveryTests: XCTestCase {
     /// withheld, and a device trigger re-arms.
     func test_engineConfigurationChange_restartsOnce_thenSecondDeathIsWithheld() async throws {
         let capture = InterruptibleCapture()
-        let service = makeService(capture: capture)
+        let (service, _) = makeService(capture: capture)
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { service.isListening }
@@ -87,7 +90,7 @@ final class CaptureEngineRecoveryTests: XCTestCase {
     /// session through the normal capture start.
     func test_mediaServicesReset_restartsThroughTheSamePath() async throws {
         let capture = InterruptibleCapture()
-        let service = makeService(capture: capture)
+        let (service, _) = makeService(capture: capture)
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { service.isListening }
@@ -155,7 +158,7 @@ final class CaptureEngineRecoveryTests: XCTestCase {
     /// withholds, leaving listening off.
     func test_staleReport_afterGateRestart_isDropped() async throws {
         let capture = InterruptibleCapture()
-        let service = makeService(capture: capture)
+        let (service, _) = makeService(capture: capture)
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { service.isListening }
@@ -185,7 +188,7 @@ final class CaptureEngineRecoveryTests: XCTestCase {
     /// dropped at the point of action, not kill the restarted capture.
     func test_report_queuedWhileCurrent_runningAfterRestart_isDropped() async throws {
         let capture = InterruptibleCapture()
-        let service = makeService(capture: capture)
+        let (service, _) = makeService(capture: capture)
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { service.isListening }
@@ -208,7 +211,7 @@ final class CaptureEngineRecoveryTests: XCTestCase {
     func test_deviceChangeRace_restartsWithoutSpendingTheBudget() async throws {
         let monitor = BumpableRouteMonitor()
         let capture = InterruptibleCapture()
-        let service = makeService(capture: capture, routeMonitor: monitor)
+        let (service, session) = makeService(capture: capture, routeMonitor: monitor)
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { service.isListening }
@@ -228,6 +231,39 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         await waitUntil(timeout: 5) { capture.tapSession != restartedSession }
         await settle()
         XCTAssertTrue(service.isListening, "a later death within 60 s is not withheld")
+    }
+
+    /// BK 760's CI failure, staged: the mic exists only while acquisition
+    /// holds it (no available inputs, diagnostic path), and the death is
+    /// TRIGGERLESS — no device-change epoch moves. Stopping capture releases
+    /// the route and the release's inline exposure refresh classifies
+    /// `.noMic`, so on CI the death's re-entrant gate emission saw
+    /// `.off(noMicrophone)` with the dedup still set, and the granted restart
+    /// silently never happened.
+    ///
+    /// CAN'T-STAGE NOTE: the local harness cannot reproduce the blocking half
+    /// deterministically. The gate's emission chain hops at the source
+    /// (`receive(on: DispatchQueue.main)` in the monitor), so locally the
+    /// `.off(noMicrophone)` evaluation is always queued behind
+    /// `captureInterrupted`'s synchronous window and the restart proceeds on
+    /// the stale `.listening` posture; on CI the evaluation landed inside it.
+    /// The key-read refresh in `considerAcquisition` removes the ordering
+    /// dependence in production; this test pins the observable half — that a
+    /// triggerless death under the release-drops-exposure condition still
+    /// reaches capture through acquisition.
+    func test_triggerlessDeath_restartsWhenReleaseDropsExposureToNoMic() async throws {
+        let capture = InterruptibleCapture()
+        let (service, session) = makeService(capture: capture)
+        session.available = []
+        service.startIfAllowed()
+
+        await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(service.isListening, "the diagnostic acquisition admits the built-in mic")
+
+        capture.fireEngineConfigurationChange()
+        await waitUntil(timeout: 5) { capture.tapSession != 1 }
+        await settle()
+        XCTAssertTrue(service.isListening, "a triggerless death still restarts through acquisition")
     }
 
     /// Each observer closure reports the session it was REGISTERED for, not
@@ -275,7 +311,7 @@ final class CaptureEngineRecoveryTests: XCTestCase {
     /// replay the `.listeningStart` earcon. A NORMAL start still plays it.
     func test_interruptionRestart_playsNoListeningStartEarcon() async throws {
         let capture = InterruptibleCapture()
-        let service = makeService(capture: capture)
+        let (service, _) = makeService(capture: capture)
         var earcons: [EarconId] = []
         service.earconObserverForTesting = { id in earcons.append(id) }
         service.startIfAllowed()

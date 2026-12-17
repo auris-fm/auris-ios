@@ -1978,6 +1978,13 @@ class VoiceControlService: ObservableObject {
         // trigger: a physical device change, a blocker clearing, or voice
         // control being turned on again.
         guard captureStartFailedInputUID == nil else { return }
+        // Read the key against the LIVE route: the release itself flips the
+        // route input between snapshots, so a key read from the cached
+        // identity made the dedup timing-dependent — it blocked on CI (BK 760)
+        // and not locally, depending on when the snapshot landed relative to
+        // the input opening. A refresh here pins the decision to one defined
+        // state on every path.
+        routeMonitor.refreshRoute()
         let route = routeMonitor.acquisitionKey
         guard acquisitionAttemptedRoute != route else { return }
         acquisitionAttemptedRoute = route
