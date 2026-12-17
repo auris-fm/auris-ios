@@ -54,12 +54,6 @@ public final class GatewayURLProvider {
             && !isDirectUpstreamForced()
     }
 
-    public static func withTrailingSlash(_ url: String) -> String {
-        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { return trimmed }
-        return trimmed.hasSuffix("/") ? trimmed : trimmed + "/"
-    }
-
     public static func withoutTrailingSlash(_ url: String) -> String {
         url.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             .trimmingCharacters(in: .whitespacesAndNewlines)

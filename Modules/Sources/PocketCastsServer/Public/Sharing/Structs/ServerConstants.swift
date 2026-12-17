@@ -8,12 +8,7 @@ public enum ServerConstants {
             production() ? "https://refresh.pocketcasts.com/" : "https://refresh.pocketcasts.net/"
         }
 
-        /// Direct Pocket Casts upstream, never the gateway: the staging gateway
-        /// serves only the catalogue and static/discover routes, so a cutover here
-        /// turned every legacy sync path (`user/sync/update`, `user/podcast/episodes`,
-        /// `up_next/sync`, `history/sync`, `user/named_settings/update`) into a local
-        /// 404 — signed in, behaving signed out. The accounts work reintroduces
-        /// exactly the routing its `/api/v1` paths need when it merges.
+        /// Always the direct Pocket Casts upstream; Auris `/api/v1` calls resolve via CloudConfig.
         public static func api() -> String {
             production() ? "https://api.pocketcasts.com/" : "https://api.pocketcasts.net/"
         }

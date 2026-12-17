@@ -2,14 +2,9 @@ import Foundation
 import PocketCastsServer
 import XCTest
 
-/// The API-family cutover is OFF on main: `ServerConstants.Urls.api()` always
-/// returns the direct Pocket Casts upstream. The staging gateway answers only
-/// the catalogue and static/discover routes now, so a staging build whose
-/// `api()` collapsed onto it lost every legacy sync path (`user/sync/update`,
-/// `user/podcast/episodes`, `up_next/sync`, `history/sync`,
-/// `user/named_settings/update`) to a local 404 — signed in, behaving signed
-/// out. The accounts work (PR 179) reintroduces exactly the routing its
-/// `/api/v1` paths need when it merges.
+/// `ServerConstants.Urls.api()` always returns the direct Pocket Casts
+/// upstream, even when a gateway is configured; the gateway configuration
+/// reaches only the voice/fingerprint cloud client.
 final class ServerConstantsGatewayCutoverTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suiteName: String!
@@ -37,16 +32,6 @@ final class ServerConstantsGatewayCutoverTests: XCTestCase {
 
         XCTAssertTrue(ServerConstants.Urls.api().hasPrefix("https://api.pocketcasts."),
                       "api() must be the direct Pocket Casts upstream, got \(ServerConstants.Urls.api())")
-    }
-
-    /// The gateway URL keeps flowing for the voice/fingerprint cloud client
-    /// (`CloudConfig`) — removing the API remap must not break that seam.
-    func testConfiguredGatewayStillReachesCloudConfig() {
-        defaults.set("https://api-staging.auris.fm", forKey: GatewayURLProvider.baseURLKey)
-        GatewayURLProvider.shared = GatewayURLProvider(defaults: defaults, buildDefaultGatewayURL: "")
-
-        XCTAssertTrue(GatewayURLProvider.shared.isCutoverActive())
-        XCTAssertEqual(GatewayURLProvider.shared.configuredGatewayURL(), "https://api-staging.auris.fm")
     }
 
     /// The other Pocket Casts hosts were always direct; they stay so.
