@@ -724,7 +724,7 @@ class VoiceAsrEngine {
     /// consumer hops itself. Reports are already fenced to the current
     /// session here: a report queued by a stopped capture is dropped, so a
     /// consumer can never kill the capture that replaced it.
-    var onCaptureInterrupted: ((String) -> Void)?
+    var onCaptureInterrupted: ((String, Int) -> Void)?
 
     /// Surfaces that speech classification cannot run at all.
     ///
@@ -786,7 +786,7 @@ class VoiceAsrEngine {
                 FileLog.shared.addMessage("[VoicePipeline] dropped capture interruption from stale tap session=\(session)")
                 return
             }
-            self.onCaptureInterrupted?(reason)
+            self.onCaptureInterrupted?(reason, session)
         }
     }
 
@@ -867,12 +867,16 @@ class VoiceAsrEngine {
     /// Serializes segmenter mutation between queued capture processing and stop/start.
     private let segmenterLock = NSLock()
 
-
     private func currentSession() -> Int {
         sessionLock.lock()
         defer { sessionLock.unlock() }
         return sessionGeneration
     }
+
+    /// The generation the LIVE capture was registered under. The service
+    /// compares it on the main actor, at the point of action, where a stop
+    /// and restart may already have run after the report passed here.
+    var currentCaptureSession: Int { currentSession() }
 
     /// Invalidates queued work from the previous session.
     @discardableResult

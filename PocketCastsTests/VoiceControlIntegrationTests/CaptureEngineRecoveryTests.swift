@@ -53,7 +53,8 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         // Death 1: the engine is reconfigured (e.g. the route's hardware
         // description changed under a live engine). Autonomous end → restart.
         capture.fireEngineConfigurationChange()
-        await waitUntil(timeout: 5) { service.isListening }
+        // Wait for the restart itself, not isListening (true from the start).
+        await waitUntil(timeout: 5) { capture.tapSession != 1 }
         XCTAssertTrue(service.isListening, "the interrupted capture restarts through the same start path")
 
         // Death 2: the restarted capture dies quickly. Withheld: no restart,
@@ -118,6 +119,7 @@ final class CaptureEngineRecoveryTests: XCTestCase {
 
         wait(for: [both], timeout: 2)
         XCTAssertEqual(reasons, ["engine_configuration_change", "media_services_reset"])
+
     }
 
     /// While not capturing, no observers are registered (they live only
@@ -163,6 +165,29 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         capture.fireStale("engine_configuration_change", session: 1)
         await settle()
         XCTAssertTrue(service.isListening, "the stale report does not kill the restarted capture")
+    }
+
+    /// The race window the engine-side fence cannot close: a report passes
+    /// the fence while its session is still current, but the gate stops and
+    /// restarts capture on the main actor BEFORE the report's task runs.
+    /// Delivered back-to-back here: the first restarts, the second — queued
+    /// while its session was current, running after the restart — must be
+    /// dropped at the point of action, not kill the restarted capture.
+    func test_report_queuedWhileCurrent_runningAfterRestart_isDropped() async throws {
+        let capture = InterruptibleCapture()
+        let service = makeService(capture: capture)
+        service.startIfAllowed()
+
+        await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(service.isListening, "the first capture runs")
+
+        // Both reports pass the engine fence (session still current when
+        // they arrive); the restart happens between their tasks.
+        capture.fireEngineConfigurationChange()
+        capture.fireEngineConfigurationChange()
+        await waitUntil(timeout: 5) { capture.tapSession != 1 }
+        await settle()
+        XCTAssertTrue(service.isListening, "the queued-after-restart report does not kill the restarted capture")
     }
 
     // MARK: helpers

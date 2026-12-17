@@ -1074,8 +1074,8 @@ class VoiceControlService: ObservableObject {
         // never sees the death and listening stays dead. Accounted as an
         // AUTONOMOUS end — the same class as a capture fault, never a user
         // stop — with the restart re-entering the still-listening gate.
-        asrEngine.onCaptureInterrupted = { [weak self] reason in
-            Task { @MainActor in self?.captureInterrupted(reason: reason) }
+        asrEngine.onCaptureInterrupted = { [weak self] reason, session in
+            Task { @MainActor in self?.captureInterrupted(reason: reason, session: session) }
         }
         intentRouter.onMetrics = { [weak self] metrics in
             self?.latestRouterMetrics = metrics
@@ -1830,8 +1830,27 @@ class VoiceControlService: ObservableObject {
     /// for a capture fault — and the granted restart re-enters the
     /// still-listening gate through the same start path.
     @MainActor
-    private func captureInterrupted(reason: String) {
-        print("DBGSVC reason=\(reason) listening=\(isListening)")
+    private func captureInterrupted(reason: String, session: Int) {
+        // FENCE AT THE POINT OF ACTION. The report passed the engine's fence
+        // on arrival, but the main-actor hop leaves a window: the gate can
+        // stop and restart capture before this task runs. Compare against the
+        // CURRENT session here, where the death would be accounted, so a
+        // report can never kill the capture that replaced it.
+        guard session == asrEngine.currentCaptureSession else {
+            return
+        }
+        // A device change fires the SAME notification the gate handles through
+        // its own path. If this report wins the race against that emission, the
+        // death is attributable to the user's device change, not instability:
+        // grant the same exemption the gate would (fresh budget), so a later
+        // genuine death within 60 s is not wrongly withheld.
+        // Same baseline the gate's trigger evaluation uses: the epoch only
+        // counts as changed when the gate has not processed it yet.
+        if let baseline = lastTriggerSignature?.deviceChangeEpoch,
+           routeMonitor.physicalDeviceChangeEpoch != baseline {
+            FileLog.shared.addMessage("[VoicePipeline] capture interruption follows a device change; re-arming restart budget")
+            restartPolicy.reArm()
+        }
         guard isListening, !isStopping else { return }
         FileLog.shared.addMessage("[VoicePipeline] capture interrupted: \(reason)")
         // ACCOUNT BEFORE TEARDOWN. `stopCapture` can publish a re-entrant gate
