@@ -57,7 +57,7 @@ make_on_main_repo() { # $1 = repo dir
     git config commit.gpgsign false
     mkdir -p .buildkite/commands .buildkite/lib config
     cp "$CMD" .buildkite/commands/
-    cp "$ROOT/.buildkite/lib/release-artifact-check.sh" .buildkite/lib/
+    cp "$ROOT/.buildkite/lib/release-artifact-check.sh" "$ROOT/.buildkite/lib/write-faithful-archive.sh" .buildkite/lib/
     cp "$ROOT/config/PocketCasts.base.xcconfig" config/
     git add -A >/dev/null 2>&1
     git commit --quiet -m base
@@ -121,7 +121,7 @@ provenance_case() { # $1 = on-main|off-main ; $2 = expect-pass|expect-refuse
     git config commit.gpgsign false
     mkdir -p .buildkite/commands .buildkite/lib config ThirdParty/llama-cpp-build/ios-device/lfm
     cp "$CMD" .buildkite/commands/
-    cp "$ROOT/.buildkite/lib/release-artifact-check.sh" .buildkite/lib/
+    cp "$ROOT/.buildkite/lib/release-artifact-check.sh" "$ROOT/.buildkite/lib/write-faithful-archive.sh" .buildkite/lib/
     cp "$ROOT/config/PocketCasts.base.xcconfig" config/
     git add -A >/dev/null 2>&1
     git commit --quiet -m base
@@ -221,61 +221,7 @@ echo "${BUNDLE_APP_CONFIG:-unset}" > "$UPTMP/bundle_app_config.txt"
 echo "${BUNDLE_PATH:-unset}" > "$UPTMP/bundle_path.txt"
 case " $* " in
   *" auris_beta_build "*)
-    app="$UPTMP/artifacts/auris.xcarchive/Products/Auris.app"
-    mkdir -p "$app"
-    cat > "$app/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>fm.auris</string>
-<key>CFBundleDisplayName</key><string>Auris</string>
-<key>CFBundleExecutable</key><string>auris</string>
-<key>AurisAppGroup</key><string>group.fm.auris</string>
-</dict></plist>
-PLIST
-    cat > "$app/entitlements.plist" <<ENT
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-<key>com.apple.security.application-groups</key>
-<array><string>group.fm.auris</string></array>
-</dict></plist>
-ENT
-    printf 'const char *route = "/api/v1/production";\nint main(void) { return route[0] == %sx%s ? 1 : 0; }\n' "'" "'" | cc -o "$app/auris" -x c -
-    codesign --force --sign - --entitlements "$app/entitlements.plist" "$app/auris"
-    clip="$app/AppClips/AurisClip.app"
-    mkdir -p "$clip"
-    cat > "$clip/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>fm.auris.Clip</string>
-<key>CFBundleDisplayName</key><string>Auris Clip</string>
-<key>CFBundleExecutable</key><string>auris-clip</string>
-<key>AurisAppGroup</key><string>group.fm.auris</string>
-</dict></plist>
-PLIST
-    cat > "$clip/clip-ent.plist" <<ENT
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-<key>com.apple.security.application-groups</key>
-<array><string>group.fm.auris</string></array>
-<key>com.apple.developer.parent-application-identifiers</key>
-<array><string>TEAMID.fm.auris</string></array>
-</dict></plist>
-ENT
-    printf 'int main(void) { return 0; }\n' | cc -o "$clip/auris-clip" -x c -
-    codesign --force --sign - --entitlements "$clip/clip-ent.plist" "$clip/auris-clip"
-    ext="$app/PlugIns/AurisWidgets.appex"
-    mkdir -p "$ext"
-    cat > "$ext/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>fm.auris.AurisWidgets</string>
-<key>CFBundleDisplayName</key><string>Auris Widgets</string>
-<key>CFBundleExecutable</key><string>auris-widgets</string>
-<key>AurisAppGroup</key><string>group.fm.auris</string>
-</dict></plist>
-PLIST
-    printf 'int main(void) { return 0; }\n' | cc -o "$ext/auris-widgets" -x c -
-    codesign --force --sign - "$ext/auris-widgets"
+    bash "$UPTMP/.buildkite/lib/write-faithful-archive.sh" "$UPTMP/artifacts" "${FAKE_APP_GROUP:-}"
     ;;
 esac
 exit 0
@@ -331,6 +277,17 @@ run_upload
 [[ "$(lanes_run)" == *"auris_beta_build build_number:4242"* ]] || fail "archive missing build number (lanes: $(lanes_run))"
 [[ "$(lanes_run)" == *"auris_beta_upload"* ]] || fail "plain run did not upload (lanes: $(lanes_run))"
 report "a plain run archives then uploads; no flag gates the upload"
+
+# The gate must STOP a bad bundle before anything is uploaded: the step exits
+# non-zero, names the gate's finding, and the upload lane never runs.
+make_upload_repo
+rm -f "$TMP/up/lanes.txt"
+run_upload FAKE_APP_GROUP=group.fm.auris.debug
+[[ "$status" != 0 ]] || fail "a bad app group in the archive was NOT rejected (got: $out)"
+[[ "$out" == *"release artifact check FAILED"* ]] || fail "the step stopped for another reason than the gate (got: $out)"
+[[ "$(lanes_run)" == *"auris_beta_build"* ]] || fail "the bad bundle was never archived (lanes: $(lanes_run))"
+[[ "$(lanes_run)" != *"auris_beta_upload"* ]] || fail "the upload lane ran despite the rejected archive (lanes: $(lanes_run))"
+report "a bad bundle stops the run before upload"
 
 # 2. A missing key: fail closed BEFORE archiving. An upload that cannot
 #    authenticate must not burn a device archive first.
@@ -416,57 +373,7 @@ make_env_repo() {
   sed 's/%{[^}]*}/real-value/g' "$ROOT/podcasts/Credentials/ApiCredentials.tpl" > "$TMP/env/podcasts/Credentials/LocalApiCredentials.swift"
   # A faithful xcarchive, because the step now runs the release gate on the
   # archive before upload: these environment cases must pass it for real.
-  app="$TMP/env/artifacts/auris.xcarchive/Products/Auris.app"
-  mkdir -p "$app/AppClips/AurisClip.app" "$app/PlugIns/AurisWidgets.appex"
-  cat > "$app/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>fm.auris</string>
-<key>CFBundleDisplayName</key><string>Auris</string>
-<key>CFBundleExecutable</key><string>auris</string>
-<key>AurisAppGroup</key><string>group.fm.auris</string>
-</dict></plist>
-PLIST
-  cat > "$app/entitlements.plist" <<ENT
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-<key>com.apple.security.application-groups</key>
-<array><string>group.fm.auris</string></array>
-</dict></plist>
-ENT
-  printf 'int main(void) { return 0; }\n' | cc -o "$app/auris" -x c -
-  codesign --force --sign - --entitlements "$app/entitlements.plist" "$app/auris"
-  cat > "$app/AppClips/AurisClip.app/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>fm.auris.Clip</string>
-<key>CFBundleDisplayName</key><string>Auris Clip</string>
-<key>CFBundleExecutable</key><string>auris-clip</string>
-<key>AurisAppGroup</key><string>group.fm.auris</string>
-</dict></plist>
-PLIST
-  cat > "$app/AppClips/AurisClip.app/clip-ent.plist" <<ENT
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-<key>com.apple.security.application-groups</key>
-<array><string>group.fm.auris</string></array>
-<key>com.apple.developer.parent-application-identifiers</key>
-<array><string>TEAMID.fm.auris</string></array>
-</dict></plist>
-ENT
-  printf 'int main(void) { return 0; }\n' | cc -o "$app/AppClips/AurisClip.app/auris-clip" -x c -
-  codesign --force --sign - --entitlements "$app/AppClips/AurisClip.app/clip-ent.plist" "$app/AppClips/AurisClip.app/auris-clip"
-  cat > "$app/PlugIns/AurisWidgets.appex/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>fm.auris.AurisWidgets</string>
-<key>CFBundleDisplayName</key><string>Auris Widgets</string>
-<key>CFBundleExecutable</key><string>auris-widgets</string>
-<key>AurisAppGroup</key><string>group.fm.auris</string>
-</dict></plist>
-PLIST
-  printf 'int main(void) { return 0; }\n' | cc -o "$app/PlugIns/AurisWidgets.appex/auris-widgets" -x c -
-  codesign --force --sign - "$app/PlugIns/AurisWidgets.appex/auris-widgets"
+  bash "$ROOT/.buildkite/lib/write-faithful-archive.sh" "$TMP/env/artifacts"
   # bundle: records the invocation, and `bundle check` reports missing gems.
   cat > "$TMP/env/bin/bundle" <<STUB
 #!/bin/sh
