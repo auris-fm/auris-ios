@@ -1109,10 +1109,10 @@ class VoiceControlService: ObservableObject {
         }
     }
 
-    @MainActor
     /// `silentRestart`: an interruption-driven restart (engine death or the
     /// device change that killed it) is invisible to the user — no
     /// `.listeningStart` earcon, or every headset plug/unplug replays it.
+    @MainActor
     private func start(in mode: ListeningMode, silentRestart: Bool = false) {
         guard !isListening else {
             if listeningMode != mode {
@@ -1151,7 +1151,7 @@ class VoiceControlService: ObservableObject {
         listeningMode = mode
         captureStartedAt = Date()
         restartPolicy.captureStarted()
-        if mode == .wakeWord, !silentRestart {
+        if mode == .wakeWord, !silentRestart, !restartingAfterInterruption {
             audioRenderer.playEarcon(.listeningStart)
         }
     }
@@ -1832,6 +1832,11 @@ class VoiceControlService: ObservableObject {
     /// accounted HERE as autonomous — the restart budget applies, exactly as
     /// for a capture fault — and the granted restart re-enters the
     /// still-listening gate through the same start path.
+    /// Set for the whole of `captureInterrupted`: its `stopCapture` can make
+    /// the gate re-enter capture synchronously through its own emission, and
+    /// that restart is as invisible as any interruption restart.
+    private var restartingAfterInterruption = false
+
     @MainActor
     private func captureInterrupted(reason: String, session: Int) {
         // FENCE AT THE POINT OF ACTION. The report passed the engine's fence
@@ -1851,6 +1856,8 @@ class VoiceControlService: ObservableObject {
         // very death the exemption exists for, so a genuine later death
         // within 60 s would be wrongly withheld.
         guard isListening, !isStopping else { return }
+        restartingAfterInterruption = true
+        defer { restartingAfterInterruption = false }
         if processRestartTriggers(posture: gatePosture) {
             captureStartedAt = nil
             stopCapture()

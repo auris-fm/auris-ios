@@ -231,9 +231,13 @@ final class CaptureEngineRecoveryTests: XCTestCase {
     }
 
     /// Each observer closure reports the session it was REGISTERED for, not
-    /// whatever the tap session is at fire time: a closure still in flight
-    /// when the gate stops and restarts capture must deliver the OLD identity
-    /// (which the fences then drop), never the replacing session's.
+    /// whatever the tap session is at fire time. The closure carries the
+    /// stamp as a captured constant; there is no shared field a delivery
+    /// could read late. (The true in-flight interleave — an old closure
+    /// running after re-registration — cannot be staged without a production
+    /// seam: queue-nil delivery is synchronous on the posting thread, and
+    /// re-registration removes the old closure. The fences drop whatever
+    /// stale identity a delivery carries.)
     func test_observerClosure_reportsItsRegistrationSession() throws {
         let capture = InterruptibleCapture()
         var reported: [Int] = []
@@ -267,6 +271,26 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         capture.removeInterruptionObservers()
     }
 
+    /// An interruption-driven restart is invisible to the user: it must not
+    /// replay the `.listeningStart` earcon. A NORMAL start still plays it.
+    func test_interruptionRestart_playsNoListeningStartEarcon() async throws {
+        let capture = InterruptibleCapture()
+        let service = makeService(capture: capture)
+        var earcons: [EarconId] = []
+        service.earconObserverForTesting = { id in earcons.append(id) }
+        service.startIfAllowed()
+
+        await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 1, "the normal start plays the earcon once")
+
+        // The interruption-driven restart: same start path, no earcon.
+        capture.fireEngineConfigurationChange()
+        await waitUntil(timeout: 5) { capture.tapSession != 1 }
+        await settle()
+        XCTAssertTrue(service.isListening, "the restart runs")
+        XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 1, "the invisible restart replays nothing")
+    }
+
     // MARK: helpers
 
 
@@ -294,26 +318,33 @@ final class CaptureEngineRecoveryTests: XCTestCase {
 final class InterruptibleCapture: NativeAudioCapture {
     init() { super.init(session: FakeCaptureAudioSession()) }
 
+    /// The registration's session, recorded when the observers went live:
+    /// the fire helpers deliver THIS, mirroring the closure stamp, and a
+    /// staged delivery without live observers mirrors no delivery at all.
+    private var registrationSession: Int?
+
     override func start() throws {
         registerInterruptionObservers()
+        registrationSession = tapSession
     }
 
     override func stop() {
         removeInterruptionObservers()
+        registrationSession = nil
     }
 
     /// Simulates the notification reaching a REGISTERED observer: only a live
     /// capture has observers, and the closure delivers the session it was
     /// registered for (the tap session at its registration).
     func fireEngineConfigurationChange() {
-        guard interruptionObserversAreLive else { return }
-        engineConfigurationDidChange(session: tapSession)
+        guard let session = registrationSession else { return }
+        engineConfigurationDidChange(session: session)
     }
 
     /// Simulates `AVAudioSession.mediaServicesWereResetNotification`.
     func fireMediaServicesReset() {
-        guard interruptionObserversAreLive else { return }
-        mediaServicesWereReset(session: tapSession)
+        guard let session = registrationSession else { return }
+        mediaServicesWereReset(session: session)
     }
 
     /// Delivers a report with an EXPLICIT session, simulating a notification

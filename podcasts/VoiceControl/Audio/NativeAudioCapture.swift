@@ -110,10 +110,6 @@ class NativeAudioCapture: AudioCaptureSource {
     /// between `registerInterruptionObservers()` and
     /// `removeInterruptionObservers()`.
     private var interruptionObservers: [NSObjectProtocol] = []
-    /// Whether the engine-death observers are registered (capture is live).
-    /// Tests stage notification delivery only for a live capture, mirroring
-    /// the real notification path, where no observers means no delivery.
-    var interruptionObserversAreLive: Bool { !interruptionObservers.isEmpty }
 
     /// Session of the currently installed tap; see `AudioCaptureSource.onCapturedSamples`.
     var tapSession: Int = 0
@@ -303,10 +299,11 @@ class NativeAudioCapture: AudioCaptureSource {
     }
 
     /// The engine was reconfigured under a live capture (the system stopped
-    /// it). The observers live only while capture runs, so a notification
-    /// queued by an older engine cannot interrupt a session that is not
-    /// capturing. Not stopped here — the engine is dead either way; the
-    /// report is what matters, and the owner's `stop` owns the engine.
+    /// it). `session` is the registration stamp the delivering closure
+    /// carries; the owner's session fences drop the report if a stop+restart
+    /// has superseded that session. Not stopped here — the engine is dead
+    /// either way; the report is what matters, and the owner's `stop` owns
+    /// the engine.
     func engineConfigurationDidChange(session: Int) {
         FileLog.shared.addMessage("[VoicePipeline] engine configuration changed — capture interrupted")
         onCaptureInterrupted?("engine_configuration_change", session)
