@@ -1877,7 +1877,7 @@ class VoiceControlService: ObservableObject {
             restartPolicy.stopWasUserOrInterruption()
             // Same rule as the autonomous branch: the helper re-enters the
             // gate's start path, which still covers this restart.
-            restartOrRelease()
+            restartUnderGate()
             return
         }
         FileLog.shared.addMessage("[VoicePipeline] capture interrupted: \(reason)")
@@ -1905,7 +1905,7 @@ class VoiceControlService: ObservableObject {
             )
             return
         }
-        restartOrRelease()
+        restartUnderGate()
     }
 
     /// Re-enter the gate's start path for a granted restart. The gate always
@@ -1914,7 +1914,7 @@ class VoiceControlService: ObservableObject {
     /// to here has no await, so `gateState` cannot have moved. `start(in:)`
     /// itself refuses when capture already restarted through the gate path.
     @MainActor
-    private func restartOrRelease() {
+    private func restartUnderGate() {
         guard case .listening(let mode) = gateState else { return }
         start(in: mode)
     }
