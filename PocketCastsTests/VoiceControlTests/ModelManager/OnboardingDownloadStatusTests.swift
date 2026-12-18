@@ -380,6 +380,7 @@ extension OnboardingDownloadStatusTests {
     /// the re-presented session's pending events are delivered, so the plan waits for
     /// that settlement first (bounded) — a plan that enumerates before it starts a
     /// fresh 240 MB fetch next to the surviving one (Merlin's 0%-restart).
+    @MainActor
     func test_relaunchWhileATaskIsInFlight_adoptsItInsteadOfFetchingAgain() async throws {
         let release = try release()
         let gguf = URL(string: "https://download.auris.fm/function-call/v9/model.gguf")!
@@ -430,8 +431,8 @@ private final class RelaunchTransport: ModelFileTransport {
         self.bytes = bytes
     }
 
-    func awaitPendingEventsDelivered(timeout: TimeInterval) async {
-        // The pending-events batch lands here; only afterwards is the task visible.
+    func awaitSessionTaskListStable(timeout: TimeInterval) async {
+        // The reconnection handshake lands here; only afterwards is the task visible.
         lock.withLock { settled = true }
     }
 

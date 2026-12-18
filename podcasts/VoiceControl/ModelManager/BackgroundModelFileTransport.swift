@@ -32,11 +32,11 @@ protocol ModelFileTransport {
     /// End-of-plan cleanup: removes any temp files parked by unclaimed finished tasks.
     func discardUnclaimedResults() async
 
-    /// Resolves when the re-presented session's pending events have been delivered, so
-    /// a relaunch plans only after the system has finished handing back the surviving
+    /// Resolves when the re-presented session's task list has stopped changing, so a
+    /// relaunch plans only after the system has finished handing back the surviving
     /// tasks (redelivered finished downloads, in-flight tasks). Bounded by `timeout`:
-    /// when nothing was pending, the system may deliver no events batch at all.
-    func awaitPendingEventsDelivered(timeout: TimeInterval) async
+    /// a fresh session with nothing pending resolves at the first stable pair.
+    func awaitSessionTaskListStable(timeout: TimeInterval) async
 }
 
 /// Default implementations: a transport with no surviving-task support adopts nothing.
@@ -51,7 +51,7 @@ extension ModelFileTransport {
 
     func discardUnclaimedResults() async {}
 
-    func awaitPendingEventsDelivered(timeout: TimeInterval) async {}
+    func awaitSessionTaskListStable(timeout: TimeInterval) async {}
 
     var bytesProgressHandler: ((URL, Int64) -> Void)? {
         get { nil }
@@ -66,12 +66,12 @@ enum BackgroundModelFileTransport {
     static let sessionIdentifier = "fm.auris.model-downloads"
 
     static func makeSession() -> URLSession {
-        URLSession(configuration: sessionConfiguration,
+        URLSession(configuration: sessionConfiguration(),
                    delegate: BackgroundModelFileTransportDelegate(), delegateQueue: nil)
     }
 
-    static var sessionConfiguration: URLSessionConfiguration {
-        let config = URLSessionConfiguration.background(withIdentifier: sessionIdentifier)
+    static func sessionConfiguration(identifier: String = sessionIdentifier) -> URLSessionConfiguration {
+        let config = URLSessionConfiguration.background(withIdentifier: identifier)
         config.isDiscretionary = false
         config.allowsCellularAccess = true
         config.timeoutIntervalForRequest = 60
@@ -108,9 +108,11 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
     private var session: URLSession?
     private var resumeDataByRequest: [URL: Data] = [:]
 
-    init(session: URLSession? = nil) {
+    init(session: URLSession? = nil, identifier: String = BackgroundModelFileTransport.sessionIdentifier) {
         self.session = session
+        self.sessionIdentifier = identifier
     }
+    private let sessionIdentifier: String
     var eventsFinished: (() -> Void)? {
         get { lock.withLock { _eventsFinished } }
         set { lock.withLock { _eventsFinished = newValue } }
@@ -119,63 +121,46 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
         let handler = lock.withLock { _eventsFinished }
-        // The pending-events batch is fully delivered: any plan waiting on the
-        // session's settlement may now enumerate the surviving tasks.
-        let resumers = lock.withLock {
-            eventsSettled = true
-            let r = settleContinuations
-            settleContinuations = []
-            return r
-        }
-        resumers.forEach { $0.resume() }
         handler?()
     }
 
-    private var eventsSettled = false
-    private var settleContinuations: [CheckedContinuation<Void, Never>] = []
-
-    /// Marks settlement as pending again: called at re-presentation, so a LATER
-    /// events batch is awaited even though an earlier one already settled.
-    func markEventsUnsettled() {
-        lock.withLock { eventsSettled = false }
-    }
-
-    /// See `ModelFileTransport.awaitPendingEventsDelivered`. A batch already delivered
-    /// resolves immediately; otherwise this waits for `urlSessionDidFinishEvents`, at
-    /// most `timeout` seconds (nothing pending → no batch → timeout is the release).
-    func awaitPendingEventsDelivered(timeout: TimeInterval) async {
-        // Fast path: already settled.
-        let settled = lock.withLock { eventsSettled }
-        if settled { return }
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            let shouldWait = lock.withLock {
-                if eventsSettled { return false }
-                settleContinuations.append(continuation)
-                return true
+    /// See `ModelFileTransport.awaitSessionTaskListStable`: polls the session's task
+    /// count until two consecutive polls agree (the reconnection handshake has handed
+    /// back everything it is going to), at most `timeout` seconds.
+    func awaitSessionTaskListStable(timeout: TimeInterval) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        var lastCount: Int?
+        while Date() < deadline {
+            let count = await withCheckedContinuation { (continuation: CheckedContinuation<Int, Never>) in
+                makeSession().getAllTasks { tasks in continuation.resume(returning: tasks.count) }
             }
-            if shouldWait {
-                DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [self] in
-                    let resumed = lock.withLock {
-                        guard let i = settleContinuations.firstIndex(where: { $0 === continuation }) else { return nil }
-                        settleContinuations.remove(at: i)
-                        return continuation
-                    }
-                    resumed?.resume()
-                }
-            } else {
-                continuation.resume()
-            }
+            if let lastCount, lastCount == count { return }
+            lastCount = count
+            try? await Task.sleep(nanoseconds: 300_000_000)
         }
     }
 
     /// The single session for this delegate. Re-creating it with the same identifier
     /// re-attaches to the system's copy of the session, which is how a relaunch after the
     /// app was killed picks up an in-flight background download.
+    func sessionForTests() -> URLSession? {
+        lock.withLock { session }
+    }
+
+    func invalidateSession() {
+        let s: URLSession? = lock.withLock {
+            let s = session
+            session = nil
+            return s
+        }
+        s?.finishTasksAndInvalidate()
+    }
+
     func makeSession() -> URLSession {
         lock.lock()
         defer { lock.unlock() }
         if let session { return session }
-        let s = URLSession(configuration: BackgroundModelFileTransport.sessionConfiguration,
+        let s = URLSession(configuration: BackgroundModelFileTransport.sessionConfiguration(identifier: sessionIdentifier),
                            delegate: self, delegateQueue: nil)
         session = s
         return s
@@ -389,7 +374,14 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
 /// `ModelFileTransport` backed by the background session above.
 struct BackgroundModelTransport: ModelFileTransport {
     static let shared = BackgroundModelTransport()
-    private let delegate = BackgroundModelFileTransportDelegate()
+
+    /// Tests give each instance its own session identifier: one live session per
+    /// identifier is a process-wide system rule, so two tests sharing the production
+    /// identifier deadlock the second one.
+    init(identifier: String = BackgroundModelFileTransport.sessionIdentifier) {
+        delegate = BackgroundModelFileTransportDelegate(identifier: identifier)
+    }
+    private let delegate: BackgroundModelFileTransportDelegate
 
     /// Set by `OnboardingDownloadStatus` so the AppDelegate's background-session
     /// completion handler fires once the re-presented session's events are delivered.
@@ -407,6 +399,18 @@ struct BackgroundModelTransport: ModelFileTransport {
         await delegate.claimFinishedDownload(url: url)
     }
 
+    /// Exposed for tests: the live session, so a test can cancel an in-flight task
+    /// the way the system does (`cancel(byProducingResumeData:)`).
+    func activeSessionForTests() -> URLSession? {
+        delegate.sessionForTests()
+    }
+
+    /// Exposed for tests: one live session per identifier is a process-wide rule;
+    /// tearDown must release it or the next test's re-creation deadlocks.
+    func invalidateSessionForTests() {
+        delegate.invalidateSession()
+    }
+
     func discardUnclaimedResults() async {
         await delegate.discardUnclaimedResults()
     }
@@ -414,12 +418,11 @@ struct BackgroundModelTransport: ModelFileTransport {
     /// Re-creates (or re-attaches to) the session after a relaunch. With the same
     /// identifier the system hands the surviving tasks to the delegate again.
     func representSession() {
-        delegate.markEventsUnsettled()
         _ = delegate.makeSession()
     }
 
-    func awaitPendingEventsDelivered(timeout: TimeInterval) async {
-        await delegate.awaitPendingEventsDelivered(timeout: timeout)
+    func awaitSessionTaskListStable(timeout: TimeInterval) async {
+        await delegate.awaitSessionTaskListStable(timeout: timeout)
     }
 
     func inFlightTaskIdentifiers(matching urls: [URL]) async -> [URL: Int] {

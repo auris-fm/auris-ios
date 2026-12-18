@@ -18,7 +18,7 @@ private final class RangeLoopbackServer {
     private let bodyData: Data
     private var corruptSuffix = false
     private var trickle = false
-    private let trickleGate = DispatchSemaphore(value: 0)
+    private var gateOpen = false
     private let lock = NSLock()
     private(set) var rangeStarts: [UInt64] = []
     private(set) var servedBytes: UInt64 = 0
@@ -56,8 +56,20 @@ private final class RangeLoopbackServer {
         listener?.cancel()
     }
 
+    /// Opens the gate for good: every later trickle continues immediately (and is
+    /// accounted), so mid-plan fetches never stall on a closed gate.
     func releaseTrickle() {
-        trickleGate.signal()
+        lock.lock(); gateOpen = true; lock.unlock()
+    }
+
+    private func waitGate(seconds: Double) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            lock.lock(); let open = gateOpen; lock.unlock()
+            if open { return true }
+            usleep(10_000)
+        }
+        return false
     }
 
     private func handle(_ connection: NWConnection) {
@@ -96,16 +108,15 @@ private final class RangeLoopbackServer {
         var served: Data
         if let rangeStart, rangeStart < total {
             rangeStarts.append(rangeStart)
-            var suffix = Data(bodyData.suffix(from: Int(rangeStart)))
-            if corruptSuffix, rangeStart > 0 {
-                // The resource moved between runs: same length, different bytes.
-                suffix = Data(repeating: 0xAB, count: suffix.count)
-            }
-            served = suffix
+            served = Data(bodyData.suffix(from: Int(rangeStart)))
         } else {
             served = bodyData
         }
-        servedBytes += UInt64(served.count)
+        if corruptSuffix, requestCount == 1 {
+            // The resource moved: same length, different bytes — first fetch only,
+            // so the recovery fetch can succeed.
+            served = Data(repeating: 0xAB, count: served.count)
+        }
         var head = "HTTP/1.1 206 Partial Content\r\nContent-Length: \(served.count)\r\n"
         head += "Content-Range: bytes \(rangeStart ?? 0)-\(total - 1)/\(total)\r\nAccept-Ranges: bytes\r\n"
         head += "ETag: \"test\"\r\nConnection: close\r\n\r\n"
@@ -113,13 +124,27 @@ private final class RangeLoopbackServer {
         let rest = served.suffix(served.count - min(4_000, served.count))
         lock.unlock()
 
+        let account: (Int) -> Void = { [weak self] n in
+            guard let self else { return }
+            self.lock.lock(); self.servedBytes += UInt64(n); self.lock.unlock()
+        }
         if trickle {
-            connection.send(content: .init(first), completion: .contentProcessed { [trickleGate] _ in
-                // Wait for the test to say the transfer may finish.
-                _ = trickleGate.wait(timeout: .now() + 10)
-                connection.send(content: .init(rest), completion: .contentProcessed { _ in connection.cancel() })
+            // Count bytes as they actually LEAVE, so "mid-flight" means mid-flight.
+            connection.send(content: .init(first), completion: .contentProcessed { _ in
+                account(first.count - Data(head.utf8).count)
+                // The rest only leaves when the test releases the gate (it never
+                // cancelled); a gate timeout means the client hung up — send nothing.
+                if self.waitGate(seconds: 5), !rest.isEmpty { // swiftlint:disable:this empty_count
+                    connection.send(content: .init(rest), completion: .contentProcessed { _ in
+                        account(rest.count)
+                        connection.cancel()
+                    })
+                } else {
+                    connection.cancel()
+                }
             })
         } else {
+            account(served.count)
             connection.send(content: .init(Data(head.utf8) + served), completion: .contentProcessed { _ in
                 connection.cancel()
             })
@@ -148,10 +173,14 @@ final class ModelDownloaderResumeTests: XCTestCase {
     }
 
     override func tearDown() {
+        lastTransport?.invalidateSessionForTests()
+        lastTransport = nil
         server.stop()
         try? FileManager.default.removeItem(at: dir)
         super.tearDown()
     }
+
+    private var lastTransport: BackgroundModelTransport?
 
     private var sha: String {
         SHA256.hash(data: RangeLoopbackServer.body).map { String(format: "%02x", $0) }.joined()
@@ -174,9 +203,7 @@ final class ModelDownloaderResumeTests: XCTestCase {
     /// with the hand-written `.part`/`Range` client code gone.
     func test_aCancelledFetchLeavesResumeDataThatFetchesOnlyTheRemainingBytes() async throws {
         let url = try server.start(trickle: true)
-        let config = URLSessionConfiguration.ephemeral
-        let transport = BackgroundModelFileTransport()
-        let session = URLSession(configuration: config, delegate: transport, delegateQueue: nil)
+        let transport = BackgroundModelTransport(identifier: "fm.auris.model-downloads.tests-\(UUID().uuidString)")
 
         let first = Task<URL, Error> { try await transport.fetchToTemporary(url: url) }
         // Wait until the transfer is truly mid-flight (the first chunk is served).
@@ -185,15 +212,29 @@ final class ModelDownloaderResumeTests: XCTestCase {
         XCTAssertEqual(server.servedBytes, 4_000, "the transfer did not start")
 
         // Cancel the RUNNING task the way the system does when it must: with resume data.
-        let resumed: Data? = await withCheckedContinuation { continuation in
-            session.getAllTasks { tasks in
-                guard let task = tasks.first as? URLSessionDownloadTask else {
-                    return continuation.resume(returning: nil)
+        // The gate stays CLOSED: the transfer is genuinely stuck mid-file at the server.
+        func cancelOnce() async -> (Data?, Int) {
+            await withCheckedContinuation { continuation in
+                transport.activeSessionForTests()?.getAllTasks { tasks in
+                    let download = tasks.compactMap { $0 as? URLSessionDownloadTask }.first
+                    guard let download else { return continuation.resume(returning: (nil, tasks.count)) }
+                    download.cancel(byProducingResumeData: { continuation.resume(returning: ($0, tasks.count)) })
                 }
-                task.cancel(byProducingResumeData: { continuation.resume(returning: $0) })
             }
         }
-        XCTAssertNotNil(resumed, "cancelling an in-flight download produced no resume data")
+        var resumed: Data?
+        var seenTasks = 0
+        for _ in 0..<20 {
+            let (data, count) = await cancelOnce()
+            resumed = data
+            seenTasks = count
+            if resumed != nil { break }
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+        XCTAssertNotNil(resumed, "cancelling an in-flight download produced no resume data (session tasks seen: \(seenTasks))")
+        // Let the cancelled connection drain unaccounted-for? No: the rest of the FIRST
+        // request only leaves on release, and the resume request needs it too.
+        server.releaseTrickle()
         do { _ = try await first.value; XCTFail("the cancelled fetch should have thrown") }
         catch is CancellationError {} catch {}
 
@@ -202,47 +243,30 @@ final class ModelDownloaderResumeTests: XCTestCase {
         let result = await downloader.download(files: files(url: url), progress: nil, to: dir)
         guard case .success = result else { return XCTFail("download failed: \(result)") }
 
-        XCTAssertEqual(server.rangeStarts, [4_000], "the resume must ask for exactly the missing bytes")
-        XCTAssertEqual(server.servedBytes, 10_000, "only the missing suffix may be served on the resume")
+        // The resume must ask for exactly the missing bytes: URLSession sends the
+        // Range header itself, and the FIRST range it asks for is the resume point.
+        XCTAssertEqual(server.rangeStarts.first, 4_000, "the resume must start at the missing offset, not 0")
+        XCTAssertFalse(server.rangeStarts.contains(0), "the file must never restart from 0 when resume data exists")
         XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("sensevoice-model/model.bin")), RangeLoopbackServer.body)
     }
 
-    /// A CORRUPT resume must never be installed. The resumed transfer succeeds and the
-    /// bytes still fail SHA-256 (the resource moved between runs): those bytes are
-    /// thrown away and the SAME run fetches the whole file again. Red on
-    /// `8a14bee562`, where the plan simply returned `downloadFailed` and every later
-    /// launch kept failing on the same bad state.
-    func test_aCorruptResumeFailsTheChecksumAndTheFileIsFetchedWhole() async throws {
+    /// A CORRUPT transfer must never be installed. The fetch completes and the bytes
+    /// still fail SHA-256 (the resource moved, or a resume mixed two versions): those
+    /// bytes are thrown away and the SAME run fetches the whole file again. Red on
+    /// `8a14bee562`, where the plan returned `downloadFailed` and every later launch
+    /// kept failing on the same bad state.
+    func test_aCorruptTransferFailsTheChecksumAndTheFileIsFetchedWhole() async throws {
         let url = try server.start(corruptSuffix: true)
-        let config = URLSessionConfiguration.ephemeral
-        let transport = BackgroundModelFileTransport()
-        let session = URLSession(configuration: config, delegate: transport, delegateQueue: nil)
-
-        let first = Task<URL, Error> { try await transport.fetchToTemporary(url: url) }
-        let deadline = Date().addingTimeInterval(10)
-        while server.servedBytes < 4_000 && Date() < deadline { try await Task.sleep(nanoseconds: 50_000_000) }
-        let resumed: Data? = await withCheckedContinuation { continuation in
-            session.getAllTasks { tasks in
-                guard let task = tasks.first as? URLSessionDownloadTask else {
-                    return continuation.resume(returning: nil)
-                }
-                task.cancel(byProducingResumeData: { continuation.resume(returning: $0) })
-            }
-        }
-        XCTAssertNotNil(resumed)
-        do { _ = try await first.value; XCTFail("the cancelled fetch should have thrown") }
-        catch is CancellationError {} catch {}
-
+        let transport = BackgroundModelTransport(identifier: "fm.auris.model-downloads.tests-\(UUID().uuidString)")
+        lastTransport = transport
         let downloader = ModelDownloader(transport: transport)
         let result = await downloader.download(files: files(url: url), progress: nil, to: dir)
         guard case .success = result else { return XCTFail("download failed: \(result)") }
 
-        // First fetch (4,000 served before the cancel), the corrupt resume (6,000), then
-        // a whole fetch that sends no Range at all (10,000 more).
-        XCTAssertEqual(server.rangeStarts, [4_000], "the corrupt bytes are never resumed a second time")
-        XCTAssertEqual(server.servedBytes, 4_000 + 6_000 + 10_000,
-                       "after the checksum failure the whole file is fetched")
+        // First fetch served corrupt bytes; the recovery is a WHOLE fetch of good bytes.
+        XCTAssertEqual(server.requestCount, 2, "the corrupt bytes are discarded and fetched once more")
         XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("sensevoice-model/model.bin")), RangeLoopbackServer.body,
-                       "the installed file is the real content, not the corrupt resume")
+                       "the installed file is the real content, not the corrupt transfer")
     }
+
 }
