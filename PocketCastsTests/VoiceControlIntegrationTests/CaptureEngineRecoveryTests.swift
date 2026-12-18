@@ -233,6 +233,34 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         XCTAssertTrue(service.isListening, "a later death within 60 s is not withheld")
     }
 
+    /// The autonomous restart must keep the input it acquired. The headset is
+    /// unplugged under a live capture: the death's own stop must not release
+    /// the acquired input, because that release flips exposure to `.noMic`
+    /// inline — while nothing can react to the emission (`isStopping`) — and
+    /// the restart then finds a gate it cannot re-enter, so capture stays dead.
+    func test_autonomousRestart_keepsTheAcquiredInput() async throws {
+        let capture = InterruptibleCapture()
+        let (service, session) = makeService(capture: capture)
+        // The mic is no longer selectable, so the input exists ONLY through the
+        // acquired selection: a session released back to `.playback` (which is
+        // what the release does) reports no input at all.
+        session.available = []
+        service.startIfAllowed()
+
+        await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(service.isListening, "the acquisition selected the headset input")
+
+        // Headset unplugged: the port is gone and nothing is selectable. The
+        // output stays, so the route is still external — only the mic is lost.
+        session.inputs = []
+        session.available = []
+        let unplugSession = capture.tapSession
+        capture.fireEngineConfigurationChange()
+        await waitUntil(timeout: 5) { capture.tapSession != unplugSession }
+        await settle()
+        XCTAssertTrue(service.isListening, "the granted restart keeps its acquisition and restarts")
+    }
+
     /// BK 760's CI failure, staged: the mic exists only while acquisition
     /// holds it (no available inputs, diagnostic path), and the death is
     /// TRIGGERLESS — no device-change epoch moves. Stopping capture releases

@@ -1163,7 +1163,7 @@ class VoiceControlService: ObservableObject {
     }
 
     @MainActor
-    private func stopCapture() {
+    private func stopCapture(releaseAcquiredInput: Bool = true) {
         guard isListening else { return }
         FileLog.shared.addMessage("[VoicePipeline] stop listening")
         asrEngine.stop()
@@ -1178,7 +1178,13 @@ class VoiceControlService: ObservableObject {
         // the preferred input acquisition selected and deactivate only a session
         // acquisition itself activated, re-checking live playback ownership so a
         // session playback holds is never stopped.
-        routeMonitor.releaseAcquiredExternalInput(sessionInUseByPlayback: isPlaybackActive())
+        // A restart in flight keeps its acquisition: the release would flip
+        // exposure to `.noMic` inline, while nothing can react to that
+        // emission (`isStopping`), and the restart would then find a gate it
+        // cannot re-enter.
+        if releaseAcquiredInput {
+            routeMonitor.releaseAcquiredExternalInput(sessionInUseByPlayback: isPlaybackActive())
+        }
     }
 
     /// Compatibility wrapper for tests that still pass a bare English transcript.
@@ -1894,7 +1900,9 @@ class VoiceControlService: ObservableObject {
         if case .withhold(let ms) = restartPolicy.captureEndedAutonomously(ranMs: ranMs) {
             withheldMs = ms
         }
-        stopCapture()
+        // A granted restart keeps its acquisition: only a withhold (or a real
+        // stop) releases the input.
+        stopCapture(releaseAcquiredInput: withheldMs == nil)
         if let withheldMs {
             lifecycleLogger.withheldRestart(
                 reasons: [reason],
