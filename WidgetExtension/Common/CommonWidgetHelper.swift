@@ -3,7 +3,7 @@ import PocketCastsUtils
 import UIKit
 
 enum CommonWidgetHelper {
-    static let appGroupId = "group.fm.auris"
+    static var appGroupId: String { SharedConstants.GroupUserDefaults.groupContainerId }
     static let iconSize: CGFloat = 28
 
     static func loadNowPlayingEpisode() -> WidgetEpisode? {

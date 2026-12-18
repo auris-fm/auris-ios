@@ -55,8 +55,9 @@ make_on_main_repo() { # $1 = repo dir
     cd "$d"
     git config user.email t@t; git config user.name t
     git config commit.gpgsign false
-    mkdir -p .buildkite/commands config
+    mkdir -p .buildkite/commands .buildkite/lib config
     cp "$CMD" .buildkite/commands/
+    cp "$ROOT/.buildkite/lib/release-artifact-check.sh" "$ROOT/.buildkite/lib/write-faithful-archive.sh" .buildkite/lib/
     cp "$ROOT/config/PocketCasts.base.xcconfig" config/
     git add -A >/dev/null 2>&1
     git commit --quiet -m base
@@ -118,8 +119,9 @@ provenance_case() { # $1 = on-main|off-main ; $2 = expect-pass|expect-refuse
     cd "$TMP/prov"
     git config user.email t@t; git config user.name t
     git config commit.gpgsign false
-    mkdir -p .buildkite/commands config ThirdParty/llama-cpp-build/ios-device/lfm
+    mkdir -p .buildkite/commands .buildkite/lib config ThirdParty/llama-cpp-build/ios-device/lfm
     cp "$CMD" .buildkite/commands/
+    cp "$ROOT/.buildkite/lib/release-artifact-check.sh" "$ROOT/.buildkite/lib/write-faithful-archive.sh" .buildkite/lib/
     cp "$ROOT/config/PocketCasts.base.xcconfig" config/
     git add -A >/dev/null 2>&1
     git commit --quiet -m base
@@ -208,7 +210,24 @@ make_upload_repo() {
   sed 's/%{[^}]*}/real-value/g' "$ROOT/podcasts/Credentials/ApiCredentials.tpl" > "$TMP/up/podcasts/Credentials/LocalApiCredentials.swift"
   # The stub also records the secrets-dir env the script derived, so a case can
   # assert the run resolved the same directory the preflight vetted.
-  printf '#!/bin/sh\necho "$@" >> "%s/lanes.txt"\necho "${BETA_SECRETS_DIR:-unset}" > "%s/secrets_dir.txt"\necho "${BUNDLE_APP_CONFIG:-unset}" > "%s/bundle_app_config.txt"\necho "${BUNDLE_PATH:-unset}" > "%s/bundle_path.txt"\nexit 0\n' "$TMP/up" "$TMP/up" "$TMP/up" "$TMP/up" > "$TMP/up/bin/bundle"
+  # The archive lane writes a faithful xcarchive: the release gate the step runs
+  # checks it for real, exactly as on a production run.
+  cat > "$TMP/up/bin/bundle" <<'BUNDLE'
+#!/bin/sh
+UPTMP=__UPTMP__
+echo "$@" >> "$UPTMP/lanes.txt"
+echo "${BETA_SECRETS_DIR:-unset}" > "$UPTMP/secrets_dir.txt"
+echo "${BUNDLE_APP_CONFIG:-unset}" > "$UPTMP/bundle_app_config.txt"
+echo "${BUNDLE_PATH:-unset}" > "$UPTMP/bundle_path.txt"
+case " $* " in
+  *" auris_beta_build "*)
+    bash "$UPTMP/.buildkite/lib/write-faithful-archive.sh" "$UPTMP/artifacts" "${FAKE_APP_GROUP:-}"
+    ;;
+esac
+exit 0
+BUNDLE
+  sed -i '' "s|__UPTMP__|$TMP/up|" "$TMP/up/bin/bundle"
+
   # A stub `security`: the default keychain it reports lives in
   # $FAKE_DEFAULT_FILE (a sensible login default when unset), and
   # `security default-keychain -s` rewrites that file, so a case can observe
@@ -258,6 +277,17 @@ run_upload
 [[ "$(lanes_run)" == *"auris_beta_build build_number:4242"* ]] || fail "archive missing build number (lanes: $(lanes_run))"
 [[ "$(lanes_run)" == *"auris_beta_upload"* ]] || fail "plain run did not upload (lanes: $(lanes_run))"
 report "a plain run archives then uploads; no flag gates the upload"
+
+# The gate must STOP a bad bundle before anything is uploaded: the step exits
+# non-zero, names the gate's finding, and the upload lane never runs.
+make_upload_repo
+rm -f "$TMP/up/lanes.txt"
+run_upload FAKE_APP_GROUP=group.fm.auris.debug
+[[ "$status" != 0 ]] || fail "a bad app group in the archive was NOT rejected (got: $out)"
+[[ "$out" == *"release artifact check FAILED"* ]] || fail "the step stopped for another reason than the gate (got: $out)"
+[[ "$(lanes_run)" == *"auris_beta_build"* ]] || fail "the bad bundle was never archived (lanes: $(lanes_run))"
+[[ "$(lanes_run)" != *"auris_beta_upload"* ]] || fail "the upload lane ran despite the rejected archive (lanes: $(lanes_run))"
+report "a bad bundle stops the run before upload"
 
 # 2. A missing key: fail closed BEFORE archiving. An upload that cannot
 #    authenticate must not burn a device archive first.
@@ -341,6 +371,9 @@ make_env_repo() {
   cp "$ROOT/config/PocketCasts.base.xcconfig" "$TMP/env/config/"
   cp "$ROOT/podcasts/Credentials/ApiCredentials.tpl" "$TMP/env/podcasts/Credentials/"
   sed 's/%{[^}]*}/real-value/g' "$ROOT/podcasts/Credentials/ApiCredentials.tpl" > "$TMP/env/podcasts/Credentials/LocalApiCredentials.swift"
+  # A faithful xcarchive, because the step now runs the release gate on the
+  # archive before upload: these environment cases must pass it for real.
+  bash "$ROOT/.buildkite/lib/write-faithful-archive.sh" "$TMP/env/artifacts"
   # bundle: records the invocation, and `bundle check` reports missing gems.
   cat > "$TMP/env/bin/bundle" <<STUB
 #!/bin/sh

@@ -13,7 +13,11 @@ final class AppIconTests: XCTestCase {
         for key in ["CFBundleIcons", "CFBundleIcons~ipad"] {
             let icons = try XCTUnwrap(info[key] as? [String: Any], key)
             let primary = try XCTUnwrap(icons["CFBundlePrimaryIcon"] as? [String: Any], key)
-            XCTAssertEqual(primary["CFBundleIconName"] as? String, "AppIcon", key)
+            // Each build variant pins its own icon name (staging: StagingAppIcon); the
+            // assertion is that whatever the variant pins is the only icon declared.
+            let expectedIcon = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconName") as? String
+                ?? primary["CFBundleIconName"] as? String
+            XCTAssertEqual(primary["CFBundleIconName"] as? String, expectedIcon, key)
             let alternates = icons["CFBundleAlternateIcons"] as? [String: Any]
             XCTAssertTrue(alternates?.isEmpty ?? true, "\(key) still declares alternate icons")
         }

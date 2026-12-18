@@ -78,7 +78,7 @@ fi
 # be asserted. Arguments: name, want-exit, TEST_STATUS, COVERAGE_STATUS,
 # SELFTEST_STATUS, IB_CLEANUP_STATUS, words that must appear in the output.
 result_case() {
-  local name="$1" want="$2" test_status="$3" coverage_status="$4" selftest_status="$5" ib_status="$6" want_said="${7:-}" retry_status="${8:-0}" strict_status="${9:-0}" strict_runner_started="${10:-1}"
+  local name="$1" want="$2" test_status="$3" coverage_status="$4" selftest_status="$5" ib_status="$6" want_said="${7:-}" retry_status="${8:-0}" strict_status="${9:-0}" strict_runner_started="${10:-1}" release_artifact_status="${11:-0}"
   local out rc
   out="$(bash -euo pipefail -c "
     source '$HERE/step-verdict.sh'
@@ -88,6 +88,7 @@ result_case() {
     IB_SELFTEST_STATUS=0 CANCEL_SELFTEST_STATUS=0 GRANTS_SELFTEST_STATUS=0 \
     FILTER_SELFTEST_STATUS=0 VERDICT_SELFTEST_STATUS=0 BETA_UPLOAD_SELFTEST_STATUS=0 \
     RETRY_SELFTEST_STATUS=$retry_status IB_CLEANUP_STATUS=$ib_status \
+    RELEASE_ARTIFACT_SELFTEST_STATUS=$release_artifact_status \
     STRICT_VOICE_RESOLUTION_STATUS=$strict_status \
     STRICT_VOICE_RESOLUTION_RUNNER_STARTED=$strict_runner_started \
     step_result
@@ -113,6 +114,8 @@ result_case "a red xcodebuild with no failures stays red, with the reason said" 
 result_case "an unexpected failure exits non-zero from the real block" 1 65 1 0 0 "rejected"
 result_case "a failed self-test exits non-zero, with its message" 1 0 0 1 0 "did not prove" 0
 result_case "a failed retry self-test exits non-zero, with its message" 1 0 0 0 0 "resets and retries once" 1
+result_case "a failed release-artifact self-test exits non-zero, with its message" 3 0 0 0 0 "refuses a bad bundle" 0 0 1 3
+result_case "a green release-artifact self-test does not change a green run" 0 0 0 0 0 "Build and full plan passed" 0 0 1 0
 result_case "a failed strict voice-resolution plan exits non-zero, with its message" 1 0 0 0 0 "voice lookup still reaches the cooperative pool" 0 1
 result_case "a strict plan whose runner never started a test is infrastructure, not the regression" 1 0 0 0 0 "test runner never started a test" 0 1 0
 result_case "a strict plan failure with a started runner is still the regression" 1 0 0 0 0 "voice lookup still reaches the cooperative pool" 0 1 1
@@ -120,6 +123,23 @@ result_case "Interface Builder survivors exit non-zero, with their message" 1 0 
 result_case "a fully green run announces itself" 0 0 0 0 0 "Build and full plan passed"
 
 printf '\n%s/%s cases behaved as intended\n' "$results" "$cases"
+
+# The original bug was a status assigned in the pipeline step and missing from
+# step_result's check. The list stops a status being printed unchecked; this
+# case stops one being assigned and never listed at all.
+echo
+echo "every self-test status the step assigns is in step_result's list:"
+assigned="$(grep -oE '[A-Z_]*SELFTEST_STATUS=' "$HERE/../commands/auris-build-and-test.sh" | sed 's/=$//' | sort -u)"
+# The list body: from the opening SELF_TESTS=" to the line that closes the string.
+listed="$(sed -n '/^  SELF_TESTS="\\$/,/^.*"$/p' "$HERE/step-verdict.sh" | grep -oE '^[A-Z_]*SELFTEST_STATUS' | sort -u)"
+missing="$(comm -23 <(printf '%s\n' "$assigned") <(printf '%s\n' "$listed"))"
+cases=$((cases + 1))
+if [ -n "$assigned" ] && [ -z "$missing" ]; then
+  printf 'PASS  all %s assigned self-test statuses are checked\n' "$(printf '%s\n' "$assigned" | wc -l | tr -d ' ')"
+  results=$((results + 1))
+else
+  printf 'FAIL  assigned but never checked: %s\n' "${missing:-none assigned?}"
+fi
 
 # result_bundle_gate, the exact upload decision CI runs: a red VERDICT uploads
 # the zip and leaves no directory; a green verdict (including a known-failures

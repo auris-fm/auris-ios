@@ -431,6 +431,7 @@
 		BD056F0F1F6F8BE300AF8260 /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = BD056F0E1F6F8BE300AF8260 /* Main.storyboard */; };
 		BD0A5B28239A0368006C8777 /* ShelfLoadState.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD0A5B27239A0368006C8777 /* ShelfLoadState.swift */; };
 		BD0D7AF41F6BC564006B673F /* AppIcon.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BD0D7AF31F6BC564006B673F /* AppIcon.xcassets */; };
+		A1S2T3A4G5I6C7ON8BF00001 /* StagingAppIcon.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1S2T3A4G5I6C7ON8REF0001 /* StagingAppIcon.xcassets */; };
 		BD0F6D7B24BD60FF00EDFB99 /* FilterDurationViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD0F6D7924BD60FF00EDFB99 /* FilterDurationViewController.swift */; };
 		BD0F6D7C24BD60FF00EDFB99 /* FilterDurationViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = BD0F6D7A24BD60FF00EDFB99 /* FilterDurationViewController.xib */; };
 		BD108DFC182B0B90001F7B71 /* BadgeSettingsViewController.xib in Resources */ = {isa = PBXBuildFile; fileRef = BD108DFA182B0B90001F7B71 /* BadgeSettingsViewController.xib */; };
@@ -504,6 +505,9 @@
 		BD57646A17E140BE0039CF8B /* NSNull+Length.m in Sources */ = {isa = PBXBuildFile; fileRef = BD57646917E140BE0039CF8B /* NSNull+Length.m */; };
 		BD583AF421AE5F9E0048D78D /* EpisodeDateHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD583AF321AE5F9E0048D78D /* EpisodeDateHelper.swift */; };
 		BD585C1D204785EF00AC842C /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD585C1C204785EF00AC842C /* AppDelegate.swift */; };
+		A1D2L3U4000B0001000001 /* DebugLogUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D2L3U4000K0001000001 /* DebugLogUpload.swift */; };
+		A1D2L3R4000B0001000001 /* DebugLogRedactor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D2L3R4000K0001000001 /* DebugLogRedactor.swift */; };
+		A1D2L3S4000B0001000001 /* DebugLogSink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D2L3S4000K0001000001 /* DebugLogSink.swift */; };
 		BD585C1F2047887700AC842C /* AppDelegate+UrlHandling.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD585C1E2047887700AC842C /* AppDelegate+UrlHandling.swift */; };
 		BD585C21204794AE00AC842C /* IncomingShareItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD585C20204794AE00AC842C /* IncomingShareItem.swift */; };
 		BD585C232047B9A400AC842C /* SharedItemImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD585C222047B9A400AC842C /* SharedItemImporter.swift */; };
@@ -1727,6 +1731,7 @@
 		BD09098227155673004E5561 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		BD0A5B27239A0368006C8777 /* ShelfLoadState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfLoadState.swift; sourceTree = "<group>"; };
 		BD0D7AF31F6BC564006B673F /* AppIcon.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = AppIcon.xcassets; sourceTree = "<group>"; };
+		A1S2T3A4G5I6C7ON8REF0001 /* StagingAppIcon.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = StagingAppIcon.xcassets; sourceTree = "<group>"; };
 		BD0F6D7924BD60FF00EDFB99 /* FilterDurationViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterDurationViewController.swift; sourceTree = "<group>"; };
 		BD0F6D7A24BD60FF00EDFB99 /* FilterDurationViewController.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = FilterDurationViewController.xib; sourceTree = "<group>"; };
 		BD0FB5F317A9ECE000E2A138 /* CFNetwork.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CFNetwork.framework; path = System/Library/Frameworks/CFNetwork.framework; sourceTree = SDKROOT; };
@@ -1812,6 +1817,9 @@
 		BD57646917E140BE0039CF8B /* NSNull+Length.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = "NSNull+Length.m"; sourceTree = "<group>"; };
 		BD583AF321AE5F9E0048D78D /* EpisodeDateHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EpisodeDateHelper.swift; sourceTree = "<group>"; };
 		BD585C1C204785EF00AC842C /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		A1D2L3U4000K0001000001 /* DebugLogUpload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugLogUpload.swift; sourceTree = "<group>"; };
+		A1D2L3R4000K0001000001 /* DebugLogRedactor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugLogRedactor.swift; sourceTree = "<group>"; };
+		A1D2L3S4000K0001000001 /* DebugLogSink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugLogSink.swift; sourceTree = "<group>"; };
 		BD585C1E2047887700AC842C /* AppDelegate+UrlHandling.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppDelegate+UrlHandling.swift"; sourceTree = "<group>"; };
 		BD585C20204794AE00AC842C /* IncomingShareItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IncomingShareItem.swift; sourceTree = "<group>"; };
 		BD585C222047B9A400AC842C /* SharedItemImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedItemImporter.swift; sourceTree = "<group>"; };
@@ -4775,6 +4783,9 @@
 				BDDA72D41C9BA7CF003A3BEB /* Theme */,
 				BD2A49EE1701AA8500C2F192 /* User Interface */,
 				BD585C1C204785EF00AC842C /* AppDelegate.swift */,
+				A1D2L3U4000K0001000001 /* DebugLogUpload.swift */,
+				A1D2L3R4000K0001000001 /* DebugLogRedactor.swift */,
+				A1D2L3S4000K0001000001 /* DebugLogSink.swift */,
 				F5516DBD2E1C9D82005DC201 /* UserSatisfactionSurveyView.swift */,
 				F5BA0D732E3443ED005931D3 /* PressableLottieButtonStyle.swift */,
 				F53481C52E21C07B00E80253 /* UserSatisfactionSurveyManager.swift */,
@@ -4804,6 +4815,7 @@
 				40FFCDA722FA756300395CA5 /* Appearance.xcassets */,
 				FF46FD022FDB28F4004FCE17 /* DeviceApprove.xcassets */,
 				BD0D7AF31F6BC564006B673F /* AppIcon.xcassets */,
+				A1S2T3A4G5I6C7ON8REF0001 /* StagingAppIcon.xcassets */,
 				C7360CB72A42128300456930 /* Bookmarks.xcassets */,
 				BDEED1531EB06E26003FE87D /* Carplay.xcassets */,
 				BDE73A7F1B607DB6005BFE30 /* CommonImages.xcassets */,
@@ -5808,6 +5820,7 @@
 				400AB2FE220BA3050003EE21 /* UploadedViewController.xib in Resources */,
 				BD874EF81C9A428B00F5B2A5 /* GeneralSettingsViewController.xib in Resources */,
 				BD0D7AF41F6BC564006B673F /* AppIcon.xcassets in Resources */,
+				A1S2T3A4G5I6C7ON8BF00001 /* StagingAppIcon.xcassets in Resources */,
 				FF9CBAF22EC9293000989151 /* playback2025_listening_time_numbers.json in Resources */,
 				4041FE96218A828F0089D4A1 /* SiriShortcutSuggestedCell.xib in Resources */,
 				BD8E76C81B9EA709000E20C7 /* NoArtwork.xcassets in Resources */,
@@ -6550,6 +6563,9 @@
 				9AF355822E535A180083ECA7 /* SmartPlaylistRule.swift in Sources */,
 				BDDA14D8219AFA1E0066441E /* SearchInfoCell.swift in Sources */,
 				BD585C1D204785EF00AC842C /* AppDelegate.swift in Sources */,
+				A1D2L3U4000B0001000001 /* DebugLogUpload.swift in Sources */,
+				A1D2L3R4000B0001000001 /* DebugLogRedactor.swift in Sources */,
+				A1D2L3S4000B0001000001 /* DebugLogSink.swift in Sources */,
 				BDD6F0342140E1A3005FD8A3 /* ChapterManager.swift in Sources */,
 				46305CF2272B0962003AC87B /* FileLog+FileUpload.swift in Sources */,
 				FB9A98D6725849AEA613A770 /* LogUploadCredentials.swift in Sources */,
@@ -8392,10 +8408,10 @@
 			baseConfigurationReferenceAnchor = 3F7463D02F55488A004C7FF6 /* config */;
 			baseConfigurationReferenceRelativePath = PocketCasts.app.xcconfig;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = podcasts/podcastsDebug.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
+				ASSETCATALOG_COMPILER_APPICON_NAME = "$(STAGING_APP_ICON)";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 6LL2R2A55F;
 				DISABLE_PACKAGE_VALIDATION = YES;
@@ -8614,7 +8630,7 @@
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = fm.auris.Clip;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER_ROOT).Clip";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SKIP_INSTALL = YES;
@@ -8668,7 +8684,7 @@
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = fm.auris.prototype.Clip;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER_ROOT).Clip";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = APPCLIP;
@@ -8722,7 +8738,7 @@
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = fm.auris.Clip;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER_ROOT).Clip";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = APPCLIP;

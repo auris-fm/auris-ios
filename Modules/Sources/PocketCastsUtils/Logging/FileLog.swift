@@ -31,6 +31,8 @@ public final class FileLog {
             loggingTo: logger
         )
 
+        let receivers = Mutex([(String, String, String) -> Void]())
+
         let fileRotator = FileRotator(
             targetFilePath: LogFilePaths.mainLogFilePath,
             backupFilePath: LogFilePaths.backupLogFilePath,
@@ -40,21 +42,35 @@ public final class FileLog {
         return FileLog(
             logPersistence: logFileWriter,
             logRotator: fileRotator,
-            loggingTo: logger
+            loggingTo: logger,
+            receivers: receivers
         )
     }()
 
     private let logBuffer: LogBuffer
     private let logger: Logger?
 
+    /// Receivers attached by the platform, such as a staging build's uploader. They are told the
+    /// line and nothing else, and they must not block: they run on whatever thread logged it.
+    private let receivers: Mutex<[(String, String, String) -> Void]>
+
     init(
         logPersistence: PersistentTextWriting,
         logRotator: FileRotating,
         bufferThreshold: UInt = 100,
-        loggingTo logger: Logger? = nil
+        loggingTo logger: Logger? = nil,
+        receivers: consuming Mutex<[(String, String, String) -> Void]> = Mutex([])
     ) {
         self.logger = logger
+        self.receivers = receivers
         self.logBuffer = LogBuffer(logPersistence: logPersistence, logRotator: logRotator, bufferThreshold: bufferThreshold, loggingTo: logger)
+    }
+
+    /// Attaches a receiver for the lines the app logs, such as a staging build's uploader. It is
+    /// called on the logging thread, so it may only append to its own queue; everything else
+    /// belongs on the receiver's own thread.
+    public func attach(_ receiver: @escaping (_ level: String, _ tag: String, _ message: String) -> Void) {
+        receivers.withLock { $0.append(receiver) }
     }
 
     /// Writes the message to the given destinations.
@@ -63,6 +79,9 @@ public final class FileLog {
     /// it's worth having in the debug console as well. Pass `.file` to opt out of the console
     /// copy when the caller already logs to the unified logging system itself.
     public func addMessage(_ message: String, date: Date = Date(), to destinations: LogDestination = .all) {
+        // The app has one log level: every addMessage line is a line the app chose to keep, which
+        // is the spec's "info and above".
+        for receiver in receivers.withLock({ $0 }) { receiver("info", "", message) }
         if destinations.contains(.console) {
             logger?.log("\(message, privacy: .public)")
         }

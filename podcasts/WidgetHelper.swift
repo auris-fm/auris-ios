@@ -7,7 +7,7 @@ import WidgetKit
 
 class WidgetHelper {
     static let shared = WidgetHelper()
-    static let appGroupId = "group.fm.auris"
+    static var appGroupId: String { SharedConstants.GroupUserDefaults.groupContainerId }
     static let maxUpNextToPublish = 10
     static let maxFilterToPublish = 5
     init() {
