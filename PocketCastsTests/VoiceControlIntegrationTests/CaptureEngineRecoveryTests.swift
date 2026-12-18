@@ -226,6 +226,11 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         await waitUntil(timeout: 5) { capture.tapSession != 1 }
         await settle()
         XCTAssertTrue(service.isListening, "the device-caused death restarts without accounting")
+        // The device-caused restart keeps its acquisition, like the autonomous
+        // one: the stop must not have released the route or torn the session
+        // down (measured: a `.playback` route carries no input).
+        XCTAssertEqual(session.restorePlaybackCount, 0,
+                       "the exempt restart keeps the mic it acquired")
 
         // A genuine fault of the new run within 60 s: granted, not withheld —
         // the exempt death spent nothing. Wait for the NEXT session (captured

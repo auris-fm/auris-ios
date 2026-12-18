@@ -22,9 +22,6 @@ final class FakeAudioSessionControlling: AudioSessionControlling {
     /// On device, `setPreferredInput(nil)` returns to the built-in mic; `nil`
     /// keeps the older fake behavior (the route keeps no input).
     var inputsOnClear: [AudioPort]?
-    /// What `availableInputs` reports once `.playback` is restored (measured:
-    /// unchanged from the connected set). `nil` leaves `available` untouched.
-    var availableInPlayback: [AudioPort]?
 
     private(set) var configureCount = 0
     private(set) var activateCount = 0
@@ -91,18 +88,12 @@ final class FakeAudioSessionControlling: AudioSessionControlling {
 
     func restorePlaybackCategory() {
         restorePlaybackCount += 1
-        // A real release restores `.playback`. Measured on the platform
-        // (ZProbeAudioSessionTests): the active route drops its input port,
-        // while `availableInputs` still lists the built-in mic. The route
-        // monitor only re-reads on the `categoryChange` notification a real
-        // session posts, so a silent fake would leave every gate test with a
-        // stale exposure.
-        // The category restore does not change `availableInputs` (measured:
-        // the built-in mic stays listed); only the active route drops its
-        // input. A session that models a playback-visible set can repopulate.
-        if let playbackAvailable = availableInPlayback {
-            available = playbackAvailable
-        }
+        // A real release restores `.playback`. Measured on the platform: the
+        // active route drops its input port, while `availableInputs` stays
+        // unchanged — it lists what is physically connected, not what the
+        // category allows. The route monitor only re-reads on the
+        // `categoryChange` notification a real session posts, so a silent
+        // fake would leave every gate test with a stale exposure.
         inputs = []
         NotificationCenter.default.post(
             name: AVAudioSession.routeChangeNotification,
@@ -211,11 +202,11 @@ final class RouteChangeTests: XCTestCase {
         session.outputs = [port(.bluetoothA2DP, uid: "bt-out")]
         session.inputs = [port(.builtInMic, uid: "built-in")]
         session.availableAfterConfigure = [] // no external candidate
-        // The built-in mic STAYS in `availableInputs` across the category
-        // restore — measured on the platform (ZProbeAudioSessionTests): only
-        // the active route drops its input.
+        // Measured on the platform: `availableInputs` is category-
+        // independent — playAndRecord+active and restored `.playback` both
+        // list the built-in mic; only `currentRoute.inputs` empties.
         session.available = [port(.builtInMic, uid: "built-in")]
-        session.availableInPlayback = [port(.builtInMic, uid: "built-in")]
+        session.availableAfterConfigure = [port(.builtInMic, uid: "built-in")]
         let monitor = makeMonitor(session)
 
         let result = await monitor.acquireExternalInput()

@@ -1875,15 +1875,10 @@ class VoiceControlService: ObservableObject {
             // The next run is not a restart run: like a user stop, a
             // device-caused death is never counted against the budget.
             restartPolicy.stopWasUserOrInterruption()
-            // Same rule as the autonomous branch below: only a still-listening
-            // gate re-enters capture, with its mode — a device change may be
-            // exactly what moves the gate out of .listening. If nothing
-            // restarts, the kept acquisition has no owner: release it.
-            if case .listening(let mode) = gateState, restartPolicy.mayStart {
-                start(in: mode)
-            } else {
-                routeMonitor.releaseAcquiredExternalInput(sessionInUseByPlayback: isPlaybackActive())
-            }
+            // Same rule as the autonomous branch: the helper re-enters the
+            // gate's start path, or releases the kept acquisition when the
+            // device change moved the gate out of .listening.
+            restartOrRelease()
             return
         }
         FileLog.shared.addMessage("[VoicePipeline] capture interrupted: \(reason)")
@@ -1914,16 +1909,25 @@ class VoiceControlService: ObservableObject {
         // Same rule as the gate path: when the budget is spent, no restart
         // runs until a trigger re-arms. `captureEndedAutonomously` can still
         // answer `.restart` here (the disarmed state is the gate's concern,
-        // not the policy's), so the armed check is ours.
+        // not the policy's), so the armed check is ours. If the gate moved on
+        // (a user stop raced us), nothing restarts and the helper releases
+        // the kept acquisition instead.
+        restartOrRelease()
+    }
+
+    /// A granted restart whose gate still covers it re-enters the start path.
+    /// When the gate moved on, the kept acquisition has no owner: release it,
+    /// so no input route is left held without capture. An already-started
+    /// capture owns the route instead — releasing under it would strip the
+    /// new run's input — so there is nothing to do.
+    @MainActor
+    private func restartOrRelease() {
         guard restartPolicy.mayStart, !isListening else { return }
-        // The granted restart: the gate still holds the posture we were
-        // listening under, so re-enter its start path. If the gate moved on
-        // (a user stop raced us), `gateState` is no longer listening and
-        // nothing restarts; if the re-entrant emission already restarted
-        // through the gate path, `isListening` is true and nothing doubles.
-        if case .listening(let mode) = gateState {
-            start(in: mode)
+        guard case .listening(let mode) = gateState else {
+            routeMonitor.releaseAcquiredExternalInput(sessionInUseByPlayback: isPlaybackActive())
+            return
         }
+        start(in: mode)
     }
 
     /// Accounts one capturing→off transition against the restart budget.
