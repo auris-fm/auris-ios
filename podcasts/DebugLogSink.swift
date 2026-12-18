@@ -192,7 +192,10 @@ final class DebugLogSink: @unchecked Sendable {
                 Task { @MainActor in completion?() }
                 return
             }
-            let task = self.flush()
+            // The background send waits out the remaining spacing rather than skipping: the
+            // lines must go now, and the spec still holds sends at least a second apart. The
+            // caller holds the background-task assertion for this wait.
+            let task = self.flush(waitOutSpacing: true)
             Task { [task] in
                 _ = await task?.value
                 await MainActor.run { completion?() }
@@ -202,12 +205,26 @@ final class DebugLogSink: @unchecked Sendable {
 
     /// Sends what is queued, if anything. Everything — the spacing check, the drain, the send
     /// and its one retry — happens in order here, so a retry is never overtaken by a newer batch.
+    ///
+    /// `waitOutSpacing` is for the background flush: a tick that finds the queue inside the
+    /// spacing window can wait for it (no timer will come), instead of leaving the lines for the
+    /// next foreground.
     @discardableResult
-    func flush() -> Task<Void, Never>? {
-        Task { [weak self] in await self?.sendQueued() }
+    func flush(waitOutSpacing: Bool = false) -> Task<Void, Never>? {
+        Task { [weak self] in await self?.sendQueued(waitOutSpacing: waitOutSpacing) }
     }
 
-    private func sendQueued() async {
+    /// The remaining time before another send is allowed, zero when the window has passed.
+    private func remainingSpacing() -> TimeInterval {
+        queueLock.lock()
+        let last = lastSendAt
+        queueLock.unlock()
+        guard let last else { return 0 }
+        let remaining = Self.minimumSendSpacing - now().timeIntervalSince(last)
+        return remaining > 0 ? remaining : 0
+    }
+
+    private func sendQueued(waitOutSpacing: Bool) async {
         queueLock.lock()
         if sending {
             queueLock.unlock()
@@ -223,10 +240,14 @@ final class DebugLogSink: @unchecked Sendable {
 
         // Two sends are always at least a second apart, so the timer and a background send never
         // collide on the server's view of the rate.
-        queueLock.lock()
-        let last = lastSendAt
-        queueLock.unlock()
-        if let last, now().timeIntervalSince(last) < Self.minimumSendSpacing { return }
+        let wait = remainingSpacing()
+        if wait > 0 {
+            if waitOutSpacing {
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            } else {
+                return
+            }
+        }
 
         // One batch per tick, within both limits: the rest of the queue waits for the next tick.
         // Spacing then holds by construction — every tick sends at most one request — and the

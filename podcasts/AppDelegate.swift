@@ -190,8 +190,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         #if STAGING
         // The timer will not get another tick, so the queued lines go out now. The send
         // must not be suspended mid-flight, so it runs under a background-task assertion.
-        // Both the send finishing and expiration end the assertion — an unended one gets
-        // the app terminated — and ending is idempotent, so the two paths cannot race it.
+        // Both the send finishing and expiration end the assertion — an unended one gets the
+        // app terminated. Both paths run on the main thread (the completion hops back to
+        // MainActor, UIKit calls the expiration handler there), so only one ends it.
         var assertion = UIBackgroundTaskIdentifier.invalid
         let endAssertion = { [weak application] in
             guard let application, assertion != .invalid else { return }

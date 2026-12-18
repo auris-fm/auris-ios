@@ -38,12 +38,15 @@ final class DebugLogSinkTests: XCTestCase {
         private(set) var requests: [URLRequest] = []
         private(set) var bodies: [[String: Any]] = []
         private(set) var payloadSizes: [Int] = []
+        /// When each request reached the transport, in arrival order.
+        private(set) var sendTimes: [Date] = []
 
         @discardableResult
         func record(_ request: URLRequest) -> Data? {
             lock.lock()
             defer { lock.unlock() }
             requests.append(request)
+            sendTimes.append(Date())
             // URLProtocol hands the body over as a stream, not as `httpBody`.
             if let stream = request.httpBodyStream {
                 stream.open()
@@ -77,6 +80,7 @@ final class DebugLogSinkTests: XCTestCase {
             requests = []
             bodies = []
             payloadSizes = []
+            sendTimes = []
             lock.unlock()
         }
 
@@ -410,6 +414,29 @@ final class DebugLogSinkTests: XCTestCase {
         try? await Task.sleep(nanoseconds: UInt64(DebugLogSink.minimumSendSpacing * 1_100_000_000))
 
         XCTAssertEqual(StubTransport.recorder.count, 1)
+    }
+
+    /// A background flush inside the spacing window must still send — no timer will come for
+    /// those lines — but it waits out the window rather than breaking the one-second spacing.
+    func testABackgroundFlushWaitsOutTheSpacingThenSends() async throws {
+        let sink = makeSink()
+        sink.record(level: "info", tag: "", message: "first")
+        await awaitFlush(sink)
+        XCTAssertEqual(StubTransport.recorder.count, 1)
+
+        sink.record(level: "info", tag: "", message: "leaving")
+        let started = Date()
+        let task = sink.flush(waitOutSpacing: true)
+        let elapsed = Date().timeIntervalSince(started)
+        XCTAssertLessThan(elapsed, 0.5, "the flush must not block its caller while waiting")
+        await task?.value
+
+        XCTAssertEqual(StubTransport.recorder.count, 2, "a background flush must send inside the window")
+        let firstSendAt = try XCTUnwrap(StubTransport.recorder.sendTimes.first)
+        let secondSendAt = try XCTUnwrap(StubTransport.recorder.sendTimes.last)
+        XCTAssertGreaterThanOrEqual(secondSendAt.timeIntervalSince(firstSendAt),
+                                    DebugLogSink.minimumSendSpacing,
+                                    "sends must still be at least a second apart")
     }
 
     /// The worker's rate limit answers 429; like any client refusal it drops the batch without
