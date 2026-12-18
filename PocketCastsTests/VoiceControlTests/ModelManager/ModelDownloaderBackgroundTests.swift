@@ -345,4 +345,3 @@ final class StubTransport: ModelFileTransport {
         return tmp
     }
 }
-

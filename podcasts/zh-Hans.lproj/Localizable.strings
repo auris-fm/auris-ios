@@ -146,7 +146,7 @@
     <key>account_sign_out_supporter_subtitle</key>
     <string>您可以再次登录以重新获得访问权限。</string>
     <key>account_signed_out_alert_message</key>
-    <string>事实证明，如果您在 Google 中输入“Google”，会导致网络崩溃。🫢 
+    <string>事实证明，如果您在 Google 中输入“Google”，会导致网络崩溃。🫢
 
 点击下方按钮再次登录您的 Auris 账户。</string>
     <key>account_signed_out_alert_title</key>
@@ -4492,7 +4492,7 @@ Auris。</string>
     <string>每年</string>
     <key>you_might_like</key>
     <string>您可能会喜欢</string>
-  
+
 	<key>onboarding_card_label_you</key>
 	<string>你:</string>
 	<key>onboarding_card_label_auris</key>

@@ -145,4 +145,3 @@ final class OnboardingConversationTests: XCTestCase {
         XCTAssertEqual(store.chosenVoiceLanguage, "fr")
     }
 }
-
