@@ -216,6 +216,8 @@ final class CaptureEngineRecoveryTests: XCTestCase {
             monitor = m
             return m
         }
+        var earcons: [EarconId] = []
+        service.earconObserverForTesting = { id in earcons.append(id) }
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { service.isListening }
@@ -227,10 +229,11 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         await settle()
         XCTAssertTrue(service.isListening, "the device-caused death restarts without accounting")
         // The device-caused restart keeps its acquisition, like the autonomous
-        // one: the stop must not have released the route or torn the session
-        // down (measured: a `.playback` route carries no input).
-        XCTAssertEqual(session.restorePlaybackCount, 0,
-                       "the exempt restart keeps the mic it acquired")
+        // one: the restart stays invisible, so the "listening" cue plays once
+        // — from the first start only. A release path re-enters through the
+        // gate later and replays it.
+        XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 1,
+                       "the device-caused restart replays no listening cue")
 
         // A genuine fault of the new run within 60 s: granted, not withheld —
         // the exempt death spent nothing. Wait for the NEXT session (captured
