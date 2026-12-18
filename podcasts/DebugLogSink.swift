@@ -200,9 +200,8 @@ final class DebugLogSink: @unchecked Sendable {
         }
     }
 
-    /// Sends what is queued, if anything and if allowed to. Everything — the spacing check, the
-    /// sign-in check, the drain, the send and its one retry — happens in order here, so a retry
-    /// is never overtaken by a newer batch.
+    /// Sends what is queued, if anything. Everything — the spacing check, the drain, the send
+    /// and its one retry — happens in order here, so a retry is never overtaken by a newer batch.
     @discardableResult
     func flush() -> Task<Void, Never>? {
         Task { [weak self] in await self?.sendQueued() }
