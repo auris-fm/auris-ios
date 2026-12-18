@@ -34,14 +34,9 @@ final class LaunchScreenTests: XCTestCase {
             XCTAssertFalse(staleHashes.contains(digest), "\(png) still carries the Pocket Casts glyph")
         }
 
-        // Transparent corners: the art is the dark icon's MARK, cut out — not the whole
-        // opaque icon square, which would show as a cream tile on the charcoal launch
-        // background. The first PNG pixel must carry no alpha at all. Red on
-        // `a06151a011`, whose PNGs were the opaque icon square.
-        // The mark is cut out of the icon: not just the corner, every EDGE MIDPOINT and
-        // the corner must be fully transparent. A rounded or inset opaque tile passes a
-        // corner-only check, so all five points are sampled. Red on `a06151a011`, whose
-        // PNGs were the whole opaque icon square.
+        // The mark is cut out of the icon: the corner and every edge midpoint must be
+        // fully transparent, because a rounded or inset opaque tile passes a
+        // corner-only check.
         for png in pngs {
             let image = try XCTUnwrap(UIImage(contentsOfFile: imagesetPath.appendingPathComponent(png).path), png)
             guard let cg = image.cgImage else { return XCTFail("\(png) has no cgImage") }
