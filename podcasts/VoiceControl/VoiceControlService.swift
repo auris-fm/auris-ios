@@ -1876,8 +1876,7 @@ class VoiceControlService: ObservableObject {
             // device-caused death is never counted against the budget.
             restartPolicy.stopWasUserOrInterruption()
             // Same rule as the autonomous branch: the helper re-enters the
-            // gate's start path, or releases the kept acquisition when the
-            // device change moved the gate out of .listening.
+            // gate's start path, which still covers this restart.
             restartOrRelease()
             return
         }
@@ -1906,27 +1905,17 @@ class VoiceControlService: ObservableObject {
             )
             return
         }
-        // Same rule as the gate path: when the budget is spent, no restart
-        // runs until a trigger re-arms. `captureEndedAutonomously` can still
-        // answer `.restart` here (the disarmed state is the gate's concern,
-        // not the policy's), so the armed check is ours. If the gate moved on
-        // (a user stop raced us), nothing restarts and the helper releases
-        // the kept acquisition instead.
         restartOrRelease()
     }
 
-    /// A granted restart whose gate still covers it re-enters the start path.
-    /// When the gate moved on, the kept acquisition has no owner: release it,
-    /// so no input route is left held without capture. An already-started
-    /// capture owns the route instead — releasing under it would strip the
-    /// new run's input — so there is nothing to do.
+    /// Re-enter the gate's start path for a granted restart. The gate always
+    /// covers it: both callers enter with capture running, and capture runs
+    /// only under a listening gate — the main-actor path from the loss report
+    /// to here has no await, so `gateState` cannot have moved. `start(in:)`
+    /// itself refuses when capture already restarted through the gate path.
     @MainActor
     private func restartOrRelease() {
-        guard restartPolicy.mayStart, !isListening else { return }
-        guard case .listening(let mode) = gateState else {
-            routeMonitor.releaseAcquiredExternalInput(sessionInUseByPlayback: isPlaybackActive())
-            return
-        }
+        guard case .listening(let mode) = gateState else { return }
         start(in: mode)
     }
 
