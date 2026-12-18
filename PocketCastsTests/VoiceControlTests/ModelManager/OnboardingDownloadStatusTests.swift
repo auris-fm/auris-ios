@@ -255,6 +255,54 @@ final class OnboardingDownloadStatusTests: XCTestCase {
                        "an unsupported language must not end in .failed — the Retry would never succeed")
     }
 
+    /// A stale failure must not survive a language switch to an unsupported code:
+    /// the guard clears the state explicitly, so "Download failed" and its dead
+    /// Retry leave the screen when the begin lands on a language with no plan.
+    /// Red while the unsupported-language guard returned WITHOUT writing state.
+    @MainActor
+    func test_retry_languageSwitchedToUnsupported_clearsAFailedState() async throws {
+        let language = Locked("zh")
+        // A router asset whose URL is unusable: the plan cannot be built, so the
+        // begin settles in `.failed` deterministically (no network, no long retries).
+        let badRelease = LfmRelease(
+            version: "v9",
+            quant: "q8",
+            requiredAssets: [
+                LfmAsset(name: "model.gguf", url: "not a url at all", bytes: 10, sha256: String(repeating: "0", count: 64)),
+            ],
+            routerInputFormat: .englishV1
+        )
+        let status = OnboardingDownloadStatus(
+            modelsRoot: root,
+            manifestData: { _ in throw URLError(.badServerResponse) },
+            manifestRetryDelayNanos: 1_000_000,
+            transportOverride: FailingTransport(),
+            cachedLfmReleaseProvider: { badRelease },
+            chosenLanguageProvider: { language.get() }
+        )
+        await status.retryAndWait()
+        for _ in 0..<500 {
+            if case .failed = status.state { break }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        guard case .failed = status.state else {
+            return XCTFail("a failing manifest for a supported language must fail, got \(status.state)")
+        }
+        language.set("it")
+        await status.retryAndWait()
+        XCTAssertEqual(status.state, .idle,
+                       "the unsupported-language begin must clear the stale failure, not keep it")
+    }
+
+    /// Fails every byte fetch at once: a supported language's plan that was started
+    /// must fail WITHOUT reaching the network, so the test stays local and fast.
+    final class FailingTransport: ModelFileTransport {
+        func fetchToTemporary(url: URL) async throws -> URL {
+            throw URLError(.badServerResponse)
+        }
+
+    }
+
     // MARK: - begin() runs once even under concurrent retries
 
     @MainActor

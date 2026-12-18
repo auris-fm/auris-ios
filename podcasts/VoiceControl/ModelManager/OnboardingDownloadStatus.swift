@@ -185,6 +185,10 @@ final class OnboardingDownloadStatus: ObservableObject {
         // simply never built.
         guard OnboardingVoicePlanProvider.isVoiceLanguage(language) else {
             FileLog.shared.addMessage("[Onboarding] no voice support for \(language): nothing to download")
+            // Clear any failure an earlier begin left (a manifest error on a
+            // supported language): the screen must drop "Download failed" and its
+            // dead Retry, not keep it under a language that never downloads.
+            state = .idle
             return
         }
         guard let resolved else {
