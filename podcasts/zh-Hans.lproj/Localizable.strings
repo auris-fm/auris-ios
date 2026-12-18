@@ -4492,5 +4492,44 @@ Auris。</string>
     <string>每年</string>
     <key>you_might_like</key>
     <string>您可能会喜欢</string>
-  </dict>
+
+	<key>onboarding_card_label_you</key>
+	<string>你:</string>
+	<key>onboarding_card_label_auris</key>
+	<string>Auris:</string>
+	<key>onboarding_card_ask_request</key>
+	<string>“Auris， 一个习惯要多久才能养成？”</string>
+	<key>onboarding_card_ask_reply</key>
+	<string>她说大约两个月，不是21天。</string>
+	<key>onboarding_card_jump_request</key>
+	<string>“Auris， 回到讲早晨的那部分。”</string>
+	<key>onboarding_card_jump_reply</key>
+	<string>到这里她开始讲早晨了。</string>
+	<key>onboarding_card_find_request</key>
+	<string>“Auris， 放点讲古罗马的。”</string>
+	<key>onboarding_card_find_reply</key>
+	<string>这里有一期关于罗马道路的节目。</string>
+	<key>onboarding_card_tab_ask</key>
+	<string>提问</string>
+	<key>onboarding_card_tab_jump</key>
+	<string>跳转</string>
+	<key>onboarding_card_tab_find</key>
+	<string>寻找</string>
+	<key>onboarding_card_tabs_label</key>
+	<string>可以问什么</string>
+	<key>onboarding_card_find_episode</key>
+	<string>罗马道路</string>
+	<key>onboarding_card_player_at</key>
+	<string>节目 %@ 处</string>
+	<key>onboarding_voice_offer_line</key>
+	<string>你的语言暂不支持语音。你可以使用以下任一语言使用语音：</string>
+	<key>onboarding_getting_voice_ready</key>
+	<string>正在准备语音 · %d%%</string>
+	<key>onboarding_needs_free_space</key>
+	<string>需要 %@ 可用空间</string>
+	<key>onboarding_download_failed</key>
+	<string>下载失败</string>
+	<key>onboarding_retry</key>
+	<string>重试</string>
+	</dict>
 </plist>

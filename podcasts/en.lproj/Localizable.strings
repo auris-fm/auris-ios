@@ -5555,18 +5555,6 @@
 /* Subtitle shown for the recommendations sreen during onboarding */
 "onboarding_recommendations_subtitle" = "Here are some great shows to start with. Tap to follow, search or import from other apps.";
 
-/* A user review quote shown during onboarding */
-"onboarding_quote_best" = "The best podcast app out there. By far";
-
-/* A user review quote shown during onboarding alongside an image of the playback effects */
-"onboarding_quote_customization" = "The amount of customization is insane";
-
-/* A user review quote shown during onboarding alongside an image of podcast folders */
-"onboarding_quote_folders" = "Organizing my podcasts by folders is genius";
-
-/* A generic label representing the authour of the onboarding quotes describing users of the app */
-"onboarding_quote_author" = "Pocket Casts user";
-
 /* Notification body for weekly reengagement message */
 "notifications_reengagement_weekly_body" = "It’s been awhile since you’ve listened. Jump back in and enjoy!";
 
@@ -6822,3 +6810,31 @@
 
 "voice_sharing_disclosure_title" = "Share voice recordings with auris";
 "voice_sharing_disclosure_body" = "With your permission, auris shares voice recordings, your spoken text and the actions you take with our team so we can improve speech recognition. Background speech captured during a voice conversation may be included. Recordings are kept for one year and then deleted. You can withdraw at any time in Settings, and you can delete your recordings separately at any time.";
+
+// Onboarding (part 1: launch model download)
+"onboarding_getting_voice_ready" = "Getting voice ready · %d%%";
+
+/* Unsupported-language onboarding offer */
+"onboarding_voice_offer_line" = "Voice isn't supported in your language yet. You can use voice in one of these languages:";
+"onboarding_voice_ready" = "Ready";
+"onboarding_voice_not_ready" = "Not ready";
+"onboarding_needs_free_space" = "Needs %@ free space";
+"onboarding_download_failed" = "Download failed";
+"onboarding_retry" = "Retry";
+
+
+// Onboarding conversation card (step 2) — wording from the website i18n.
+"onboarding_card_label_you" = "You:";
+"onboarding_card_label_auris" = "Auris:";
+"onboarding_card_ask_request" = "“Auris, how long does a habit take to stick?”";
+"onboarding_card_ask_reply" = "About two months, she says. Not 21 days.";
+"onboarding_card_jump_request" = "“Auris, go back to the part about mornings.”";
+"onboarding_card_jump_reply" = "Here’s where she gets to mornings.";
+"onboarding_card_find_request" = "“Auris, play something on ancient Rome.”";
+"onboarding_card_find_reply" = "Here’s one on Roman roads.";
+"onboarding_card_tab_ask" = "Ask";
+"onboarding_card_tab_jump" = "Jump";
+"onboarding_card_tab_find" = "Find";
+"onboarding_card_tabs_label" = "What you can ask";
+"onboarding_card_find_episode" = "Roman roads";
+"onboarding_card_player_at" = "Episode at %@";

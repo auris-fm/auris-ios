@@ -84,7 +84,7 @@ class ModelManager: ObservableObject {
     static let lfmClassifierFilename = "classifier.bin"
     static let lfmLabelMapFilename = "label_map.json"
     private static let lfmManifestFilename = "manifest.json"
-    private static let lfmLatestURL = URL(string: "https://download.auris.fm/function-call/latest.json")!
+    static let lfmLatestURL = URL(string: "https://download.auris.fm/function-call/latest.json")!
 
     private let downloader: ModelDownloader
     private let storageDir: URL
@@ -95,6 +95,7 @@ class ModelManager: ObservableObject {
     var lfmClassifierFile: URL { lfmDir.appendingPathComponent(Self.lfmClassifierFilename) }
     var lfmLabelMapFile: URL { lfmDir.appendingPathComponent(Self.lfmLabelMapFilename) }
     private var lfmManifestFile: URL { lfmDir.appendingPathComponent(Self.lfmManifestFilename) }
+    var lfmManifestURL: URL { lfmManifestFile }
 
     init(
         storageDir: URL? = nil,
@@ -180,18 +181,16 @@ class ModelManager: ObservableObject {
             if !release.routerInputFormat.isReadyForInference {
                 return .failure(LfmManifestError.unsupportedInputFormat(release.routerInputFormat.wireName))
             }
-            for asset in release.requiredAssets {
-                guard let url = URL(string: asset.url) else {
-                    throw ModelError.downloadFailed
-                }
-                let result = await downloader.download(
-                    url: url,
-                    sha256: asset.sha256,
-                    to: lfmDir
-                )
-                if case .failure(let error) = result {
-                    return .failure(error)
-                }
+            // Voice never downloads on its own: the launch plan carries the router when
+            // it is running; this path only fetches what the scheduler left missing.
+            let modelFiles = release.requiredAssets.map { asset in
+                ModelFile(url: URL(string: asset.url) ?? URL(fileURLWithPath: "/dev/null"),
+                          filename: asset.name,
+                          sha256: asset.sha256)
+            }
+            let gateResult = await VoiceModelGate.installedState(files: modelFiles, dir: lfmDir)
+            if case .failure(let error) = gateResult {
+                return .failure(error)
             }
             try manifest.write(to: lfmManifestFile, atomically: true, encoding: .utf8)
             FileLog.shared.addMessage("[VoicePipeline] Release \(release.version) ready")

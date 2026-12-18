@@ -2,6 +2,9 @@ import SwiftUI
 
 struct VoiceControlSettingsView: View {
     @ObservedObject var service: VoiceControlService
+    // The onboarding rows must re-render as the launch download progresses; reading the
+    // shared status through the body alone never subscribes to its @Published state.
+    @ObservedObject private var onboardingStatus = OnboardingDownloadStatus.shared
 
     var body: some View {
         List {
@@ -21,6 +24,7 @@ struct VoiceControlSettingsView: View {
             }
 
             Section {
+                onboardingStatusRows()
                 statusRow(label: "Wake Word Model", value: readinessText(service.gatePosture.setup.modelsReady))
                 // iOS exposes one combined readiness condition for the speech stack; there is no
                 // separate published backend flag, so this reports the condition the app actually
@@ -46,7 +50,32 @@ struct VoiceControlSettingsView: View {
     }
 
     private func readinessText(_ condition: GateCondition) -> String {
-        condition.isAllowed ? "Ready" : "Not ready"
+        condition.isAllowed ? L10n.onboardingVoiceReady : L10n.onboardingVoiceNotReady
+    }
+
+    /// Onboarding part 1: the launch download's live state. Free space gets an explicit
+    /// ask with a Retry; failures offer Retry; progress shows one overall percentage.
+    @ViewBuilder
+    private func onboardingStatusRows() -> some View {
+        switch onboardingStatus.state {
+        case .downloading:
+            statusRow(label: Text(L10n.onboardingGettingVoiceReady(onboardingStatus.percent)), value: "")
+        case .needsFreeSpace(let needed):
+            let size = ByteCountFormatter.string(fromByteCount: Int64(needed), countStyle: .file)
+            HStack {
+                Text(L10n.onboardingNeedsFreeSpace(size))
+                Spacer()
+                Button(L10n.onboardingRetry) { onboardingStatus.retry() }
+            }
+        case .failed:
+            HStack {
+                Text(L10n.onboardingDownloadFailed)
+                Spacer()
+                Button(L10n.onboardingRetry) { onboardingStatus.retry() }
+            }
+        default:
+            EmptyView()
+        }
     }
 
     @ViewBuilder
@@ -57,12 +86,20 @@ struct VoiceControlSettingsView: View {
     }
 
     private func statusRow(label: String, value: String) -> some View {
+        statusRow(label: Text(label), value: value)
+    }
+
+    private func statusRow(label: Text, value: String) -> some View {
+        statusRow(label: label, valueText: Text(value))
+    }
+
+    private func statusRow(label: Text, valueText: Text) -> some View {
         HStack {
-            Text(label)
+            label
                 .font(.caption)
                 .foregroundColor(.secondary)
             Spacer()
-            Text(value)
+            valueText
                 .font(.caption)
         }
     }

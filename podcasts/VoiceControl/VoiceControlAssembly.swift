@@ -17,6 +17,10 @@ class VoiceControlAssembly {
     /// Constructor dependency (default: a fresh handler for production), so a
     /// control can observe hold state on the very handler the service uses.
     let interruptionHandler: AudioSessionInterruptionHandler
+    /// Presents the sign-in sheet for signed-out questions (never stacks one). A property,
+    /// not a closure literal, so the SAME presenter instance backs every build and its
+    /// last-presented sheet tracking survives rebuilds.
+    let signInSheetPresenter = SignInSheetPresenter()
     /// The client factory the assembly used, retained so the acceptance operator entry submits through
     /// the SAME client the sink was built with rather than constructing a second one. Set when the
     /// service is built; production and tests both flow through it.
@@ -157,7 +161,7 @@ class VoiceControlAssembly {
 
         let locale = Locale.current
         guard let asrBackend = resolveAsrBackend(locale: locale, override: injectedBackend) else {
-            let lang = locale.language.languageCode?.identifier ?? "?"
+            let lang = OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage ?? (locale.language.languageCode?.identifier ?? "?")
             FileLog.shared.addMessage(
                 "[VoicePipeline] unsupported locale \(lang) — voice control disabled (no Whisper product route)"
             )
@@ -419,6 +423,17 @@ class VoiceControlAssembly {
             statsQuerySink: StatsQuerySink(dataManager: .shared),
             cloudRouteSink: CloudRouteSink(
                 clientFactory: acceptanceClientFactoryForBuild(injectedClientFactory),
+                // SIGNED-OUT QUESTIONS (onboarding spec): the live sign-in read plus the
+                // sign-in sheet, presented over whatever is topmost — the same pattern the
+                // podcast page uses for login-required actions. Local playback commands are
+                // never routed to this sink, so they keep working signed out.
+                // The app's sign-in truth is the syncing email, not userId: older email
+                // logins can have a nil userId until a network backfill succeeds, and those
+                // users are signed IN.
+                isSignedOut: { !SyncManager.isUserLoggedIn() },
+                onSignInRequired: { [signInSheetPresenter] in
+                    signInSheetPresenter.presentSignInSheet()
+                },
                 // PARITY WINDOW (Android parity): the straggler window reads the engine's
                 // latest-started speech epoch DIRECTLY at render, so a speech that started
                 // just before the render is in the armed value even if its onset callback
@@ -643,9 +658,20 @@ class VoiceControlAssembly {
     /// - Parameter override: PER-ASSEMBLY substitution; `nil` keeps the product selector, so
     /// production is unchanged. A per-instance parameter rather than a global static, so one
     /// fixture's substitution cannot leak into a concurrently running case.
-    func resolveAsrBackend(locale: Locale, override: (() -> AsrBackend?)? = nil) -> AsrBackend? {
+    func resolveAsrBackend(locale: Locale, override: (() -> AsrBackend?)? = nil, chosenLanguageProvider: () -> String? = { OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage }) -> AsrBackend? {
         if let override { return override() }
-        return AsrBackendSelector().select(locale: locale)
+        // The onboarding choice wins over the phone locale: an
+        // Italian phone with English chosen must get a working backend. A choice
+        // outside the voice matrix is ignored — it must not ENABLE voice where
+        // the locale wouldn't.
+        let effective: Locale
+        if let chosen = chosenLanguageProvider(),
+           OnboardingConversationLanguageResolver.voiceSupportedLanguages.contains(chosen) {
+            effective = Locale(identifier: chosen)
+        } else {
+            effective = locale
+        }
+        return AsrBackendSelector().select(locale: effective)
     }
 
     private func bundleURL(_ filename: String) -> URL {

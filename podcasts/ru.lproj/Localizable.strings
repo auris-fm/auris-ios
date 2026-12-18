@@ -4492,5 +4492,15 @@ Auris на полную мощность.</string>
     <string>Ежегодно</string>
     <key>you_might_like</key>
     <string>Вам может понравиться</string>
+    <key>onboarding_getting_voice_ready</key>
+    <string>Подготовка голоса · %d%%</string>
+    <key>onboarding_needs_free_space</key>
+    <string>Требуется %@ свободного места</string>
+    <key>onboarding_download_failed</key>
+    <string>Ошибка загрузки</string>
+    <key>onboarding_retry</key>
+    <string>Повторить</string>
+    <key>onboarding_voice_offer_line</key>
+    <string>Голосовое управление пока не поддерживается для вашего языка. Можно использовать голос на одном из этих языков:</string>
   </dict>
 </plist>

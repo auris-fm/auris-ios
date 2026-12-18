@@ -4492,5 +4492,44 @@ D. h., deine Podcasts-Seite mit allen Anordnungen, die du vorgenommen hast, wir
     <string>Jährlich</string>
     <key>you_might_like</key>
     <string>Das gefällt dir vielleicht</string>
-  </dict>
+
+	<key>onboarding_card_label_you</key>
+	<string>Du:</string>
+	<key>onboarding_card_label_auris</key>
+	<string>Auris:</string>
+	<key>onboarding_card_ask_request</key>
+	<string>„Auris, wie lange dauert es, bis eine Gewohnheit sitzt?“</string>
+	<key>onboarding_card_ask_reply</key>
+	<string>Etwa zwei Monate, sagt sie. Nicht 21 Tage.</string>
+	<key>onboarding_card_jump_request</key>
+	<string>„Auris, spring zurück zu der Stelle über den Morgen.“</string>
+	<key>onboarding_card_jump_reply</key>
+	<string>Hier kommt sie zum Morgen.</string>
+	<key>onboarding_card_find_request</key>
+	<string>„Auris, spiel mir was über das alte Rom vor.“</string>
+	<key>onboarding_card_find_reply</key>
+	<string>Hier ist eine über römische Straßen.</string>
+	<key>onboarding_card_tab_ask</key>
+	<string>Fragen</string>
+	<key>onboarding_card_tab_jump</key>
+	<string>Springen</string>
+	<key>onboarding_card_tab_find</key>
+	<string>Finden</string>
+	<key>onboarding_card_tabs_label</key>
+	<string>Was du fragen kannst</string>
+	<key>onboarding_card_find_episode</key>
+	<string>Römische Straßen</string>
+	<key>onboarding_card_player_at</key>
+	<string>Episode bei %@</string>
+	<key>onboarding_getting_voice_ready</key>
+	<string>Sprachsteuerung wird vorbereitet · %d%%</string>
+	<key>onboarding_needs_free_space</key>
+	<string>Es wird %@ freier Speicherplatz benötigt</string>
+	<key>onboarding_download_failed</key>
+	<string>Download fehlgeschlagen</string>
+	<key>onboarding_retry</key>
+	<string>Erneut versuchen</string>
+	    <key>onboarding_voice_offer_line</key>
+    <string>Die Sprachsteuerung ist in deiner Sprache noch nicht verfügbar. Du kannst sie in einer dieser Sprachen nutzen:</string>
+</dict>
 </plist>

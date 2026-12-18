@@ -1,5 +1,6 @@
 import XCTest
 @testable import podcasts
+import PocketCastsServer
 
 /// ACTUAL-ASR → SERVICE HANDOFF → REAL AUTHENTICATE controls (core b6eafe25, reviewer 4feb0e39).
 ///
@@ -17,6 +18,15 @@ import XCTest
 /// unknown language is OMITTED (never "en", never the locale), and a translated-only turn sends
 /// the available English text without fabricating an original.
 final class SourceLanguageHandoffControls: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        installHostAccount(for: self)
+    }
+
+    override func tearDown() {
+        super.tearDown()
+    }
+
     // MARK: - Harness
 
     private struct HandoffCase {

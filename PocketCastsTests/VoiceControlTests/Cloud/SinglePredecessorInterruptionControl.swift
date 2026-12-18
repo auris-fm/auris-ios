@@ -5,6 +5,7 @@
 
 import XCTest
 @testable import podcasts
+import PocketCastsServer
 
 @MainActor
 final class SinglePredecessorInterruptionControl: XCTestCase {
@@ -71,6 +72,7 @@ final class SinglePredecessorInterruptionControl: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        installHostAccount(for: self)
         // RESET FIRST: `CloudRouteTestURLProtocol` is process-global, so a previous case's stubbed
         // fixture otherwise leaks into this one (measured: the refusal case's `invalid_request`
         // arriving during the undelivered case, which produced a spurious "interrupt sent").
