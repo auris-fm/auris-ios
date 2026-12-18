@@ -1076,6 +1076,16 @@ class VoiceControlService: ObservableObject {
         asrEngine.onSegmentationFault = { [weak self] fault in
             Task { @MainActor in self?.presentSegmentationFault(fault) }
         }
+        // The engine died with no route change and no user action (engine
+        // reconfiguration or a media-services reset). Without this the tap
+        // goes silent and nothing accounts the end: no gate emission fires
+        // (route and exposure are unchanged), so the bounded restart rule
+        // never sees the death and listening stays dead. Accounted as an
+        // AUTONOMOUS end — the same class as a capture fault, never a user
+        // stop — with the restart re-entering the still-listening gate.
+        asrEngine.onCaptureInterrupted = { [weak self] reason, session in
+            Task { @MainActor in self?.captureInterrupted(reason: reason, session: session) }
+        }
         intentRouter.onMetrics = { [weak self] metrics in
             self?.latestRouterMetrics = metrics
         }
@@ -1147,7 +1157,7 @@ class VoiceControlService: ObservableObject {
         listeningMode = mode
         captureStartedAt = Date()
         restartPolicy.captureStarted()
-        if mode == .wakeWord {
+        if mode == .wakeWord, !restartingAfterInterruption {
             audioRenderer.playEarcon(.listeningStart)
         }
     }
@@ -1162,10 +1172,13 @@ class VoiceControlService: ObservableObject {
     }
 
     @MainActor
-    private func stopCapture() {
+    private func stopCapture(releaseAcquiredInput: Bool = true) {
         guard isListening else { return }
         FileLog.shared.addMessage("[VoicePipeline] stop listening")
-        asrEngine.stop()
+        // Keeping the acquisition also keeps the session it was made on: the
+        // capture's own teardown restores `.playback`, which exposes no
+        // inputs — the same loss as releasing the route.
+        asrEngine.stop(keepSession: !releaseAcquiredInput)
         isListening = false
         audioRenderer.release()
         transcriptLock.lock()
@@ -1177,7 +1190,13 @@ class VoiceControlService: ObservableObject {
         // the preferred input acquisition selected and deactivate only a session
         // acquisition itself activated, re-checking live playback ownership so a
         // session playback holds is never stopped.
-        routeMonitor.releaseAcquiredExternalInput(sessionInUseByPlayback: isPlaybackActive())
+        // A restart in flight keeps its acquisition: the release would flip
+        // exposure to `.noMic` inline, while nothing can react to that
+        // emission (`isStopping`), and the restart would then find a gate it
+        // cannot re-enter.
+        if releaseAcquiredInput {
+            routeMonitor.releaseAcquiredExternalInput(sessionInUseByPlayback: isPlaybackActive())
+        }
     }
 
     /// Compatibility wrapper for tests that still pass a bare English transcript.
@@ -1821,6 +1840,95 @@ class VoiceControlService: ObservableObject {
         // next evaluation can try again.
         acquisitionAttemptedRoute = nil
         return true
+    }
+
+    /// Set for the whole of `captureInterrupted`: its `stopCapture` can make
+    /// the gate re-enter capture synchronously through its own emission, and
+    /// that restart is as invisible as any interruption restart.
+    private var restartingAfterInterruption = false
+
+    /// The engine died under us with no route change and no user action —
+    /// an `AVAudioEngineConfigurationChange` or a media-services reset
+    /// (reported by `AudioCaptureSource.onCaptureInterrupted`). The gate
+    /// cannot see this death: the route and exposure are unchanged, so no
+    /// emission runs and `accountCaptureEnd` is never reached. The end is
+    /// accounted HERE as autonomous — the restart budget applies, exactly as
+    /// for a capture fault — and the granted restart re-enters the
+    /// still-listening gate through the same start path.
+    @MainActor
+    private func captureInterrupted(reason: String, session: Int) {
+        // FENCE AT THE POINT OF ACTION. The report passed the engine's fence
+        // on arrival, but the main-actor hop leaves a window: the gate can
+        // stop and restart capture before this task runs. Compare against the
+        // CURRENT session here, where the death would be accounted, so a
+        // report can never kill the capture that replaced it.
+        guard session == asrEngine.currentCaptureSession else {
+            FileLog.shared.addMessage("[VoicePipeline] dropped capture interruption from superseded session=\(session) current=\(asrEngine.currentCaptureSession)")
+            return
+        }
+        // A device change fires the SAME notification the gate handles through
+        // its own path, and this report can win the race against that
+        // emission. Run the gate's own trigger evaluation: a fired trigger
+        // means the death is the user's device change's doing, not an
+        // autonomous fault — mirror the .off path and skip accounting
+        // entirely. Re-arm-then-account would spend the fresh budget on the
+        // very death the exemption exists for, so a genuine later death
+        // within 60 s would be wrongly withheld.
+        guard isListening, !isStopping else { return }
+        restartingAfterInterruption = true
+        defer { restartingAfterInterruption = false }
+        if processRestartTriggers(posture: gatePosture) {
+            captureStartedAt = nil
+            // The granted device-change restart keeps its acquisition, like
+            // the autonomous branch: releasing it would flip exposure to
+            // `.noMic` inline while the stop cannot react, and the restart
+            // would then find a gate it cannot re-enter.
+            stopCapture(releaseAcquiredInput: false)
+            // The next run is not a restart run: like a user stop, a
+            // device-caused death is never counted against the budget.
+            restartPolicy.stopWasUserOrInterruption()
+            // Same rule as the autonomous branch: the helper re-enters the
+            // gate's start path, which still covers this restart.
+            restartUnderGate()
+            return
+        }
+        FileLog.shared.addMessage("[VoicePipeline] capture interrupted: \(reason)")
+        // ACCOUNT BEFORE TEARDOWN. `stopCapture` can publish a re-entrant gate
+        // emission (releasing the acquired route flips exposure), and that
+        // emission must see the POST-accounting policy state: accounted first,
+        // a withhold leaves `mayStart` false, so the re-entrant `.listening`
+        // takes the withheld branch instead of starting a capture the budget
+        // no longer covers.
+        let ranMs = captureStartedAt.map { Int(Date().timeIntervalSince($0) * 1000) } ?? 0
+        captureStartedAt = nil
+        var withheldMs: Int?
+        if case .withhold(let ms) = restartPolicy.captureEndedAutonomously(ranMs: ranMs) {
+            withheldMs = ms
+        }
+        // A granted restart keeps its acquisition: only a withhold (or a real
+        // stop) releases the input.
+        stopCapture(releaseAcquiredInput: withheldMs != nil)
+        if let withheldMs {
+            lifecycleLogger.withheldRestart(
+                reasons: [reason],
+                ranMs: withheldMs,
+                posture: gatePosture,
+                route: routeDescription()
+            )
+            return
+        }
+        restartUnderGate()
+    }
+
+    /// Re-enter the gate's start path for a granted restart. The gate always
+    /// covers it: both callers enter with capture running, and capture runs
+    /// only under a listening gate — the main-actor path from the loss report
+    /// to here has no await, so `gateState` cannot have moved. `start(in:)`
+    /// itself refuses when capture already restarted through the gate path.
+    @MainActor
+    private func restartUnderGate() {
+        guard case .listening(let mode) = gateState else { return }
+        start(in: mode)
     }
 
     /// Accounts one capturing→off transition against the restart budget.

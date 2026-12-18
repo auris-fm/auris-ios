@@ -112,7 +112,7 @@ final class VoiceSharingProductionPathControls: XCTestCase {
         // Recognition only runs for a wake-positive segment without grace, so the detector must hit;
         // otherwise the control would assert about a segment ASR never saw.
         let engine = makeEngine(collector: collector, wake: ProductionPathDetectedWake(), backend: backend)
-        defer { engine.stop() }
+        defer { engine.stop(keepSession: false) }
 
         let emitted = await emitAndWait(backend, engine: engine)
         XCTAssertTrue(emitted, "premise: the engine emitted an outcome for the segment")
@@ -133,7 +133,7 @@ final class VoiceSharingProductionPathControls: XCTestCase {
         backend.stubTranscript = "play the news"
         backend.stubLanguage = "en"
         let engine = makeEngine(collector: collector, wake: ProductionPathDetectedWake(), backend: backend)
-        defer { engine.stop() }
+        defer { engine.stop(keepSession: false) }
 
         _ = await emitAndWait(backend, engine: engine)
         guard let asr = asrOutcome() else {
@@ -153,7 +153,7 @@ final class VoiceSharingProductionPathControls: XCTestCase {
         let backend = EngineStubBackend()
         backend.stubTranscript = "play the news"
         let engine = makeEngine(collector: collector, wake: ProductionPathNotDetectedWake(), backend: backend)
-        defer { engine.stop() }
+        defer { engine.stop(keepSession: false) }
 
         _ = await emitAndWait(backend, engine: engine)
         let starts = snapshot().filter { $0.kind == .started }
@@ -172,7 +172,7 @@ final class VoiceSharingProductionPathControls: XCTestCase {
         // reads at segment start, so the flag under test must come from that, not from a test setter.
         grace.onWakeWordDetected()
         let engine = makeEngine(collector: collector, wake: ProductionPathNotDetectedWake(), backend: backend, grace: grace)
-        defer { engine.stop() }
+        defer { engine.stop(keepSession: false) }
 
         _ = await emitAndWait(backend, engine: engine)
         let starts = snapshot().filter { $0.kind == .started }
@@ -197,7 +197,7 @@ final class VoiceSharingProductionPathControls: XCTestCase {
         XCTAssertFalse(grace.isActive, "premise: no grace window is open")
         let engine = makeEngine(collector: collector, wake: ProductionPathNotDetectedWake(),
                                 backend: backend, grace: grace, mode: .wakeWord)
-        defer { engine.stop() }
+        defer { engine.stop(keepSession: false) }
 
         let recorded = await emitAndWait(backend, engine: engine)
         XCTAssertTrue(recorded, "a wake-rejected segment must still be RECORDED, not silently dropped")
@@ -225,7 +225,7 @@ final class VoiceSharingProductionPathControls: XCTestCase {
         let engine = makeEngine(collector: makeCollector(), wake: ProductionPathNotDetectedWake(),
                                 backend: backend)
         engine.contributionCollector = nil
-        defer { engine.stop() }
+        defer { engine.stop(keepSession: false) }
 
         XCTAssertTrue(engine.start(), "premise: engine started with stubbed capture")
         backend.emitSpeech(level: 0.6, totalSamples: 6 * 160)
@@ -247,7 +247,7 @@ final class VoiceSharingProductionPathControls: XCTestCase {
         let backend = EngineStubBackend()
         backend.stubTranscript = "play the news"
         let engine = makeEngine(collector: collector, wake: ProductionPathDetectedWake(), backend: backend)
-        defer { engine.stop() }
+        defer { engine.stop(keepSession: false) }
 
         _ = await emitAndWait(backend, engine: engine)
         guard let wake = wakeOutcome() else { return XCTFail("premise: the engine reported a wake observation") }

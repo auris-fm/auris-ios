@@ -268,7 +268,7 @@ extension NativeAudioCaptureTests {
         let session = FakeCaptureAudioSession()
         let capture = NativeAudioCapture(session: session, isPlaybackActive: { true })
 
-        capture.stop()
+        capture.stop(keepSession: false)
 
         XCTAssertEqual(session.restorePlaybackCategoryCount, 1,
                        "capture still restores the playback-friendly category")
@@ -281,7 +281,7 @@ extension NativeAudioCaptureTests {
         let session = FakeCaptureAudioSession()
         let capture = NativeAudioCapture(session: session, isPlaybackActive: { false })
 
-        capture.stop()
+        capture.stop(keepSession: false)
 
         XCTAssertEqual(session.restorePlaybackCategoryCount, 1)
         XCTAssertTrue(session.setActiveCalls.contains { !$0.active && $0.notifyOthers },
@@ -297,7 +297,7 @@ extension NativeAudioCaptureTests {
 
         // Playback starts after the capture object was built.
         playbackActive = true
-        capture.stop()
+        capture.stop(keepSession: false)
 
         XCTAssertFalse(session.setActiveCalls.contains { !$0.active },
                        "playback began during capture; teardown must observe it and leave the session active")

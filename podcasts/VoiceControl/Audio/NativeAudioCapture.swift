@@ -22,6 +22,15 @@ protocol CaptureAudioSession: AnyObject {
 /// behaviourally what the production object does; nothing about the listening or provenance
 /// semantics changes.
 protocol AudioCaptureSource: AnyObject {
+    /// The engine died without a route change or user action — an
+    /// `AVAudioEngineConfigurationChange` or a media-services reset. The
+    /// reason string is `engine_configuration_change` or `media_services_reset`;
+    /// the session is the one the report belongs to, snapshotted at observer
+    /// registration the same way the tap stamps its buffers, so the owner can
+    /// drop a report queued by a capture that has already been stopped and
+    /// replaced (the fence mirrors `onCapturedSamples`). Fired only while
+    /// capture runs.
+    var onCaptureInterrupted: ((String, Int) -> Void)? { get set }
     /// Session the next installed tap belongs to; set by the engine when capture starts.
     var tapSession: Int { get set }
 
@@ -33,7 +42,7 @@ protocol AudioCaptureSource: AnyObject {
     /// would pass as new.
     var onCapturedSamples: (([Float], MonotonicTime?, Int) -> Void)? { get set }
     func start() throws
-    func stop()
+    func stop(keepSession: Bool)
 }
 
 
@@ -92,6 +101,15 @@ class NativeAudioCapture: AudioCaptureSource {
     /// buffer's own `AVAudioTime`), or nil when that host time is invalid on the route, plus the
     /// session of the tap that produced them.
     var onCapturedSamples: (([Float], MonotonicTime?, Int) -> Void)?
+
+    /// See `AudioCaptureSource.onCaptureInterrupted`. Reported on no
+    /// particular thread; the owner hops itself.
+    var onCaptureInterrupted: ((String, Int) -> Void)?
+
+    /// Observation tokens for the two engine-death notifications, live only
+    /// between `registerInterruptionObservers()` and
+    /// `removeInterruptionObservers()`.
+    private var interruptionObservers: [NSObjectProtocol] = []
 
     /// Session of the currently installed tap; see `AudioCaptureSource.onCapturedSamples`.
     var tapSession: Int = 0
@@ -218,18 +236,90 @@ class NativeAudioCapture: AudioCaptureSource {
         }
         tapInstalled = true
 
+        registerInterruptionObservers()
         engine.prepare()
         try engine.start()
         FileLog.shared.addMessage("[VoicePipeline] Audio engine started (input: \(formatDescription) → \(sampleRate)Hz)")
     }
 
-    func stop() {
+    /// `keepSession` leaves the audio session input-capable and active: the
+    /// owner restarts capture and keeps the acquisition it made, so tearing
+    /// the session down here would strip the route the restart still needs.
+    func stop(keepSession: Bool) {
+        removeInterruptionObservers()
         if tapInstalled {
             engine.inputNode.removeTap(onBus: 0)
             tapInstalled = false
         }
         engine.stop()
-        teardownSession()
+        if !keepSession {
+            teardownSession()
+        }
+    }
+
+    /// Observes the two notifications that kill the engine without any route
+    /// change or user action. Registered while capture runs, so a notification
+    /// from an older engine can never interrupt a session that is not
+    /// capturing. Reported, not handled here: the owner owns the teardown and
+    /// the restart rule, and one path (its `stop`) owns the engine.
+    func registerInterruptionObservers() {
+        removeInterruptionObservers()
+        // Stamp each closure with THIS registration's session as a CONSTANT,
+        // exactly as the tap is stamped at install (`tapSessionCapturedAtInstall`):
+        // the engine sets `tapSession` before `start()`, so the value here is the
+        // session whose engine we watch. Reading it at FIRE time would be an
+        // unsynchronized cross-thread read that reports the REPLACING session
+        // once a stop+restart has re-registered — the stale death would then
+        // pass both session fences under the new identity. A closure only ever
+        // reports the session it was registered for.
+        let session = tapSession
+        let center = NotificationCenter.default
+        interruptionObservers = [
+            center.addObserver(
+                forName: NSNotification.Name.AVAudioEngineConfigurationChange,
+                object: engine,
+                queue: nil
+            ) { [weak self] _ in
+                self?.engineConfigurationDidChange(session: session)
+            },
+            center.addObserver(
+                forName: AVAudioSession.mediaServicesWereResetNotification,
+                object: nil,
+                queue: nil
+            ) { [weak self] _ in
+                self?.mediaServicesWereReset(session: session)
+            },
+        ]
+    }
+
+    func removeInterruptionObservers() {
+        for token in interruptionObservers {
+            NotificationCenter.default.removeObserver(token)
+        }
+        interruptionObservers = []
+    }
+
+    deinit {
+        removeInterruptionObservers()
+    }
+
+    /// The engine was reconfigured under a live capture (the system stopped
+    /// it). `session` is the registration stamp the delivering closure
+    /// carries; the owner's session fences drop the report if a stop+restart
+    /// has superseded that session. Not stopped here — the engine is dead
+    /// either way; the report is what matters, and the owner's `stop` owns
+    /// the engine.
+    func engineConfigurationDidChange(session: Int) {
+        FileLog.shared.addMessage("[VoicePipeline] engine configuration changed — capture interrupted")
+        onCaptureInterrupted?("engine_configuration_change", session)
+    }
+
+    /// mediaserverd restarted: the shared session is invalidated (category,
+    /// activation, taps all gone) and the engine is dead. The next capture
+    /// start reconfigures the session through the normal path.
+    func mediaServicesWereReset(session: Int) {
+        FileLog.shared.addMessage("[VoicePipeline] media services were reset — capture interrupted")
+        onCaptureInterrupted?("media_services_reset", session)
     }
 
     /// Ownership-aware session teardown. Restoring the playback-friendly category

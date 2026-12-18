@@ -718,6 +718,14 @@ class VoiceAsrEngine {
     /// Announces that the surfaced fault ended, so a listener can clear the interruption.
     var onSegmentationFaultRecovered: (() -> Void)?
 
+    /// The capture engine died without a route change or user action (an
+    /// `AVAudioEngineConfigurationChange` or a media-services reset). The
+    /// argument is the capture's reason string. No particular thread; the
+    /// consumer hops itself. Reports are already fenced to the current
+    /// session here: a report queued by a stopped capture is dropped, so a
+    /// consumer can never kill the capture that replaced it.
+    var onCaptureInterrupted: ((String, Int) -> Void)?
+
     /// Surfaces that speech classification cannot run at all.
     ///
     /// Distinct from a segmentation fault: no classifier means no trustworthy endpoint, so the
@@ -770,6 +778,16 @@ class VoiceAsrEngine {
         routeChangeObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.refreshRouteDelay() }
+        // Forward the engine-death seam behind the same session fence the
+        // buffers use: a report queued by a capture that has already been
+        // stopped and replaced must not kill the capture that replaced it.
+        capture.onCaptureInterrupted = { [weak self] reason, session in
+            guard let self, session == self.currentSession() else {
+                FileLog.shared.addMessage("[VoicePipeline] dropped capture interruption from stale tap session=\(session)")
+                return
+            }
+            self.onCaptureInterrupted?(reason, session)
+        }
     }
 
     deinit {
@@ -854,6 +872,11 @@ class VoiceAsrEngine {
         defer { sessionLock.unlock() }
         return sessionGeneration
     }
+
+    /// The generation the LIVE capture was registered under. The service
+    /// compares it on the main actor, at the point of action, where a stop
+    /// and restart may already have run after the report passed here.
+    var currentCaptureSession: Int { currentSession() }
 
     /// Invalidates queued work from the previous session.
     @discardableResult
@@ -1148,14 +1171,14 @@ class VoiceAsrEngine {
             // Clean up a partially started capture (configure succeeded, engine
             // start failed) so teardown still restores the playback category
             // and releases a session capture owned.
-            capture.stop()
+            capture.stop(keepSession: false)
             return false
         }
     }
 
-    func stop() {
+    func stop(keepSession: Bool) {
         FileLog.shared.addMessage("[VoicePipeline] engine stopped")
-        capture.stop()
+        capture.stop(keepSession: keepSession)
         beginNewSession()
         // Clearing the segmenter races queued capture processing on another thread; serialize
         // against it so a stale buffer cannot mutate the segmenter while it is being reset.

@@ -87,7 +87,7 @@ final class SegmentationFaultSurfacingControl: XCTestCase {
 
     /// A fault produced by a STOPPED session must not reappear after the restart cleared it.
     ///
-    /// `capture.stop()` does not drain callbacks the capture already queued. Those late samples
+    /// `capture.stop(keepSession: false)` does not drain callbacks the capture already queued. Those late samples
     /// can still raise a fault, and main-queue delivery alone cannot order events produced on
     /// different threads — so the session itself must be the fence.
     func testAStaleSessionFaultDoesNotReviveAfterRestart() {
@@ -107,7 +107,7 @@ final class SegmentationFaultSurfacingControl: XCTestCase {
         XCTAssertTrue(segmenter.isStuckActive, "the ceiling did not trip")
 
         // stop() clears the fault and queues its own recovery behind the pending fault delivery.
-        engine.stop()
+        engine.stop(keepSession: false)
         drainMainQueue()
 
         XCTAssertEqual(recovered, 1, "restart did not clear the fault")
@@ -133,7 +133,7 @@ final class SegmentationFaultSurfacingControl: XCTestCase {
 
         // Queue a buffer while the old tap is live, without letting it reach the segmenter yet.
         capture.hold(samples: [Float](repeating: 0.5, count: 320))
-        engine.stop()
+        engine.stop(keepSession: false)
         drainMainQueue()
         XCTAssertFalse(segmenter.isStuckActive)
 
@@ -177,7 +177,7 @@ final class SegmentationFaultSurfacingControl: XCTestCase {
         XCTAssertEqual(faults.count, 0, "a delivery ran before it was released")
 
         // The boundary lands while the fault delivery is still queued.
-        engine.stop()
+        engine.stop(keepSession: false)
         _ = engine.start()
 
         // Now let the queued delivery run.
@@ -238,7 +238,7 @@ final class SegmentationFaultSurfacingControl: XCTestCase {
         )
 
         // Boundary lands while the silence recovery is still queued.
-        engine.stop()
+        engine.stop(keepSession: false)
         _ = engine.start()
 
         deliveryQueue.resume()
@@ -273,7 +273,7 @@ final class SegmentationFaultSurfacingControl: XCTestCase {
 
         // Hold deliveries, then stop and restart: stop queues its recovery, still unsent.
         deliveryQueue.suspend()
-        engine.stop()
+        engine.stop(keepSession: false)
         _ = engine.start()
 
         // A second, REAL fault is raised while that recovery is still queued.
@@ -359,7 +359,7 @@ final class SegmentationFaultSurfacingControl: XCTestCase {
 
         // Hold a buffer that alone would confirm speech, while the first tap is live.
         capture.hold(samples: Array(repeating: 0.5, count: 320 * 6))
-        engine.stop()
+        engine.stop(keepSession: false)
         drainMainQueue()
 
         // Restart: the capture's session value now names the new tap.
@@ -401,7 +401,7 @@ final class SegmentationFaultSurfacingControl: XCTestCase {
             "the utterance was never confirmed, so a restart would not have anything to discard"
         )
 
-        engine.stop()
+        engine.stop(keepSession: false)
         drainMainQueue()
         XCTAssertEqual(
             segmenter.activeSamples, 0,
@@ -455,7 +455,7 @@ final class SegmentationFaultSurfacingControl: XCTestCase {
         XCTAssertTrue(segmenter.isStuckActive)
 
         // The advertised escape: stop, then start again.
-        engine.stop()
+        engine.stop(keepSession: false)
         drainMainQueue()
         XCTAssertFalse(
             segmenter.isStuckActive,
@@ -704,6 +704,7 @@ final class CountingClassifier: SpeechFrameClassifier {
 
 final class HoldableCapture: AudioCaptureSource {
     var onCapturedSamples: (([Float], MonotonicTime?, Int) -> Void)?
+    var onCaptureInterrupted: ((String, Int) -> Void)?
     var tapSession: Int = 0
     private var held: [Float]?
     private var heldAt: MonotonicTime?
@@ -711,7 +712,7 @@ final class HoldableCapture: AudioCaptureSource {
     private var heldSession: Int?
     private(set) var startCount = 0
     func start() throws { startCount += 1 }
-    func stop() {}
+    func stop(keepSession: Bool) {}
     func hold(samples: [Float], at time: MonotonicTime? = nil) {
         held = samples
         heldAt = time
@@ -726,10 +727,11 @@ final class HoldableCapture: AudioCaptureSource {
 
 final class RecordingCapture: AudioCaptureSource {
     var onCapturedSamples: (([Float], MonotonicTime?, Int) -> Void)?
+    var onCaptureInterrupted: ((String, Int) -> Void)?
     var tapSession: Int = 0
     private(set) var startCount = 0
     func start() throws { startCount += 1 }
-    func stop() {}
+    func stop(keepSession: Bool) {}
     /// Feeds a frame through the callback the engine installed, which is how a queued capture
     /// frame reaches the segmenter.
     func deliver(_ samples: [Float]) { onCapturedSamples?(samples, nil, tapSession) }
