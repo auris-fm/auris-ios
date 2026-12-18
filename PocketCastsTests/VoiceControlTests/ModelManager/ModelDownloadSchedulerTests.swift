@@ -1,3 +1,4 @@
+import PocketCastsUtils
 import XCTest
 @testable import podcasts
 
@@ -152,6 +153,28 @@ final class ModelDownloadSchedulerTests: XCTestCase {
         XCTAssertTrue(downloader.progressHandlerWasUsed, "progress flows from the downloader's callback")
     }
 
+    func test_scheduler_logsProgressOncePerWholePercent() async throws {
+        // The downloader streams sub-percent callbacks many times a second (Merlin's run
+        // logged 2,860 lines in 3 minutes). The file log must carry one line per whole
+        // percent change, not one per callback.
+        let downloader = DenseProgressDownloader()
+        let scheduler = ModelDownloadScheduler(
+            plan: Self.plan(totalBytes: 100),
+            downloader: downloader,
+            storageDir: dir
+        )
+        let before = await FileLog.shared.logFileAsString()
+        await scheduler.startIfSupportedAndWait(languageSupported: true)
+        XCTAssertEqual(scheduler.state, .ready)
+        FileLog.shared.forceFlush()
+        let after = await FileLog.shared.logFileAsString()
+        let ours = after.dropFirst(before.count).split(separator: "\n").filter { $0.contains("[Onboarding] progress ") }
+        // 1000 callbacks across 0→100%: whole percents land on 100 distinct values
+        // (plus the explicit 100% at the end, already reached). Allow the endpoints.
+        XCTAssertLessThanOrEqual(ours.count, 101, "one log line per whole percent, got \(ours.count)")
+        XCTAssertGreaterThanOrEqual(ours.count, 2, "progress is still logged at all")
+    }
+
     // MARK: - state before start
 
     func test_scheduler_beforeStart_stateIsIdle() {
@@ -227,6 +250,19 @@ private final class ProgressingDownloader: ModelDownloadPlanExecuting {
         progressHandlerWasUsed = progress != nil
         for fraction in [0.25, 0.5, 0.75, 1.0] {
             progress?(fraction)
+        }
+        return .success(())
+    }
+}
+
+/// Emits 1,000 evenly-spaced fractional updates across 0→100%.
+private final class DenseProgressDownloader: ModelDownloadPlanExecuting {
+    func download(
+        files: [ModelDownloadPlan.File],
+        progress: ((Double) -> Void)?
+    ) async -> Result<Void, Error> {
+        for i in 0...1000 {
+            progress?(Double(i) / 1000)
         }
         return .success(())
     }

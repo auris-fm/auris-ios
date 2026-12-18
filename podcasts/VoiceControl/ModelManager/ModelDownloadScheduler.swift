@@ -228,7 +228,6 @@ final class ModelDownloadScheduler: @unchecked Sendable {
     private func runPlan(attempt: Int) async {
         let result = await executor.download(files: plan.files, progress: { [weak self] fraction in
             let percent = Int((fraction * 100).rounded())
-            FileLog.shared.addMessage("[Onboarding] progress \(percent)%")
             self?.setPercent(percent)
         })
         switch result {
@@ -268,6 +267,10 @@ final class ModelDownloadScheduler: @unchecked Sendable {
         }
         _lastReportedPercent = value
         stateLock.unlock()
+        // One line per whole-percent change: the downloader streams sub-percent updates
+        // many times a second, and a line per callback flooded the file log (2,860 lines
+        // in three minutes on a real install).
+        FileLog.shared.addMessage("[Onboarding] progress \(value)%")
         percentChanged?(value)
     }
 }
