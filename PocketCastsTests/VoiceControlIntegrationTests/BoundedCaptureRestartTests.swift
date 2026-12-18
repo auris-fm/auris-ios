@@ -59,6 +59,9 @@ final class BoundedCaptureRestartTests: XCTestCase {
         session.outputs = [port(.bluetoothA2DP, uid: "bt-out")]
         session.inputs = [port(.bluetoothHFP, uid: "bt-mic")]
         session.available = [port(.bluetoothHFP, uid: "bt-mic")]
+        // The resume's acquisition configures the session; the connected
+        // headset stays selectable after configure.
+        session.availableAfterConfigure = [port(.bluetoothHFP, uid: "bt-mic")]
 
         let service = makeService(session)
         service.startIfAllowed()
@@ -232,6 +235,8 @@ extension BoundedCaptureRestartTests {
         // so capture needs the acquisition attempt this test is about.
         session.inputs = []
         session.available = [port(.bluetoothHFP, uid: "bt-mic")]
+        // The resume's acquisition configures the session; the connected
+        // headset stays selectable after configure.
         session.availableAfterConfigure = [port(.bluetoothHFP, uid: "bt-mic")]
         let monitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal())
         monitor.conflicts = GateConflicts(
@@ -277,6 +282,9 @@ extension BoundedCaptureRestartTests {
         )
         await settle()
         session.available = [port(.bluetoothHFP, uid: "bt-mic")]
+        // The resume's acquisition configures the session; the connected
+        // headset stays selectable after configure.
+        session.availableAfterConfigure = [port(.bluetoothHFP, uid: "bt-mic")]
         monitor.setup = GateSetup(
             enabledByUser: .allowed,
             deviceSupported: .allowed,
@@ -300,6 +308,9 @@ extension BoundedCaptureRestartTests {
         session.outputs = [port(.bluetoothA2DP, uid: "bt-out")]
         session.inputs = [port(.bluetoothHFP, uid: "bt-mic")]
         session.available = [port(.bluetoothHFP, uid: "bt-mic")]
+        // The resume's acquisition configures the session; the connected
+        // headset stays selectable after configure.
+        session.availableAfterConfigure = [port(.bluetoothHFP, uid: "bt-mic")]
 
         let service = makeService(session)
         service.startIfAllowed()
@@ -365,6 +376,9 @@ extension BoundedCaptureRestartTests {
         session.outputs = [port(.bluetoothA2DP, uid: "bt-out")]
         session.inputs = [port(.bluetoothHFP, uid: "bt-mic")]
         session.available = [port(.bluetoothHFP, uid: "bt-mic")]
+        // The resume's acquisition configures the session; the connected
+        // headset stays selectable after configure.
+        session.availableAfterConfigure = [port(.bluetoothHFP, uid: "bt-mic")]
         let monitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal())
 
         let service = makeService(session, conditionMonitor: monitor)
@@ -419,6 +433,9 @@ extension BoundedCaptureRestartTests {
         session.outputs = [port(.bluetoothA2DP, uid: "bt-out")]
         session.inputs = [port(.bluetoothHFP, uid: "bt-mic")]
         session.available = [port(.bluetoothHFP, uid: "bt-mic")]
+        // The resume's acquisition configures the session; the connected
+        // headset stays selectable after configure.
+        session.availableAfterConfigure = [port(.bluetoothHFP, uid: "bt-mic")]
 
         let service = makeService(session)
         service.startIfAllowed()
@@ -443,6 +460,9 @@ extension BoundedCaptureRestartTests {
         // The headset comes back, then the route settles on it (non-device).
         session.inputs = [port(.bluetoothHFP, uid: "bt-mic")]
         session.available = [port(.bluetoothHFP, uid: "bt-mic")]
+        // The resume's acquisition configures the session; the connected
+        // headset stays selectable after configure.
+        session.availableAfterConfigure = [port(.bluetoothHFP, uid: "bt-mic")]
         postRouteChange(reason: .newDeviceAvailable)
         await waitUntil(timeout: 5) { service.isListening }
         session.inputs = [port(.bluetoothHFP, uid: "bt-mic")]

@@ -42,7 +42,7 @@ protocol AudioCaptureSource: AnyObject {
     /// would pass as new.
     var onCapturedSamples: (([Float], MonotonicTime?, Int) -> Void)? { get set }
     func start() throws
-    func stop()
+    func stop(keepSession: Bool)
 }
 
 
@@ -242,14 +242,19 @@ class NativeAudioCapture: AudioCaptureSource {
         FileLog.shared.addMessage("[VoicePipeline] Audio engine started (input: \(formatDescription) → \(sampleRate)Hz)")
     }
 
-    func stop() {
+    /// `keepSession` leaves the audio session input-capable and active: the
+    /// owner restarts capture and keeps the acquisition it made, so tearing
+    /// the session down here would strip the route the restart still needs.
+    func stop(keepSession: Bool) {
         removeInterruptionObservers()
         if tapInstalled {
             engine.inputNode.removeTap(onBus: 0)
             tapInstalled = false
         }
         engine.stop()
-        teardownSession()
+        if !keepSession {
+            teardownSession()
+        }
     }
 
     /// Observes the two notifications that kill the engine without any route

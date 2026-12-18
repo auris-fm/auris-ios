@@ -191,7 +191,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
         engine.utteranceBodyGateForTesting = nil
-        engine.stop()
+        engine.stop(keepSession: false)
 
         let got = snapshot().filter { $0.kind != .started && $0.kind != .cancelled }
         let aRejects = got.filter { $0.kind == .rejectedWake && $0.captureID == ctxAID }
@@ -222,7 +222,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
             gracePeriodSignal: GracePeriodSignal(), translationStage: nil)
         engine.contributionCollector = collector
         XCTAssertTrue(engine.start())
-        defer { engine.stop() }
+        defer { engine.stop(keepSession: false) }
         var expectedAddress: UInt?
         var observedSlices = 0
         collector.borrowedSampleAddressForTesting = { address in
@@ -268,7 +268,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
             gracePeriodSignal: GracePeriodSignal(), translationStage: nil)
         engine.contributionCollector = collector
         XCTAssertTrue(engine.start())
-        defer { engine.stop() }
+        defer { engine.stop(keepSession: false) }
         let progressed = DispatchSemaphore(value: 0)
         var ordinarySamples = 0
         segmenter.onUtterance = { samples, _, _, _, _ in
@@ -312,9 +312,9 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
                        "and the collector should hold an open capture while speech continues")
 
         // Closing listening releases it — through stop(), not a manual cancel.
-        engine.stop()
+        engine.stop(keepSession: false)
         kinds = recordedKinds()
-        XCTAssertEqual(kinds.last, .cancelled, "engine.stop() must cancel the open capture")
+        XCTAssertEqual(kinds.last, .cancelled, "engine.stop(keepSession: false) must cancel the open capture")
         XCTAssertNil(collector.currentCaptureIDForTesting, "and leave nothing dangling across a restart")
         XCTAssertEqual(collector.retainedSampleCountForTesting, 0, "released means the buffer is actually gone")
     }
@@ -326,7 +326,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         let engine = makeEngine(collector: collector, wake: NotDetectedWake(), backend: EngineStubBackend())
         XCTAssertTrue(engine.start())
 
-        engine.stop()
+        engine.stop(keepSession: false)
         XCTAssertEqual(recordedKinds(), [], "stopping an idle pipeline is not a rejected utterance")
     }
 
@@ -354,7 +354,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         XCTAssertFalse(kinds.contains(.completed), "a wake-rejected segment must never look like a completed one")
         XCTAssertEqual(routed, [], "control: recognizing the rejection added no routing work")
         XCTAssertEqual(backend.transcribeCalls, 0, "and no extra ASR either")
-        engine.stop()
+        engine.stop(keepSession: false)
     }
 
     /// Bleed rejection is the other collectable branch. It requires an exposed-speaker route, which the engine
@@ -385,7 +385,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
                       "bleed-rejected audio stays collectable and keeps its observed label; got \(kinds)")
         XCTAssertFalse(kinds.contains(.completed))
         XCTAssertEqual(backend.transcribeCalls, 0, "bleed drop still performs no ASR")
-        engine.stop()
+        engine.stop(keepSession: false)
     }
 
     /// With the gate closed, the production path must retain nothing at all — including across a full
@@ -403,7 +403,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         backend.emitSpeech(level: 0.6, totalSamples: 5 * 160)
         let frozen = collector.currentCaptureContextForTesting
         await engine.processUtterance([Float](repeating: 0.6, count: 40 * 16), frozenContext: frozen)
-        engine.stop()
+        engine.stop(keepSession: false)
 
         XCTAssertEqual(recordedKinds(), [], "no contribution work may be produced while the gate is closed")
         XCTAssertEqual(collector.retainedSampleCountForTesting, 0, "and no PCM may be held for it")
@@ -1815,7 +1815,7 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
                        "an observed verdict is a completed observation, not an unknown one")
         XCTAssertNil(bleed["reason"],
                      "a completed stage carries no reason; the skip reason belongs to ASR")
-        engine.stop()
+        engine.stop(keepSession: false)
     }
 
     /// PRODUCTION chain for a WAKE rejection: real engine wake branch → real collector → REAL sink →
@@ -1873,7 +1873,7 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
                            "\(stage) names why it did not run")
             XCTAssertNil(block["text"], "a stage that did not run carries no transcript")
         }
-        engine.stop()
+        engine.stop(keepSession: false)
     }
 
     /// WAKE-only is A SUCCESSFUL recognition. The recogniser returns
@@ -2848,5 +2848,5 @@ final class VoiceSharingModelProvenanceTests: XCTestCase {
 
 private final class AdmissionSilentCapture: NativeAudioCapture {
     override func start() throws {}
-    override func stop() {}
+    override func stop(keepSession: Bool) {}
 }

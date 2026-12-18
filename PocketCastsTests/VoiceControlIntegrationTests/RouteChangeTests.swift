@@ -22,6 +22,9 @@ final class FakeAudioSessionControlling: AudioSessionControlling {
     /// On device, `setPreferredInput(nil)` returns to the built-in mic; `nil`
     /// keeps the older fake behavior (the route keeps no input).
     var inputsOnClear: [AudioPort]?
+    /// What `availableInputs` reports once `.playback` is restored (measured:
+    /// unchanged from the connected set). `nil` leaves `available` untouched.
+    var availableInPlayback: [AudioPort]?
 
     private(set) var configureCount = 0
     private(set) var activateCount = 0
@@ -64,6 +67,17 @@ final class FakeAudioSessionControlling: AudioSessionControlling {
         onSelect?()
         guard selectionTakesEffect, let port = available.first(where: { $0.uid == uid }) else { return }
         inputs = [port]
+        // A taken selection changes the live route, and the platform posts a
+        // route change for it — the monitor's cue to re-read. Without this the
+        // acquisition's confirmation wait runs its full bounded timeout.
+        NotificationCenter.default.post(
+            name: AVAudioSession.routeChangeNotification,
+            object: nil,
+            userInfo: [
+                AVAudioSessionRouteChangeReasonKey:
+                    AVAudioSession.RouteChangeReason.routeConfigurationChange.rawValue
+            ]
+        )
     }
 
     func clearPreferredInput() {
@@ -77,11 +91,19 @@ final class FakeAudioSessionControlling: AudioSessionControlling {
 
     func restorePlaybackCategory() {
         restorePlaybackCount += 1
-        // A real release restores `.playback`, which exposes no inputs, and
-        // posts `routeChangeNotification` with reason `categoryChange`. The
-        // route monitor only re-reads on that notification, so a silent fake
-        // would leave every gate test with a stale exposure.
-        available = []
+        // A real release restores `.playback`. Measured on the platform
+        // (ZProbeAudioSessionTests): the active route drops its input port,
+        // while `availableInputs` still lists the built-in mic. The route
+        // monitor only re-reads on the `categoryChange` notification a real
+        // session posts, so a silent fake would leave every gate test with a
+        // stale exposure.
+        // The category restore does not change `availableInputs` (measured:
+        // the built-in mic stays listed); only the active route drops its
+        // input. A session that models a playback-visible set can repopulate.
+        if let playbackAvailable = availableInPlayback {
+            available = playbackAvailable
+        }
+        inputs = []
         NotificationCenter.default.post(
             name: AVAudioSession.routeChangeNotification,
             object: nil,
@@ -137,13 +159,13 @@ final class FailingCaptureWithPlaybackTeardown: NativeAudioCapture {
         )
     }
 
-    override func stop() {
+    override func stop(keepSession: Bool) {
         // `VoiceAsrEngine` calls this on the start failure; on device it restores `.playback`,
         // after which `availableInputs` is empty even though the headset stays connected. The
         // live route reverts to the built-in mic (via `clearPreferredInput`), which changes the
         // route identity — so only the suppression, not identity dedup, can block a re-arm.
         monitorSession.available = []
-        super.stop()
+        super.stop(keepSession: keepSession)
     }
 }
 
@@ -188,8 +210,12 @@ final class RouteChangeTests: XCTestCase {
         let session = FakeAudioSessionControlling()
         session.outputs = [port(.bluetoothA2DP, uid: "bt-out")]
         session.inputs = [port(.builtInMic, uid: "built-in")]
-        session.available = []
         session.availableAfterConfigure = [] // no external candidate
+        // The built-in mic STAYS in `availableInputs` across the category
+        // restore — measured on the platform (ZProbeAudioSessionTests): only
+        // the active route drops its input.
+        session.available = [port(.builtInMic, uid: "built-in")]
+        session.availableInPlayback = [port(.builtInMic, uid: "built-in")]
         let monitor = makeMonitor(session)
 
         let result = await monitor.acquireExternalInput()
@@ -258,7 +284,10 @@ final class RouteChangeTests: XCTestCase {
         let result = await monitor.acquireExternalInput()
 
         XCTAssertEqual(result, .selectionFailed)
-        XCTAssertEqual(monitor.micExposure, .exposed, "no external mic confirmed → capture must not be allowed")
+        // Measured on the platform: the release restores `.playback`, whose
+        // route carries no input, so exposure is `.noMic` until the session is
+        // reconfigured. Capture is still not allowed with an unconfirmed mic.
+        XCTAssertEqual(monitor.micExposure, .noMic, "no external mic confirmed → the restored route carries no input")
         XCTAssertEqual(session.deactivateCount, 0, "a session acquisition never activated is not deactivated")
     }
 
@@ -272,7 +301,11 @@ final class RouteChangeTests: XCTestCase {
         let result = await monitor.acquireExternalInput()
 
         XCTAssertEqual(result, .builtInOnly)
-        XCTAssertEqual(monitor.micExposure, .exposed)
+        // Measured on the platform: the restored `.playback` route drops its
+        // input port, so exposure is `.noMic` until the next capture start
+        // reconfigures the session (which re-posts `categoryChange` and
+        // re-exposes the built-in mic).
+        XCTAssertEqual(monitor.micExposure, .noMic)
         XCTAssertTrue(session.selectedUIDs.isEmpty, "never select the built-in mic")
         XCTAssertEqual(session.deactivateCount, 0, "a session acquisition never activated is not deactivated")
     }
@@ -855,7 +888,13 @@ final class RouteChangeTests: XCTestCase {
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { session.configureCount >= 1 }
-        XCTAssertEqual(session.configureCount, 1, "device A gets one acquisition attempt")
+        // Measured on the platform: the failed attempt's release restores
+        // `.playback`, whose route carries no input — the acquisition key's
+        // identity flips, so the gate runs exactly one more attempt before
+        // the dedup holds (the second attempt records the flipped identity).
+        // The fake preserves inputs across the restore no longer, so A's
+        // share of the count is 2.
+        XCTAssertEqual(session.configureCount, 2, "device A gets one attempt plus the post-release retry")
 
         // A re-evaluation for the *same* identity must not retry the failed route.
         // The reason is non-physical on purpose: a physical change re-presents the
@@ -863,7 +902,7 @@ final class RouteChangeTests: XCTestCase {
         // so `.routeConfigurationChange` is the observation that must stay suppressed.
         postRouteChange(reason: .routeConfigurationChange)
         try? await Task.sleep(for: .milliseconds(100))
-        XCTAssertEqual(session.configureCount, 1, "a failed route is not retried while it is unchanged")
+        XCTAssertEqual(session.configureCount, 2, "a failed route is not retried while it is unchanged")
 
         // Device B: same route types, different physical device (different UIDs).
         session.outputs = [port(.bluetoothA2DP, uid: "bt-B")]

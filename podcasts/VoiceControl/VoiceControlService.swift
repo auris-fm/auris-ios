@@ -1166,7 +1166,10 @@ class VoiceControlService: ObservableObject {
     private func stopCapture(releaseAcquiredInput: Bool = true) {
         guard isListening else { return }
         FileLog.shared.addMessage("[VoicePipeline] stop listening")
-        asrEngine.stop()
+        // Keeping the acquisition also keeps the session it was made on: the
+        // capture's own teardown restores `.playback`, which exposes no
+        // inputs — the same loss as releasing the route.
+        asrEngine.stop(keepSession: !releaseAcquiredInput)
         isListening = false
         audioRenderer.release()
         transcriptLock.lock()
@@ -1864,15 +1867,22 @@ class VoiceControlService: ObservableObject {
         defer { restartingAfterInterruption = false }
         if processRestartTriggers(posture: gatePosture) {
             captureStartedAt = nil
-            stopCapture()
+            // The granted device-change restart keeps its acquisition, like
+            // the autonomous branch: releasing it would flip exposure to
+            // `.noMic` inline while the stop cannot react, and the restart
+            // would then find a gate it cannot re-enter.
+            stopCapture(releaseAcquiredInput: false)
             // The next run is not a restart run: like a user stop, a
             // device-caused death is never counted against the budget.
             restartPolicy.stopWasUserOrInterruption()
             // Same rule as the autonomous branch below: only a still-listening
             // gate re-enters capture, with its mode — a device change may be
-            // exactly what moves the gate out of .listening.
+            // exactly what moves the gate out of .listening. If nothing
+            // restarts, the kept acquisition has no owner: release it.
             if case .listening(let mode) = gateState, restartPolicy.mayStart {
                 start(in: mode)
+            } else {
+                routeMonitor.releaseAcquiredExternalInput(sessionInUseByPlayback: isPlaybackActive())
             }
             return
         }
@@ -1885,24 +1895,13 @@ class VoiceControlService: ObservableObject {
         // no longer covers.
         let ranMs = captureStartedAt.map { Int(Date().timeIntervalSince($0) * 1000) } ?? 0
         captureStartedAt = nil
-        // Clear the acquisition dedup: the granted restart must reach capture
-        // through acquisition, exactly like an exempt restart. Stopping
-        // capture releases the route and the re-entrant gate emission can see
-        // `.off(noMicrophone)` — a release restores `.playback`, which exposes
-        // no `availableInputs`, on a device as much as in the harness. With
-        // the dedup set, that emission skips acquisition and the gate stays
-        // off; the restart then finds `.off` and silently never happens. A
-        // withheld restart cannot acquire anyway (`mayStart` is false), so
-        // clearing here cannot start the acquire→fail→release loop.
-        acquisitionAttemptedRoute = nil
-
         var withheldMs: Int?
         if case .withhold(let ms) = restartPolicy.captureEndedAutonomously(ranMs: ranMs) {
             withheldMs = ms
         }
         // A granted restart keeps its acquisition: only a withhold (or a real
         // stop) releases the input.
-        stopCapture(releaseAcquiredInput: withheldMs == nil)
+        stopCapture(releaseAcquiredInput: withheldMs != nil)
         if let withheldMs {
             lifecycleLogger.withheldRestart(
                 reasons: [reason],
@@ -1986,13 +1985,6 @@ class VoiceControlService: ObservableObject {
         // trigger: a physical device change, a blocker clearing, or voice
         // control being turned on again.
         guard captureStartFailedInputUID == nil else { return }
-        // Read the key against the LIVE route: the release itself flips the
-        // route input between snapshots, so a key read from the cached
-        // identity made the dedup timing-dependent — it blocked on CI (BK 760)
-        // and not locally, depending on when the snapshot landed relative to
-        // the input opening. A refresh here pins the decision to one defined
-        // state on every path.
-        routeMonitor.refreshRoute()
         let route = routeMonitor.acquisitionKey
         guard acquisitionAttemptedRoute != route else { return }
         acquisitionAttemptedRoute = route

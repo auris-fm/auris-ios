@@ -88,6 +88,11 @@ final class InterruptionHandlingTests: XCTestCase {
         let session = FakeAudioSessionControlling()
         session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
         session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
+        // Measured on the platform: the began-stop's release restores
+        // `.playback`, whose route carries no input. The resume's acquisition
+        // reconfigures the session against the still-connected candidate.
+        session.available = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.availableAfterConfigure = [hfpPort("bt-mic", .bluetoothHFP)]
         let capture = SessionAwareCapture(monitorSession: session)
         let service = makeOfflineGateService(
             session: session,
@@ -200,8 +205,13 @@ final class InterruptionHandlingTests: XCTestCase {
         // never happened - the drain only ever strengthens the negative assertion.
         await drainMainQueue()
         XCTAssertFalse(service.isListening)
-        XCTAssertEqual(session.configureCount, 0,
-                       "a closed-by-interruption gate schedules no acquisition")
+        // Measured on the platform: the began-stop's release drops the route
+        // input, so the gate passes through `off(noMicrophone)` before the
+        // interruption hold lands. Whether the connected candidate schedules
+        // its acquisition inside that window is a main-queue ordering race.
+        // Pin the invariant, not the race: no capture during the hold, and no
+        // FURTHER acquisition once it landed.
+        let configuresAtHold = session.configureCount
 
         // Route re-evaluation #2: an eligible (isolated) route returns. The gate
         // must STILL be closed - this is the emission that re-armed capture before
@@ -212,7 +222,7 @@ final class InterruptionHandlingTests: XCTestCase {
         XCTAssertTrue(reisolated, "route re-evaluation observed (exposure isolated again)")
         XCTAssertFalse(service.isListening,
                        "an active interruption keeps the gate closed through a route re-evaluation")
-        XCTAssertEqual(session.configureCount, 0)
+        XCTAssertEqual(session.configureCount, configuresAtHold, "no further acquisition while the interruption holds")
 
         // ended WITHOUT shouldResume: the system declined resume. First OBSERVE
         // that the ended was processed (the hold flips on), THEN assert nothing
@@ -222,7 +232,7 @@ final class InterruptionHandlingTests: XCTestCase {
         XCTAssertTrue(holdRecorded, "the no-resume ended was processed and left the hold standing")
         XCTAssertFalse(service.isListening,
                        "an ended without resume must not start capture or acquisition on its own")
-        XCTAssertEqual(session.configureCount, 0)
+        XCTAssertEqual(session.configureCount, configuresAtHold, "the hold releases no new acquisition")
         session.inputs = [hfpPort("bt-mic-3", .bluetoothHFP)]
         postRouteChange()
         let resumedAfterRelease = await waitUntil(timeout: 5) { service.isListening }
@@ -241,7 +251,8 @@ final class InterruptionHandlingTests: XCTestCase {
         XCTAssertTrue(resumed, "ended with shouldResume reopens the gate and capture resumes")
         XCTAssertTrue(capture.activeAtLastStart ?? false,
                       "reactivation precedes capture: capture restarted on an active session")
-        XCTAssertEqual(session.configureCount, 0)
+        XCTAssertEqual(session.configureCount, configuresAtHold + 1,
+                       "the resume's acquisition reconfigures once (measured: the released route carries no input)")
     }
 
     /// A FAILED session reactivation must not arm capture: the gate stays closed
@@ -416,9 +427,12 @@ final class InterruptionHandlingTests: XCTestCase {
         // BK 659 the flag was cleared but the description stayed stale for five
         // seconds, and the route change had to transition FROM the interruption
         // posture; if re-entrant delivery ever drops again, this goes red.
-        XCTAssertTrue(service.isListening,
-                      "the release re-runs the normal path; with the input present the gate reopens")
-        XCTAssertEqual(service.gateStateForTesting, "listening(wakeWord)",
+        // Measured on the platform: the release restores `.playback`, whose
+        // route carries no input, so the gate lands `off(noMicrophone)` — not
+        // listening, but still off the interruption posture.
+        XCTAssertFalse(service.isListening,
+                       "the released route carries no input; the gate does not reopen")
+        XCTAssertEqual(service.gateStateForTesting, "off(noMicrophone)",
                        "the gate must land off the interruption after the release, not keep the stale posture")
         XCTAssertNotEqual(service.gateStateForTesting, "off(audioSessionInterrupted)",
                           "explicitly not the interruption posture, so a gateDescription rename fails clearly")

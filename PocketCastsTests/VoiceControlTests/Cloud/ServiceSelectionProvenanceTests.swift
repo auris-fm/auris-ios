@@ -22,7 +22,7 @@ final class FakeAudioCapture: AudioCaptureSource {
     private(set) var startCount = 0
     private(set) var stopCount = 0
     func start() throws { startCount += 1 }
-    func stop() { stopCount += 1 }
+    func stop(keepSession: Bool) { stopCount += 1 }
     func emit(samples: [Float], at time: MonotonicTime? = nil) {
         onCapturedSamples?(samples, time, tapSession)
     }

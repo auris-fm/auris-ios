@@ -1171,14 +1171,14 @@ class VoiceAsrEngine {
             // Clean up a partially started capture (configure succeeded, engine
             // start failed) so teardown still restores the playback category
             // and releases a session capture owned.
-            capture.stop()
+            capture.stop(keepSession: false)
             return false
         }
     }
 
-    func stop() {
+    func stop(keepSession: Bool) {
         FileLog.shared.addMessage("[VoicePipeline] engine stopped")
-        capture.stop()
+        capture.stop(keepSession: keepSession)
         beginNewSession()
         // Clearing the segmenter races queued capture processing on another thread; serialize
         // against it so a stale buffer cannot mutate the segmenter while it is being reset.
