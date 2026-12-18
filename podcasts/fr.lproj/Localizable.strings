@@ -144,7 +144,7 @@
     <key>account_sign_out_supporter_subtitle</key>
     <string>Vous pouvez vous reconnecter pour récupérer l’accès.</string>
     <key>account_signed_out_alert_message</key>
-    <string>Turns out, if you type Google into Google, you can break the internet. 🫢
+    <string>Turns out, if you type Google into Google, you can break the internet. 🫢 
 
 Tap the button below to sign into your Auris account again.</string>
     <key>account_signed_out_alert_title</key>
@@ -1498,7 +1498,7 @@ Remarque : si vous avez supprimé l’application Raccourcis, vous recevrez une
 6. Si le fichier s’ouvre dans Safari, appuyez sur le bouton « Download » (Télécharger).
 7. Une fois le téléchargement terminé, appuyez sur l’icône de téléchargement dans la barre d’URL.
 8. Appuyez sur l’élément « Downloads » (Téléchargements).
-9. Appuyez sur le fichier « castbox_opml ».
+9. Appuyez sur le fichier « castbox_opml ». 
 10. Si nécessaire, appuyez sur l’icône de partage, puis ouvrez le fichier avec Auris.
 11. Lorsque la boîte de dialogue de partage s’ouvre, recherchez l’icône Auris, puis appuyez dessus.</string>
     <key>import_instructions_castro</key>
