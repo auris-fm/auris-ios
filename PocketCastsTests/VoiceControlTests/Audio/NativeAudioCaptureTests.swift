@@ -276,6 +276,24 @@ extension NativeAudioCaptureTests {
                        "a playback-owned session must never be deactivated (that stops the podcast)")
     }
 
+    /// `stop(keepSession: true)` is the device-change restart path: the owner keeps
+    /// the session acquisition it made, because tearing it down here would strip the
+    /// input route the restart still needs. Capture must therefore leave the session
+    /// EXACTLY as it is — no category restore, no deactivation. `stop(keepSession:
+    /// false)` is the control that proves the same real class does tear down when
+    /// asked. Fails if the keep branch tears the session down.
+    func test_stop_keepSession_leavesTheSessionExactlyAsItIs() {
+        let session = FakeCaptureAudioSession()
+        let capture = NativeAudioCapture(session: session, isPlaybackActive: { false })
+
+        capture.stop(keepSession: true)
+
+        XCTAssertEqual(session.restorePlaybackCategoryCount, 0,
+                       "keepSession must not touch the category — the restart still needs the route")
+        XCTAssertTrue(session.setActiveCalls.isEmpty,
+                      "keepSession must not deactivate (or activate) — the session stays as the owner left it")
+    }
+
     /// Control: with playback inactive, capture owns the session and may release it.
     func test_stop_whenPlaybackInactive_deactivatesCaptureOwnedSession() {
         let session = FakeCaptureAudioSession()
