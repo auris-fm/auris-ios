@@ -454,7 +454,7 @@ final class CaptureEngineRecoveryTests: XCTestCase {
     func test_userReEnable_playsListeningStartEarconOnce() async throws {
         let capture = InterruptibleCapture()
         let monitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal())
-        let (service, _) = makeService(capture: capture, conditionMonitor: monitor)
+        let (service, session) = makeService(capture: capture, conditionMonitor: monitor)
         var earcons: [EarconId] = []
         service.earconObserverForTesting = { id in earcons.append(id) }
         service.startIfAllowed()
@@ -484,6 +484,20 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         XCTAssertTrue(service.isListening, "re-enabling voice control runs capture")
         XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 2,
                        "the re-enable cues exactly once")
+
+        // The latch is spent by that one start: a later gate-driven resume
+        // (the route moves away and back, no device change) stays silent.
+        session.inputs = []
+        postRouteChange(reason: .categoryChange)
+        await waitUntil(timeout: 5) { !service.isListening }
+        let afterDisable = capture.tapSession
+        session.inputs = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic")]
+        postRouteChange(reason: .categoryChange)
+        await waitUntil(timeout: 5) { capture.tapSession > afterDisable }
+        await settle()
+        XCTAssertTrue(service.isListening, "the granted resume runs")
+        XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 2,
+                       "the spent latch adds no cue to a later resume")
     }
 
     /// Listening losing its context stops capture; the context returning is
