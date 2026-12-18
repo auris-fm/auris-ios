@@ -78,6 +78,8 @@ final class ModelDownloader {
         // A retried plan starts at its true position: the bytes already on disk count
         // toward the fraction, and the start value is reported once up front so the line
         // never goes backwards.
+        // Files whose resumed bytes failed the checksum and were re-fetched whole once.
+        var retriedWhole: Set<String> = []
         var doneBytes: UInt64 = files
             .filter { alreadyThere.contains($0.name) }
             .reduce(0) { $0 + $1.bytes }
@@ -95,7 +97,7 @@ final class ModelDownloader {
         let adopted = await transport.inFlightTaskIdentifiers(matching: files.map(\.url))
         for file in files where !alreadyThere.contains(file.name) {
             do {
-                let tmp: URL
+                var tmp: URL
                 // A download that finished while the app was dead arrives as a parked
                 // result redelivered by identifier — matched here by URL, so the bytes
                 // are installed without a second fetch.
@@ -113,7 +115,25 @@ final class ModelDownloader {
                 let finalURL = directory.appendingPathComponent(file.name)
                 if !file.sha256.isEmpty && !ModelVerifier.verify(fileAt: tmp, expectedSHA256: file.sha256) {
                     try? FileManager.default.removeItem(at: tmp)
-                    return .failure(ModelError.downloadFailed)
+                    // A resume can succeed and still be wrong: the server's resource moved
+                    // between runs, so the partial and the suffix came from different
+                    // versions of the file. Discard it and fetch THIS file whole once. Any
+                    // later mismatch is a real corrupt transfer and fails the plan.
+                    guard !retriedWhole.contains(file.name) else {
+                        return .failure(ModelError.downloadFailed)
+                    }
+                    retriedWhole.insert(file.name)
+                    FileLog.shared.addMessage("[ModelDownloader] resumed \(file.name) failed its checksum; fetching it whole")
+                    do {
+                        let fresh = try await (fileTransport ?? BackgroundModelTransport.shared).fetchToTemporary(url: file.url)
+                        guard ModelVerifier.verify(fileAt: fresh, expectedSHA256: file.sha256) else {
+                            try? FileManager.default.removeItem(at: fresh)
+                            return .failure(ModelError.downloadFailed)
+                        }
+                        tmp = fresh
+                    } catch {
+                        return .failure(error)
+                    }
                 }
                 // Plan files are named "subdir/file" under the root; a fresh root has
                 // no subdirectories yet, so create the destination's parent before the move.

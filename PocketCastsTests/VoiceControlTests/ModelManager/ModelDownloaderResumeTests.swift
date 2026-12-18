@@ -172,6 +172,31 @@ final class ModelDownloaderResumeTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: part.path), "the partial must be consumed, not left behind")
     }
 
+    /// A CORRUPT partial must never be resumed into the final file. The resume succeeds
+    /// and the bytes still fail SHA-256: those bytes are thrown away and the SAME run
+    /// fetches the whole file again, so the next launch does not inherit the damage.
+    func test_aCorruptPartialFailsTheChecksumAndTheFileIsFetchedWhole() async throws {
+        let url = try server.start()
+        let part = dir.appendingPathComponent("sensevoice-model/model.bin.part")
+        try FileManager.default.createDirectory(at: part.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Right length and position, wrong content.
+        try Data(repeating: 0x00, count: 4_000).write(to: part)
+
+        let downloader = ModelDownloader()
+        let result = await downloader.download(files: files(url: url), progress: nil, to: dir)
+        guard case .success = result else { return XCTFail("download failed: \(result)") }
+
+        // The recovery is a WHOLE fetch, so it sends no Range at all: one resume, then a
+        // plain GET for the entire body. That total byte count is the proof.
+        XCTAssertEqual(server.rangeStarts, [4_000],
+                       "the corrupt bytes are never resumed a second time")
+        XCTAssertEqual(server.servedBytes, 6_000 + 10_000,
+                       "after the checksum failure the whole file is fetched")
+        XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("sensevoice-model/model.bin")), RangeLoopbackServer.body,
+                       "the installed file is the real content, not the corrupt prefix")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: part.path), "the corrupt partial is gone")
+    }
+
     /// A server that ignores Range (answers 200) must not produce a corrupt install:
     /// the client restarts that file from scratch and the checksum still gates it.
     func test_aServerThatIgnoresRange_restartsTheFileAndStillVerifies() async throws {
