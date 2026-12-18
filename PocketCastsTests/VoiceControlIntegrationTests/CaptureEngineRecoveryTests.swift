@@ -490,10 +490,10 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         session.inputs = []
         postRouteChange(reason: .categoryChange)
         await waitUntil(timeout: 5) { !service.isListening }
-        let afterDisable = capture.tapSession
+        let afterRouteLoss = capture.tapSession
         session.inputs = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic")]
         postRouteChange(reason: .categoryChange)
-        await waitUntil(timeout: 5) { capture.tapSession > afterDisable }
+        await waitUntil(timeout: 5) { capture.tapSession > afterRouteLoss }
         await settle()
         XCTAssertTrue(service.isListening, "the granted resume runs")
         XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 2,
