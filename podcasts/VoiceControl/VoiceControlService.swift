@@ -604,6 +604,12 @@ class VoiceControlService: ObservableObject {
             if !previousSignature.contextPresent, gate.posture.context != .none {
                 pendingUserStart = true
             }
+            // Voice control going off revokes a pending user cause: whatever
+            // opens listening next cannot be the start that cause asked for,
+            // and re-enabling re-latches.
+            if previousSignature.enabledByUser, !gate.posture.setup.enabledByUser.isAllowed {
+                pendingUserStart = false
+            }
         }
         let userStarted = pendingUserStart || !hasStartedCaptureSinceArming
         let wasCapturing = isListening
