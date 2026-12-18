@@ -260,6 +260,13 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         await waitUntil(timeout: 5) { capture.tapSession != deathSession }
         await settle()
         XCTAssertTrue(service.isListening, "the granted restart keeps its acquisition and restarts")
+        // The distinguishing pin: the death's stop must neither release the
+        // route nor restore the playback category. Without the kept-session
+        // fix the release runs (measured: a `.playback` route carries no
+        // input), the gate re-listens through a fresh acquisition, and this
+        // count moves — listening again, but by the broken path.
+        XCTAssertEqual(session.restorePlaybackCount, 0,
+                       "the granted restart never releases or tears the session down")
     }
 
     /// BK 760's CI failure, staged: the mic exists only while acquisition
