@@ -52,6 +52,34 @@ final class ModelDownloader {
         return result
     }
 
+    /// Fetches `file` into a verified temporary file. A checksum mismatch is one
+    /// discarded fetch and one whole-file refetch — a resume can succeed and still be
+    /// wrong (the server's resource moved, so the cached prefix and the resumed suffix
+    /// came from different versions of the file); any second mismatch is a genuinely
+    /// corrupt transfer. Returns nil when the transfer is unusable.
+    private func fetchVerified(
+        file: ModelDownloadPlan.File,
+        at fetched: URL,
+        transport: ModelFileTransport,
+        retriedWhole: inout Set<String>
+    ) async -> URL? {
+        guard !ModelVerifier.verify(fileAt: fetched, expectedSHA256: file.sha256) else { return fetched }
+        try? FileManager.default.removeItem(at: fetched)
+        guard !retriedWhole.contains(file.name) else { return nil }
+        retriedWhole.insert(file.name)
+        FileLog.shared.addMessage("[ModelDownloader] \(file.name) failed its checksum; fetching it whole")
+        do {
+            let fresh = try await transport.fetchToTemporary(url: file.url)
+            guard ModelVerifier.verify(fileAt: fresh, expectedSHA256: file.sha256) else {
+                try? FileManager.default.removeItem(at: fresh)
+                return nil
+            }
+            return fresh
+        } catch {
+            return nil
+        }
+    }
+
     private func downloadPlan(
         files: [ModelDownloadPlan.File],
         progress: ((Double) -> Void)?,
@@ -94,7 +122,7 @@ final class ModelDownloader {
         }
         defer { transport.bytesProgressHandler = nil }
         accounting.seedInstalled()
-        let adopted = await transport.inFlightTaskIdentifiers(matching: files.map(\.url))
+        let adopted = await transport.adoptInFlightTasks(matching: files.map(\.url))
         for file in files where !alreadyThere.contains(file.name) {
             do {
                 var tmp: URL
@@ -106,40 +134,24 @@ final class ModelDownloader {
                 } else if let identifier = adopted[file.url] {
                     tmp = try await transport.awaitAdoptedTask(url: file.url, identifier: identifier)
                 } else {
-                    // One download path (spec, force-quit gate): the background session
+                    // One download path: the background session
                     // keeps transfers alive across a kill, a finished download arrives
                     // parked and is claimed above, and a task the system DID cancel
                     // hands back resume data at relaunch — `fetchToTemporary` consumes
                     // it with `downloadTask(withResumeData:)`. No resume data means
                     // that file starts over.
-                    tmp = try await (fileTransport ?? BackgroundModelTransport.shared)
-                        .fetchToTemporary(url: file.url)
+                    tmp = try await transport.fetchToTemporary(url: file.url)
                 }
                 accounting.fileCompleted(url: file.url, bytes: file.bytes)
                 let finalURL = directory.appendingPathComponent(file.name)
-                if !file.sha256.isEmpty && !ModelVerifier.verify(fileAt: tmp, expectedSHA256: file.sha256) {
-                    try? FileManager.default.removeItem(at: tmp)
-                    // A resume can succeed and still be wrong: if the server's resource
-                    // moved between runs, the cached prefix and the resumed suffix came
-                    // from different versions of the file. Discard the bad bytes and
-                    // fetch THIS file whole once. Any later mismatch is a genuinely
-                    // corrupt transfer and fails the plan.
-                    guard !retriedWhole.contains(file.name) else {
-                        return .failure(ModelError.downloadFailed)
-                    }
-                    retriedWhole.insert(file.name)
-                    FileLog.shared.addMessage("[ModelDownloader] resumed \(file.name) failed its checksum; fetching it whole")
-                    do {
-                        let fresh = try await (fileTransport ?? BackgroundModelTransport.shared).fetchToTemporary(url: file.url)
-                        guard ModelVerifier.verify(fileAt: fresh, expectedSHA256: file.sha256) else {
-                            try? FileManager.default.removeItem(at: fresh)
-                            return .failure(ModelError.downloadFailed)
-                        }
-                        tmp = fresh
-                    } catch {
-                        return .failure(error)
-                    }
+                let verified: URL?
+                if file.sha256.isEmpty {
+                    verified = tmp
+                } else {
+                    verified = await fetchVerified(file: file, at: tmp, transport: transport,
+                                                   retriedWhole: &retriedWhole)
                 }
+                guard let tmp = verified else { return .failure(ModelError.downloadFailed) }
                 // Plan files are named "subdir/file" under the root; a fresh root has
                 // no subdirectories yet, so create the destination's parent before the move.
                 do {

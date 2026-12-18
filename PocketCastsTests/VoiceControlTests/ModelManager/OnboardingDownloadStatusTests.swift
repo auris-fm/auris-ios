@@ -436,7 +436,7 @@ private final class RelaunchTransport: ModelFileTransport {
         lock.withLock { settled = true }
     }
 
-    func inFlightTaskIdentifiers(matching urls: [URL]) async -> [URL: Int] {
+    func adoptInFlightTasks(matching urls: [URL]) async -> [URL: Int] {
         lock.lock(); let isSettled = settled; lock.unlock()
         guard isSettled, urls.contains(inFlightURL) else { return [:] }
         lock.withLock { adoptions += 1 }
@@ -476,7 +476,7 @@ private final class RecordingTransport: ModelFileTransport {
         lock.lock(); names.append(url.lastPathComponent); lock.unlock()
         throw URLError(.unsupportedURL)
     }
-    func inFlightTaskIdentifiers(matching urls: [URL]) async -> [URL: Int] { [:] }
+    func adoptInFlightTasks(matching urls: [URL]) async -> [URL: Int] { [:] }
     func awaitAdoptedTask(url: URL, identifier: Int) async throws -> URL { throw URLError(.unsupportedURL) }
     func claimFinishedDownload(url: URL) async -> URL? { nil }
     func discardUnclaimedResults() async {}

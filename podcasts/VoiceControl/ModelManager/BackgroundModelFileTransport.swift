@@ -13,7 +13,7 @@ protocol ModelFileTransport {
     /// Reports currently-alive tasks whose request URL matches one of `urls`, mapped to
     /// their transport identifiers. A download that outlives the process is adopted, not
     /// refetched (the relaunch must not start a second fetch for bytes already streaming).
-    func inFlightTaskIdentifiers(matching urls: [URL]) async -> [URL: Int]
+    func adoptInFlightTasks(matching urls: [URL]) async -> [URL: Int]
 
     /// Byte progress within a file: called with the URL and the bytes received so far for
     /// that fetch (excluding any bytes a resume data carried in from an earlier attempt —
@@ -41,7 +41,7 @@ protocol ModelFileTransport {
 
 /// Default implementations: a transport with no surviving-task support adopts nothing.
 extension ModelFileTransport {
-    func inFlightTaskIdentifiers(matching urls: [URL]) async -> [URL: Int] { [:] }
+    func adoptInFlightTasks(matching urls: [URL]) async -> [URL: Int] { [:] }
 
     func awaitAdoptedTask(url: URL, identifier: Int) async throws -> URL {
         throw ModelError.downloadFailed
@@ -90,7 +90,7 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
 
     private var pendings: [Int: Pending] = [:]
     /// Results that arrived before `awaitAdoptedTask` registered (the adopted task can
-    /// finish between the `inFlightTaskIdentifiers` match and the registration, likely at
+    /// finish between the `adoptInFlightTasks` match and the registration, likely at
     /// relaunch). Claimed on registration under the same lock, so nothing is dropped.
     private var unclaimed: [Int: Result<URL, Error>] = [:]
     /// Same parked results keyed by request URL: a task that finished while the app was
@@ -143,19 +143,6 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
     /// The single session for this delegate. Re-creating it with the same identifier
     /// re-attaches to the system's copy of the session, which is how a relaunch after the
     /// app was killed picks up an in-flight background download.
-    func sessionForTests() -> URLSession? {
-        lock.withLock { session }
-    }
-
-    func invalidateSession() {
-        let s: URLSession? = lock.withLock {
-            let s = session
-            session = nil
-            return s
-        }
-        s?.finishTasksAndInvalidate()
-    }
-
     func makeSession() -> URLSession {
         lock.lock()
         defer { lock.unlock() }
@@ -251,9 +238,9 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
 
     // MARK: - surviving-task adoption
 
-    /// Maps alive download tasks matching `urls` to their identifiers. Called once at
+    /// Adopts alive download tasks matching `urls`: resumes a task that reconnected
     /// relaunch, before the plan fetches; a match means the bytes are already streaming.
-    func inFlightTaskIdentifiers(matching urls: [URL]) async -> [URL: Int] {
+    func adoptInFlightTasks(matching urls: [URL]) async -> [URL: Int] {
         let session = makeSession()
         let set = Set(urls)
         return await withCheckedContinuation { continuation in
@@ -399,18 +386,6 @@ struct BackgroundModelTransport: ModelFileTransport {
         await delegate.claimFinishedDownload(url: url)
     }
 
-    /// Exposed for tests: the live session, so a test can cancel an in-flight task
-    /// the way the system does (`cancel(byProducingResumeData:)`).
-    func activeSessionForTests() -> URLSession? {
-        delegate.sessionForTests()
-    }
-
-    /// Exposed for tests: one live session per identifier is a process-wide rule;
-    /// tearDown must release it or the next test's re-creation deadlocks.
-    func invalidateSessionForTests() {
-        delegate.invalidateSession()
-    }
-
     func discardUnclaimedResults() async {
         await delegate.discardUnclaimedResults()
     }
@@ -425,8 +400,8 @@ struct BackgroundModelTransport: ModelFileTransport {
         await delegate.awaitSessionTaskListStable(timeout: timeout)
     }
 
-    func inFlightTaskIdentifiers(matching urls: [URL]) async -> [URL: Int] {
-        await delegate.inFlightTaskIdentifiers(matching: urls)
+    func adoptInFlightTasks(matching urls: [URL]) async -> [URL: Int] {
+        await delegate.adoptInFlightTasks(matching: urls)
     }
 
     func awaitAdoptedTask(url: URL, identifier: Int) async throws -> URL {

@@ -96,12 +96,12 @@ final class OnboardingDownloadStatus: ObservableObject {
         // background-session events, the system holds the session's setup reply for the
         // completion handler, and a fetch-time creation would deadlock against it.
         BackgroundModelTransport.shared.representSession()
-        // Close the relaunch window (reviewer, after the force-quit gate): plan only
-        // once the re-presented session's task list has stopped changing, so the plan's
-        // enumeration sees every surviving task — redelivered finished downloads AND
-        // tasks still in flight. Without this the plan starts a fresh fetch of a file
-        // whose background task is alive, and the same 240 MB downloads twice (the
-        // 0%-restart Merlin saw). Bounded: a fresh session with nothing pending
+        // Close the relaunch window: plan only once the re-presented session's task
+        // list has stopped changing, so the plan's enumeration sees every surviving
+        // task — redelivered finished downloads AND tasks still in flight. Without
+        // this the plan starts a fresh fetch of a file whose background task is alive,
+        // and the same 240 MB downloads twice in parallel. Bounded: a fresh session
+        // with nothing pending
         // stabilizes at the first poll pair, so fresh installs do not pay the cap.
         Task {
             // The override rides the same handshake so tests can drive it.

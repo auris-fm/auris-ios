@@ -307,7 +307,7 @@ final class AdoptingTransport: ModelFileTransport {
         self.url = url
     }
 
-    func inFlightTaskIdentifiers(matching urls: [URL]) async -> [URL: Int] {
+    func adoptInFlightTasks(matching urls: [URL]) async -> [URL: Int] {
         urls.contains(url) ? [url: 7] : [:]
     }
 
