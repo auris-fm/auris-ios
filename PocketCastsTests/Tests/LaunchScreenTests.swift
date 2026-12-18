@@ -34,6 +34,23 @@ final class LaunchScreenTests: XCTestCase {
             XCTAssertFalse(staleHashes.contains(digest), "\(png) still carries the Pocket Casts glyph")
         }
 
+        // Transparent corners: the art is the dark icon's MARK, cut out — not the whole
+        // opaque icon square, which would show as a cream tile on the charcoal launch
+        // background. The first PNG pixel must carry no alpha at all. Red on
+        // `a06151a011`, whose PNGs were the opaque icon square.
+        for png in pngs {
+            let image = try XCTUnwrap(UIImage(contentsOfFile: imagesetPath.appendingPathComponent(png).path), png)
+            guard let cg = image.cgImage else { return XCTFail("\(png) has no cgImage") }
+            let corner = try XCTUnwrap(cg.cropping(to: CGRect(x: 0, y: 0, width: 1, height: 1)), "\(png) corner crop failed")
+            let pixel = UnsafeMutablePointer<UInt8>.allocate(capacity: 4)
+            defer { pixel.deallocate() }
+            let ctx = try XCTUnwrap(CGContext(data: pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            ctx.clear(CGRect(x: 0, y: 0, width: 1, height: 1))
+            ctx.draw(corner, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            XCTAssertEqual(pixel[3], 0, "\(png) is opaque at its corner: the whole icon square came along instead of the cut-out mark")
+        }
+
         // Full opacity: the mark must not be washed out to near-invisible gray.
         XCTAssertFalse(xib.contains("alpha=\"0.1"), "launch screen logo is drawn dimmed")
     }
