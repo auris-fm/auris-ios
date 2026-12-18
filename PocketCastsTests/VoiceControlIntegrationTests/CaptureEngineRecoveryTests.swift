@@ -607,24 +607,6 @@ final class CaptureEngineRecoveryTests: XCTestCase {
 /// interruptions the test fires directly. The overrides keep the real
 /// observer lifecycle — the seam only reports while observers are live —
 /// without starting the shared engine.
-/// Capture whose second `start()` fails (the ones before and after succeed),
-/// to drive the failed-start retry: the user's cause must survive a failed
-/// start.
-final class FailOnceCapture: NativeAudioCapture {
-    private var attempts = 0
-    init() { super.init(session: FakeCaptureAudioSession()) }
-
-    override func start() throws {
-        attempts += 1
-        if attempts == 2 {
-            throw NSError(
-                domain: "FailOnceCapture", code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "capture start failed once"]
-            )
-        }
-    }
-}
-
 final class InterruptibleCapture: NativeAudioCapture {
     init() { super.init(session: FakeCaptureAudioSession()) }
 
@@ -663,3 +645,22 @@ final class InterruptibleCapture: NativeAudioCapture {
         onCaptureInterrupted?(reason, session)
     }
 }
+
+/// Capture whose second `start()` fails (the ones before and after succeed),
+/// to drive the failed-start retry: the user's cause must survive a failed
+/// start.
+final class FailOnceCapture: NativeAudioCapture {
+    private var attempts = 0
+    init() { super.init(session: FakeCaptureAudioSession()) }
+
+    override func start() throws {
+        attempts += 1
+        if attempts == 2 {
+            throw NSError(
+                domain: "FailOnceCapture", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "capture start failed once"]
+            )
+        }
+    }
+}
+
