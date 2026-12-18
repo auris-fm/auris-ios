@@ -269,10 +269,6 @@ final class CaptureEngineRecoveryTests: XCTestCase {
                        "the granted restart never releases or tears the session down")
     }
 
-    /// BK 760's CI failure, staged: the mic exists only while acquisition
-    /// holds it (no available inputs, diagnostic path), and the death is
-    /// TRIGGERLESS — no device-change epoch moves. Stopping capture releases
-    /// the route and the release's inline exposure refresh classifies
     /// Each observer closure reports the session it was REGISTERED for, not
     /// whatever the tap session is at fire time. The closure carries the
     /// stamp as a captured constant; there is no shared field a delivery
