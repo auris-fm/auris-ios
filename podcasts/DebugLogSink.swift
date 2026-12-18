@@ -106,9 +106,6 @@ final class DebugLogSink: @unchecked Sendable {
     private var lastSendAt: Date?
 
     private let fields: () -> BatchFields
-    /// The bearer credential. `true` means the previous token was refused (401): the provider
-    /// must not hand the same cached value back.
-    private let token: (_ forceRefresh: Bool) async -> String?
     private let session: URLSession
     private let endpoint: URL
     private let now: () -> Date
@@ -126,14 +123,12 @@ final class DebugLogSink: @unchecked Sendable {
     init(
         endpoint: URL,
         fields: @escaping () -> BatchFields,
-        token: @escaping (_ forceRefresh: Bool) async -> String?,
         session: URLSession = .shared,
         now: @escaping () -> Date = Date.init,
         transform: @escaping (String) -> String = { $0 }
     ) {
         self.endpoint = endpoint
         self.fields = fields
-        self.token = token
         self.session = session
         self.now = now
         self.transform = transform
@@ -234,10 +229,6 @@ final class DebugLogSink: @unchecked Sendable {
         queueLock.unlock()
         if let last, now().timeIntervalSince(last) < Self.minimumSendSpacing { return }
 
-        // Sign-in is checked BEFORE draining, so a signed-out tick never touches the queue: it
-        // keeps its newest lines under the queue's own drop-oldest rule, and no drop count is lost.
-        guard let accessToken = await token(false), !accessToken.isEmpty else { return }
-
         // One batch per tick, within both limits: the rest of the queue waits for the next tick.
         // Spacing then holds by construction — every tick sends at most one request — and the
         // drop count (which belongs to the first batch of a full queue) is exact.
@@ -246,7 +237,7 @@ final class DebugLogSink: @unchecked Sendable {
         guard !batch.payloadLines.isEmpty else { return }
         markSent()
         guard let body = Self.body(batch, fields: fields) else { return }
-        await post(body, token: accessToken)
+        await post(body)
     }
 
     /// A batch ready for the wire: the already-redacted, already-cut lines plus the drop count
@@ -337,24 +328,15 @@ final class DebugLogSink: @unchecked Sendable {
         queueLock.unlock()
     }
 
-    private func post(_ body: Data, token accessToken: String) async {
-        let request = Self.request(url: endpoint, body: body, token: accessToken)
+    private func post(_ body: Data) async {
+        let request = Self.request(url: endpoint, body: body)
         do {
             let (_, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else { return }
-            if http.statusCode == 401 {
-                // The provider must mint a fresh token — the same cached value was just refused —
-                // and the batch is re-sent once. That re-send is its one retry.
-                guard let refreshed = await token(true), !refreshed.isEmpty else { return }
-                let retry = Self.request(url: endpoint, body: body, token: refreshed)
-                markSent()
-                _ = try? await session.data(for: retry)
-                return
-            }
             if (500..<600).contains(http.statusCode) {
                 await retryOnce(request)
             }
-            // Any other 4xx is dropped without a retry.
+            // Any 4xx — including a rate-limit 429 — is dropped without a retry.
         } catch {
             // A transient failure (no connection, timeout) is retried once.
             if let urlError = error as? URLError,
@@ -372,10 +354,9 @@ final class DebugLogSink: @unchecked Sendable {
         _ = try? await session.data(for: request)
     }
 
-    private static func request(url: URL, body: Data, token: String) -> URLRequest {
+    private static func request(url: URL, body: Data) -> URLRequest {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = body
         return request

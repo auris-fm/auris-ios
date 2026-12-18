@@ -9,8 +9,9 @@ import PocketCastsUtils
 /// release build has no sink, no route string and no code that could dial it.
 enum DebugLogUpload {
 
-    /// The route exists only on the staging deployment; the host is the build's own cloud base
-    /// URL (`AurisCloudBaseURL` from Info.plist), which the Debug configuration points at staging.
+    /// The route exists only on the staging deployment, and takes no credential: batches are
+    /// anonymous, keyed by `install_id` (below). The host is the build's own cloud base URL
+    /// (`AurisCloudBaseURL` from Info.plist), which the Debug configuration points at staging.
     static let routePath = "/api/v1/debug/logs"
     private static var host: String? {
         let url = (Bundle.main.object(forInfoDictionaryKey: "AurisCloudBaseURL") as? String) ?? ""
@@ -43,14 +44,6 @@ enum DebugLogUpload {
                     build: Settings.buildNumber(),
                     commit: Settings.sourceCommit()
                 )
-            },
-            token: { forceRefresh in
-                let provider = CloudTokenProviderRouter.debugLogProvider()
-                if forceRefresh {
-                    // The cached token was just refused (401); the provider must mint a new one.
-                    await provider.handleUnauthorized()
-                }
-                return await provider.token()
             },
             // Redaction runs on the sender's queue, between the queue and the request.
             transform: { DebugLogRedactor.redact($0) }

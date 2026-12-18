@@ -95,14 +95,11 @@ final class DebugLogSinkTests: XCTestCase {
         commit: "abcdef"
     )
 
-    private var signedInToken: String? = "tok"
-
     override func setUp() {
         super.setUp()
         StubTransport.recorder.reset()
         StubTransport.status = 204
         StubTransport.parkOn = nil
-        signedInToken = "tok"
         URLProtocol.registerClass(StubTransport.self)
     }
 
@@ -119,7 +116,6 @@ final class DebugLogSinkTests: XCTestCase {
         return DebugLogSink(
             endpoint: URL(string: "https://api-staging.auris.fm/api/v1/debug/logs")!,
             fields: { self.fields },
-            token: { [weak self] _ in self?.signedInToken },
             session: URLSession(configuration: configuration),
             transform: transform
         )
@@ -381,32 +377,18 @@ final class DebugLogSinkTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(StubTransport.recorder.bodies.last?["dropped"] as? Int), 0)
     }
 
-    // MARK: - Failure and sign-in
+    // MARK: - Failure
 
-    func testNothingIsSentWhileSignedOut() async {
-        signedInToken = nil
+    /// The staging route takes no credential: the request must go out with no Authorization
+    /// header at all, signed in or not.
+    func testARequestCarriesNoAuthorizationHeader() async throws {
         let sink = makeSink()
-        sink.record(level: "info", tag: "", message: "signed out")
+        sink.record(level: "info", tag: "", message: "anonymous")
         await awaitFlush(sink)
 
-        XCTAssertEqual(StubTransport.recorder.count, 0)
-    }
-
-    /// A signed-out tick keeps no lines of its own: the queue is not drained at all, so the drop
-    /// count it suppressed must still reach the server on the next signed-in send.
-    func testASignedOutTickKeepsTheDropCountForTheNextSignedInSend() async throws {
-        signedInToken = nil
-        let sink = makeSink()
-        for index in 0..<(DebugLogSink.maxQueueLines + 25) {
-            sink.record(level: "info", tag: "", message: "line \(index)")
-        }
-        await awaitFlush(sink)
-        XCTAssertEqual(StubTransport.recorder.count, 0)
-
-        signedInToken = "tok"
-        await awaitFlush(sink)
-        let body = try XCTUnwrap(StubTransport.recorder.bodies.first)
-        XCTAssertEqual(try XCTUnwrap(body["dropped"] as? Int), 25)
+        let request = try XCTUnwrap(StubTransport.recorder.requests.last)
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"),
+                     "the unsigned route must receive no Authorization header")
     }
 
     func testATransientFailureIsRetriedOnce() async {
@@ -424,6 +406,18 @@ final class DebugLogSinkTests: XCTestCase {
         StubTransport.status = 400
         let sink = makeSink()
         sink.record(level: "info", tag: "", message: "bad batch")
+        await awaitFlush(sink)
+        try? await Task.sleep(nanoseconds: UInt64(DebugLogSink.minimumSendSpacing * 1_100_000_000))
+
+        XCTAssertEqual(StubTransport.recorder.count, 1)
+    }
+
+    /// The worker's rate limit answers 429; like any client refusal it drops the batch without
+    /// a retry — a junk guard must not multiply the junk.
+    func testARateLimitRefusalIsDroppedWithoutARetry() async {
+        StubTransport.status = 429
+        let sink = makeSink()
+        sink.record(level: "info", tag: "", message: "limited")
         await awaitFlush(sink)
         try? await Task.sleep(nanoseconds: UInt64(DebugLogSink.minimumSendSpacing * 1_100_000_000))
 
