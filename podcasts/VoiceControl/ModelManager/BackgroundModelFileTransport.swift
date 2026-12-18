@@ -10,9 +10,10 @@ protocol ModelFileTransport {
     /// which retries on its own before surfacing the error.
     func fetchToTemporary(url: URL) async throws -> URL
 
-    /// Reports currently-alive tasks whose request URL matches one of `urls`, mapped to
-    /// their transport identifiers. A download that outlives the process is adopted, not
-    /// refetched (the relaunch must not start a second fetch for bytes already streaming).
+    /// Adopts the download tasks already fetching `urls`: resumes the ones that
+    /// reconnected suspended after a relaunch and reports their transport identifiers.
+    /// A download that outlives the process is adopted, not refetched (the relaunch
+    /// must not start a second fetch for bytes already streaming).
     func adoptInFlightTasks(matching urls: [URL]) async -> [URL: Int]
 
     /// Byte progress within a file: called with the URL and the bytes received so far for
@@ -238,8 +239,10 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
 
     // MARK: - surviving-task adoption
 
-    /// Adopts alive download tasks matching `urls`: resumes a task that reconnected
-    /// relaunch, before the plan fetches; a match means the bytes are already streaming.
+    /// Adopts the download tasks already fetching `urls`: resumes the ones that
+    /// reconnected suspended after a relaunch and reports their identifiers. Called
+    /// once at relaunch, before the plan fetches; a match means the bytes are already
+    /// streaming and the plan must not fetch the file again.
     func adoptInFlightTasks(matching urls: [URL]) async -> [URL: Int] {
         let session = makeSession()
         let set = Set(urls)
