@@ -7,17 +7,22 @@ import XCTest
 /// A loopback HTTP server that answers Range requests the way a model host must:
 /// `Range: bytes=N-` gets `206` + `Content-Range` + the suffix from N. It records
 /// every range start it saw and every body byte it served, so a test can prove the
-/// client asked only for the missing bytes.
+/// client asked only for the missing bytes. In `trickle` mode it sends the header
+/// plus a first chunk, then waits for `releaseTrickle()` before the rest — so a test
+/// can cancel a fetch while it is genuinely in flight.
 private final class RangeLoopbackServer {
     enum ServerError: Error { case notReady, startFailed(Error) }
 
     static let body = Data((0..<10_000).map { UInt8(($0 * 31 + 7) % 251) })
 
     private let bodyData: Data
-    private var shouldIgnoreRange = false
+    private var corruptSuffix = false
+    private var trickle = false
+    private let trickleGate = DispatchSemaphore(value: 0)
     private let lock = NSLock()
     private(set) var rangeStarts: [UInt64] = []
     private(set) var servedBytes: UInt64 = 0
+    private(set) var requestCount = 0
     private var listener: NWListener?
     private var portValue: UInt16 = 0
     private let queue = DispatchQueue(label: "RangeLoopbackServer")
@@ -26,8 +31,9 @@ private final class RangeLoopbackServer {
         self.bodyData = body
     }
 
-    func start(ignoringRange: Bool = false) throws -> URL {
-        shouldIgnoreRange = ignoringRange
+    func start(corruptSuffix: Bool = false, trickle: Bool = false) throws -> URL {
+        self.corruptSuffix = corruptSuffix
+        self.trickle = trickle
         let params = NWParameters.tcp
         params.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
         let listener = try NWListener(using: params)
@@ -48,6 +54,10 @@ private final class RangeLoopbackServer {
 
     func stop() {
         listener?.cancel()
+    }
+
+    func releaseTrickle() {
+        trickleGate.signal()
     }
 
     private func handle(_ connection: NWConnection) {
@@ -81,47 +91,51 @@ private final class RangeLoopbackServer {
 
     private func respond(on connection: NWConnection, rangeStart: UInt64?) {
         let total = UInt64(bodyData.count)
-        let (status, payload, contentRange): (String, Data, String?)
         lock.lock()
+        requestCount += 1
+        var served: Data
         if let rangeStart, rangeStart < total {
             rangeStarts.append(rangeStart)
-            if shouldIgnoreRange {
-                // A server that ignores Range: the full body with 200.
-                status = "200 OK"
-                payload = bodyData
-                contentRange = nil
-                servedBytes += total
-            } else {
-                let suffix = bodyData.suffix(from: Int(rangeStart))
-                status = "206 Partial Content"
-                payload = suffix
-                contentRange = "bytes \(rangeStart)-\(total - 1)/\(total)"
-                servedBytes += UInt64(suffix.count)
+            var suffix = Data(bodyData.suffix(from: Int(rangeStart)))
+            if corruptSuffix, rangeStart > 0 {
+                // The resource moved between runs: same length, different bytes.
+                suffix = Data(repeating: 0xAB, count: suffix.count)
             }
+            served = suffix
         } else {
-            status = "200 OK"
-            payload = bodyData
-            contentRange = nil
-            servedBytes += total
+            served = bodyData
         }
+        servedBytes += UInt64(served.count)
+        var head = "HTTP/1.1 206 Partial Content\r\nContent-Length: \(served.count)\r\n"
+        head += "Content-Range: bytes \(rangeStart ?? 0)-\(total - 1)/\(total)\r\nAccept-Ranges: bytes\r\n"
+        head += "ETag: \"test\"\r\nConnection: close\r\n\r\n"
+        let first = Data(head.utf8) + served.prefix(4_000)
+        let rest = served.suffix(served.count - min(4_000, served.count))
         lock.unlock()
-        var head = "HTTP/1.1 \(status)\r\nContent-Length: \(payload.count)\r\nConnection: close\r\n"
-        if let contentRange {
-            head += "Content-Range: \(contentRange)\r\nAccept-Ranges: bytes\r\n"
+
+        if trickle {
+            connection.send(content: .init(first), completion: .contentProcessed { [trickleGate] _ in
+                // Wait for the test to say the transfer may finish.
+                _ = trickleGate.wait(timeout: .now() + 10)
+                connection.send(content: .init(rest), completion: .contentProcessed { _ in connection.cancel() })
+            })
+        } else {
+            connection.send(content: .init(Data(head.utf8) + served), completion: .contentProcessed { _ in
+                connection.cancel()
+            })
         }
-        head += "\r\n"
-        connection.send(content: .init(Data(head.utf8) + payload), completion: .contentProcessed { _ in
-            connection.cancel()
-        })
     }
 }
 
 /// The plan download must survive a force-quit mid-file (Merlin's run restarted from
-/// 0% on every relaunch): partial bytes persist as `<final>.part` in the plan root,
-/// the next run asks the server for ONLY the missing bytes with an HTTP `Range`
-/// request, requires `206` + a matching `Content-Range`, and otherwise starts that
-/// file over. The final SHA-256 check still gates the install, so a bad resume can
-/// never place a corrupt model.
+/// 0% on every relaunch). ONE download path (spec, after the force-quit gate on
+/// `auris-tests`): the background session keeps transfers alive, a finished download
+/// arrives parked and is claimed, and a task the system DID cancel hands back
+/// `NSURLSessionDownloadTaskResumeData` on the error at relaunch — the transport
+/// resumes it with `downloadTask(withResumeData:)`, asking the server only for the
+/// missing bytes (URLSession sends the `Range` itself). No resume data means that
+/// file starts over. The final SHA-256 check still gates the install, so a bad
+/// resume can never place a corrupt model.
 final class ModelDownloaderResumeTests: XCTestCase {
     private var dir: URL!
     private var server: RangeLoopbackServer!
@@ -154,63 +168,81 @@ final class ModelDownloaderResumeTests: XCTestCase {
         ]
     }
 
-    /// Red on any tree whose plan path cannot resume: it would re-fetch all 10,000
-    /// bytes without a Range header while a 4,000-byte partial already sits on disk.
-    func test_aPartialFetchResumesWithRangeAndInstallsVerifiedBytes() async throws {
-        let url = try server.start()
-        let part = dir.appendingPathComponent("sensevoice-model/model.bin.part")
-        try FileManager.default.createDirectory(at: part.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(RangeLoopbackServer.body.prefix(4_000)).write(to: part)
+    /// A REAL fetch, cancelled while genuinely in flight: the error carries resume
+    /// data, and the plan's next fetch asks the server ONLY for the missing bytes.
+    /// This is the platform path the whole design now rides — it must keep working
+    /// with the hand-written `.part`/`Range` client code gone.
+    func test_aCancelledFetchLeavesResumeDataThatFetchesOnlyTheRemainingBytes() async throws {
+        let url = try server.start(trickle: true)
+        let config = URLSessionConfiguration.ephemeral
+        let transport = BackgroundModelFileTransport()
+        let session = URLSession(configuration: config, delegate: transport, delegateQueue: nil)
 
-        let downloader = ModelDownloader()
+        let first = Task<URL, Error> { try await transport.fetchToTemporary(url: url) }
+        // Wait until the transfer is truly mid-flight (the first chunk is served).
+        let deadline = Date().addingTimeInterval(10)
+        while server.servedBytes < 4_000 && Date() < deadline { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertEqual(server.servedBytes, 4_000, "the transfer did not start")
+
+        // Cancel the RUNNING task the way the system does when it must: with resume data.
+        let resumed: Data? = await withCheckedContinuation { continuation in
+            session.getAllTasks { tasks in
+                guard let task = tasks.first as? URLSessionDownloadTask else {
+                    return continuation.resume(returning: nil)
+                }
+                task.cancel(byProducingResumeData: { continuation.resume(returning: $0) })
+            }
+        }
+        XCTAssertNotNil(resumed, "cancelling an in-flight download produced no resume data")
+        do { _ = try await first.value; XCTFail("the cancelled fetch should have thrown") }
+        catch is CancellationError {} catch {}
+
+        // The plan, on the SAME transport (that is where the resume data lives).
+        let downloader = ModelDownloader(transport: transport)
         let result = await downloader.download(files: files(url: url), progress: nil, to: dir)
         guard case .success = result else { return XCTFail("download failed: \(result)") }
 
-        XCTAssertEqual(server.rangeStarts, [4_000], "resume must ask for exactly the missing bytes")
-        XCTAssertEqual(server.servedBytes, 6_000, "only the missing suffix may be served")
+        XCTAssertEqual(server.rangeStarts, [4_000], "the resume must ask for exactly the missing bytes")
+        XCTAssertEqual(server.servedBytes, 10_000, "only the missing suffix may be served on the resume")
         XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("sensevoice-model/model.bin")), RangeLoopbackServer.body)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: part.path), "the partial must be consumed, not left behind")
     }
 
-    /// A CORRUPT partial must never be resumed into the final file. The resume succeeds
-    /// and the bytes still fail SHA-256: those bytes are thrown away and the SAME run
-    /// fetches the whole file again, so the next launch does not inherit the damage.
-    func test_aCorruptPartialFailsTheChecksumAndTheFileIsFetchedWhole() async throws {
-        let url = try server.start()
-        let part = dir.appendingPathComponent("sensevoice-model/model.bin.part")
-        try FileManager.default.createDirectory(at: part.deletingLastPathComponent(), withIntermediateDirectories: true)
-        // Right length and position, wrong content.
-        try Data(repeating: 0x00, count: 4_000).write(to: part)
+    /// A CORRUPT resume must never be installed. The resumed transfer succeeds and the
+    /// bytes still fail SHA-256 (the resource moved between runs): those bytes are
+    /// thrown away and the SAME run fetches the whole file again. Red on
+    /// `8a14bee562`, where the plan simply returned `downloadFailed` and every later
+    /// launch kept failing on the same bad state.
+    func test_aCorruptResumeFailsTheChecksumAndTheFileIsFetchedWhole() async throws {
+        let url = try server.start(corruptSuffix: true)
+        let config = URLSessionConfiguration.ephemeral
+        let transport = BackgroundModelFileTransport()
+        let session = URLSession(configuration: config, delegate: transport, delegateQueue: nil)
 
-        let downloader = ModelDownloader()
+        let first = Task<URL, Error> { try await transport.fetchToTemporary(url: url) }
+        let deadline = Date().addingTimeInterval(10)
+        while server.servedBytes < 4_000 && Date() < deadline { try await Task.sleep(nanoseconds: 50_000_000) }
+        let resumed: Data? = await withCheckedContinuation { continuation in
+            session.getAllTasks { tasks in
+                guard let task = tasks.first as? URLSessionDownloadTask else {
+                    return continuation.resume(returning: nil)
+                }
+                task.cancel(byProducingResumeData: { continuation.resume(returning: $0) })
+            }
+        }
+        XCTAssertNotNil(resumed)
+        do { _ = try await first.value; XCTFail("the cancelled fetch should have thrown") }
+        catch is CancellationError {} catch {}
+
+        let downloader = ModelDownloader(transport: transport)
         let result = await downloader.download(files: files(url: url), progress: nil, to: dir)
         guard case .success = result else { return XCTFail("download failed: \(result)") }
 
-        // The recovery is a WHOLE fetch, so it sends no Range at all: one resume, then a
-        // plain GET for the entire body. That total byte count is the proof.
-        XCTAssertEqual(server.rangeStarts, [4_000],
-                       "the corrupt bytes are never resumed a second time")
-        XCTAssertEqual(server.servedBytes, 6_000 + 10_000,
+        // First fetch (4,000 served before the cancel), the corrupt resume (6,000), then
+        // a whole fetch that sends no Range at all (10,000 more).
+        XCTAssertEqual(server.rangeStarts, [4_000], "the corrupt bytes are never resumed a second time")
+        XCTAssertEqual(server.servedBytes, 4_000 + 6_000 + 10_000,
                        "after the checksum failure the whole file is fetched")
         XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("sensevoice-model/model.bin")), RangeLoopbackServer.body,
-                       "the installed file is the real content, not the corrupt prefix")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: part.path), "the corrupt partial is gone")
-    }
-
-    /// A server that ignores Range (answers 200) must not produce a corrupt install:
-    /// the client restarts that file from scratch and the checksum still gates it.
-    func test_aServerThatIgnoresRange_restartsTheFileAndStillVerifies() async throws {
-        let url = try server.start(ignoringRange: true)
-        let part = dir.appendingPathComponent("sensevoice-model/model.bin.part")
-        try FileManager.default.createDirectory(at: part.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(RangeLoopbackServer.body.prefix(4_000)).write(to: part)
-
-        let downloader = ModelDownloader()
-        let result = await downloader.download(files: files(url: url), progress: nil, to: dir)
-        guard case .success = result else { return XCTFail("download failed: \(result)") }
-
-        XCTAssertEqual(server.rangeStarts, [4_000], "a resume is still attempted first")
-        XCTAssertEqual(server.servedBytes, 10_000, "the file restarts when the server answers 200")
-        XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("sensevoice-model/model.bin")), RangeLoopbackServer.body)
+                       "the installed file is the real content, not the corrupt resume")
     }
 }

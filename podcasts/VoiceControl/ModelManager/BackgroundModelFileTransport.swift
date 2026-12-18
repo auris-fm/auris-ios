@@ -31,6 +31,12 @@ protocol ModelFileTransport {
 
     /// End-of-plan cleanup: removes any temp files parked by unclaimed finished tasks.
     func discardUnclaimedResults() async
+
+    /// Resolves when the re-presented session's pending events have been delivered, so
+    /// a relaunch plans only after the system has finished handing back the surviving
+    /// tasks (redelivered finished downloads, in-flight tasks). Bounded by `timeout`:
+    /// when nothing was pending, the system may deliver no events batch at all.
+    func awaitPendingEventsDelivered(timeout: TimeInterval) async
 }
 
 /// Default implementations: a transport with no surviving-task support adopts nothing.
@@ -44,6 +50,8 @@ extension ModelFileTransport {
     func claimFinishedDownload(url: URL) async -> URL? { nil }
 
     func discardUnclaimedResults() async {}
+
+    func awaitPendingEventsDelivered(timeout: TimeInterval) async {}
 
     var bytesProgressHandler: ((URL, Int64) -> Void)? {
         get { nil }
@@ -111,7 +119,53 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
         let handler = lock.withLock { _eventsFinished }
+        // The pending-events batch is fully delivered: any plan waiting on the
+        // session's settlement may now enumerate the surviving tasks.
+        let resumers = lock.withLock {
+            eventsSettled = true
+            let r = settleContinuations
+            settleContinuations = []
+            return r
+        }
+        resumers.forEach { $0.resume() }
         handler?()
+    }
+
+    private var eventsSettled = false
+    private var settleContinuations: [CheckedContinuation<Void, Never>] = []
+
+    /// Marks settlement as pending again: called at re-presentation, so a LATER
+    /// events batch is awaited even though an earlier one already settled.
+    func markEventsUnsettled() {
+        lock.withLock { eventsSettled = false }
+    }
+
+    /// See `ModelFileTransport.awaitPendingEventsDelivered`. A batch already delivered
+    /// resolves immediately; otherwise this waits for `urlSessionDidFinishEvents`, at
+    /// most `timeout` seconds (nothing pending → no batch → timeout is the release).
+    func awaitPendingEventsDelivered(timeout: TimeInterval) async {
+        // Fast path: already settled.
+        let settled = lock.withLock { eventsSettled }
+        if settled { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let shouldWait = lock.withLock {
+                if eventsSettled { return false }
+                settleContinuations.append(continuation)
+                return true
+            }
+            if shouldWait {
+                DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [self] in
+                    let resumed = lock.withLock {
+                        guard let i = settleContinuations.firstIndex(where: { $0 === continuation }) else { return nil }
+                        settleContinuations.remove(at: i)
+                        return continuation
+                    }
+                    resumed?.resume()
+                }
+            } else {
+                continuation.resume()
+            }
+        }
     }
 
     /// The single session for this delegate. Re-creating it with the same identifier
@@ -222,8 +276,13 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
                 var found: [URL: Int] = [:]
                 for task in tasks {
                     guard let download = task as? URLSessionDownloadTask,
-                          download.state == .running,
                           let url = download.originalRequest?.url, set.contains(url) else { continue }
+                    // A task reconnected after a relaunch arrives SUSPENDED, not running:
+                    // the bytes keep flowing in nsurlsessiond, but in-process the task
+                    // waits for the app to resume it. Treating only .running as alive
+                    // missed it, and the plan fetched the same 240 MB a second time.
+                    if download.state == .suspended { download.resume() }
+                    guard download.state == .running else { continue }
                     found[url] = task.taskIdentifier
                 }
                 continuation.resume(returning: found)
@@ -355,7 +414,12 @@ struct BackgroundModelTransport: ModelFileTransport {
     /// Re-creates (or re-attaches to) the session after a relaunch. With the same
     /// identifier the system hands the surviving tasks to the delegate again.
     func representSession() {
+        delegate.markEventsUnsettled()
         _ = delegate.makeSession()
+    }
+
+    func awaitPendingEventsDelivered(timeout: TimeInterval) async {
+        await delegate.awaitPendingEventsDelivered(timeout: timeout)
     }
 
     func inFlightTaskIdentifiers(matching urls: [URL]) async -> [URL: Int] {

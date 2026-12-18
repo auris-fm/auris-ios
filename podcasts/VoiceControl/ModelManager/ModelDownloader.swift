@@ -106,19 +106,24 @@ final class ModelDownloader {
                 } else if let identifier = adopted[file.url] {
                     tmp = try await transport.awaitAdoptedTask(url: file.url, identifier: identifier)
                 } else {
-                    tmp = try await resumeOrFetch(
-                        file: file,
-                        partial: directory.appendingPathComponent(file.name + Self.partialSuffix)
-                    )
+                    // One download path (spec, force-quit gate): the background session
+                    // keeps transfers alive across a kill, a finished download arrives
+                    // parked and is claimed above, and a task the system DID cancel
+                    // hands back resume data at relaunch — `fetchToTemporary` consumes
+                    // it with `downloadTask(withResumeData:)`. No resume data means
+                    // that file starts over.
+                    tmp = try await (fileTransport ?? BackgroundModelTransport.shared)
+                        .fetchToTemporary(url: file.url)
                 }
                 accounting.fileCompleted(url: file.url, bytes: file.bytes)
                 let finalURL = directory.appendingPathComponent(file.name)
                 if !file.sha256.isEmpty && !ModelVerifier.verify(fileAt: tmp, expectedSHA256: file.sha256) {
                     try? FileManager.default.removeItem(at: tmp)
-                    // A resume can succeed and still be wrong: the server's resource moved
-                    // between runs, so the partial and the suffix came from different
-                    // versions of the file. Discard it and fetch THIS file whole once. Any
-                    // later mismatch is a real corrupt transfer and fails the plan.
+                    // A resume can succeed and still be wrong: if the server's resource
+                    // moved between runs, the cached prefix and the resumed suffix came
+                    // from different versions of the file. Discard the bad bytes and
+                    // fetch THIS file whole once. Any later mismatch is a genuinely
+                    // corrupt transfer and fails the plan.
                     guard !retriedWhole.contains(file.name) else {
                         return .failure(ModelError.downloadFailed)
                     }
@@ -161,78 +166,6 @@ final class ModelDownloader {
         }
         accounting.markAllDone()
         return .success(())
-    }
-
-    /// Suffix of a partial plan file: the bytes of a download that did not finish, kept in
-    /// the plan root so the next run resumes the SAME file instead of starting at 0%.
-    static let partialSuffix = ".part"
-
-    /// Resumes `file` from its partial when one exists, else fetches the whole file. The
-    /// resumed transfer REQUIRES `206` + a matching `Content-Range`: a server that answers
-    /// `200` restarts that file from scratch, and `416` (the partial is already whole)
-    /// falls through as an empty completion. The caller's SHA-256 check still gates the
-    /// install, so a wrong or truncated resume can never place a corrupt model.
-    private func resumeOrFetch(file: ModelDownloadPlan.File, partial: URL) async throws -> URL {
-        let existing = (try? partial.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        guard existing > 0, file.bytes == 0 || UInt64(existing) <= file.bytes else {
-            try? FileManager.default.removeItem(at: partial)
-            return try await (fileTransport ?? BackgroundModelTransport.shared).fetchToTemporary(url: file.url)
-        }
-        let url = file.url
-        var request = URLRequest(url: url)
-        request.setValue("bytes=\(existing)-", forHTTPHeaderField: "Range")
-        var fetched: URL
-        do {
-            fetched = try await fetchStreamed(request: request, into: partial, resumingAt: UInt64(existing))
-        } catch ModelError.rangeNotSatisfiable {
-            // The partial already holds every byte: hand it over as the completion.
-            let completed = partial.deletingLastPathComponent()
-                .appendingPathComponent("model-resume-\(UUID().uuidString)")
-            try FileManager.default.moveItem(at: partial, to: completed)
-            return completed
-        } catch {
-            FileLog.shared.addMessage("[ModelDownloader] resume of \(file.name) from \(existing) bytes failed: \(error); falling back to a full fetch")
-            throw error
-        }
-        return fetched
-    }
-
-    /// Streams `request` into `partial` at `offset`. `206` appends; `200` truncates and
-    /// rewrites from zero (the server ignored the Range); any other status fails.
-    private func fetchStreamed(request: URLRequest, into partial: URL, resumingAt offset: UInt64) async throws -> URL {
-        if !FileManager.default.fileExists(atPath: partial.path) {
-            FileManager.default.createFile(atPath: partial.path, contents: nil)
-        }
-        let handle = try FileHandle(forWritingTo: partial)
-        defer { try? handle.close() }
-        let (bytes, response) = try await session.bytes(for: request)
-        guard let http = response as? HTTPURLResponse else { throw ModelError.downloadFailed }
-        if http.statusCode == 416 { throw ModelError.rangeNotSatisfiable }
-        guard http.statusCode == 200 || http.statusCode == 206 else { throw ModelError.downloadFailed }
-        var writeOffset = offset
-        if http.statusCode == 200 {
-            try handle.truncate(atOffset: 0)
-            writeOffset = 0
-        } else if let range = http.value(forHTTPHeaderField: "Content-Range"),
-                  !range.hasPrefix("bytes \(offset)-") {
-            // A resume that starts somewhere else than we asked for is not our file.
-            try handle.truncate(atOffset: 0)
-            throw ModelError.downloadFailed
-        }
-        try handle.seek(toOffset: writeOffset)
-        var buffer = Data()
-        for try await byte in bytes {
-            buffer.append(byte)
-            if buffer.count >= 1_048_576 {
-                try handle.write(contentsOf: buffer)
-                buffer.removeAll(keepingCapacity: true)
-            }
-        }
-        if !buffer.isEmpty { try handle.write(contentsOf: buffer) }
-        try handle.close()
-        let written = (try? partial.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        if written == 0 { throw ModelError.downloadFailed }
-        return partial
     }
 
     /// Downloads every file in `files` into `directory` (creating it if needed), applying the

@@ -12,6 +12,12 @@ final class OnboardingDownloadStatus: ObservableObject {
 
     static let shared = OnboardingDownloadStatus()
 
+    /// How long launch waits for the background session's pending-events batch before
+    /// planning anyway. Fresh installs (nothing in flight) pay this only when the
+    /// system delivers no batch — rare, and the wait is skipped entirely when the
+    /// batch lands first.
+    static let sessionSettleTimeout: TimeInterval = 5
+
     /// Mirror of the scheduler's state for SwiftUI.
     @Published private(set) var state: ModelDownloadScheduler.State = .idle
     @Published private(set) var percent: Int = 0
@@ -91,13 +97,20 @@ final class OnboardingDownloadStatus: ObservableObject {
         // background-session events, the system holds the session's setup reply for the
         // completion handler, and a fetch-time creation would deadlock against it.
         BackgroundModelTransport.shared.representSession()
-        // Known small window: if a download finished while the app was dead, the system
-        // redelivers its bytes on re-presentation, but that delivery can land AFTER
-        // `begin()`'s manifest fetch completes and the plan matches only .running tasks
-        // — such a file is fetched a second time. Nothing leaks: the redelivered copy
-        // is parked and then discarded at the end of the plan. Closing the window fully
-        // would mean delaying the plan until the session's redelivery settles.
+        // Close the relaunch window (reviewer, after the force-quit gate): plan only
+        // after the re-presented session's pending events are delivered, so the plan's
+        // enumeration sees every surviving task — redelivered finished downloads AND
+        // tasks still in flight. Without this the plan starts a fresh fetch of a file
+        // whose background task is alive, and the same 240 MB downloads twice (the
+        // 0%-restart Merlin saw). Bounded: with nothing pending, no events batch is
+        // delivered at all, so the wait releases on timeout either way.
         Task {
+            // The override rides the same settle handshake so tests can drive it.
+            if let override = transportOverride {
+                await override.awaitPendingEventsDelivered(timeout: Self.sessionSettleTimeout)
+            } else {
+                await BackgroundModelTransport.shared.awaitPendingEventsDelivered(timeout: Self.sessionSettleTimeout)
+            }
             await self.beginRetrying()
         }
     }

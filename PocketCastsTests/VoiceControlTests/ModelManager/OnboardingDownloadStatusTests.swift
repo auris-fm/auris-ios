@@ -374,6 +374,97 @@ extension OnboardingDownloadStatusTests {
     }
 }
 
+extension OnboardingDownloadStatusTests {
+    /// Relaunch while a task is still in flight: the plan must ADOPT it, not fetch the
+    /// file a second time. The reconnected task is not visible to `getAllTasks` until
+    /// the re-presented session's pending events are delivered, so the plan waits for
+    /// that settlement first (bounded) — a plan that enumerates before it starts a
+    /// fresh 240 MB fetch next to the surviving one (Merlin's 0%-restart).
+    func test_relaunchWhileATaskIsInFlight_adoptsItInsteadOfFetchingAgain() async throws {
+        let release = try release()
+        let gguf = URL(string: "https://download.auris.fm/function-call/v9/model.gguf")!
+        let json = """
+        {"version":"v9","quant":"q8","assets":{
+          "model.gguf":{"url":"\(gguf.absoluteString)","bytes":10,"sha256":"\(Self.sha256Hex(Data("router".utf8)))"},
+          "classifier.bin":{"url":"https://download.auris.fm/function-call/v9/classifier.bin","bytes":5,"sha256":"\(Self.sha256Hex(Data("classifier".utf8)))"},
+          "label_map.json":{"url":"https://download.auris.fm/function-call/v9/label_map.json","bytes":5,"sha256":"\(Self.sha256Hex(Data("labels".utf8)))"}},
+         "router_input_format":"english_v1"}
+        """
+        let transport = RelaunchTransport(inFlightURL: gguf, bytes: Data("router".utf8))
+        let status = OnboardingDownloadStatus(
+            modelsRoot: root,
+            manifestData: { _ in Data(json.utf8) },
+            manifestRetryDelayNanos: 1_000_000,
+            transportOverride: transport,
+            cachedLfmReleaseProvider: { release },
+            chosenLanguageProvider: { "en" }
+        )
+        status.startAtLaunch()
+        // The plan must reach its verdict through adoption, not a fresh fetch.
+        for _ in 0..<200 {
+            await ManifestHoldGate.sleep(0.02)
+            if await transport.planSettled() { break }
+        }
+        let fetched = await transport.fetchCount(for: gguf)
+        XCTAssertEqual(fetched, 0,
+                       "the in-flight gguf was fetched \(fetched) time(s) instead of adopted")
+        let adopted = await transport.adoptCount()
+        XCTAssertGreaterThanOrEqual(adopted, 1, "the in-flight task was never adopted")
+    }
+}
+
+/// A transport whose in-flight task exists ONLY after the events settle: exactly the
+/// relaunch race — the reconnected task is invisible to `getAllTasks` until the
+/// re-presented session delivers its pending events.
+private final class RelaunchTransport: ModelFileTransport {
+    private let inFlightURL: URL
+    private let bytes: Data
+    private let lock = NSLock()
+    private var settled = false
+    private var fetches = 0
+    private var adoptions = 0
+    private(set) var planSettledFlag = false
+
+    init(inFlightURL: URL, bytes: Data) {
+        self.inFlightURL = inFlightURL
+        self.bytes = bytes
+    }
+
+    func awaitPendingEventsDelivered(timeout: TimeInterval) async {
+        // The pending-events batch lands here; only afterwards is the task visible.
+        lock.withLock { settled = true }
+    }
+
+    func inFlightTaskIdentifiers(matching urls: [URL]) async -> [URL: Int] {
+        lock.lock(); let isSettled = settled; lock.unlock()
+        guard isSettled, urls.contains(inFlightURL) else { return [:] }
+        lock.withLock { adoptions += 1 }
+        return [inFlightURL: 1]
+    }
+
+    func awaitAdoptedTask(url: URL, identifier: Int) async throws -> URL {
+        lock.withLock { planSettledFlag = true }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("adopted-\(UUID().uuidString)")
+        try bytes.write(to: tmp)
+        return tmp
+    }
+
+    func fetchToTemporary(url: URL) async throws -> URL {
+        lock.withLock {
+            if url == inFlightURL { fetches += 1 }
+            planSettledFlag = true
+        }
+        throw URLError(.unsupportedURL)
+    }
+
+    func claimFinishedDownload(url: URL) async -> URL? { nil }
+    func discardUnclaimedResults() async {}
+
+    func fetchCount(for url: URL) async -> Int { lock.withLock { url == inFlightURL ? fetches : 0 } }
+    func adoptCount() async -> Int { lock.withLock { adoptions } }
+    func planSettled() async -> Bool { lock.withLock { planSettledFlag } }
+}
+
 /// Tiny helpers so the gate reads clearly; no test-only setters on production types.
 /// Records the file names the scheduler asks the transport to fetch.
 private final class RecordingTransport: ModelFileTransport {
