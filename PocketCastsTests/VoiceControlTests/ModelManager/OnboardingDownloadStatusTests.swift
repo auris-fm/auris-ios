@@ -230,6 +230,31 @@ final class OnboardingDownloadStatusTests: XCTestCase {
         }
     }
 
+    // MARK: - an unsupported language is not a failure
+
+    /// A language with no voice support (e.g. `it`) builds no plan — nothing
+    /// downloads there. That is not a failure: `.failed` renders "Download
+    /// failed" with a Retry that can never succeed. The state must stay idle.
+    /// Red while `beginOnce` collapsed the missing plan into `.failed`.
+    @MainActor
+    func test_begin_unsupportedLanguage_staysIdle_notFailed() async throws {
+        let json = """
+        {"version":"v9","quant":"q8","assets":{
+          "model.gguf":{"url":"https://download.auris.fm/function-call/v9/model.gguf","bytes":10,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
+          "classifier.bin":{"url":"https://download.auris.fm/function-call/v9/classifier.bin","bytes":5,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
+          "label_map.json":{"url":"https://download.auris.fm/function-call/v9/label_map.json","bytes":5,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}},
+         "router_input_format":"english_v1"}
+        """
+        let status = OnboardingDownloadStatus(
+            modelsRoot: root,
+            manifestData: { _ in Data(json.utf8) },
+            languageOverride: "it" // no voice support: no plan, no download, no failure
+        )
+        await status.retryAndWait()
+        XCTAssertEqual(status.state, .idle,
+                       "an unsupported language must not end in .failed — the Retry would never succeed")
+    }
+
     // MARK: - begin() runs once even under concurrent retries
 
     @MainActor
@@ -251,15 +276,14 @@ final class OnboardingDownloadStatusTests: XCTestCase {
                 try? await Task.sleep(nanoseconds: 50_000_000)
                 return Data(json.utf8)
             },
-            languageOverride: "xx" // no ASR backend: the plan comes out nil, state .failed
+            languageOverride: "xx" // no voice support: the begin leaves the state idle
         )
         async let a: Void = status.retryAndWait()
         async let b: Void = status.retryAndWait()
         _ = await (a, b)
         XCTAssertEqual(fetches.get(), 1, "concurrent retries must run begin() once")
-        guard case .failed = status.state else {
-            return XCTFail("expected .failed for an unbuildable plan, got \(status.state)")
-        }
+        XCTAssertEqual(status.state, .idle,
+                       "an unsupported language is not a failure — the begin leaves the state idle")
     }
     @MainActor
     func test_backgroundSession_twoWakeCycles_flagIsConsumed() async throws {

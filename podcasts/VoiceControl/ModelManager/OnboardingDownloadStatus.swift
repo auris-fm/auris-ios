@@ -179,6 +179,14 @@ final class OnboardingDownloadStatus: ObservableObject {
         // Read only once the manifest has settled: a choice made while the fetch
         // was in flight must shape THIS plan, not wait for the next launch.
         let language = languageOverride ?? chosenLanguageProvider() ?? Locale.current.language.languageCode?.identifier ?? ""
+        // A language without voice support is NOT a failure: nothing downloads
+        // there, and a `.failed` state would render "Download failed" with a
+        // Retry that can never succeed. Leave the state idle; the plan is
+        // simply never built.
+        guard OnboardingVoicePlanProvider.isVoiceLanguage(language) else {
+            FileLog.shared.addMessage("[Onboarding] no voice support for \(language): nothing to download")
+            return
+        }
         guard let resolved else {
             let error = lastError ?? LfmManifestError.invalidJSON
             FileLog.shared.addMessage("[Onboarding] launch download plan failed: \(error)")
