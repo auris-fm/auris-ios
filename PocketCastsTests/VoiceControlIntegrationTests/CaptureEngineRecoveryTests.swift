@@ -27,7 +27,7 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         override var physicalDeviceChangeEpoch: UInt { super.physicalDeviceChangeEpoch + bumps }
     }
 
-    private func makeService(capture: NativeAudioCapture, routeMonitor: ((FakeAudioSessionControlling) -> IOSAudioRouteMonitor)? = nil) -> (service: VoiceControlService, session: FakeAudioSessionControlling) {
+    private func makeService(capture: NativeAudioCapture, routeMonitor: ((FakeAudioSessionControlling) -> IOSAudioRouteMonitor)? = nil, conditionMonitor: LiveConditionMonitor? = nil) -> (service: VoiceControlService, session: FakeAudioSessionControlling) {
         // Mirror the bounded-restart harness: a BT mic route so capture starts
         // isolated, deterministically, without touching the shared session.
         let session = FakeAudioSessionControlling()
@@ -39,6 +39,7 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         let service = VoiceControlAssembly().buildVoiceControlService(
             ttsEngine: StubTtsEngine(),
             audioSession: session,
+            conditionMonitor: conditionMonitor,
             capture: capture,
             routeMonitor: routeMonitor?(session),
             inference: FakeLfmInference(),
@@ -338,6 +339,250 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 1, "the invisible restart replays nothing")
     }
 
+    /// A restart the gate itself runs because the route moved (a headset or
+    /// Bluetooth swap) is invisible too: the capture resumes, so it must not
+    /// replay the `.listeningStart` earcon. A NORMAL user start still plays it.
+    func test_gateRouteChangeRestart_playsNoListeningStartEarcon() async throws {
+        let capture = InterruptibleCapture()
+        var monitor: BumpableRouteMonitor!
+        let (service, session) = makeService(capture: capture) { session in
+            let m = BumpableRouteMonitor(audioSession: session)
+            monitor = m
+            return m
+        }
+        var earcons: [EarconId] = []
+        service.earconObserverForTesting = { id in earcons.append(id) }
+        service.startIfAllowed()
+
+        await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 1,
+                       "the user's start plays the earcon once")
+        let firstSession = capture.tapSession
+
+        // The headset disappears: with no input left, capture cannot continue,
+        // and the gate stops it. No cue is due: the user did nothing.
+        session.inputs = []
+        session.available = []
+        postRouteChange(reason: .oldDeviceUnavailable)
+        await waitUntil(timeout: 5) { !service.isListening }
+        let afterStop = capture.tapSession
+        // The replacement headset appears: the gate restarts capture by itself.
+        session.inputs = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic-2")]
+        session.available = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic-2")]
+        session.availableAfterConfigure = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic-2")]
+        session.availableAfterActivate = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic-2")]
+        postRouteChange(reason: .newDeviceAvailable)
+        await waitUntil(timeout: 5) { capture.tapSession > afterStop }
+        await settle()
+        XCTAssertTrue(service.isListening, "the route-change restart runs")
+        XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 1,
+                       "the gate's route-change restart replays no listening cue")
+    }
+
+    /// The route moving away and back without a physical device change (the
+    /// same silent class as the startup exposure cycle, deterministically:
+    /// off → listening right after the user's start) is a resume the gate
+    /// runs by itself — the cue plays once, at the user's start.
+    func test_grantedRouteResume_replaysNoListeningStartEarcon() async throws {
+        let capture = InterruptibleCapture()
+        let (service, session) = makeService(capture: capture)
+        var earcons: [EarconId] = []
+        service.earconObserverForTesting = { id in earcons.append(id) }
+        service.startIfAllowed()
+
+        await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 1,
+                       "the user's start plays the earcon once")
+
+        // The route moves away without any device change: capture stops, and
+        // the restart budget grants one automatic restart.
+        session.inputs = []
+        postRouteChange(reason: .categoryChange)
+        await waitUntil(timeout: 5) { !service.isListening }
+        let afterStop = capture.tapSession
+
+        // The route comes back: the gate restarts capture on its own.
+        session.inputs = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic")]
+        postRouteChange(reason: .categoryChange)
+        await waitUntil(timeout: 5) { capture.tapSession > afterStop }
+        await settle()
+        XCTAssertTrue(service.isListening, "the granted restart runs")
+        XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 1,
+                       "the granted route resume replays no listening cue")
+    }
+
+    /// Another app releasing audio (a conflict clearing) is one of the spec's
+    /// silent resumes: the gate restarts capture, but the cue must not replay.
+    func test_conflictClearing_replaysNoListeningStartEarcon() async throws {
+        let capture = InterruptibleCapture()
+        let monitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal())
+        let (service, _) = makeService(capture: capture, conditionMonitor: monitor)
+        var earcons: [EarconId] = []
+        service.earconObserverForTesting = { id in earcons.append(id) }
+        service.startIfAllowed()
+
+        await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 1,
+                       "the user's start plays the earcon once")
+
+        // Another app takes audio: capture stops.
+        monitor.conflicts = GateConflicts(
+            notOnCall: .allowed,
+            notCasting: .allowed,
+            batteryOk: .allowed,
+            otherAppPlaying: GateCondition.blocked(reason: "other_app_playing")
+        )
+        await waitUntil(timeout: 5) { !service.isListening }
+        let afterStop = capture.tapSession
+
+        // The other app releases audio: the gate restarts capture on its own.
+        monitor.conflicts = GateConflicts(
+            notOnCall: .allowed,
+            notCasting: .allowed,
+            batteryOk: .allowed,
+            otherAppPlaying: .allowed
+        )
+        await waitUntil(timeout: 5) { capture.tapSession > afterStop }
+        await settle()
+        XCTAssertTrue(service.isListening, "the conflict-clearing restart runs")
+        XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 1,
+                       "the conflict-clearing restart replays no listening cue")
+    }
+
+    /// Turning voice control off and back on is a start the user asked for:
+    /// the re-enable cues exactly once.
+    func test_userReEnable_playsListeningStartEarconOnce() async throws {
+        let capture = InterruptibleCapture()
+        let monitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal())
+        let (service, session) = makeService(capture: capture, conditionMonitor: monitor)
+        var earcons: [EarconId] = []
+        service.earconObserverForTesting = { id in earcons.append(id) }
+        service.startIfAllowed()
+
+        await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 1,
+                       "the user's start plays the earcon once")
+
+        // The user disables voice control through the same published condition
+        // the settings toggle drives: capture stops.
+        monitor.setup = GateSetup(
+            enabledByUser: GateCondition.blocked(reason: "user_disabled"),
+            deviceSupported: .allowed,
+            modelsReady: .allowed
+        )
+        await waitUntil(timeout: 5) { !service.isListening }
+        let afterStop = capture.tapSession
+
+        // The user re-enables: capture starts again, and the cue marks it.
+        monitor.setup = GateSetup(
+            enabledByUser: .allowed,
+            deviceSupported: .allowed,
+            modelsReady: .allowed
+        )
+        await waitUntil(timeout: 5) { capture.tapSession > afterStop }
+        await settle()
+        XCTAssertTrue(service.isListening, "re-enabling voice control runs capture")
+        XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 2,
+                       "the re-enable cues exactly once")
+
+        // The latch is spent by that one start: a later gate-driven resume
+        // (the route moves away and back, no device change) stays silent.
+        session.inputs = []
+        postRouteChange(reason: .categoryChange)
+        await waitUntil(timeout: 5) { !service.isListening }
+        let afterRouteLoss = capture.tapSession
+        session.inputs = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic")]
+        postRouteChange(reason: .categoryChange)
+        await waitUntil(timeout: 5) { capture.tapSession > afterRouteLoss }
+        await settle()
+        XCTAssertTrue(service.isListening, "the granted resume runs")
+        XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 2,
+                       "the spent latch adds no cue to a later resume")
+    }
+
+    /// Listening losing its context stops capture; the context returning is
+    /// the user loading something to listen to — a start they asked for, so
+    /// it cues exactly once.
+    func test_contextReturning_playsListeningStartEarconOnce() async throws {
+        let capture = InterruptibleCapture()
+        let monitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal())
+        let (service, _) = makeService(capture: capture, conditionMonitor: monitor)
+        var earcons: [EarconId] = []
+        service.earconObserverForTesting = { id in earcons.append(id) }
+        service.startIfAllowed()
+
+        await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 1,
+                       "the user's start plays the earcon once")
+
+        // The context goes away (nothing loaded, app backgrounded): capture stops.
+        monitor.context = .none
+        await waitUntil(timeout: 5) { !service.isListening }
+        let afterStop = capture.tapSession
+
+        // The context returns (an episode is loaded): capture starts again,
+        // and the cue marks the start the user asked for.
+        monitor.context = .appInForeground
+        await waitUntil(timeout: 5) { capture.tapSession > afterStop }
+        await settle()
+        XCTAssertTrue(service.isListening, "the context returning runs capture")
+        XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 2,
+                       "the context returning cues exactly once")
+    }
+
+    /// A failed start must not spend the user's cause: when the re-enabled
+    /// start fails once, the gate's later retry — the session the user asked
+    /// for — cues exactly once.
+    func test_failedStartAfterReEnable_retryCuesOnce() async throws {
+        let capture = FailOnceCapture()
+        let monitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal())
+        var routeMonitor: BumpableRouteMonitor!
+        let (service, session) = makeService(capture: capture, routeMonitor: { session in
+            let m = BumpableRouteMonitor(audioSession: session)
+            routeMonitor = m
+            return m
+        }, conditionMonitor: monitor)
+        var earcons: [EarconId] = []
+        service.earconObserverForTesting = { id in earcons.append(id) }
+        service.startIfAllowed()
+
+        await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 1,
+                       "the user's start plays the earcon once")
+
+        // The user re-enables voice control, and this time the capture start
+        // fails: nothing cues, and the user's cause is not spent.
+        monitor.setup = GateSetup(
+            enabledByUser: GateCondition.blocked(reason: "user_disabled"),
+            deviceSupported: .allowed,
+            modelsReady: .allowed
+        )
+        await waitUntil(timeout: 5) { !service.isListening }
+        monitor.setup = GateSetup(
+            enabledByUser: .allowed,
+            deviceSupported: .allowed,
+            modelsReady: .allowed
+        )
+        await settle()
+        XCTAssertFalse(service.isListening, "the re-enabled start failed")
+        XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 1,
+                       "a failed start plays no cue")
+
+        // A genuine device change re-arms acquisition: the retry opens, and
+        // the cue marks the session the user asked for.
+        session.inputs = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic-2")]
+        session.available = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic-2")]
+        session.availableAfterConfigure = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic-2")]
+        session.availableAfterActivate = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic-2")]
+        routeMonitor.bumpDeviceEpoch()
+        postRouteChange(reason: .newDeviceAvailable)
+        await waitUntil(timeout: 5) { service.isListening }
+        await settle()
+        XCTAssertTrue(service.isListening, "the retry runs capture")
+        XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 2,
+                       "the retry after a failed start cues exactly once")
+    }
+
     // MARK: helpers
 
 
@@ -398,5 +643,23 @@ final class InterruptibleCapture: NativeAudioCapture {
     /// queued by an older registration that runs after a stop/restart.
     func fireStale(_ reason: String, session: Int) {
         onCaptureInterrupted?(reason, session)
+    }
+}
+
+/// Capture whose second `start()` fails (the ones before and after succeed),
+/// to drive the failed-start retry: the user's cause must survive a failed
+/// start.
+final class FailOnceCapture: NativeAudioCapture {
+    private var attempts = 0
+    init() { super.init(session: FakeCaptureAudioSession()) }
+
+    override func start() throws {
+        attempts += 1
+        if attempts == 2 {
+            throw NSError(
+                domain: "FailOnceCapture", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "capture start failed once"]
+            )
+        }
     }
 }

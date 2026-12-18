@@ -578,11 +578,34 @@ class VoiceControlService: ObservableObject {
         }
 
         guard !isStopping else { return }
+        // The signature before this emission's own evaluation is what tells a
+        // USER start from a silent one: the transitions this emission carries
+        // are compared against it.
+        let previousSignature = lastTriggerSignature
         // The trigger is evaluated BEFORE the transition is acted on: its
         // signature covers the posture this emission carries, and re-arming
         // here is what lets an `.off` transition caused by the user's own
         // device change proceed without spending the restart budget.
         let triggerFired = processRestartTriggers(posture: gate.posture)
+        // The spec's cue rule (`voice-intents.md`): a listening session THE
+        // USER STARTED cues; a capture that resumes after another app
+        // releases audio, a route change, or a pipeline restart stays silent.
+        // So the cue marks exactly: the first start after arming, voice
+        // control turned back on, or listening regaining a context. A device
+        // change or a conflict clearing is a RESUME even though it re-arms
+        // the restart budget — the budget answers a different question.
+        // A user cause can arrive on an emission that still shows the gate
+        // off (the transition is consumed there, before the `.listening`
+        // one), so latch it: it stays pending until a start spends it.
+        if let previousSignature {
+            if !previousSignature.enabledByUser, gate.posture.setup.enabledByUser.isAllowed {
+                pendingUserStart = true
+            }
+            if !previousSignature.contextPresent, gate.posture.context != .none {
+                pendingUserStart = true
+            }
+        }
+        let userStarted = pendingUserStart || !hasStartedCaptureSinceArming
         let wasCapturing = isListening
         switch gate.state {
         case .off:
@@ -636,7 +659,17 @@ class VoiceControlService: ObservableObject {
                gate.posture.micExposure == .exposed || gate.posture.micExposure == .noMic {
                 considerAcquisition(for: gate.posture)
             }
-            start(in: mode)
+            if userStarted {
+                start(in: mode)
+                // The user's cause is spent only by a start that opened. A
+                // failed start keeps it, so the gate's retry — the session
+                // the user asked for — still cues.
+                if isListening {
+                    pendingUserStart = false
+                }
+            } else {
+                startResumed(in: mode)
+            }
         }
         logLifecycleTransition(posture: gate.posture, wasCapturing: wasCapturing)
     }
@@ -1156,8 +1189,9 @@ class VoiceControlService: ObservableObject {
         isListening = true
         listeningMode = mode
         captureStartedAt = Date()
+        hasStartedCaptureSinceArming = true
         restartPolicy.captureStarted()
-        if mode == .wakeWord, !restartingAfterInterruption {
+        if mode == .wakeWord, !startingSilently {
             audioRenderer.playEarcon(.listeningStart)
         }
     }
@@ -1845,7 +1879,17 @@ class VoiceControlService: ObservableObject {
     /// Set for the whole of `captureInterrupted`: its `stopCapture` can make
     /// the gate re-enter capture synchronously through its own emission, and
     /// that restart is as invisible as any interruption restart.
-    private var restartingAfterInterruption = false
+    private var startingSilently = false
+
+    /// Set when a user cause for listening is observed (voice control turned
+    /// on, or a context arriving) and cleared when a start spends it.
+    private var pendingUserStart = false
+
+    /// Whether capture has started at all since voice control was armed. The
+    /// FIRST start is the user's: it plays the listening cue. Every later
+    /// start the gate runs by itself — a route moving, a blocker clearing,
+    /// capture resuming — is a RESUME the user never asked to hear about.
+    private var hasStartedCaptureSinceArming = false
 
     /// The engine died under us with no route change and no user action —
     /// an `AVAudioEngineConfigurationChange` or a media-services reset
@@ -1875,8 +1919,8 @@ class VoiceControlService: ObservableObject {
         // very death the exemption exists for, so a genuine later death
         // within 60 s would be wrongly withheld.
         guard isListening, !isStopping else { return }
-        restartingAfterInterruption = true
-        defer { restartingAfterInterruption = false }
+        startingSilently = true
+        defer { startingSilently = false }
         if processRestartTriggers(posture: gatePosture) {
             captureStartedAt = nil
             // The granted device-change restart keeps its acquisition, like
@@ -1928,6 +1972,20 @@ class VoiceControlService: ObservableObject {
     @MainActor
     private func restartUnderGate() {
         guard case .listening(let mode) = gateState else { return }
+        startResumed(in: mode)
+    }
+
+    /// Starts capture as a RESUME: the session is coming back, not opening,
+    /// so it must not cue. `voice-intents.md` requires a capture that resumes
+    /// after a route change to stay silent; only a session the user starts
+    /// plays the listening cue. The flag covers the whole call because the
+    /// start's own acquisition can publish a re-entrant gate emission that
+    /// starts (or re-starts) capture synchronously from inside it.
+    @MainActor
+    private func startResumed(in mode: ListeningMode) {
+        let previous = startingSilently
+        startingSilently = true
+        defer { startingSilently = previous }
         start(in: mode)
     }
 
