@@ -300,7 +300,6 @@ final class OnboardingDownloadStatusTests: XCTestCase {
         func fetchToTemporary(url: URL) async throws -> URL {
             throw URLError(.badServerResponse)
         }
-
     }
 
     // MARK: - begin() runs once even under concurrent retries
