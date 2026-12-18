@@ -338,6 +338,46 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 1, "the invisible restart replays nothing")
     }
 
+    /// A restart the gate itself runs because the route moved (a headset or
+    /// Bluetooth swap) is invisible too: the capture resumes, so it must not
+    /// replay the `.listeningStart` earcon. A NORMAL user start still plays it.
+    func test_gateRouteChangeRestart_playsNoListeningStartEarcon() async throws {
+        let capture = InterruptibleCapture()
+        var monitor: BumpableRouteMonitor!
+        let (service, session) = makeService(capture: capture) { session in
+            let m = BumpableRouteMonitor(audioSession: session)
+            monitor = m
+            return m
+        }
+        var earcons: [EarconId] = []
+        service.earconObserverForTesting = { id in earcons.append(id) }
+        service.startIfAllowed()
+
+        await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 1,
+                       "the user's start plays the earcon once")
+        let firstSession = capture.tapSession
+
+        // The headset disappears: with no input left, capture cannot continue,
+        // and the gate stops it. No cue is due: the user did nothing.
+        session.inputs = []
+        session.available = []
+        postRouteChange(reason: .oldDeviceUnavailable)
+        await waitUntil(timeout: 5) { !service.isListening }
+        let afterStop = capture.tapSession
+        // The replacement headset appears: the gate restarts capture by itself.
+        session.inputs = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic-2")]
+        session.available = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic-2")]
+        session.availableAfterConfigure = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic-2")]
+        session.availableAfterActivate = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic-2")]
+        postRouteChange(reason: .newDeviceAvailable)
+        await waitUntil(timeout: 5) { capture.tapSession > afterStop }
+        await settle()
+        XCTAssertTrue(service.isListening, "the route-change restart runs")
+        XCTAssertEqual(earcons.filter { $0 == .listeningStart }.count, 1,
+                       "the gate's route-change restart replays no listening cue")
+    }
+
     // MARK: helpers
 
 
