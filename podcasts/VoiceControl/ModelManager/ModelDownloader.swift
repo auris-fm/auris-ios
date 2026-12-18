@@ -56,28 +56,25 @@ final class ModelDownloader {
     /// discarded fetch and one whole-file refetch — a resume can succeed and still be
     /// wrong (the server's resource moved, so the cached prefix and the resumed suffix
     /// came from different versions of the file); any second mismatch is a genuinely
-    /// corrupt transfer. Returns nil when the transfer is unusable.
+    /// corrupt transfer. Returns nil for a still-corrupt transfer; throws when the
+    /// refetch itself fails (the caller keeps the real network error).
     private func fetchVerified(
         file: ModelDownloadPlan.File,
         at fetched: URL,
         transport: ModelFileTransport,
         retriedWhole: inout Set<String>
-    ) async -> URL? {
+    ) async throws -> URL? {
         guard !ModelVerifier.verify(fileAt: fetched, expectedSHA256: file.sha256) else { return fetched }
         try? FileManager.default.removeItem(at: fetched)
         guard !retriedWhole.contains(file.name) else { return nil }
         retriedWhole.insert(file.name)
         FileLog.shared.addMessage("[ModelDownloader] \(file.name) failed its checksum; fetching it whole")
-        do {
-            let fresh = try await transport.fetchToTemporary(url: file.url)
-            guard ModelVerifier.verify(fileAt: fresh, expectedSHA256: file.sha256) else {
-                try? FileManager.default.removeItem(at: fresh)
-                return nil
-            }
-            return fresh
-        } catch {
+        let fresh = try await transport.fetchToTemporary(url: file.url)
+        guard ModelVerifier.verify(fileAt: fresh, expectedSHA256: file.sha256) else {
+            try? FileManager.default.removeItem(at: fresh)
             return nil
         }
+        return fresh
     }
 
     private func downloadPlan(
@@ -148,8 +145,12 @@ final class ModelDownloader {
                 if file.sha256.isEmpty {
                     verified = tmp
                 } else {
-                    verified = await fetchVerified(file: file, at: tmp, transport: transport,
-                                                   retriedWhole: &retriedWhole)
+                    do {
+                        verified = try await fetchVerified(file: file, at: tmp, transport: transport,
+                                                           retriedWhole: &retriedWhole)
+                    } catch {
+                        return .failure(error)
+                    }
                 }
                 guard let tmp = verified else { return .failure(ModelError.downloadFailed) }
                 // Plan files are named "subdir/file" under the root; a fresh root has

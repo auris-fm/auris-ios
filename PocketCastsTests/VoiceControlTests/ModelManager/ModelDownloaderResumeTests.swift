@@ -15,6 +15,9 @@ private final class RangeLoopbackServer {
 
     private let bodyData: Data
     private var corruptSuffix = false
+    /// After the first (corrupt) response every further request gets a `404`: the
+    /// recovery fetch fails, so the plan must surface that failure, not a generic one.
+    private var corruptThenFail = false
     private let lock = NSLock()
     private(set) var rangeStarts: [UInt64] = []
     private(set) var servedBytes: UInt64 = 0
@@ -27,8 +30,9 @@ private final class RangeLoopbackServer {
         self.bodyData = body
     }
 
-    func start(corruptSuffix: Bool = false) throws -> URL {
+    func start(corruptSuffix: Bool = false, corruptThenFail: Bool = false) throws -> URL {
         self.corruptSuffix = corruptSuffix
+        self.corruptThenFail = corruptThenFail
         let params = NWParameters.tcp
         params.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
         let listener = try NWListener(using: params)
@@ -91,10 +95,18 @@ private final class RangeLoopbackServer {
         } else {
             served = bodyData
         }
-        if corruptSuffix, requestCount == 1 {
+        if corruptSuffix || corruptThenFail, requestCount == 1 {
             // The resource moved: same length, different bytes — first fetch only,
             // so the recovery fetch can succeed.
             served = Data(repeating: 0xAB, count: served.count)
+        }
+        if corruptThenFail, requestCount > 1 {
+            let head = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            lock.unlock()
+            connection.send(content: .init(Data(head.utf8)), completion: .contentProcessed { _ in
+                connection.cancel()
+            })
+            return
         }
         var head: String
         if rangeStart != nil {
@@ -111,14 +123,16 @@ private final class RangeLoopbackServer {
             self.lock.lock(); self.servedBytes += UInt64(n); self.lock.unlock()
         }
         account(served.count)
-        connection.send(content: .init(Data(head.utf8) + served), completion: .contentProcessed { _ in
+        connection.send(content: .init(Data(head.utf8) + served),
+                        completion: .contentProcessed { _ in
             connection.cancel()
         })
     }
 }
 
 /// The plan download must survive an interruption mid-file: the background session
-/// arrives parked and is claimed, and a task the system DID cancel hands back
+/// keeps transfers alive across a kill; a finished download arrives parked and is
+/// claimed; and a task the system DID cancel hands back
 /// `NSURLSessionDownloadTaskResumeData` on the error at relaunch — the transport
 /// resumes it with `downloadTask(withResumeData:)`, asking the server only for the
 /// missing bytes (URLSession sends the `Range` itself). No resume data means that
@@ -175,6 +189,21 @@ final class ModelDownloaderResumeTests: XCTestCase {
         XCTAssertTrue(server.rangeStarts.isEmpty, "the refetch must be whole: no Range header on the recovery fetch")
         XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("sensevoice-model/model.bin")), RangeLoopbackServer.body,
                        "the installed file is the real content, not the corrupt transfer")
+    }
+
+    /// A refetch that FAILS surfaces its own error, not a generic `downloadFailed`:
+    /// the caller (retry button, status surface) must be able to tell "bad bytes"
+    /// from "server gone". The recovery fetch here answers `404`. Red while the
+    /// recovery collapsed every error into `downloadFailed`.
+    func test_aFailedRefetchSurfacesItsOwnError() async throws {
+        let url = try server.start(corruptThenFail: true)
+        let transport = BackgroundModelTransport(identifier: "fm.auris.model-downloads.tests-\(UUID().uuidString)")
+        let downloader = ModelDownloader(transport: transport)
+        let result = await downloader.download(files: files(url: url), progress: nil, to: dir)
+        guard case .failure(let error) = result, case podcasts.ModelError.httpStatus(let code) = error else {
+            return XCTFail("the plan must fail with the refetch's HTTP status, got: \(result)")
+        }
+        XCTAssertEqual(code, 404, "the surfaced error must be the refetch's own status")
     }
 
 }

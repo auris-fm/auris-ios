@@ -101,8 +101,8 @@ final class OnboardingDownloadStatus: ObservableObject {
         // task — redelivered finished downloads AND tasks still in flight. Without
         // this the plan starts a fresh fetch of a file whose background task is alive,
         // and the same 240 MB downloads twice in parallel. Bounded: a fresh session
-        // with nothing pending
-        // stabilizes at the first poll pair, so fresh installs do not pay the cap.
+        // with nothing pending stabilizes at the first poll pair, so fresh installs
+        // do not pay the cap.
         Task {
             // The override rides the same handshake so tests can drive it.
             if let override = transportOverride {
