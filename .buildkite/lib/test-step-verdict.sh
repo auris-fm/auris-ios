@@ -129,8 +129,9 @@ printf '\n%s/%s cases behaved as intended\n' "$results" "$cases"
 # case stops one being assigned and never listed at all.
 echo
 echo "every self-test status the step assigns is in step_result's list:"
-assigned="$(grep -oE '[A-Z_]+_SELFTEST_STATUS=' "$HERE/../commands/auris-build-and-test.sh" | sed 's/=$//' | sort -u)"
-listed="$(sed -n '/^  SELF_TESTS="\\$/,/^RETRY_SELFTEST_STATUS|/p' "$HERE/step-verdict.sh" | grep -oE '^[A-Z_]+_SELFTEST_STATUS' | sort -u)"
+assigned="$(grep -oE '[A-Z_]*SELFTEST_STATUS=' "$HERE/../commands/auris-build-and-test.sh" | sed 's/=$//' | sort -u)"
+# The list body: from the opening SELF_TESTS=" to the line that closes the string.
+listed="$(sed -n '/^  SELF_TESTS="\\$/,/^.*"$/p' "$HERE/step-verdict.sh" | grep -oE '^[A-Z_]*SELFTEST_STATUS' | sort -u)"
 missing="$(comm -23 <(printf '%s\n' "$assigned") <(printf '%s\n' "$listed"))"
 cases=$((cases + 1))
 if [ -n "$assigned" ] && [ -z "$missing" ]; then
