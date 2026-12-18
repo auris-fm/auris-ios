@@ -278,8 +278,8 @@ final class RouteChangeTests: XCTestCase {
         XCTAssertEqual(result, .selectionFailed)
         // Measured on the simulator (built-in mic): the release restores
         // `.playback`, whose route carries no input, so exposure is `.noMic`
-        // until the session is
-        // reconfigured. Capture is still not allowed with an unconfirmed mic.
+        // until the session is reconfigured. Capture is still not allowed
+        // with an unconfirmed mic.
         XCTAssertEqual(monitor.micExposure, .noMic, "no external mic confirmed → the restored route carries no input")
         XCTAssertEqual(session.deactivateCount, 0, "a session acquisition never activated is not deactivated")
     }
@@ -296,9 +296,8 @@ final class RouteChangeTests: XCTestCase {
         XCTAssertEqual(result, .builtInOnly)
         // Measured on the simulator (built-in mic): the restored `.playback`
         // route drops its input port, so exposure is `.noMic` until the next
-        // capture start
-        // reconfigures the session (which re-posts `categoryChange` and
-        // re-exposes the built-in mic).
+        // capture start reconfigures the session (which re-posts
+        // `categoryChange` and re-exposes the built-in mic).
         XCTAssertEqual(monitor.micExposure, .noMic)
         XCTAssertTrue(session.selectedUIDs.isEmpty, "never select the built-in mic")
         XCTAssertEqual(session.deactivateCount, 0, "a session acquisition never activated is not deactivated")
@@ -884,9 +883,9 @@ final class RouteChangeTests: XCTestCase {
         await waitUntil(timeout: 5) { session.configureCount >= 1 }
         // Measured on the simulator (built-in mic): the failed attempt's
         // release restores `.playback`, whose route carries no input — the
-        // acquisition key's
-        // identity flips, so the gate runs exactly one more attempt before
-        // the dedup holds (the second attempt records the flipped identity).
+        // acquisition key's identity flips, so the gate runs exactly one
+        // more attempt before the dedup holds (the second attempt records
+        // the flipped identity).
         // The fake preserves inputs across the restore no longer, so A's
         // share of the count is 2.
         XCTAssertEqual(session.configureCount, 2, "device A gets one attempt plus the post-release retry")
