@@ -660,8 +660,13 @@ class VoiceControlService: ObservableObject {
                 considerAcquisition(for: gate.posture)
             }
             if userStarted {
-                pendingUserStart = false
                 start(in: mode)
+                // The user's cause is spent only by a start that opened. A
+                // failed start keeps it, so the gate's retry — the session
+                // the user asked for — still cues.
+                if isListening {
+                    pendingUserStart = false
+                }
             } else {
                 startResumed(in: mode)
             }
