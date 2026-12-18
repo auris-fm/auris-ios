@@ -112,11 +112,17 @@ VERDICT_SELFTEST_STATUS|the step verdict did not prove it trusts the guard
 BETA_UPLOAD_SELFTEST_STATUS|the beta-upload step did not prove it refuses a misconfigured agent
 RELEASE_ARTIFACT_SELFTEST_STATUS|the release-artifact gate did not prove it refuses a bad bundle
 RETRY_SELFTEST_STATUS|the startup-race retry did not prove it resets and retries once"
-  SELF_TEST_FAILED=0
+  # One pass: every status is printed, and the first failure is remembered so it
+  # can end the step after the loop (all of them are visible, not just the first).
+  SELF_TEST_FAILED=""
+  SELF_TEST_FAILED_STATUS=0
   while IFS='|' read -r name message; do
     status="$(eval "echo \"\${$name}\"")"
     echo "$name ($message): exit $status"
-    [ "$status" -eq 0 ] || SELF_TEST_FAILED=1
+    if [ "$status" -ne 0 ] && [ -z "$SELF_TEST_FAILED" ]; then
+      SELF_TEST_FAILED="$name|$message"
+      SELF_TEST_FAILED_STATUS="$status"
+    fi
   done <<EOF
 $SELF_TESTS
 EOF
@@ -130,13 +136,9 @@ EOF
   [ -n "$VERDICT_OUT" ] && echo "$VERDICT_OUT"
   # The first red self-test ends the step, after every one was printed above so
   # the log names them all rather than only the first.
-  if [ "$SELF_TEST_FAILED" -ne 0 ]; then
-    while IFS='|' read -r name message; do
-      status="$(eval "echo \"\${$name}\"")"
-      [ "$status" -eq 0 ] || { echo "$message"; exit "$status"; }
-    done <<EOF
-$SELF_TESTS
-EOF
+  if [ -n "$SELF_TEST_FAILED" ]; then
+    echo "${SELF_TEST_FAILED#*|}"
+    exit "$SELF_TEST_FAILED_STATUS"
   fi
   if [ "$STRICT_VOICE_RESOLUTION_STATUS" -ne 0 ]; then
     # A runner that never connected says nothing about voice resolution: that

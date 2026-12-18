@@ -124,6 +124,22 @@ result_case "a fully green run announces itself" 0 0 0 0 0 "Build and full plan 
 
 printf '\n%s/%s cases behaved as intended\n' "$results" "$cases"
 
+# The original bug was a status assigned in the pipeline step and missing from
+# step_result's check. The list stops a status being printed unchecked; this
+# case stops one being assigned and never listed at all.
+echo
+echo "every self-test status the step assigns is in step_result's list:"
+assigned="$(grep -oE '[A-Z_]+_SELFTEST_STATUS=' "$HERE/../commands/auris-build-and-test.sh" | sed 's/=$//' | sort -u)"
+listed="$(sed -n '/^  SELF_TESTS="\\$/,/^RETRY_SELFTEST_STATUS|/p' "$HERE/step-verdict.sh" | grep -oE '^[A-Z_]+_SELFTEST_STATUS' | sort -u)"
+missing="$(comm -23 <(printf '%s\n' "$assigned") <(printf '%s\n' "$listed"))"
+cases=$((cases + 1))
+if [ -n "$assigned" ] && [ -z "$missing" ]; then
+  printf 'PASS  all %s assigned self-test statuses are checked\n' "$(printf '%s\n' "$assigned" | wc -l | tr -d ' ')"
+  results=$((results + 1))
+else
+  printf 'FAIL  assigned but never checked: %s\n' "${missing:-none assigned?}"
+fi
+
 # result_bundle_gate, the exact upload decision CI runs: a red VERDICT uploads
 # the zip and leaves no directory; a green verdict (including a known-failures
 # run the verdict takes as green) keeps nothing; the strict bundle follows its
