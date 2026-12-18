@@ -663,4 +663,3 @@ final class FailOnceCapture: NativeAudioCapture {
         }
     }
 }
-
