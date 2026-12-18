@@ -38,20 +38,43 @@ final class LaunchScreenTests: XCTestCase {
         // opaque icon square, which would show as a cream tile on the charcoal launch
         // background. The first PNG pixel must carry no alpha at all. Red on
         // `a06151a011`, whose PNGs were the opaque icon square.
+        // The mark is cut out of the icon: not just the corner, every EDGE MIDPOINT and
+        // the corner must be fully transparent. A rounded or inset opaque tile passes a
+        // corner-only check, so all five points are sampled. Red on `a06151a011`, whose
+        // PNGs were the whole opaque icon square.
         for png in pngs {
             let image = try XCTUnwrap(UIImage(contentsOfFile: imagesetPath.appendingPathComponent(png).path), png)
             guard let cg = image.cgImage else { return XCTFail("\(png) has no cgImage") }
-            let corner = try XCTUnwrap(cg.cropping(to: CGRect(x: 0, y: 0, width: 1, height: 1)), "\(png) corner crop failed")
+            let w = cg.width, h = cg.height
+            let samples: [(String, CGRect)] = [
+                ("corner", CGRect(x: 0, y: 0, width: 1, height: 1)),
+                ("left edge midpoint", CGRect(x: 0, y: h / 2, width: 1, height: 1)),
+                ("right edge midpoint", CGRect(x: w - 1, y: h / 2, width: 1, height: 1)),
+                ("top edge midpoint", CGRect(x: w / 2, y: 0, width: 1, height: 1)),
+                ("bottom edge midpoint", CGRect(x: w / 2, y: h - 1, width: 1, height: 1)),
+            ]
             let pixel = UnsafeMutablePointer<UInt8>.allocate(capacity: 4)
             defer { pixel.deallocate() }
-            let ctx = try XCTUnwrap(CGContext(data: pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                                             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-            ctx.clear(CGRect(x: 0, y: 0, width: 1, height: 1))
-            ctx.draw(corner, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-            XCTAssertEqual(pixel[3], 0, "\(png) is opaque at its corner: the whole icon square came along instead of the cut-out mark")
+            for (what, rect) in samples {
+                let crop = try XCTUnwrap(cg.cropping(to: rect), "\(png) \(what) crop failed")
+                let ctx = try XCTUnwrap(CGContext(data: pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                ctx.clear(CGRect(x: 0, y: 0, width: 1, height: 1))
+                ctx.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                XCTAssertEqual(pixel[3], 0, "\(png) is opaque at its \(what): the icon square came along instead of the cut-out mark")
+            }
         }
 
-        // Full opacity: the mark must not be washed out to near-invisible gray.
-        XCTAssertFalse(xib.contains("alpha=\"0.1"), "launch screen logo is drawn dimmed")
+        // Full opacity, stated positively: the logo view carries the aurislogo image and
+        // NO alpha attribute at all — a dimmed variant (0.1, 0.4, anything) fails.
+        let logoViewPattern = try NSRegularExpression(pattern: "<imageView[^>]*>", options: [])
+        let views = try XCTUnwrap(logoViewPattern.matches(in: xib, range: NSRange(xib.startIndex..., in: xib))
+            .compactMap { Range($0.range, in: xib).map { String(xib[$0]) } },
+            "launch screen xib has no imageView")
+        let logoViews = views.filter { $0.contains("image=\"aurislogo\"") }
+        XCTAssertGreaterThanOrEqual(logoViews.count, 1, "launch screen xib never references the aurislogo image")
+        for view in logoViews {
+            XCTAssertNil(view.range(of: "alpha="), "launch screen logo is drawn dimmed: \(view)")
+        }
     }
 }
