@@ -323,7 +323,8 @@ final class VoiceSharingSettingsSubscriptionTests: XCTestCase {
         let store = VoiceSharingEnrollmentStore(
             defaults: UserDefaults(suiteName: "vs-sub-\(UUID().uuidString)")!,
             accountScopeProvider: { "account-a" })
-        store.setLocalOptIn(false)
+        // A FRESH store has no off pending; setLocalOptIn(false) would record one, and the
+        // pending off then refuses the later opt-in this control drives (off-is-delete).
         let model = VoiceSharingSettingsModel(
             queue: queue,
             isCollectionPermitted: { false },
