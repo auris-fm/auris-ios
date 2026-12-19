@@ -120,7 +120,45 @@ final class NoQueueAsrTests: XCTestCase {
         XCTAssertEqual(routed, ["pause"], "only the first utterance reaches the router")
     }
 
-    /// BARGE-IN: a wake-negative follow-up (grace active) that ends while
+    /// The complement: once routing has returned — the cloud answer is pending in
+    /// the service — the slot is free, so a barge-in utterance reaches ASR and the
+    /// router normally. The busy window never covers the answer wait.
+    func test_utteranceAfterRoutingReturned_reachesAsr() async {
+        let backend = GatedAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"))
+        defer { backend.releaseAll() }
+        let engine = makeEngine(backend: backend, wake: DetectingWakeStub())
+
+        let lock = NSLock()
+        var routed: [String] = []
+        engine.onRoutingInput = { input in
+            lock.lock(); routed.append(input.routerTranscript); lock.unlock()
+            return true
+        }
+
+        let first = engine.beginUtteranceProcessing([Float](repeating: 0.01, count: 1600))
+        backend.releaseAll()
+        await first
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(2)) {
+                lock.lock(); defer { lock.unlock() }; return routed == ["pause"]
+            },
+            "the first utterance must have handed off to routing"
+        )
+
+        let second = engine.beginUtteranceProcessing([Float](repeating: 0.01, count: 1600))
+        backend.releaseAll()
+        await second
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(2)) {
+                lock.lock(); defer { lock.unlock() }; return routed == ["pause", "pause"]
+            },
+            "the barge-in utterance must reach ASR and the router"
+        )
+        lock.lock(); defer { lock.unlock() }
+        XCTAssertEqual(backend.transcribeCalls, 2)
+    }
+
+    /// BARGE-IN DROP: a wake-negative follow-up (grace active) that ends while
     /// recognition is in flight is dropped SILENTLY — nothing was asked, so no
     /// ERROR.
     func test_wakeNegativeUtterance_whileRecognitionInFlight_droppedSilently() async throws {
