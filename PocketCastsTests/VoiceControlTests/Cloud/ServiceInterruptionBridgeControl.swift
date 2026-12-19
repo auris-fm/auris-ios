@@ -176,6 +176,11 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         func nextEpisodeWithFact() -> (response: VoiceResponse, fact: SinkActionFact?) { (.silent, nil) }
     }
 
+    /// A build-specific ASR backend (default: the silent FakeAsrBackend). Tests that drive the
+    /// ENGINE's production recognition path (busy window, barge-in reachability) need a backend
+    /// that returns a routable transcript.
+    private var pendingAsrBackend: AsrBackend?
+
     private func buildService(fixture: @escaping () -> String) -> VoiceControlService? {
         let inference = FakeLfmInference()
         bridgeInference = inference
@@ -228,7 +233,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
             speechEpochOfSpeechInFlight: { [weak self] in self?.speechEpochCounter ?? 0 },
             playbackSink: UnusedPlaybackSink(),
             cloudConfig: CloudConfig(defaults: UserDefaults(suiteName: self.defaultsSuite)!),
-            asrBackend: { FakeAsrBackend() },
+            asrBackend: { [pendingAsrBackend] in pendingAsrBackend ?? FakeAsrBackend() },
             onInputTerminal: { [terminals] input, outcome in
                 terminals.record(input.utteranceId, outcome)
             },
@@ -270,6 +275,19 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     /// before any task is spawned. A silent disposition can only sound through a request,
     /// so the drop control asserts on the recorded requests (no timing dependence): empty
     /// requests mean nothing could sound, whatever the render tasks do.
+    /// An engine backend that recognizes a local pause command, so a turn driven through the
+    /// ENGINE's production recognition path (not the harness's `speak` routing shortcut)
+    /// classifies locally and renders a spoken response.
+    private final class PauseRecognizingBackend: AsrBackend {
+        var requiredModel: ModelSpec { ModelSpec(id: "fake", files: [], targetDir: "fake") }
+        var capabilities: AsrCapabilities { AsrCapabilities(canTranslateToEnglish: false) }
+        func ensureReady() async -> Result<Void, Error> { .success(()) }
+        func transcribe(samples: [Float], sampleRateHz: Int) async -> AsrResult {
+            AsrResult(text: "pause", detectedLanguage: "en", tokens: nil)
+        }
+        func release() {}
+    }
+
     private final class RecordingFeedbackRenderer: AudioFeedbackRenderer {
         let requested: OSAllocatedUnfairLock<[String]> = .init(initialState: [])
         override func render(_ response: VoiceResponse, language: String? = nil) {
@@ -310,10 +328,11 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         return speechEpochCounter
     }
 
-    private func buildService(fixture: @escaping () -> String, audio: [Data]? = nil, player: CloudAudioPlayer? = nil, feedbackRenderer: AudioFeedbackRenderer? = nil) -> VoiceControlService? {
+    private func buildService(fixture: @escaping () -> String, audio: [Data]? = nil, player: CloudAudioPlayer? = nil, feedbackRenderer: AudioFeedbackRenderer? = nil, asrBackend: AsrBackend? = nil) -> VoiceControlService? {
         nextTurnAudio = audio
         pendingAudioPlayer = player
         pendingFeedbackRenderer = feedbackRenderer
+        pendingAsrBackend = asrBackend
         return buildService(fixture: fixture)
     }
 
@@ -339,9 +358,9 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         await waitUntil(timeout: timeout) { self.terminals.contains(utteranceId) }
     }
 
-    private func readyService(fixture: @escaping () -> String, audio: [Data]? = nil, player: CloudAudioPlayer? = nil, feedbackRenderer: AudioFeedbackRenderer? = nil, receivePark: (latch: HoldLatch, afterFrames: Int)? = nil) async throws -> VoiceControlService {
+    private func readyService(fixture: @escaping () -> String, audio: [Data]? = nil, player: CloudAudioPlayer? = nil, feedbackRenderer: AudioFeedbackRenderer? = nil, receivePark: (latch: HoldLatch, afterFrames: Int)? = nil, asrBackend: AsrBackend? = nil) async throws -> VoiceControlService {
         firstTurnReceivePark = receivePark
-        guard let service = buildService(fixture: fixture, audio: audio, player: player, feedbackRenderer: feedbackRenderer) else {
+        guard let service = buildService(fixture: fixture, audio: audio, player: player, feedbackRenderer: feedbackRenderer, asrBackend: asrBackend) else {
             XCTFail("the assembly built no service, so this case proves nothing")
             throw XCTSkip("unreachable")
         }
@@ -1552,6 +1571,110 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         speak(service, "a genuinely new question", "u-new", selection: .followUp, speechEpoch: 2)
         let submitted = await waitUntil(timeout: 15) { !self.authFrames(for: "u-new").isEmpty }
         XCTAssertTrue(submitted, "later speech closes the window and submits; frames=\(self.allFrames())")
+    }
+
+    // MARK: - Busy window vs a spoken response (SERVICE level)
+
+    /// REVIEWER ITEM (busy window end): the slot releases at the router's RETURN — for a
+    /// cloud route, BEFORE the dial, because the transport wait (and the answer playback)
+    /// live after routing returned. While a cloud turn is STILL IN FLIGHT (its receive parked
+    /// mid-stream), an utterance ending over it must reach ASR and go out, not busy-drop.
+    /// Driven through the engine's real recognition path so the busy window is the production
+    /// one.
+    func testSpeechWhileACloudTurnIsInFlight_reachesAsrInsteadOfBusyDrop() async throws {
+        let service = try await readyService(
+            fixture: {
+                """
+                event: connected
+                data: {"codec":"pcm_s16le@24k"}
+
+                \(self.doneFixture)
+                """
+            },
+            asrBackend: PauseRecognizingBackend())
+        // The FIRST turn's receive stays parked mid-stream: its chain task is in flight at the
+        // transport await — exactly where the busy window must already have closed.
+
+        // 1. A cloud route through the ENGINE's real recognition path: goes out, stays in
+        //    flight.
+        await MainActor.run { service.gracePeriodSignalForTesting.onWakeWordDetected() }
+        await MainActor.run {
+            self.asr?.utteranceIdGeneratorForTesting = { "u-cloud1" }
+            _ = self.asr?.beginUtteranceProcessing([Float](repeating: 0.01, count: 1600))
+        }
+        let firstOut = await waitUntil(timeout: 15) { !self.authFrames(for: "u-cloud1").isEmpty }
+        XCTAssertTrue(firstOut, "premise: the first cloud turn is in flight; frames=\(self.allFrames())")
+
+        // 2. Speech over the STILL-IN-FLIGHT turn. With the busy window covering the transport
+        //    wait, this utterance is busy-dropped before it can enqueue.
+        await MainActor.run {
+            self.asr?.utteranceIdGeneratorForTesting = { "u-during" }
+            _ = self.asr?.beginUtteranceProcessing([Float](repeating: 0.02, count: 1600))
+        }
+        // u-during's busy check must decide BEFORE the parked turn settles.
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        // With the busy window closed, u-during is admitted as a genuine barge-in of the live
+        // predecessor: the interrupt leaves on u-cloud1's socket. A busy drop sends nothing.
+        let interrupted = await waitUntil(timeout: 10) {
+            self.allFrames().contains { $0.contains("\"interrupt\"") && $0.contains("\"u-cloud1\"") }
+        }
+        XCTAssertTrue(interrupted, "u-during must be admitted (barge-in of the live turn), not busy-dropped; frames=\(self.allFrames())")
+
+        // 3. The predecessor settles; the held barge-in then goes out.
+        firstTurnLatch.release()
+        let secondOut = await waitUntil(timeout: 10) { !self.authFrames(for: "u-during").isEmpty }
+        XCTAssertTrue(secondOut, "the barge-in utterance must reach the wire after the predecessor's ack; frames=\(self.allFrames())")
+        let settled = await waitForTerminal("u-cloud1")
+        XCTAssertTrue(settled, "premise: the parked cloud turn settles once released")
+    }
+
+    /// THE COMBINED BARGE-IN CASE (spec): a genuine speech onset during a live cloud-answer
+    /// playback interrupts the output AND the barge-in utterance itself reaches ASR and the
+    /// wire — one arc, both obligations, through the engine's real recognition path.
+    func testSpeechDuringCloudAnswerPlayback_interruptsOutputAndReachesTheWire() async throws {
+        probe = CloudAudioPlayerProbe()
+        playerControls = CloudAudioPlayerControls()
+        let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true }, observer: probe, controls: playerControls)
+        let audio = (0..<8).map { _ in Data(repeating: 0x10, count: 4_800) }
+        let service = try await readyService(
+            fixture: {
+                """
+                event: connected
+                data: {"codec":"pcm_s16le@24k"}
+
+                \(self.doneFixture)
+                """
+            }, audio: audio, player: hookedPlayer, asrBackend: PauseRecognizingBackend())
+        firstTurnLatch.release()
+        let sink = service.executorForTesting.cloudRouteSinkForTesting
+
+        // 1. An audible cloud answer settles with buffered audio and keeps playing.
+        XCTAssertTrue(speak(service, "first question", "u-answer"), "premise: the answer routes")
+        let bound = await waitUntil(timeout: 15) {
+            await MainActor.run {
+                sink.interruptionStateForTesting.bufferedPlaybackOwnerRequestIdForTesting == "u-answer"
+            }
+        }
+        XCTAssertTrue(bound, "premise: the answer plays with buffered audio; frames=\(self.allFrames())")
+
+        // 2. THE ONSET: the playback is interrupted.
+        await MainActor.run { self.asr?.onGenuineSpeechOnset?(self.nextSpeechEpoch()) }
+        let stopped = await waitUntil(timeout: 5) { await MainActor.run { self.probe.cancelCount >= 1 } }
+        XCTAssertTrue(stopped, "the onset must stop the playing answer")
+
+        // 3. The BARGE-IN utterance, through the engine's real recognition path: it must not
+        //    busy-drop — it transcribes, routes, and reaches the wire.
+        let barge = await MainActor.run {
+            self.asr?.utteranceIdGeneratorForTesting = { "u-barge" }
+            return self.asr?.beginUtteranceProcessing([Float](repeating: 0.03, count: 1600))
+        }
+        XCTAssertNotNil(barge)
+        let reached = await waitUntil(timeout: 15) { !self.authFrames(for: "u-barge").isEmpty }
+        XCTAssertTrue(reached, "the barge-in utterance must reach the wire; frames=\(self.allFrames())")
+        // The audible turn's render parks on the injected player's drain (as in the arc test),
+        // so the turn's terminal is not awaited here: the auth frame IS the reachability
+        // evidence — ASR ran, routing escalated, the cloud turn went out.
     }
 
 }

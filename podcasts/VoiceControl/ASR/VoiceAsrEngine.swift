@@ -820,6 +820,11 @@ class VoiceAsrEngine {
     /// the chain and fires on the router's terminal outcome. At most one input
     /// can be pending (the slot is exclusive), so a single handler suffices.
     private var routingReturnedHandler: (() -> Void)?
+    /// The utterance whose routing return the handler belongs to. The service's
+    /// chain reports identity, so a stale task's terminal (a result landing after
+    /// a stop, or a dialog continuation's exit) can never release the NEW
+    /// session's slot.
+    private var routingReturnedUtteranceId: String?
 
     /// Atomically claims the single recognition slot. Returns false — without
     /// claiming — when another utterance's recognition is still in flight, so the
@@ -838,12 +843,14 @@ class VoiceAsrEngine {
         recognitionInFlightLock.unlock()
     }
 
-    /// Hands the slot release to the routing chain: it fires once, when the
-    /// router's result arrives (the service calls `recognitionRoutingReturned`).
-    /// Armed BEFORE the input is handed over: a synchronous return (a local call
-    /// executed inside the handover itself) must find the handler in place.
-    private func armRoutingReturnRelease() {
+    /// Hands the slot release to the routing chain, keyed to THIS utterance: it
+    /// fires once, when the router's result arrives (the service calls
+    /// `recognitionRoutingReturned(utteranceId:)`). Armed BEFORE the input is
+    /// handed over: a synchronous return (a local call executed inside the
+    /// handover itself) must find the handler in place.
+    private func armRoutingReturnRelease(for utteranceId: String) {
         recognitionInFlightLock.lock()
+        routingReturnedUtteranceId = utteranceId
         routingReturnedHandler = { [weak self] in self?.releaseRecognitionSlot() }
         recognitionInFlightLock.unlock()
     }
@@ -852,16 +859,23 @@ class VoiceAsrEngine {
     /// this function's own defer instead of waiting for a return never coming.
     private func disarmRoutingReturnRelease() {
         recognitionInFlightLock.lock()
+        routingReturnedUtteranceId = nil
         routingReturnedHandler = nil
         recognitionInFlightLock.unlock()
     }
 
     /// The service's routing chain calls this when THIS input's routing returned
-    /// — a local call executed, a deferral committed, no_match, or a drop. Any
-    /// terminal outcome ends the busy window: held-turn and cloud-answer waits
-    /// live after the return and must not extend it.
-    func recognitionRoutingReturned() {
+    /// — a local call executed (before any spoken response is rendered), a
+    /// deferral committed, no_match, or a drop. The identity keys the release: a
+    /// stale chain task's terminal — a result landing after a stop, or a dialog
+    /// continuation's exit — does not match the live slot and frees nothing.
+    func recognitionRoutingReturned(utteranceId: String) {
         recognitionInFlightLock.lock()
+        guard routingReturnedUtteranceId == utteranceId else {
+            recognitionInFlightLock.unlock()
+            return
+        }
+        routingReturnedUtteranceId = nil
         let handler = routingReturnedHandler
         routingReturnedHandler = nil
         recognitionInFlightLock.unlock()
@@ -874,6 +888,7 @@ class VoiceAsrEngine {
     private func recognitionInterruptedBySessionChange() {
         recognitionInFlightLock.lock()
         recognitionInFlight = false
+        routingReturnedUtteranceId = nil
         routingReturnedHandler = nil
         recognitionInFlightLock.unlock()
     }
@@ -1743,7 +1758,7 @@ class VoiceAsrEngine {
             FileLog.shared.addMessage("[VoicePipeline] → drop (session changed during recognition)")
             return
         }
-        armRoutingReturnRelease()
+        armRoutingReturnRelease(for: utteranceId)
         if onRoutingInputWithContext?(routingInput, utteranceContext) ?? false {
             admissionHandedToRouting = true
             captureHandedToRouting = true

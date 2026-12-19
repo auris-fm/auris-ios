@@ -17,7 +17,9 @@ final class NoQueueAsrTests: XCTestCase {
     private final class GatedAsrBackend: AsrBackend {
         let result: AsrResult
         private let lock = NSLock()
-        private var continuations: [CheckedContinuation<Void, Never>] = []
+        /// Calls with a ticket above `openCount` park until enough gates open.
+        private var openCount = 0
+        private var waiters: [(ticket: Int, c: CheckedContinuation<Void, Never>)] = []
         private(set) var transcribeCalls = 0
         private(set) var receivedSampleCounts: [Int] = []
 
@@ -31,31 +33,37 @@ final class NoQueueAsrTests: XCTestCase {
         func transcribe(samples: [Float], sampleRateHz: Int) async -> AsrResult {
             lock.lock()
             transcribeCalls += 1
+            let ticket = transcribeCalls
             receivedSampleCounts.append(samples.count)
-            let alreadyReleased = released
-            lock.unlock()
-            if alreadyReleased { return result }
-            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
-                lock.lock()
-                if released {
-                    lock.unlock()
-                    c.resume()
-                    return
-                }
-                continuations.append(c)
+            if openCount >= ticket {
                 lock.unlock()
+                return result
+            }
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                self.waiters.append((ticket, c))
+                self.lock.unlock()
             }
             return result
         }
 
-        private var released = false
+        /// Opens ONE gate: the next parked (or future) transcription proceeds.
+        func releaseNext() {
+            lock.lock()
+            openCount += 1
+            let pending = waiters.filter { $0.ticket <= openCount }
+            waiters.removeAll { $0.ticket <= openCount }
+            lock.unlock()
+            pending.forEach { $0.c.resume() }
+        }
+
+        /// Opens every gate, now and forever.
         func releaseAll() {
             lock.lock()
-            released = true
-            let pending = continuations
-            continuations = []
+            openCount = .max
+            let pending = waiters
+            waiters = []
             lock.unlock()
-            pending.forEach { $0.resume() }
+            pending.forEach { $0.c.resume() }
         }
     }
 
@@ -141,7 +149,7 @@ final class NoQueueAsrTests: XCTestCase {
             // this fake returns immediately, so routing "returns" here — BEFORE
             // the route is recorded, so an observed route implies the slot is
             // already free.
-            engine?.recognitionRoutingReturned()
+            engine?.recognitionRoutingReturned(utteranceId: input.utteranceId)
             lock.lock(); routed.append(input.routerTranscript); lock.unlock()
             return true
         }
@@ -210,7 +218,7 @@ final class NoQueueAsrTests: XCTestCase {
             // this fake returns immediately, so routing "returns" here — BEFORE
             // the route is recorded, so an observed route implies the slot is
             // already free.
-            engine?.recognitionRoutingReturned()
+            engine?.recognitionRoutingReturned(utteranceId: input.utteranceId)
             lock.lock(); routed.append(input.routerTranscript); lock.unlock()
             return true
         }
@@ -254,7 +262,7 @@ final class NoQueueAsrTests: XCTestCase {
         var routed: [String] = []
         var unroutable = 0
         engine.onRoutingInput = { [weak engine] input in
-            engine?.recognitionRoutingReturned()
+            engine?.recognitionRoutingReturned(utteranceId: input.utteranceId)
             lock.lock(); routed.append(input.routerTranscript); lock.unlock()
             return true
         }
@@ -293,6 +301,81 @@ final class NoQueueAsrTests: XCTestCase {
         XCTAssertEqual(routed, ["pause"], "only the next session's utterance routes")
     }
 
+    /// The release is keyed to the utterance's identity: a STALE routing result
+    /// (a task from before a stop, or a dialog continuation's exit) must not free
+    /// the LIVE slot. The stale result lands while the next utterance holds the
+    /// slot; only its own result frees it.
+    func test_routingReturn_isKeyedToUtteranceIdentity() async {
+        let backend = GatedAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"))
+        defer { backend.releaseAll() }
+        let segmenter = NativeVadSegmenter()
+        let engine = makeEngine(backend: backend, wake: DetectingWakeStub(), segmenter: segmenter)
+        let emit = installProductionEmitter(engine: engine, segmenter: segmenter)
+
+        let lock = NSLock()
+        var routed: [String] = []
+        // The SECOND handover parks INSIDE the routing handover: the slot is held and the
+        // keyed-release handler is ARMED — exactly the window a stale chain terminal can hit.
+        let parkedInHandover = DispatchSemaphore(value: 0)
+        let releaseHandover = DispatchSemaphore(value: 0)
+        engine.onRoutingInput = { [weak engine] input in
+            if routed.count >= 1 {
+                parkedInHandover.signal()
+                releaseHandover.wait()
+            }
+            engine?.recognitionRoutingReturned(utteranceId: input.utteranceId)
+            lock.lock(); routed.append(input.routerTranscript); lock.unlock()
+            return true
+        }
+
+        // u1 routes and releases its own slot normally.
+        emit([Float](repeating: 0.01, count: 1600))
+        backend.releaseNext()
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(2)) {
+                lock.lock(); defer { lock.unlock() }; return routed == ["pause"]
+            },
+            "premise: u1 routed"
+        )
+
+        // u2 is parked INSIDE the routing handover (slot held, handler armed) when a STALE
+        // routing result — an id from a task that predates this session — lands. The identity
+        // check must ignore it: freeing the live slot here would let u3 transcribe while u2's
+        // routing is still in flight.
+        emit([Float](repeating: 0.02, count: 1600))
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(2)) { backend.transcribeCalls == 2 },
+            "premise: u2 is mid-recognition"
+        )
+        backend.releaseNext()
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(2)) { parkedInHandover.wait(timeout: .now()) == .success },
+            "premise: u2 is parked inside the handover"
+        )
+        engine.recognitionRoutingReturned(utteranceId: "stale-from-a-previous-session")
+
+        emit([Float](repeating: 0.03, count: 1600))
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(backend.transcribeCalls, 2, "a stale routing return must not free the live slot: u3 must busy-drop")
+        lock.lock(); let routedAfterStale = routed; lock.unlock()
+        XCTAssertEqual(routedAfterStale.count, 1, "u3 must not have routed")
+
+        // u2's own result releases the slot; the next utterance proceeds normally.
+        releaseHandover.signal()
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(2)) {
+                lock.lock(); defer { lock.unlock() }; return routed == ["pause", "pause"]
+            },
+            "premise: u2 routed once its handover resumed"
+        )
+        emit([Float](repeating: 0.04, count: 1600))
+        backend.releaseNext()
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(2)) { backend.transcribeCalls == 3 },
+            "the slot is free after u2's live result released it (u1, u2, u4 transcribed; u3 was dropped)"
+        )
+    }
+
     /// BOUNDARY: an utterance that ends just AFTER the first's routing returns is
     /// transcribed and routed normally — the busy window ends at the router's
     /// result, and a build with a fixed cooldown after recognition would fail
@@ -311,7 +394,7 @@ final class NoQueueAsrTests: XCTestCase {
             // this fake returns immediately, so routing "returns" here — BEFORE
             // the route is recorded, so an observed route implies the slot is
             // already free.
-            engine?.recognitionRoutingReturned()
+            engine?.recognitionRoutingReturned(utteranceId: input.utteranceId)
             lock.lock(); routed.append(input.routerTranscript); lock.unlock()
             return true
         }

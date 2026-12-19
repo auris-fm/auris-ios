@@ -54,7 +54,7 @@ final class TranslateDropTests: XCTestCase {
 
         var routed: [String] = []
         var unroutable = 0
-        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(); routed.append(input.routerTranscript); return true }
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(utteranceId: input.utteranceId); routed.append(input.routerTranscript); return true }
         engine.onUnroutable = { unroutable += 1 }
 
         var samples = [Float](repeating: 0.05, count: 250 * 16)
@@ -105,7 +105,7 @@ final class TranslateDropTests: XCTestCase {
 
         var routed = 0
         var unroutable = 0
-        engine.onRoutingInput = { [weak engine] _ in engine?.recognitionRoutingReturned(); routed += 1; return true }
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(utteranceId: input.utteranceId); routed += 1; return true }
         engine.onUnroutable = { unroutable += 1 }
 
         let started = Date()
@@ -152,7 +152,7 @@ final class TranslateDropTests: XCTestCase {
 
         var routed = 0
         var unroutable = 0
-        engine.onRoutingInput = { [weak engine] _ in engine?.recognitionRoutingReturned(); routed += 1; return true }
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(utteranceId: input.utteranceId); routed += 1; return true }
         engine.onUnroutable = { unroutable += 1 }
 
         await engine.processUtterance(Array(repeating: Float(0.01), count: 1600))
@@ -182,7 +182,7 @@ final class TranslateDropTests: XCTestCase {
 
         var transcripts: [String] = []
         var unroutable = 0
-        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(); transcripts.append(input.routerTranscript); return true }
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(utteranceId: input.utteranceId); transcripts.append(input.routerTranscript); return true }
         engine.onUnroutable = { unroutable += 1 }
 
         await engine.processUtterance(Array(repeating: Float(0.01), count: 1600))
@@ -214,7 +214,7 @@ final class TranslateDropTests: XCTestCase {
 
         var transcripts: [String] = []
         var unroutable = 0
-        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(); transcripts.append(input.routerTranscript); return true }
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(utteranceId: input.utteranceId); transcripts.append(input.routerTranscript); return true }
         engine.onUnroutable = { unroutable += 1 }
 
         await engine.processUtterance(Array(repeating: Float(0.01), count: 1600))
@@ -250,7 +250,7 @@ final class TranslateDropTests: XCTestCase {
 
         var transcripts: [String] = []
         var unroutable = 0
-        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(); transcripts.append(input.routerTranscript); return true }
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(utteranceId: input.utteranceId); transcripts.append(input.routerTranscript); return true }
         engine.onUnroutable = { unroutable += 1 }
 
         await engine.processUtterance(Array(repeating: Float(0.01), count: 1600))

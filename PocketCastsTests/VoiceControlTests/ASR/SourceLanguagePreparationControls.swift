@@ -99,7 +99,7 @@ final class SourceLanguagePreparationControls: XCTestCase {
             canTranslate: canTranslate
         )
         let box = InputBox()
-        await MainActor.run { engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(); box.inputs.append(input); return true } }
+        await MainActor.run { engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(utteranceId: input.utteranceId); box.inputs.append(input); return true } }
         await engine.processUtterance(Array(repeating: Float(0.01), count: 1600))
         return await MainActor.run { box.inputs.first }
             ?? { XCTFail("the production preparation produced no routing input"); return .english(transcript: "unreachable", utteranceId: "u-200") }()
