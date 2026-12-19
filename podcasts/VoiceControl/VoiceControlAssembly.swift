@@ -337,6 +337,14 @@ class VoiceControlAssembly {
             // allowance is real but unreachable: consent live, allowance issued, zero captures.
             outcomeWaitLimit: VoiceSharingCollector.OutcomeWaitLimit(
                 milliseconds: 15_000, ceilingMilliseconds: 15_000),
+            // THE route rule's production source: the selected input's port
+            // type, read live. The collector keeps only external wired and
+            // Bluetooth microphones (plus car audio; iOS cannot tell Bluetooth
+            // headsets from car kits) and discards the built-in microphone,
+            // USB and any input it cannot identify.
+            selectedInputPort: {
+                AVAudioSession.sharedInstance().currentRoute.inputs.first?.portType.rawValue
+            },
             sink: { event in
                 // The collector hands segments over synchronously; publication is the queue
                 // actor's, so it is handed off rather than blocking the capture path.

@@ -111,6 +111,7 @@ final class VoiceSharingUnauthorizedRecoveryControls: XCTestCase {
         let collector = VoiceSharingCollector(
             isCollectionPermitted: { true },
             outcomeWaitLimit: .init(milliseconds: 1_000, ceilingMilliseconds: 1_000),
+            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
             sink: { _ in })
         let provider = StaticRecoveryTokenProvider()
         let trigger = VoiceControlAssembly().makeVoiceSharingUploadTrigger(

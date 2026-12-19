@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import podcasts
 
@@ -53,6 +54,11 @@ final class VoiceSharingCollectorTests: XCTestCase {
     /// toggle `gateOpen` instead of driving the deleted policy snapshot.
     var gateOpen = true
 
+    /// The selected input port the collector's route rule reads. Defaults to a
+    /// KEPT external port so the pre-existing controls keep their meaning; the
+    /// route-rule controls override it per case.
+    var selectedInputPort: String? = VoiceSharingCollector.RouteGate.keptPortForTesting
+
     private func makeCollector(sink: ((VoiceSharingCollector.SegmentEvent) -> Void)? = nil) -> VoiceSharingCollector {
         let collector = VoiceSharingCollector(
             isCollectionPermitted: { [weak self] in self?.gateOpen ?? false },
@@ -60,6 +66,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { [weak self] in self?.session },
+            selectedInputPort: { [weak self] in self?.selectedInputPort },
             sink: sink ?? { [weak self] e in self?.record(e) }
         )
         collector.deliversSynchronouslyForTesting = true
@@ -99,6 +106,76 @@ final class VoiceSharingCollectorTests: XCTestCase {
     }
 
     // MARK: - Zero retention (each with a control half)
+
+    // MARK: - Route gate: recordings are kept only from an external microphone
+
+    func test_builtInMic_producesNoCaptureAtAll() {
+        let collector = makeCollector()
+        enrolledState(true)
+        selectedInputPort = AVAudioSession.Port.builtInMic.rawValue
+
+        collector.speechStarted(confirmationFrameSamples: 320)
+        let samples = [Float](repeating: 0.5, count: 1_600)
+        collector.appendSamples(samples, reportedTotal: samples.count)
+        collector.speechCompleted(samples, context: collector.currentCaptureContextForTesting)
+
+        XCTAssertTrue(collector.currentCaptureContextForTesting == nil,
+                      "the built-in microphone must never open a capture")
+        XCTAssertEqual(snapshot(), [], "a built-in-mic segment is discarded on the phone, before anything is written")
+    }
+
+    func test_unidentifiableInput_producesNoCapture() {
+        let collector = makeCollector()
+        enrolledState(true)
+        selectedInputPort = nil
+
+        collector.speechStarted(confirmationFrameSamples: 320)
+        XCTAssertNil(collector.currentCaptureContextForTesting,
+                     "an input the app cannot identify is discarded")
+        XCTAssertEqual(snapshot(), [])
+    }
+
+    func test_usbInput_producesNoCapture() {
+        let collector = makeCollector()
+        enrolledState(true)
+        selectedInputPort = AVAudioSession.Port.usbAudio.rawValue
+
+        collector.speechStarted(confirmationFrameSamples: 320)
+        XCTAssertNil(collector.currentCaptureContextForTesting,
+                     "no USB input is kept: the listening gate never starts capture on a USB route")
+        XCTAssertEqual(snapshot(), [])
+    }
+
+    func test_headsetMicAndBluetoothAndCarAudio_openCaptures() {
+        enrolledState(true)
+        for port in [AVAudioSession.Port.headsetMic.rawValue,
+                     AVAudioSession.Port.bluetoothHFP.rawValue,
+                     AVAudioSession.Port.bluetoothLE.rawValue,
+                     AVAudioSession.Port.carAudio.rawValue] {
+            let collector = makeCollector()
+            selectedInputPort = port
+            clearEvents(collector)
+            collector.speechStarted(confirmationFrameSamples: 320)
+            XCTAssertNotNil(collector.currentCaptureContextForTesting, "\(port) is a kept input")
+        }
+    }
+
+    func test_inputChangedMidSpeech_discardsTheSegment() {
+        let collector = makeCollector()
+        enrolledState(true)
+        selectedInputPort = AVAudioSession.Port.headsetMic.rawValue
+        collector.speechStarted(confirmationFrameSamples: 320)
+        XCTAssertNotNil(collector.currentCaptureContextForTesting, "premise: the capture opened on the headset mic")
+        let samples = [Float](repeating: 0.5, count: 1_600)
+        collector.appendSamples(samples, reportedTotal: samples.count)
+
+        // The route changed while the person was speaking.
+        selectedInputPort = AVAudioSession.Port.builtInMic.rawValue
+        collector.speechCompleted(samples, context: collector.currentCaptureContextForTesting)
+
+        XCTAssertFalse(snapshot().contains { $0.kind == .completed && $0.retainedSamples > 0 },
+                       "a segment whose selected input changed mid-speech is discarded")
+    }
 
     func test_policyOff_retainsZeroSamplesAndEvents() {
         let collector = makeCollector()
@@ -278,6 +355,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { [weak self] in self?.session },
+            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
             sink: { e in
                 deliverLock.lock(); delivered.append(e); deliverLock.unlock()
                 if e.kind == .started { entered.signal(); release.wait() }   // hold the worker on event #1
@@ -341,6 +419,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { "gen-A" },
+            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
             sink: { e in
                 deliverLock.lock(); delivered.append(e); deliverLock.unlock()
                 if e.kind == .started { entered.signal(); hold.wait() }   // park the worker on the start event
@@ -487,6 +566,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { "gen-A" },
+            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
             sink: { e in
                 deliverLock.lock(); delivered.append(e); deliverLock.unlock()
                 if e.kind == .started { entered.signal(); hold.wait() }
@@ -543,6 +623,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { "gen-A" },
+            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
             sink: { e in
                 deliverLock.lock(); delivered.append(e); deliverLock.unlock()
                 if e.kind == .started { entered.signal(); hold.wait() }
@@ -812,6 +893,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { [weak self] in self?.session },
+            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
             sink: { _ in occupied.signal(); hold.wait() }
         )
         collector.speechStarted(confirmationFrameSamples: 320)
@@ -1254,6 +1336,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { [weak self] in self?.session },
+            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
             sink: { [weak self] e in self?.record(e) }
         )
         collector.deliversSynchronouslyForTesting = true

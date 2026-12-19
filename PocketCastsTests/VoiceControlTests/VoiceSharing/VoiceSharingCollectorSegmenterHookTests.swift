@@ -177,7 +177,7 @@ final class VoiceSharingCollectorSegmenterHookTests: XCTestCase {
         )
         let collector = VoiceSharingCollector(isCollectionPermitted: { true }, outcomeWaitLimit: .init(milliseconds: 60_000, ceilingMilliseconds: 60_000), membership: { enrolled },
                                               epochProvider: { "epoch-1" },
-                                              sessionIdentity: { "gen-A" })
+                                              sessionIdentity: { "gen-A" }, selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting })
         collector.deliversSynchronouslyForTesting = true
 
         segmenter.process(speech1)

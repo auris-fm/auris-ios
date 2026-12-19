@@ -298,6 +298,7 @@ final class VoiceSharingBearerTraceControls: XCTestCase {
         let collector = VoiceSharingCollector(
             isCollectionPermitted: { store.consentAllowsCollection },
             outcomeWaitLimit: .init(milliseconds: 1_000, ceilingMilliseconds: 1_000),
+            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
             sink: { _ in })
         // THE production handler, wired to the real queue; the collector stays alive for the whole
         // control so its callbacks run too.

@@ -414,6 +414,7 @@ final class EarlyWakeResultUsageControl: XCTestCase {
             },
             epochProvider: { "epoch-wake" },
             sessionIdentity: { "gen-wake" },
+            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
             sink: { events.append($0) }
         )
         collector.deliversSynchronouslyForTesting = true

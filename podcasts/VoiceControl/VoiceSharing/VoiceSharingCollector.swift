@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import PocketCastsServer
 import PocketCastsUtils
@@ -148,6 +149,10 @@ final class VoiceSharingCollector {
 
     private struct FrozenCapture {
         let id: UUID
+        /// The selected input's port type when the capture opened, compared
+        /// against the live value at the segment's end: a change mid-speech
+        /// discards the segment (the route rule).
+        var inputPort: String?
         /// Stage observations the engine reported for THIS capture, accumulated as its signals arrive.
         var reportedStages: [String: VoiceSharingContributionEncoder.StageOutcome] = [:]
         let epoch: String
@@ -290,6 +295,9 @@ final class VoiceSharingCollector {
             VoiceSharingEnrollmentStore.shared.persistedEnrollmentEpochForProvenance
         },
         sessionIdentity: @escaping () -> String? = { VoiceSharingEnrollmentStore.currentSessionOwner() },
+        // The selected input's port type, read at capture open and again at the segment's end.
+        // Production wiring reads AVAudioSession's current route; tests supply fixed values.
+        selectedInputPort: @escaping () -> String? = { nil },
         sink: @escaping (SegmentEvent) -> Void = { _ in }
     ) {
         self.outcomeWaitLimit = outcomeWaitLimit
@@ -299,8 +307,34 @@ final class VoiceSharingCollector {
         self.membership = membership
         self.epochProvider = epochProvider
         self.sessionIdentity = sessionIdentity
+        self.selectedInputPort = selectedInputPort
         self.sink = sink
     }
+
+    /// THE route rule: a recording is kept only from an external wired or
+    /// Bluetooth microphone. NO USB input is kept — the listening gate never
+    /// starts capture on a USB route, so a USB keep rule could never apply.
+    /// The built-in microphone and any input that cannot be identified are
+    /// discarded; a segment whose selected input changed mid-speech is
+    /// discarded too. Sharing only — listening and voice control on other
+    /// routes are unchanged.
+    enum RouteGate {
+        static let keptPorts: Set<String> = [
+            AVAudioSession.Port.headsetMic.rawValue,
+            AVAudioSession.Port.bluetoothHFP.rawValue,
+            AVAudioSession.Port.bluetoothLE.rawValue,
+            AVAudioSession.Port.carAudio.rawValue,
+        ]
+        /// A KEPT port for test harnesses whose pre-existing controls assume
+        /// collection proceeds.
+        static let keptPortForTesting = AVAudioSession.Port.headsetMic.rawValue
+        static func keeps(_ port: String?) -> Bool {
+            guard let port else { return false }
+            return keptPorts.contains(port)
+        }
+    }
+
+    private let selectedInputPort: () -> String?
 
     deinit {
         for deadline in outcomeDeadlines.values { deadline.work.cancel() }
@@ -364,6 +398,17 @@ final class VoiceSharingCollector {
             abandonForGateMove(context: currentCaptureContext())
             return nil
         }
+        // THE route rule, applied BEFORE anything is written: only an external
+        // wired or Bluetooth microphone is kept. The built-in microphone, USB
+        // (the listening gate never starts capture on a USB route) and any
+        // input that cannot be identified are discarded here.
+        let portAtStart = selectedInputPort()
+        guard RouteGate.keeps(portAtStart) else {
+            FileLog.shared.addMessage("[VoiceSharing] capture refused reason=input-not-external")
+            logDecisionProgress(force: true)
+            abandonForGateMove(context: currentCaptureContext())
+            return nil
+        }
         let stamp = VoiceSharingCaptureStamp(session: session, epoch: epoch, policyGeneration: 0)
         // No capture allowance is requested before retaining audio ("Actual upload
         // usage"): daily quota is metered from ACTUAL accepted bytes at the server, so there is
@@ -374,6 +419,7 @@ final class VoiceSharingCollector {
         frozen.clipSampleCeiling = Self.maxRetainedSamples
         frozen.metadataByteCeiling = VoiceSharingContributionEncoder.maximumMetadataBytes
         frozen.wakeRequired = wakeRequired
+        frozen.inputPort = portAtStart
         lock.lock()
         guard stillPermitted(for: frozen) else {
             lock.unlock()
@@ -594,6 +640,21 @@ final class VoiceSharingCollector {
         guard stillPermitted(for: c) else {
             lock.unlock()
             abandonForGateMove(context: context)
+            return
+        }
+        // The route rule at the segment's END: if the selected input changed
+        // while the person was speaking, the segment is discarded. Only
+        // captures opened through the route rule carry a port; anything else
+        // never passed the start gate to begin with.
+        if let openedPort = c.inputPort, selectedInputPort() != openedPort {
+            var discarded = c
+            discarded.terminal = true
+            current = nil
+            FileLog.shared.addMessage("[VoiceSharing] capture discarded reason=input-changed-mid-speech")
+            markTerminal(discarded, discarded: true)
+            let event = makeEvent(kind: .cancelled, from: discarded)
+            lock.unlock()
+            submit(event)
             return
         }
         // FINALIZE only. Every sample of the segment was already delivered by the segmenter's deltas —
