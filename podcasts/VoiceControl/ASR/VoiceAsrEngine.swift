@@ -910,7 +910,6 @@ class VoiceAsrEngine {
         recognitionInFlightLock.unlock()
     }
 
-
     /// Kick off SenseVoice/Canary download+init before capture starts so the
     /// first wake is not blocked behind a silent backend-ready wait.
     /// Only successes are cached: a failed preload clears the task so a later
