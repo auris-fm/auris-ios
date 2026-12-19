@@ -790,6 +790,13 @@ class VoiceControlService: ObservableObject {
                 let notifyFinished = self?.onInputRoutingFinished
                 var terminal: InputTerminalOutcome = .dropped
                 defer {
+                    // No-queue: routing has returned for this input — every
+                    // terminal outcome counts (a local call executed, a deferral
+                    // committed, no_match, a drop), and the continuation-transfer
+                    // exits count too, since the deferral IS the return. This ends
+                    // the engine's recognition busy window; the answer and
+                    // held-turn waits that follow cannot extend it.
+                    self?.asrEngine.recognitionRoutingReturned()
                     // Every terminal outcome for this turn passes through here — routed, refused,
                     // cancelled or dropped — so this is where its eligibility reservation is
                     // released. Releasing exactly once, on the turn's own identity, is what stops a

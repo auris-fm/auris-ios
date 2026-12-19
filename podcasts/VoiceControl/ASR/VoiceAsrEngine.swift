@@ -803,15 +803,23 @@ class VoiceAsrEngine {
     private var backendReadyBox: BackendReadyTaskBox?
     private let backendReadyLock = NSLock()
 
-    /// No-queue: whether one utterance's recognition is in flight, from the start
-    /// of ASR until routing returns (a local call executed, a deferral committed,
-    /// no_match, or a drop). An utterance that ends while this is set never
-    /// starts ASR and is never processed later — the user's speech moves on, so
-    /// the queue must not lag behind it. Capture, VAD, the signal filter and
-    /// wake detection never wait on this; held-turn, cloud-answer and
-    /// dialog-slot waits happen after routing returns and do not set it.
+    /// No-queue: whether one utterance's recognition is in flight, from before
+    /// the backend-ready wait (stricter than the spec's "start of ASR") until
+    /// routing returns (a local call executed, a deferral committed, no_match,
+    /// or a drop). An utterance that ends while this is set never starts ASR and
+    /// is never processed later — the user's speech moves on, so the queue must
+    /// not lag behind it. Capture, VAD, the signal filter and wake detection
+    /// never wait on this; held-turn, cloud-answer and dialog-slot waits happen
+    /// after routing returns and do not set it.
     private var recognitionInFlight = false
     private let recognitionInFlightLock = NSLock()
+
+    /// The slot release for the ONE utterance whose routing is still pending.
+    /// `processUtterance` only ENQUEUES into the service's routing chain — its
+    /// exit is not routing's return — so on acceptance the release is handed to
+    /// the chain and fires on the router's terminal outcome. At most one input
+    /// can be pending (the slot is exclusive), so a single handler suffices.
+    private var routingReturnedHandler: (() -> Void)?
 
     /// Atomically claims the single recognition slot. Returns false — without
     /// claiming — when another utterance's recognition is still in flight, so the
@@ -827,6 +835,46 @@ class VoiceAsrEngine {
     private func releaseRecognitionSlot() {
         recognitionInFlightLock.lock()
         recognitionInFlight = false
+        recognitionInFlightLock.unlock()
+    }
+
+    /// Hands the slot release to the routing chain: it fires once, when the
+    /// router's result arrives (the service calls `recognitionRoutingReturned`).
+    /// Armed BEFORE the input is handed over: a synchronous return (a local call
+    /// executed inside the handover itself) must find the handler in place.
+    private func armRoutingReturnRelease() {
+        recognitionInFlightLock.lock()
+        routingReturnedHandler = { [weak self] in self?.releaseRecognitionSlot() }
+        recognitionInFlightLock.unlock()
+    }
+
+    /// Disarms a handover that routing refused, so the slot releases through
+    /// this function's own defer instead of waiting for a return never coming.
+    private func disarmRoutingReturnRelease() {
+        recognitionInFlightLock.lock()
+        routingReturnedHandler = nil
+        recognitionInFlightLock.unlock()
+    }
+
+    /// The service's routing chain calls this when THIS input's routing returned
+    /// — a local call executed, a deferral committed, no_match, or a drop. Any
+    /// terminal outcome ends the busy window: held-turn and cloud-answer waits
+    /// live after the return and must not extend it.
+    func recognitionRoutingReturned() {
+        recognitionInFlightLock.lock()
+        let handler = routingReturnedHandler
+        routingReturnedHandler = nil
+        recognitionInFlightLock.unlock()
+        handler?()
+    }
+
+    /// A stop or session change releases the slot immediately and disarms the
+    /// pending routing return: the release belongs to the session that claimed
+    /// it, so a late router result cannot touch the next session's slot.
+    private func recognitionInterruptedBySessionChange() {
+        recognitionInFlightLock.lock()
+        recognitionInFlight = false
+        routingReturnedHandler = nil
         recognitionInFlightLock.unlock()
     }
 
@@ -1206,7 +1254,14 @@ class VoiceAsrEngine {
     func stop(keepSession: Bool) {
         FileLog.shared.addMessage("[VoicePipeline] engine stopped")
         capture.stop(keepSession: keepSession)
-        beginNewSession()
+        _ = beginNewSession()
+        // No-queue: the in-flight utterance is stale PCM. Release the slot NOW —
+        // holding it into the next session would busy-drop the first utterance a
+        // user speaks after restart — and disarm its routing return, so a router
+        // result arriving after the stop can neither release nor hold anything in
+        // the new session. The stale utterance's own routing is fenced below by
+        // its claimed session.
+        recognitionInterruptedBySessionChange()
         // Clearing the segmenter races queued capture processing on another thread; serialize
         // against it so a stale buffer cannot mutate the segmenter while it is being reset.
         segmenterLock.lock()
@@ -1502,11 +1557,19 @@ class VoiceAsrEngine {
             }
             return
         }
-        // Routing has returned by the time this function exits — a local call
-        // executed, a deferral committed, no_match, or a drop — so the slot frees
-        // here however the turn ends. Held-turn and cloud-answer waits live after
-        // routing, in the service, and cannot extend the window.
-        defer { releaseRecognitionSlot() }
+        // This function's exit is NOT routing's return — it only enqueues into
+        // the service's routing chain. On acceptance the release is handed to the
+        // chain (see `armRoutingReturnRelease`); this defer covers every path
+        // that never reaches routing: the enqueue refusal, and the engine's own
+        // drops and failures after ASR.
+        var slotOwnedByRoutingChain = false
+        defer {
+            if !slotOwnedByRoutingChain { releaseRecognitionSlot() }
+        }
+        // The session this slot belongs to. A stop (or session change) releases
+        // the slot and disarms the routing return; the check before the handover
+        // below fences THIS utterance's result into the session that claimed it.
+        let claimedSession = currentSession()
 
         guard !utterance.isEmpty else { return }
         // THIS turn is admitted: its window origin is settled (the wake decision above opened the
@@ -1676,9 +1739,17 @@ class VoiceAsrEngine {
             latency: LatencyHandle(latencyContext),
             speechEpoch: speechEpoch
         )
+        if currentSession() != claimedSession {
+            FileLog.shared.addMessage("[VoicePipeline] → drop (session changed during recognition)")
+            return
+        }
+        armRoutingReturnRelease()
         if onRoutingInputWithContext?(routingInput, utteranceContext) ?? false {
             admissionHandedToRouting = true
             captureHandedToRouting = true
+            slotOwnedByRoutingChain = true
+        } else {
+            disarmRoutingReturnRelease()
         }
     }
 

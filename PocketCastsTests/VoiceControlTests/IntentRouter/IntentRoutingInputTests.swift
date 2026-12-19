@@ -16,7 +16,7 @@ final class IntentRoutingInputTests: XCTestCase {
 
         var inputs: [IntentRoutingInput] = []
         var unroutable = 0
-        engine.onRoutingInput = { inputs.append($0); return true }
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(); inputs.append(input); return true }
         engine.onUnroutable = { unroutable += 1 }
 
         await engine.processUtterance(Array(repeating: Float(0.01), count: 1600))
@@ -39,7 +39,7 @@ final class IntentRoutingInputTests: XCTestCase {
         let engine = makeEngine(backend: backend, translation: translation)
 
         var inputs: [IntentRoutingInput] = []
-        engine.onRoutingInput = { inputs.append($0); return true }
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(); inputs.append(input); return true }
 
         await engine.processUtterance(Array(repeating: Float(0.01), count: 1600))
 
@@ -62,7 +62,7 @@ final class IntentRoutingInputTests: XCTestCase {
         let engine = makeEngine(backend: backend, translation: translation)
 
         var inputs: [IntentRoutingInput] = []
-        engine.onRoutingInput = { inputs.append($0); return true }
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(); inputs.append(input); return true }
 
         await engine.processUtterance(Array(repeating: Float(0.01), count: 1600))
 
@@ -88,7 +88,7 @@ final class IntentRoutingInputTests: XCTestCase {
 
         var inputs: [IntentRoutingInput] = []
         var unroutable = 0
-        engine.onRoutingInput = { inputs.append($0); return true }
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(); inputs.append(input); return true }
         engine.onUnroutable = { unroutable += 1 }
 
         await engine.processUtterance(Array(repeating: Float(0.01), count: 1600))
@@ -113,7 +113,7 @@ final class IntentRoutingInputTests: XCTestCase {
         engine.utteranceIdGeneratorForTesting = { minted.removeFirst() }
 
         var inputs: [IntentRoutingInput] = []
-        engine.onRoutingInput = { inputs.append($0); return true }
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(); inputs.append(input); return true }
         engine.onWakeOnly = { XCTFail("the command remainder is routable, not wake-only") }
 
         await engine.processUtterance(Array(repeating: Float(0.01), count: 1600))
@@ -157,7 +157,7 @@ final class IntentRoutingInputTests: XCTestCase {
         var inputs: [IntentRoutingInput] = []
         var unroutable = 0
         var wakeOnly = 0
-        engine.onRoutingInput = { inputs.append($0); return true }
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(); inputs.append(input); return true }
         engine.onUnroutable = { unroutable += 1 }
         engine.onWakeOnly = { wakeOnly += 1 }
 
@@ -214,7 +214,7 @@ final class IntentRoutingInputTests: XCTestCase {
         var inputs: [IntentRoutingInput] = []
         var unroutable = 0
         var wakeOnly = 0
-        engine.onRoutingInput = { inputs.append($0); return true }
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(); inputs.append(input); return true }
         engine.onUnroutable = { unroutable += 1 }
         engine.onWakeOnly = { wakeOnly += 1 }
 
@@ -356,7 +356,7 @@ final class IntentRoutingInputTests: XCTestCase {
         var inputs: [IntentRoutingInput] = []
         var unroutable = 0
         var wakeOnly = 0
-        engine.onRoutingInput = { inputs.append($0); return true }
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(); inputs.append(input); return true }
         engine.onUnroutable = { unroutable += 1 }
         engine.onWakeOnly = { wakeOnly += 1 }
 
@@ -387,7 +387,7 @@ final class IntentRoutingInputTests: XCTestCase {
         engine.utteranceIdGeneratorForTesting = { "adm-trim-3" }
 
         var inputs: [IntentRoutingInput] = []
-        engine.onRoutingInput = { inputs.append($0); return true }
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(); inputs.append(input); return true }
         engine.onWakeOnly = { XCTFail("the command remainder is routable") }
 
         await engine.processUtterance(Array(repeating: Float(0.01), count: 16000))

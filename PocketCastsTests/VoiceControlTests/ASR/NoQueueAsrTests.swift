@@ -1,20 +1,25 @@
 import XCTest
+import PocketCastsUtils
 @testable import podcasts
 
 /// No-queue: an utterance that ends while another one's recognition is in flight
-/// never starts ASR and is never processed later. Utterances arrive through the
-/// engine's production emission path (`beginUtteranceProcessing`, the body the
-/// segmenter's `onUtterance` runs), so the boundary and barge-in cases here see
-/// exactly what a second spoken utterance sees on device.
+/// never starts ASR and is never processed later. Every utterance here is
+/// emitted through the engine's PRODUCTION emission closure — the segmenter's
+/// `onUtterance`, installed by `installCaptureCallbacksForTesting` — so the
+/// boundary and busy-drop cases see exactly what a second spoken utterance sees
+/// on device, including the Task spawn and the session-staleness guards.
 final class NoQueueAsrTests: XCTestCase {
 
     /// Transcription suspends until the test releases it, so the first utterance's
-    /// recognition is genuinely in flight when the second one arrives.
+    /// recognition is genuinely in flight when the second one arrives. Records
+    /// exactly what each `transcribe` call received, so a build that prepends
+    /// another utterance's audio is caught.
     private final class GatedAsrBackend: AsrBackend {
         let result: AsrResult
         private let lock = NSLock()
         private var continuations: [CheckedContinuation<Void, Never>] = []
         private(set) var transcribeCalls = 0
+        private(set) var receivedSampleCounts: [Int] = []
 
         init(result: AsrResult) { self.result = result }
 
@@ -24,7 +29,12 @@ final class NoQueueAsrTests: XCTestCase {
         func release() {}
 
         func transcribe(samples: [Float], sampleRateHz: Int) async -> AsrResult {
-            lock.lock(); transcribeCalls += 1; lock.unlock()
+            lock.lock()
+            transcribeCalls += 1
+            receivedSampleCounts.append(samples.count)
+            let alreadyReleased = released
+            lock.unlock()
+            if alreadyReleased { return result }
             await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
                 lock.lock()
                 if released {
@@ -49,12 +59,12 @@ final class NoQueueAsrTests: XCTestCase {
         }
     }
 
-    private func makeEngine(backend: AsrBackend, wake: WakeWordDetectorProtocol) -> VoiceAsrEngine {
+    private func makeEngine(backend: AsrBackend, wake: WakeWordDetectorProtocol, segmenter: NativeVadSegmenter) -> VoiceAsrEngine {
         let grace = GracePeriodSignal()
         grace.onCommandRecognized()
         let engine = VoiceAsrEngine(
             capture: NativeAudioCapture(),
-            segmenter: NativeVadSegmenter(),
+            segmenter: segmenter,
             backend: backend,
             signalFilter: SignalFilter(),
             wakeWordDetector: wake,
@@ -65,6 +75,15 @@ final class NoQueueAsrTests: XCTestCase {
         return engine
     }
 
+    /// Installs the engine's production capture callbacks and returns the
+    /// emitter: the exact closure the segmenter calls when a segment ends.
+    private func installProductionEmitter(engine: VoiceAsrEngine, segmenter: NativeVadSegmenter) -> ([Float]) -> Void {
+        engine.installCaptureCallbacksForTesting()
+        return { samples in
+            segmenter.onUtterance?(samples, nil, nil, nil, 0)
+        }
+    }
+
     private func waitUntil(_ deadline: Date, _ condition: () -> Bool) -> Bool {
         while Date() < deadline {
             if condition() { return true }
@@ -73,130 +92,248 @@ final class NoQueueAsrTests: XCTestCase {
         return condition()
     }
 
-    /// BOUNDARY: the second utterance ends while the first is still in
+    private final class EventLog: @unchecked Sendable {
+        private let lock = NSLock()
+        private var events: [String] = []
+        func append(_ event: String) { lock.lock(); events.append(event); lock.unlock() }
+        var snapshot: [String] { lock.lock(); defer { lock.unlock() }; return events }
+    }
+
+    private final class LoggedLines: @unchecked Sendable {
+        private let lock = NSLock()
+        private var lines: [String] = []
+        func attach() {
+            FileLog.shared.attach { [weak self] _, _, message in
+                self?.record(message)
+            }
+        }
+        private func record(_ message: String) {
+            lock.lock(); lines.append(message); lock.unlock()
+        }
+        func contains(_ needle: String) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            return lines.contains { $0.contains(needle) }
+        }
+    }
+
+    /// BOUNDARY BUSY-DROP: the second utterance ends while the first is still in
     /// recognition. It is dropped — never transcribed, never routed — and because
-    /// it is wake-positive it renders exactly one ERROR on top of the WAKE_WORD
-    /// cue its own segment already played.
+    /// it is wake-positive it renders exactly one ERROR, AFTER the WAKE_WORD cue
+    /// its own segment already played. The drop is logged. When the gate opens,
+    /// a THIRD utterance is processed normally and carries none of the second's
+    /// audio.
     func test_secondUtterance_whileRecognitionInFlight_droppedWithError() async throws {
+        let log = LoggedLines()
+        log.attach()
         let backend = GatedAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"))
         defer { backend.releaseAll() }
-        let engine = makeEngine(backend: backend, wake: DetectingWakeStub())
+        let segmenter = NativeVadSegmenter()
+        let engine = makeEngine(backend: backend, wake: DetectingWakeStub(), segmenter: segmenter)
+        let emit = installProductionEmitter(engine: engine, segmenter: segmenter)
 
+        let events = EventLog()
+        engine.onWakeWordDetected = { events.append("wake") }
         let lock = NSLock()
         var routed: [String] = []
         var unroutable = 0
-        engine.onRoutingInput = { input in
+        engine.onRoutingInput = { [weak engine] input in
+            // The production chain calls this on the router's terminal result;
+            // this fake returns immediately, so routing "returns" here — BEFORE
+            // the route is recorded, so an observed route implies the slot is
+            // already free.
+            engine?.recognitionRoutingReturned()
             lock.lock(); routed.append(input.routerTranscript); lock.unlock()
             return true
         }
-        engine.onUnroutable = { lock.lock(); unroutable += 1; lock.unlock() }
+        engine.onUnroutable = {
+            events.append("error")
+            lock.lock(); unroutable += 1; lock.unlock()
+        }
 
-        let first = engine.beginUtteranceProcessing([Float](repeating: 0.01, count: 1600))
+        emit([Float](repeating: 0.01, count: 1600))
         XCTAssertTrue(
             waitUntil(Date().addingTimeInterval(5)) { backend.transcribeCalls == 1 },
             "the first utterance must be in recognition before the second arrives"
         )
 
-        let second = engine.beginUtteranceProcessing([Float](repeating: 0.01, count: 1600))
+        // Ends while recognition is in flight.
+        emit([Float](repeating: 0.02, count: 1600))
         XCTAssertTrue(
-            waitUntil(Date().addingTimeInterval(2)) {
-                lock.lock(); defer { lock.unlock() }; return unroutable == 1
-            },
+            waitUntil(Date().addingTimeInterval(2)) { events.snapshot.contains("error") },
             "the wake-positive drop must render exactly one ERROR"
         )
+        // Both segments fire their WAKE_WORD (the cue plays during the segment);
+        // only the DROPPED one is followed by an ERROR, and only one.
+        XCTAssertEqual(Array(events.snapshot.prefix(3)), ["wake", "wake", "error"], "WAKE_WORD fires before the one ERROR")
+        XCTAssertTrue(log.contains("recognition busy"), "the drop must leave a log entry")
+
+        // The gate opens; a third utterance is processed normally, carrying none
+        // of the second's audio.
         backend.releaseAll()
-        await first
-        await second
         XCTAssertTrue(
             waitUntil(Date().addingTimeInterval(2)) {
-                lock.lock(); defer { lock.unlock() }; return routed == ["pause"]
+                lock.lock(); defer { lock.unlock() }; return routed.count == 1
             },
             "the first utterance must complete routing"
         )
+        emit([Float](repeating: 0.03, count: 1600))
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(2)) {
+                lock.lock(); defer { lock.unlock() }; return routed.count == 2
+            },
+            "the first and third utterances must both route"
+        )
+        backend.releaseAll()
 
         lock.lock(); defer { lock.unlock() }
         XCTAssertEqual(unroutable, 1, "exactly one ERROR for the dropped wake-positive capture")
-        XCTAssertEqual(backend.transcribeCalls, 1, "the second utterance must never start ASR")
-        XCTAssertEqual(routed, ["pause"], "only the first utterance reaches the router")
+        XCTAssertEqual(backend.transcribeCalls, 2, "the second utterance must never start ASR")
+        XCTAssertEqual(backend.receivedSampleCounts, [1600, 1600], "each recognition sees exactly its own audio")
+        XCTAssertEqual(routed, ["pause", "pause"])
     }
 
-    /// The complement: once routing has returned — the cloud answer is pending in
-    /// the service — the slot is free, so a barge-in utterance reaches ASR and the
-    /// router normally. The busy window never covers the answer wait.
-    func test_utteranceAfterRoutingReturned_reachesAsr() async {
-        let backend = GatedAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"))
-        defer { backend.releaseAll() }
-        let engine = makeEngine(backend: backend, wake: DetectingWakeStub())
-
-        let lock = NSLock()
-        var routed: [String] = []
-        engine.onRoutingInput = { input in
-            lock.lock(); routed.append(input.routerTranscript); lock.unlock()
-            return true
-        }
-
-        let first = engine.beginUtteranceProcessing([Float](repeating: 0.01, count: 1600))
-        backend.releaseAll()
-        await first
-        XCTAssertTrue(
-            waitUntil(Date().addingTimeInterval(2)) {
-                lock.lock(); defer { lock.unlock() }; return routed == ["pause"]
-            },
-            "the first utterance must have handed off to routing"
-        )
-
-        let second = engine.beginUtteranceProcessing([Float](repeating: 0.01, count: 1600))
-        backend.releaseAll()
-        await second
-        XCTAssertTrue(
-            waitUntil(Date().addingTimeInterval(2)) {
-                lock.lock(); defer { lock.unlock() }; return routed == ["pause", "pause"]
-            },
-            "the barge-in utterance must reach ASR and the router"
-        )
-        lock.lock(); defer { lock.unlock() }
-        XCTAssertEqual(backend.transcribeCalls, 2)
-    }
-
-    /// BARGE-IN DROP: a wake-negative follow-up (grace active) that ends while
-    /// recognition is in flight is dropped SILENTLY — nothing was asked, so no
-    /// ERROR.
+    /// BARGE-IN BUSY-DROP: a wake-negative follow-up (grace active) that ends
+    /// while recognition is in flight is dropped SILENTLY — nothing was asked,
+    /// so no ERROR.
     func test_wakeNegativeUtterance_whileRecognitionInFlight_droppedSilently() async throws {
         let backend = GatedAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"))
         defer { backend.releaseAll() }
-        let engine = makeEngine(backend: backend, wake: ContinuousWakeStub())
+        let segmenter = NativeVadSegmenter()
+        let engine = makeEngine(backend: backend, wake: ContinuousWakeStub(), segmenter: segmenter)
+        let emit = installProductionEmitter(engine: engine, segmenter: segmenter)
 
         let lock = NSLock()
         var routed: [String] = []
         var unroutable = 0
-        engine.onRoutingInput = { input in
+        engine.onRoutingInput = { [weak engine] input in
+            // The production chain calls this on the router's terminal result;
+            // this fake returns immediately, so routing "returns" here — BEFORE
+            // the route is recorded, so an observed route implies the slot is
+            // already free.
+            engine?.recognitionRoutingReturned()
             lock.lock(); routed.append(input.routerTranscript); lock.unlock()
             return true
         }
         engine.onUnroutable = { lock.lock(); unroutable += 1; lock.unlock() }
 
-        let first = engine.beginUtteranceProcessing([Float](repeating: 0.01, count: 1600))
+        emit([Float](repeating: 0.01, count: 1600))
         XCTAssertTrue(
             waitUntil(Date().addingTimeInterval(5)) { backend.transcribeCalls == 1 },
             "the first utterance must be in recognition before the second arrives"
         )
 
-        let second = engine.beginUtteranceProcessing([Float](repeating: 0.01, count: 1600))
+        emit([Float](repeating: 0.02, count: 1600))
         // Give the second utterance every chance to (wrongly) reach ASR.
         backend.releaseAll()
-        await first
-        await second
         XCTAssertTrue(
             waitUntil(Date().addingTimeInterval(2)) {
                 lock.lock(); defer { lock.unlock() }; return routed == ["pause"]
             },
             "the first utterance must complete routing"
         )
+        await Task.yield()
 
         lock.lock(); defer { lock.unlock() }
         XCTAssertEqual(unroutable, 0, "a wake-negative drop is silent — nothing was asked")
         XCTAssertEqual(backend.transcribeCalls, 1, "the follow-up must never start ASR")
         XCTAssertEqual(routed, ["pause"], "only the first utterance reaches the router")
+    }
+
+    /// STOP DURING RECOGNITION: the slot is released (the next session's first
+    /// utterance reaches ASR), the stopped utterance renders NO intent and NO
+    /// ERROR, and a routing result arriving after the stop frees nothing in the
+    /// new session — the release belongs to the session that claimed it.
+    func test_stopDuringRecognition_releasesSlot_andFencesTheResult() async {
+        let backend = GatedAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"))
+        defer { backend.releaseAll() }
+        let segmenter = NativeVadSegmenter()
+        let engine = makeEngine(backend: backend, wake: DetectingWakeStub(), segmenter: segmenter)
+        let emit = installProductionEmitter(engine: engine, segmenter: segmenter)
+
+        let lock = NSLock()
+        var routed: [String] = []
+        var unroutable = 0
+        engine.onRoutingInput = { [weak engine] input in
+            engine?.recognitionRoutingReturned()
+            lock.lock(); routed.append(input.routerTranscript); lock.unlock()
+            return true
+        }
+        engine.onUnroutable = { lock.lock(); unroutable += 1; lock.unlock() }
+
+        emit([Float](repeating: 0.01, count: 1600))
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(5)) { backend.transcribeCalls == 1 },
+            "the first utterance must be in recognition before the stop"
+        )
+
+        // The engine stops mid-recognition: the slot frees, the result is fenced.
+        engine.stop(keepSession: false)
+        backend.releaseAll()
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(2)) {
+                lock.lock(); defer { lock.unlock() }; return backend.transcribeCalls >= 1 && backend.receivedSampleCounts.count == 1
+            },
+            "the first utterance's transcription must complete"
+        )
+        // Give the fenced result every chance to (wrongly) route.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+
+        // The first utterance of the NEXT session reaches ASR normally.
+        emit([Float](repeating: 0.02, count: 1600))
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(2)) {
+                lock.lock(); defer { lock.unlock() }; return routed == ["pause"]
+            },
+            "the next session's first utterance must reach ASR and route"
+        )
+
+        lock.lock(); defer { lock.unlock() }
+        XCTAssertEqual(unroutable, 0, "no ERROR after a stop — neither for the stopped capture nor the new one")
+        XCTAssertEqual(backend.transcribeCalls, 2, "the stopped capture ran ASR but never blocked the next session")
+        XCTAssertEqual(routed, ["pause"], "only the next session's utterance routes")
+    }
+
+    /// BOUNDARY: an utterance that ends just AFTER the first's routing returns is
+    /// transcribed and routed normally — the busy window ends at the router's
+    /// result, and a build with a fixed cooldown after recognition would fail
+    /// here.
+    func test_boundary_utteranceAfterRoutingReturns_reachesAsr() async {
+        let backend = GatedAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"))
+        defer { backend.releaseAll() }
+        let segmenter = NativeVadSegmenter()
+        let engine = makeEngine(backend: backend, wake: DetectingWakeStub(), segmenter: segmenter)
+        let emit = installProductionEmitter(engine: engine, segmenter: segmenter)
+
+        let lock = NSLock()
+        var routed: [String] = []
+        engine.onRoutingInput = { [weak engine] input in
+            // The production chain calls this on the router's terminal result;
+            // this fake returns immediately, so routing "returns" here — BEFORE
+            // the route is recorded, so an observed route implies the slot is
+            // already free.
+            engine?.recognitionRoutingReturned()
+            lock.lock(); routed.append(input.routerTranscript); lock.unlock()
+            return true
+        }
+
+        emit([Float](repeating: 0.01, count: 1600))
+        backend.releaseAll()
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(2)) {
+                lock.lock(); defer { lock.unlock() }; return routed == ["pause"]
+            },
+            "the first utterance must have handed off to routing and returned"
+        )
+
+        emit([Float](repeating: 0.02, count: 1600))
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(2)) {
+                lock.lock(); defer { lock.unlock() }; return routed == ["pause", "pause"]
+            },
+            "the boundary utterance must reach ASR and the router"
+        )
+        lock.lock(); defer { lock.unlock() }
+        XCTAssertEqual(backend.transcribeCalls, 2)
     }
 }
 

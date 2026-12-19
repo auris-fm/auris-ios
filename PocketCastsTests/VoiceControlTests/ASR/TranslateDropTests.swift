@@ -54,7 +54,7 @@ final class TranslateDropTests: XCTestCase {
 
         var routed: [String] = []
         var unroutable = 0
-        engine.onRoutingInput = { routed.append($0.routerTranscript); return true }
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(); routed.append(input.routerTranscript); return true }
         engine.onUnroutable = { unroutable += 1 }
 
         var samples = [Float](repeating: 0.05, count: 250 * 16)
@@ -77,12 +77,19 @@ final class TranslateDropTests: XCTestCase {
 
     /// The kick-off is not awaited and serves a FUTURE utterance: the current one
     /// is already dropped when it runs, so it must have happened exactly once.
-    func test_translateUnready_kicksOffDownloadOnce_forFutureUtterance() async {
+    /// The spec's engine test: a download that never completes must not hold the
+    /// utterance — one `startDownload`, one ERROR, no router call, and a return
+    /// within 100ms of test-clock time.
+    func test_translateUnready_neverAwaitsTheDownload() async {
         let backend = StubAsrBackend(
             result: AsrResult(text: "你好", detectedLanguage: "zh"),
             canTranslate: false
         )
-        let translation = StubTranslationStage(isReady: false, translateResult: "unused")
+        let translation = StubTranslationStage(
+            isReady: false,
+            translateResult: "unused",
+            downloadNanos: 5_000_000_000
+        )
         let grace = GracePeriodSignal()
         grace.onCommandRecognized()
         let engine = VoiceAsrEngine(
@@ -98,11 +105,14 @@ final class TranslateDropTests: XCTestCase {
 
         var routed = 0
         var unroutable = 0
-        engine.onRoutingInput = { _ in routed += 1; return true }
+        engine.onRoutingInput = { [weak engine] _ in engine?.recognitionRoutingReturned(); routed += 1; return true }
         engine.onUnroutable = { unroutable += 1 }
 
+        let started = Date()
         await engine.processUtterance(Array(repeating: Float(0.01), count: 1600))
+        let elapsed = Date().timeIntervalSince(started)
 
+        XCTAssertLessThan(elapsed, 0.1, "a missing model must never be awaited")
         XCTAssertEqual(translation.startDownloadCalls, 1)
         XCTAssertEqual(routed, 0)
         XCTAssertEqual(unroutable, 1)
@@ -142,7 +152,7 @@ final class TranslateDropTests: XCTestCase {
 
         var routed = 0
         var unroutable = 0
-        engine.onRoutingInput = { _ in routed += 1; return true }
+        engine.onRoutingInput = { [weak engine] _ in engine?.recognitionRoutingReturned(); routed += 1; return true }
         engine.onUnroutable = { unroutable += 1 }
 
         await engine.processUtterance(Array(repeating: Float(0.01), count: 1600))
@@ -172,7 +182,7 @@ final class TranslateDropTests: XCTestCase {
 
         var transcripts: [String] = []
         var unroutable = 0
-        engine.onRoutingInput = { transcripts.append($0.routerTranscript); return true }
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(); transcripts.append(input.routerTranscript); return true }
         engine.onUnroutable = { unroutable += 1 }
 
         await engine.processUtterance(Array(repeating: Float(0.01), count: 1600))
@@ -204,7 +214,7 @@ final class TranslateDropTests: XCTestCase {
 
         var transcripts: [String] = []
         var unroutable = 0
-        engine.onRoutingInput = { transcripts.append($0.routerTranscript); return true }
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(); transcripts.append(input.routerTranscript); return true }
         engine.onUnroutable = { unroutable += 1 }
 
         await engine.processUtterance(Array(repeating: Float(0.01), count: 1600))
@@ -240,7 +250,7 @@ final class TranslateDropTests: XCTestCase {
 
         var transcripts: [String] = []
         var unroutable = 0
-        engine.onRoutingInput = { transcripts.append($0.routerTranscript); return true }
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(); transcripts.append(input.routerTranscript); return true }
         engine.onUnroutable = { unroutable += 1 }
 
         await engine.processUtterance(Array(repeating: Float(0.01), count: 1600))
@@ -305,12 +315,16 @@ private final class StubAsrBackend: AsrBackend {
 private final class StubTranslationStage: TranslationStage {
     let ready: Bool
     let translateResult: String
+    /// When set, `startDownload` kicks off unawaited work that takes this long —
+    /// a download the caller must NOT wait for.
+    let downloadNanos: UInt64?
     private(set) var isReadyCalls = 0
     private(set) var startDownloadCalls = 0
 
-    init(isReady: Bool, translateResult: String) {
+    init(isReady: Bool, translateResult: String, downloadNanos: UInt64? = nil) {
         self.ready = isReady
         self.translateResult = translateResult
+        self.downloadNanos = downloadNanos
     }
 
     func isReady(sourceLanguage: String) async -> Bool {
@@ -320,6 +334,9 @@ private final class StubTranslationStage: TranslationStage {
 
     func startDownload(sourceLanguage: String) {
         startDownloadCalls += 1
+        if let downloadNanos {
+            Task { try? await Task.sleep(nanoseconds: downloadNanos) }
+        }
     }
 
     func translate(text: String, sourceLanguage: String) async -> String {
