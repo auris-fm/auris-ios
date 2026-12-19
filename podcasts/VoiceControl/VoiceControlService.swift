@@ -796,7 +796,7 @@ class VoiceControlService: ObservableObject {
                     // exits count too, since the deferral IS the return. This ends
                     // the engine's recognition busy window; the answer and
                     // held-turn waits that follow cannot extend it.
-                    // Idempotent FALLBACK: the in-band releases above fire where the
+                    // Idempotent FALLBACK: the in-band releases below fire where the
                     // router's result lands — for a local call after the action executes,
                     // for a deferral on commit, for a cloud route BEFORE the dial, for
                     // no_match and drops on the result. This covers the exits that never

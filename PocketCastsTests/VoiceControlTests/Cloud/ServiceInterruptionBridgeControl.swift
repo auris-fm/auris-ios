@@ -1718,6 +1718,66 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         XCTAssertTrue(firstSettled, "premise: the first cloud turn settles")
     }
 
+    /// The PRE-DIAL release for a MAPPED cloud route: the router returns a real
+    /// `CloudRouteIntent` (mapper succeeded, no escalation), the service releases the slot
+    /// BEFORE the dial, and the executor parks inside that dial. A successor ending during
+    /// the parked dial must reach ASR. Red-proven by removing the pre-dial release.
+    func testSpeechWhileAMappedCloudRouteIsDialed_releasesBeforeTheDial() async throws {
+        let gateBox = OSAllocatedUnfairLock<GatedExecutor?>(initialState: nil)
+        let dropLog = BusyDropLog()
+        dropLog.attach()
+        let service = try await readyService(
+            fixture: { self.doneFixture },
+            asrBackend: PauseRecognizingBackend(),
+            executorDecorator: { base in
+                let gated = GatedExecutor(base: base, parkFor: "CloudRouteIntent")
+                gateBox.withLock { $0 = gated }
+                return gated
+            })
+        // Force the tool call through the mapper: a mapped CloudRouteIntent dispatches
+        // directly in the .intent case, where the pre-dial release lives.
+        await MainActor.run {
+            self.bridgeInference?.classifyLabel = "cloud_route:route"
+            self.bridgeInference?.generateResult =
+                "<|tool_call_start|>[cloud_route(action='route', request='play the next one')]<|tool_call_end|>"
+        }
+
+        // 1. The cloud route through the ENGINE's real recognition path; its dial parks.
+        await MainActor.run { service.gracePeriodSignalForTesting.onWakeWordDetected() }
+        await MainActor.run {
+            self.asr?.utteranceIdGeneratorForTesting = { "u-route" }
+            _ = self.asr?.beginUtteranceProcessing([Float](repeating: 0.01, count: 1600))
+        }
+        let parked = await waitUntil(timeout: 15) {
+            guard let gated = gateBox.withLock({ $0 }) else { return false }
+            return gated.isParked
+        }
+        XCTAssertTrue(parked, "premise: the mapped cloud route is parked inside its dial")
+
+        // 2. A successor ending during the parked dial: the busy check must decide NOW.
+        await MainActor.run {
+            self.asr?.utteranceIdGeneratorForTesting = { "u-during-dial" }
+            _ = self.asr?.beginUtteranceProcessing([Float](repeating: 0.02, count: 1600))
+        }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertFalse(
+            dropLog.containsBusyDrop,
+            "the successor during a parked dial must be admitted — the release fired before the dial; frames=\(self.allFrames())")
+
+        // 3. Positive evidence the successor REACHED ASR (its engine log lines), which is the
+        // obligation here; its wire lifecycle beyond admission is the combined barge-in
+        // test's subject. (A barge-in successor queued behind a live predecessor socket may
+        // have its submission held for the predecessor's ack — coverage for that arc lives
+        // in the follow-up/ack controls.)
+        XCTAssertTrue(
+            dropLog.contains("utterance admitted id=u-during-dial")
+                && dropLog.contains("asr fake 0ms ut=u-during-dial"),
+            "the successor must be admitted and transcribed — it reached ASR during the dial")
+        gateBox.withLock { $0 }?.openGate()
+        let firstSettled = await waitForTerminal("u-route")
+        XCTAssertTrue(firstSettled, "premise: the dialed route settles")
+    }
+
     /// The LOCAL boundary of the same ruling: the slot is held THROUGH a parked local
     /// execution (two local calls must never run at once), then freed the moment the action
     /// has executed — before the spoken response renders and before the chain exits.

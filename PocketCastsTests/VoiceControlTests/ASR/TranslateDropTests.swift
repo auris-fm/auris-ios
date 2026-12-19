@@ -108,13 +108,25 @@ final class TranslateDropTests: XCTestCase {
         engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(utteranceId: input.utteranceId); routed += 1; return true }
         engine.onUnroutable = { unroutable += 1 }
 
+        // The download NEVER completes, so a regression that awaits it would hang
+        // processUtterance forever. Run it in a task and bound the WAIT on the wall clock
+        // (Date): fail if the call has not returned within the bound, instead of hanging.
+        let returnedLock = NSLock()
+        var returnedFlag = false
+        func markReturned() { returnedLock.lock(); returnedFlag = true; returnedLock.unlock() }
+        func hasReturned() -> Bool { returnedLock.lock(); defer { returnedLock.unlock() }; return returnedFlag }
         let started = Date()
-        await engine.processUtterance(Array(repeating: Float(0.01), count: 1600))
-        let elapsed = Date().timeIntervalSince(started)
-
-        // The started download never completes; the 100ms bound is on the TEST clock, so if
-        // processUtterance ever awaits it this line fails on time, not on observation.
-        XCTAssertLessThan(elapsed, 0.1, "a missing model must never be awaited")
+        let turn = Task {
+            await engine.processUtterance(Array(repeating: Float(0.01), count: 1600))
+            markReturned()
+        }
+        let deadline = Date().addingTimeInterval(1)
+        while Date() < deadline, !hasReturned() {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(hasReturned(), "processUtterance must never await the unready download")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1.0, "…and it must return promptly")
+        _ = turn
         XCTAssertEqual(translation.startDownloadCalls, 1)
         XCTAssertEqual(routed, 0)
         XCTAssertEqual(unroutable, 1)
