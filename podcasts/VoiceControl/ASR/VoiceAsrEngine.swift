@@ -635,6 +635,13 @@ class VoiceAsrEngine {
         set { onGenuineSpeechOnsetBox.set(newValue) }
     }
 
+    /// The routing handover. Returning `true` ACCEPTS the utterance: the recognition slot's
+    /// release passes to the consumer, which MUST then call
+    /// `recognitionRoutingReturned(utteranceId: input.utteranceId)` when that input's routing
+    /// result lands (no_match, a drop, a local call after it executed, a deferral on commit, a
+    /// cloud route before the dial). Without that call the slot is never freed and every later
+    /// utterance is busy-dropped by the no-queue rule. Returning `false` refuses the input and
+    /// the engine releases the slot itself.
     var onRoutingInputWithContext: ((IntentRoutingInput, VoiceSharingCollector.CaptureContext?) -> Bool)?
     var onRoutingInput: ((IntentRoutingInput) -> Bool)? {
         get { onRoutingInputWithContext.map { consumer in { consumer($0, nil) } } }
@@ -812,6 +819,11 @@ class VoiceAsrEngine {
     /// never wait on this; held-turn, cloud-answer and dialog-slot waits happen
     /// after routing returns and do not set it.
     private var recognitionInFlight = false
+    /// The utterance that OWNS the slot it is holding. Every release is a
+    /// compare-and-clear against this, so a stale utterance's exit (a stop
+    /// during recognition, a session restart) can never free a slot a NEW
+    /// utterance has since claimed.
+    private var recognitionSlotOwner: String?
     private let recognitionInFlightLock = NSLock()
 
     /// The slot release for the ONE utterance whose routing is still pending.
@@ -826,20 +838,28 @@ class VoiceAsrEngine {
     /// session's slot.
     private var routingReturnedUtteranceId: String?
 
-    /// Atomically claims the single recognition slot. Returns false — without
-    /// claiming — when another utterance's recognition is still in flight, so the
-    /// check and the claim cannot interleave across concurrent emissions.
-    private func claimRecognitionSlot() -> Bool {
+    /// Atomically claims the single recognition slot for `owner`. Returns false —
+    /// without claiming — when another utterance's recognition is still in
+    /// flight, so the check and the claim cannot interleave across concurrent
+    /// emissions.
+    private func claimRecognitionSlot(owner: String) -> Bool {
         recognitionInFlightLock.lock()
         defer { recognitionInFlightLock.unlock() }
         if recognitionInFlight { return false }
         recognitionInFlight = true
+        recognitionSlotOwner = owner
         return true
     }
 
-    private func releaseRecognitionSlot() {
+    /// Releases the slot only if `owner` still holds it. Compare-and-clear, so a
+    /// stale utterance finishing after a stop cannot free the slot a successor
+    /// claimed in the meantime.
+    private func releaseRecognitionSlot(ownedBy owner: String) {
         recognitionInFlightLock.lock()
-        recognitionInFlight = false
+        if recognitionSlotOwner == owner {
+            recognitionInFlight = false
+            recognitionSlotOwner = nil
+        }
         recognitionInFlightLock.unlock()
     }
 
@@ -851,7 +871,7 @@ class VoiceAsrEngine {
     private func armRoutingReturnRelease(for utteranceId: String) {
         recognitionInFlightLock.lock()
         routingReturnedUtteranceId = utteranceId
-        routingReturnedHandler = { [weak self] in self?.releaseRecognitionSlot() }
+        routingReturnedHandler = { [weak self] in self?.releaseRecognitionSlot(ownedBy: utteranceId) }
         recognitionInFlightLock.unlock()
     }
 
@@ -888,6 +908,7 @@ class VoiceAsrEngine {
     private func recognitionInterruptedBySessionChange() {
         recognitionInFlightLock.lock()
         recognitionInFlight = false
+        recognitionSlotOwner = nil
         routingReturnedUtteranceId = nil
         routingReturnedHandler = nil
         recognitionInFlightLock.unlock()
@@ -1345,6 +1366,12 @@ class VoiceAsrEngine {
     private(set) var lastUtteranceContextForTesting: VoiceSharingCollector.CaptureContext?
 
     func processUtterance(_ utterance: [Float], capturedAt: MonotonicTime? = nil, frozenContext: VoiceSharingCollector.CaptureContext? = nil, earlyWakeResult: WakeWordResult? = nil, speechEndedAt: MonotonicTime? = nil, earlyConnectionTag: String? = nil, speechEpoch: UInt64 = 0) async {
+        // ONE identity from admission, minted FIRST: the busy check below claims the recognition
+        // slot FOR it, and every release compares against it — a stale utterance's exit can never
+        // free a successor's slot. Retries/duplicates that re-emit the SAME capture carry this
+        // id; an independent utterance has its own. It flows unchanged through trimming, router
+        // diagnostics, the prepared wire request_id and server diagnostics.
+        let turnIdentity = utteranceIdGeneratorForTesting?() ?? UUID().uuidString
         // The early result ARRIVED with this utterance, so it cannot belong to another by
         // construction. Every exit below simply stops using it.
         let earlyResult = earlyWakeResult
@@ -1366,11 +1393,12 @@ class VoiceAsrEngine {
         // endpoint admitted the utterance.
         let endpointDecisionAt: MonotonicTime? = speechEndedAt == nil ? nil : CACurrentMediaTime()
         stageTimer.mark() // VAD segment ready
-        // ONE identity from admission: the utterance is admitted HERE, so its
-        // identity is minted here — not rebuilt later. Retries/duplicates that re-emit the SAME
-        // capture carry this id; an independent utterance has its own. It flows unchanged through
-        // trimming, router diagnostics, the prepared wire request_id and server diagnostics.
-        let utteranceId = utteranceIdGeneratorForTesting?() ?? UUID().uuidString
+        // ONE identity from admission: minted BEFORE the busy check and the slot claim ABOVE
+        // (`turnIdentity`) and reused here — not rebuilt later. Retries/duplicates that re-emit
+        // the SAME capture carry this id; an independent utterance has its own. It flows
+        // unchanged through trimming, router diagnostics, the prepared wire request_id and
+        // server diagnostics.
+        let utteranceId = turnIdentity
         FileLog.shared.addMessage("[VoicePipeline] utterance admitted id=\(utteranceId)")
         // The turn's latency bookkeeping, created HERE because this is where the turn begins and
         // where its acoustic end is known. It travels on the routing input and dies with the turn,
@@ -1563,7 +1591,7 @@ class VoiceAsrEngine {
         // drop is a question we heard but could not answer in time — one ERROR,
         // after the WAKE_WORD cue this path already played above. A wake-negative
         // pass (grace/continuous follow-up) drops silently: nothing was asked.
-        if !claimRecognitionSlot() {
+        if !claimRecognitionSlot(owner: turnIdentity) {
             if wakePositive {
                 FileLog.shared.addMessage("[VoicePipeline] → drop (recognition busy, wake positive)")
                 onUnroutable?()
@@ -1579,7 +1607,7 @@ class VoiceAsrEngine {
         // drops and failures after ASR.
         var slotOwnedByRoutingChain = false
         defer {
-            if !slotOwnedByRoutingChain { releaseRecognitionSlot() }
+            if !slotOwnedByRoutingChain { releaseRecognitionSlot(ownedBy: turnIdentity) }
         }
         // The session this slot belongs to. A stop (or session change) releases
         // the slot and disarms the routing return; the check before the handover

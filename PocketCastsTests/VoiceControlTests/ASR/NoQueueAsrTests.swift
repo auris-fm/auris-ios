@@ -376,6 +376,83 @@ final class NoQueueAsrTests: XCTestCase {
         )
     }
 
+    /// The slot release is a COMPARE-AND-CLEAR against its owner: a stale utterance's exit
+    /// must not free the slot a NEW utterance has since claimed. The stale exit is the REAL
+    /// deferred release of an earlier `processUtterance` task, parked after it claimed, then
+    /// evicted by a stop; the successor claims the slot itself.
+    func test_staleUtteranceExit_doesNotFreeTheSuccessorSlot() async {
+        let backend = GatedAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"))
+        defer { backend.releaseAll() }
+        let segmenter = NativeVadSegmenter()
+        let engine = makeEngine(backend: backend, wake: DetectingWakeStub(), segmenter: segmenter)
+        let emit = installProductionEmitter(engine: engine, segmenter: segmenter)
+
+        let lock = NSLock()
+        var routed: [String] = []
+        // The successor's handover parks: its slot is held and the keyed-release handler is
+        // armed when the stale utterance's deferred exit lands.
+        let successorHandover = DispatchSemaphore(value: 0)
+        let successorResume = DispatchSemaphore(value: 0)
+        engine.onRoutingInput = { [weak engine] input in
+            successorHandover.signal()
+            successorResume.wait()
+            engine?.recognitionRoutingReturned(utteranceId: input.utteranceId)
+            lock.lock(); routed.append(input.routerTranscript); lock.unlock()
+            return true
+        }
+
+        // u1 is parked mid-recognition when the engine stops: the slot frees NOW, and u1's
+        // result will come back fenced by its claimed session.
+        emit([Float](repeating: 0.01, count: 1600))
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(5)) { backend.transcribeCalls == 1 },
+            "premise: u1 is in recognition"
+        )
+        engine.stop(keepSession: false)
+
+        // The restarted capture re-registers its callbacks with the new session; u2 is the
+        // first utterance of that session and claims the slot.
+        engine.installCaptureCallbacksForTesting()
+        emit([Float](repeating: 0.02, count: 1600))
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(5)) { backend.transcribeCalls == 2 },
+            "premise: u2 is mid-recognition"
+        )
+        // Open BOTH gates: ticket 1 is u1, whose fenced result returns and unwinds its body —
+        // the STALE EXIT — while u2 owns the slot; ticket 2 is u2, which then parks inside its
+        // handover. The serial routing chain delivers u2's handover only after u1 has unwound,
+        // so the stale release has already fired by the time u2 parks.
+        backend.releaseNext()
+        backend.releaseNext()
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(5)) { successorHandover.wait(timeout: .now()) == .success },
+            "premise: u2 is parked inside its handover"
+        )
+        try? await Task.sleep(nanoseconds: 200_000_000)
+
+        // u3 must busy-drop: the slot is still u2's.
+        emit([Float](repeating: 0.03, count: 1600))
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(backend.transcribeCalls, 2, "a stale exit must not free the successor's slot: u3 must busy-drop")
+        lock.lock(); let routedSoFar = routed; lock.unlock()
+        XCTAssertEqual(routedSoFar.count, 0, "u3 must not have routed")
+
+        // u2's own routing return releases the slot; it routes and the next utterance proceeds.
+        successorResume.signal()
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(3)) {
+                lock.lock(); defer { lock.unlock() }; return routed == ["pause"]
+            },
+            "premise: u2 routed once its handover resumed"
+        )
+        emit([Float](repeating: 0.04, count: 1600))
+        backend.releaseNext()
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(3)) { backend.transcribeCalls == 3 },
+            "the slot frees once its OWN owner released it (u1, u2, u4 transcribed; u3 was dropped)"
+        )
+    }
+
     /// BOUNDARY: an utterance that ends just AFTER the first's routing returns is
     /// transcribed and routed normally — the busy window ends at the router's
     /// result, and a build with a fixed cooldown after recognition would fail
