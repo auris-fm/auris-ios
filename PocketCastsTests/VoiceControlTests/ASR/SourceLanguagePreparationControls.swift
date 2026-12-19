@@ -33,14 +33,28 @@ final class SourceLanguagePreparationControls: XCTestCase {
     }
 
     private final class StubTranslationStage: TranslationStage {
-        let ensureReadyResult: Result<Void, Error>
+        let ready: Bool
         let translateResult: String
-        init(ensureReady: Result<Void, Error>, translateResult: String) {
-            self.ensureReadyResult = ensureReady
+        private(set) var isReadyCalls = 0
+        private(set) var startDownloadCalls = 0
+
+        init(isReady: Bool, translateResult: String) {
+            self.ready = isReady
             self.translateResult = translateResult
         }
-        func ensureReady(sourceLanguage: String) async -> Result<Void, Error> { ensureReadyResult }
-        func translate(text: String, sourceLanguage: String) async -> String { translateResult }
+
+        func isReady(sourceLanguage: String) async -> Bool {
+            isReadyCalls += 1
+            return ready
+        }
+
+        func startDownload(sourceLanguage: String) {
+            startDownloadCalls += 1
+        }
+
+        func translate(text: String, sourceLanguage: String) async -> String {
+            translateResult
+        }
     }
 
     private final class NeverWakeStub: WakeWordDetectorProtocol {
@@ -57,7 +71,7 @@ final class SourceLanguagePreparationControls: XCTestCase {
         translated: String? = "play something upbeat"
     ) -> VoiceAsrEngine {
         let backend = StubAsrBackend(result: result, canTranslate: canTranslate)
-        let translation = StubTranslationStage(ensureReady: .success(()), translateResult: translated ?? "")
+        let translation = StubTranslationStage(isReady: true, translateResult: translated ?? "")
         let grace = GracePeriodSignal()
         grace.onCommandRecognized()
         let engine = VoiceAsrEngine(

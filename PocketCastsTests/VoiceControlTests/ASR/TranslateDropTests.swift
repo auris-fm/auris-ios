@@ -10,6 +10,9 @@ final class TranslateDropTests: XCTestCase {
         XCTAssertTrue(VoiceAsrEngine.isNonEnglishTranslateFailure("translate=fail(zh)"))
         XCTAssertTrue(VoiceAsrEngine.isNonEnglishTranslateFailure("translate=blank(zh)"))
         XCTAssertTrue(VoiceAsrEngine.isNonEnglishTranslateFailure("translate=noop(zh)"))
+        // An uninstalled model answers immediately (never a download wait) and the
+        // capture drops with one ERROR, like any other translate failure.
+        XCTAssertTrue(VoiceAsrEngine.isNonEnglishTranslateFailure("translate=unready(zh)"))
     }
 
     func test_isNonEnglishTranslateFailure_successAndSkips() {
@@ -62,23 +65,59 @@ final class TranslateDropTests: XCTestCase {
         XCTAssertEqual(unroutable, 0, "a bare wake is not an unroutable question — nothing may render ERROR")
     }
 
-    func test_translateFail_dropsAndPlaysErrorEarcon() async {
+    /// The model is not installed: isReady answers false immediately (never a
+    /// download wait), the kick-off still happens for a future utterance, and the
+    /// capture drops with exactly one ERROR.
+    func test_translateUnready_dropsAndPlaysErrorEarcon() async {
         await assertTranslateCaseDrops(
-            ensureReady: .failure(NSError(domain: "t", code: 1)),
+            isReady: false,
             translateResult: nil
         )
     }
 
+    /// The kick-off is not awaited and serves a FUTURE utterance: the current one
+    /// is already dropped when it runs, so it must have happened exactly once.
+    func test_translateUnready_kicksOffDownloadOnce_forFutureUtterance() async {
+        let backend = StubAsrBackend(
+            result: AsrResult(text: "你好", detectedLanguage: "zh"),
+            canTranslate: false
+        )
+        let translation = StubTranslationStage(isReady: false, translateResult: "unused")
+        let grace = GracePeriodSignal()
+        grace.onCommandRecognized()
+        let engine = VoiceAsrEngine(
+            capture: NativeAudioCapture(),
+            segmenter: NativeVadSegmenter(),
+            backend: backend,
+            signalFilter: SignalFilter(),
+            wakeWordDetector: ContinuousWakeStub(),
+            gracePeriodSignal: grace,
+            translationStage: translation
+        )
+        engine.listeningMode = .continuous
+
+        var routed = 0
+        var unroutable = 0
+        engine.onRoutingInput = { _ in routed += 1; return true }
+        engine.onUnroutable = { unroutable += 1 }
+
+        await engine.processUtterance(Array(repeating: Float(0.01), count: 1600))
+
+        XCTAssertEqual(translation.startDownloadCalls, 1)
+        XCTAssertEqual(routed, 0)
+        XCTAssertEqual(unroutable, 1)
+    }
+
     func test_translateBlank_dropsAndPlaysErrorEarcon() async {
         await assertTranslateCaseDrops(
-            ensureReady: .success(()),
+            isReady: true,
             translateResult: ""
         )
     }
 
     func test_translateNoop_dropsAndPlaysErrorEarcon() async {
         await assertTranslateCaseDrops(
-            ensureReady: .success(()),
+            isReady: true,
             translateResult: "你好"
         )
     }
@@ -117,7 +156,7 @@ final class TranslateDropTests: XCTestCase {
             result: AsrResult(text: "pause", detectedLanguage: "en"),
             canTranslate: false
         )
-        let translation = StubTranslationStage(ensureReady: .success(()), translateResult: "should-not-run")
+        let translation = StubTranslationStage(isReady: true, translateResult: "should-not-run")
         let grace = GracePeriodSignal()
         grace.onCommandRecognized()
         let engine = VoiceAsrEngine(
@@ -140,7 +179,8 @@ final class TranslateDropTests: XCTestCase {
 
         XCTAssertEqual(transcripts, ["pause"])
         XCTAssertEqual(unroutable, 0)
-        XCTAssertEqual(translation.ensureReadyCalls, 0)
+        XCTAssertEqual(translation.isReadyCalls, 0)
+        XCTAssertEqual(translation.startDownloadCalls, 0)
     }
 
     func test_translateSuccess_forwardsEnglishTranscript() async {
@@ -148,7 +188,7 @@ final class TranslateDropTests: XCTestCase {
             result: AsrResult(text: "你好", detectedLanguage: "zh"),
             canTranslate: false
         )
-        let translation = StubTranslationStage(ensureReady: .success(()), translateResult: "pause")
+        let translation = StubTranslationStage(isReady: true, translateResult: "pause")
         let grace = GracePeriodSignal()
         grace.onCommandRecognized()
         let engine = VoiceAsrEngine(
@@ -174,7 +214,7 @@ final class TranslateDropTests: XCTestCase {
     }
 
     private func assertTranslateCaseDrops(
-        ensureReady: Result<Void, Error>,
+        isReady: Bool,
         translateResult: String?
     ) async {
         let backend = StubAsrBackend(
@@ -182,7 +222,7 @@ final class TranslateDropTests: XCTestCase {
             canTranslate: false
         )
         let translation = StubTranslationStage(
-            ensureReady: ensureReady,
+            isReady: isReady,
             translateResult: translateResult ?? "unused"
         )
         let grace = GracePeriodSignal()
@@ -263,18 +303,23 @@ private final class StubAsrBackend: AsrBackend {
 }
 
 private final class StubTranslationStage: TranslationStage {
-    let ensureReadyResult: Result<Void, Error>
+    let ready: Bool
     let translateResult: String
-    private(set) var ensureReadyCalls = 0
+    private(set) var isReadyCalls = 0
+    private(set) var startDownloadCalls = 0
 
-    init(ensureReady: Result<Void, Error>, translateResult: String) {
-        self.ensureReadyResult = ensureReady
+    init(isReady: Bool, translateResult: String) {
+        self.ready = isReady
         self.translateResult = translateResult
     }
 
-    func ensureReady(sourceLanguage: String) async -> Result<Void, Error> {
-        ensureReadyCalls += 1
-        return ensureReadyResult
+    func isReady(sourceLanguage: String) async -> Bool {
+        isReadyCalls += 1
+        return ready
+    }
+
+    func startDownload(sourceLanguage: String) {
+        startDownloadCalls += 1
     }
 
     func translate(text: String, sourceLanguage: String) async -> String {

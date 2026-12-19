@@ -803,6 +803,33 @@ class VoiceAsrEngine {
     private var backendReadyBox: BackendReadyTaskBox?
     private let backendReadyLock = NSLock()
 
+    /// No-queue: whether one utterance's recognition is in flight, from the start
+    /// of ASR until routing returns (a local call executed, a deferral committed,
+    /// no_match, or a drop). An utterance that ends while this is set never
+    /// starts ASR and is never processed later — the user's speech moves on, so
+    /// the queue must not lag behind it. Capture, VAD, the signal filter and
+    /// wake detection never wait on this; held-turn, cloud-answer and
+    /// dialog-slot waits happen after routing returns and do not set it.
+    private var recognitionInFlight = false
+    private let recognitionInFlightLock = NSLock()
+
+    /// Atomically claims the single recognition slot. Returns false — without
+    /// claiming — when another utterance's recognition is still in flight, so the
+    /// check and the claim cannot interleave across concurrent emissions.
+    private func claimRecognitionSlot() -> Bool {
+        recognitionInFlightLock.lock()
+        defer { recognitionInFlightLock.unlock() }
+        if recognitionInFlight { return false }
+        recognitionInFlight = true
+        return true
+    }
+
+    private func releaseRecognitionSlot() {
+        recognitionInFlightLock.lock()
+        recognitionInFlight = false
+        recognitionInFlightLock.unlock()
+    }
+
     /// Kick off SenseVoice/Canary download+init before capture starts so the
     /// first wake is not blocked behind a silent backend-ready wait.
     /// Only successes are cached: a failed preload clears the task so a later
@@ -1372,6 +1399,9 @@ class VoiceAsrEngine {
         // the current one. Read from live `isActive` instead, the two are identical — both arrive
         // with grace active — so the distinction has to come from here, where it is actually made.
         let selection: CloudConversationSelection
+        // Whether this utterance was wake-selected, kept for the no-queue drop
+        // below (the switch scopes `detected` to its `forward` case).
+        let wakePositive: Bool
         switch WakeGate.decide(result: result, listeningMode: listeningMode, graceActive: gracePeriodSignal.isActive) {
         case .discardProcessing(let errorCode):
             FileLog.shared.addMessage("[VoicePipeline] wake error \(errorCode) → drop")
@@ -1447,14 +1477,36 @@ class VoiceAsrEngine {
                 detectedConfidence = confidence(of: result)
                 completionSample = self.completionSample(of: result)
                 selection = .wakeWord
+                wakePositive = true
                 FileLog.shared.addMessage("[VoicePipeline] wake \(wakeCmp) → ASR (hit, mode=\(listeningMode))")
             } else {
                 detectedConfidence = nil
                 completionSample = 0
                 selection = .followUp
+                wakePositive = false
                 FileLog.shared.addMessage("[VoicePipeline] wake \(wakeCmp) → ASR (grace/continuous)")
             }
         }
+
+        // No-queue: an utterance that ends while another one's recognition is in
+        // flight never starts ASR and is never processed later. A wake-positive
+        // drop is a question we heard but could not answer in time — one ERROR,
+        // after the WAKE_WORD cue this path already played above. A wake-negative
+        // pass (grace/continuous follow-up) drops silently: nothing was asked.
+        if !claimRecognitionSlot() {
+            if wakePositive {
+                FileLog.shared.addMessage("[VoicePipeline] → drop (recognition busy, wake positive)")
+                onUnroutable?()
+            } else {
+                FileLog.shared.addMessage("[VoicePipeline] → drop (recognition busy, no wake)")
+            }
+            return
+        }
+        // Routing has returned by the time this function exits — a local call
+        // executed, a deferral committed, no_match, or a drop — so the slot frees
+        // here however the turn ends. Held-turn and cloud-answer waits live after
+        // routing, in the service, and cannot extend the window.
+        defer { releaseRecognitionSlot() }
 
         guard !utterance.isEmpty else { return }
         // THIS turn is admitted: its window origin is settled (the wake decision above opened the
@@ -1708,6 +1760,7 @@ class VoiceAsrEngine {
     static func isNonEnglishTranslateFailure(_ translateNote: String?) -> Bool {
         guard let translateNote else { return false }
         return translateNote.hasPrefix("translate=fail(")
+            || translateNote.hasPrefix("translate=unready(")
             || translateNote.hasPrefix("translate=blank(")
             || translateNote.hasPrefix("translate=noop(")
             || translateNote.hasPrefix("translate=skip(no stage)")
@@ -1760,9 +1813,15 @@ class VoiceAsrEngine {
             return (result, "translate=skip(no stage)")
         }
 
-        if case .failure = await translationStage.ensureReady(sourceLanguage: detected) {
+        // NEVER await a download. A model that is not installed answers isReady ==
+        // false immediately; the kick-off below serves a FUTURE utterance. The
+        // current one cannot wait on recognition, so it drops as a translate
+        // failure — which `isNonEnglishTranslateFailure` renders as one ERROR, not
+        // silence.
+        if !(await translationStage.isReady(sourceLanguage: detected)) {
+            translationStage.startDownload(sourceLanguage: detected)
             report(.init(state: "failed", reason: "provider_error"))
-            return (result, "translate=fail(\(detected))")
+            return (result, "translate=unready(\(detected))")
         }
         let translated = await translationStage.translate(text: result.text, sourceLanguage: detected)
         guard !translated.isEmpty else {

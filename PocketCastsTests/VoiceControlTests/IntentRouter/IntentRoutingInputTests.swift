@@ -9,7 +9,7 @@ final class IntentRoutingInputTests: XCTestCase {
             canTranslate: false
         )
         let translation = StubTranslationStage(
-            ensureReady: .success(()),
+            isReady: true,
             translateResult: "Go back to 3 minutes."
         )
         let engine = makeEngine(backend: backend, translation: translation)
@@ -35,7 +35,7 @@ final class IntentRoutingInputTests: XCTestCase {
             result: AsrResult(text: "pause", detectedLanguage: "en"),
             canTranslate: false
         )
-        let translation = StubTranslationStage(ensureReady: .success(()), translateResult: "unused")
+        let translation = StubTranslationStage(isReady: true, translateResult: "unused")
         let engine = makeEngine(backend: backend, translation: translation)
 
         var inputs: [IntentRoutingInput] = []
@@ -49,7 +49,7 @@ final class IntentRoutingInputTests: XCTestCase {
         XCTAssertEqual(input.sourceLanguage, "en")
         XCTAssertEqual(input.routerTranscript, "pause")
         XCTAssertEqual(input.translationKind, .none)
-        XCTAssertEqual(translation.ensureReadyCalls, 0)
+        XCTAssertEqual(translation.isReadyCalls, 0)
     }
 
     func test_backendTranslation_recordsBackendKind() async throws {
@@ -58,7 +58,7 @@ final class IntentRoutingInputTests: XCTestCase {
             result: AsrResult(text: "skip forward", detectedLanguage: "de"),
             canTranslate: true
         )
-        let translation = StubTranslationStage(ensureReady: .success(()), translateResult: "unused")
+        let translation = StubTranslationStage(isReady: true, translateResult: "unused")
         let engine = makeEngine(backend: backend, translation: translation)
 
         var inputs: [IntentRoutingInput] = []
@@ -72,7 +72,7 @@ final class IntentRoutingInputTests: XCTestCase {
         XCTAssertEqual(input.sourceLanguage, "de", "configured source language must survive")
         XCTAssertEqual(input.routerTranscript, "skip forward")
         XCTAssertEqual(input.translationKind, .backend)
-        XCTAssertEqual(translation.ensureReadyCalls, 0)
+        XCTAssertEqual(translation.isReadyCalls, 0)
     }
 
     func test_translateFail_dropsAndNeverForwardsRoutingInput() async {
@@ -81,7 +81,7 @@ final class IntentRoutingInputTests: XCTestCase {
             canTranslate: false
         )
         let translation = StubTranslationStage(
-            ensureReady: .failure(NSError(domain: "t", code: 1)),
+            isReady: false,
             translateResult: "unused"
         )
         let engine = makeEngine(backend: backend, translation: translation)
@@ -106,7 +106,7 @@ final class IntentRoutingInputTests: XCTestCase {
             result: AsrResult(text: "hey auris pause", detectedLanguage: "en"),
             canTranslate: false
         )
-        let translation = StubTranslationStage(ensureReady: .success(()), translateResult: "unused")
+        let translation = StubTranslationStage(isReady: true, translateResult: "unused")
         let engine = makeEngine(backend: backend, translation: translation, wake: DetectingWakeStub())
         // Known admission ids, so the control can prove the input carries the ADMITTED id.
         var minted = ["adm-1", "adm-2"]
@@ -151,7 +151,7 @@ final class IntentRoutingInputTests: XCTestCase {
             // Then a MEANINGFUL utterance on the SAME engine: it must still work.
             AsrResult(text: "pause", detectedLanguage: "en"),
         ])
-        let translation = StubTranslationStage(ensureReady: .success(()), translateResult: "unused")
+        let translation = StubTranslationStage(isReady: true, translateResult: "unused")
         let engine = makeEngine(backend: backend, translation: translation)
 
         var inputs: [IntentRoutingInput] = []
@@ -206,7 +206,7 @@ final class IntentRoutingInputTests: XCTestCase {
                 ]
             ),
         ])
-        let translation = StubTranslationStage(ensureReady: .success(()), translateResult: "unused")
+        let translation = StubTranslationStage(isReady: true, translateResult: "unused")
         let engine = makeEngine(backend: backend, translation: translation, wake: DetectingWakeStub())
         var minted = ["adm-trim-1", "adm-trim-2"]
         engine.utteranceIdGeneratorForTesting = { minted.removeFirst() }
@@ -230,7 +230,7 @@ final class IntentRoutingInputTests: XCTestCase {
         XCTAssertEqual(unroutable, 0, "silently discarded — no error feedback")
         XCTAssertEqual(wakeOnly, 0, "junk after the wake is not a wake confirmation")
         XCTAssertEqual(
-            translation.ensureReadyCalls, 0,
+            translation.isReadyCalls, 0,
             "CLEANUP: the discarded utterance performs NO translation-stage work"
         )
         XCTAssertEqual(
@@ -286,7 +286,7 @@ final class IntentRoutingInputTests: XCTestCase {
                 tokens: [AsrToken(text: "!!!", startMs: 0, endMs: 300)]
             ),
         ])
-        let translation = StubTranslationStage(ensureReady: .success(()), translateResult: "unused")
+        let translation = StubTranslationStage(isReady: true, translateResult: "unused")
         let engine = makeEngine(backend: backend, translation: translation, wake: wakeStub)
 
         // THE PERMITTED COMPOSITION: exactly what VoiceControlService wires in production.
@@ -350,7 +350,7 @@ final class IntentRoutingInputTests: XCTestCase {
             ),
             canTranslate: false
         )
-        let translation = StubTranslationStage(ensureReady: .success(()), translateResult: "unused")
+        let translation = StubTranslationStage(isReady: true, translateResult: "unused")
         let engine = makeEngine(backend: backend, translation: translation, wake: DetectingWakeStub())
 
         var inputs: [IntentRoutingInput] = []
@@ -365,7 +365,7 @@ final class IntentRoutingInputTests: XCTestCase {
         XCTAssertEqual(wakeOnly, 1, "an all-in-band wake capture is exactly one wake confirmation")
         XCTAssertTrue(inputs.isEmpty, "no routing input without a command remainder")
         XCTAssertEqual(unroutable, 0)
-        XCTAssertEqual(translation.ensureReadyCalls, 0, "no translation work for a wake-only capture")
+        XCTAssertEqual(translation.isReadyCalls, 0, "no translation work for a wake-only capture")
     }
 
     /// WAKE-POSITIVE trim reaching routing carries ONLY the command remainder, under the
@@ -382,7 +382,7 @@ final class IntentRoutingInputTests: XCTestCase {
             ),
             canTranslate: false
         )
-        let translation = StubTranslationStage(ensureReady: .success(()), translateResult: "unused")
+        let translation = StubTranslationStage(isReady: true, translateResult: "unused")
         let engine = makeEngine(backend: backend, translation: translation, wake: DetectingWakeStub())
         engine.utteranceIdGeneratorForTesting = { "adm-trim-3" }
 
@@ -508,18 +508,23 @@ private final class QueueingAsrBackend: AsrBackend {
 }
 
 private final class StubTranslationStage: TranslationStage {
-    let ensureReadyResult: Result<Void, Error>
+    let ready: Bool
     let translateResult: String
-    private(set) var ensureReadyCalls = 0
+    private(set) var isReadyCalls = 0
+    private(set) var startDownloadCalls = 0
 
-    init(ensureReady: Result<Void, Error>, translateResult: String) {
-        self.ensureReadyResult = ensureReady
+    init(isReady: Bool, translateResult: String) {
+        self.ready = isReady
         self.translateResult = translateResult
     }
 
-    func ensureReady(sourceLanguage: String) async -> Result<Void, Error> {
-        ensureReadyCalls += 1
-        return ensureReadyResult
+    func isReady(sourceLanguage: String) async -> Bool {
+        isReadyCalls += 1
+        return ready
+    }
+
+    func startDownload(sourceLanguage: String) {
+        startDownloadCalls += 1
     }
 
     func translate(text: String, sourceLanguage: String) async -> String {
