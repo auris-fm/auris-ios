@@ -38,6 +38,69 @@ final class VoiceSharingEnrollmentStoreTests: XCTestCase {
     ///: `consentGoneForPurge` is TRUE only for explicit consent loss — local
     /// opt-out or server withdrawal. Unknown/no-projection states are TRANSIENT (launch, network)
     /// and must not authorize purging durable recordings.
+    // MARK: - Off-is-delete: the pending off belongs to its account
+
+    func test_turningOff_persistsAPendingOff_acrossARestart() throws {
+        let store = makeStore()
+        store.setLocalOptIn(true)
+        XCTAssertFalse(store.hasPendingOffToSend, "premise: no off is pending before the user turns sharing off")
+
+        // Turning sharing off writes the local off — WITH the pending flag —
+        // before any request is sent.
+        store.setLocalOptIn(false)
+        XCTAssertTrue(store.hasPendingOffToSend)
+
+        // The flag belongs to the account and survives a restart (a fresh store
+        // over the same defaults and scope).
+        let reloaded = makeStore()
+        XCTAssertTrue(reloaded.hasPendingOffToSend,
+                      "the off is resent across restarts until it is answered with a 2xx")
+    }
+
+    func test_pendingOff_clearedOnlyByDelivery() throws {
+        let store = makeStore()
+        store.setLocalOptIn(false)
+        XCTAssertTrue(store.hasPendingOffToSend)
+        // Only a delivered off (2xx) clears it: `markOffDelivered`.
+        store.markOffDelivered()
+        XCTAssertFalse(store.hasPendingOffToSend)
+    }
+
+    func test_pendingOff_blocksALaterOptIn_untilTheOffIsDelivered() throws {
+        let store = makeStore()
+        store.setLocalOptIn(true)
+        store.setLocalOptIn(false)          // pending off recorded
+        store.setLocalOptIn(true)           // a later ON
+        XCTAssertFalse(store.localOptInReadsAsOn,
+                       "a later on is sent only after the pending off is delivered")
+        store.markOffDelivered()
+        store.setLocalOptIn(true)
+        XCTAssertTrue(store.localOptInReadsAsOn, "after delivery, the user can opt in again")
+    }
+
+    func test_pendingOff_isScopedToItsAccount() throws {
+        let store = makeStore()
+        store.setLocalOptIn(false)
+        XCTAssertTrue(store.hasPendingOffToSend)
+        scope = "account-B"
+        defer { scope = "account-A" }
+        let other = makeStore()
+        XCTAssertFalse(other.hasPendingOffToSend,
+                       "a pending off belongs to the account that turned sharing off")
+    }
+
+    func test_localChoiceWithAnOlderDisclosureVersion_readsAsOff() throws {
+        // A choice saved under an older disclosure version cannot read as
+        // consent to the current copy: it reads as off.
+        defaults.set(true, forKey: "VoiceSharing.localOptIn.account-A")
+        defaults.set("voice-sharing-v1", forKey: "VoiceSharing.localDisclosureVersion.account-A")
+        let store = makeStore()
+        XCTAssertFalse(store.localOptInReadsAsOn,
+                       "an older-version local choice reads as off")
+        XCTAssertEqual(store.disclosureVersionForLocalChoice, "voice-sharing-v1",
+                       "the switch still shows the current copy from the DISCLOSURE, not the stale record")
+    }
+
     func test_consentGoneForPurge_onlyTrueForExplicitConsentLoss() throws {
         let store = makeStore()
         // Fresh store: no opt-in, no projection — transient, not purge-worthy.
@@ -47,6 +110,8 @@ final class VoiceSharingEnrollmentStoreTests: XCTestCase {
         XCTAssertFalse(store.consentGoneForPurge)
         store.setLocalOptIn(false)
         XCTAssertTrue(store.consentGoneForPurge, "local opt-out is explicit consent loss")
+        // Re-opting in requires the pending off to be delivered first.
+        store.markOffDelivered()
         store.setLocalOptIn(true)
         XCTAssertFalse(store.consentGoneForPurge)
         // Server withdrawal flips the projection's withdrawal state.
