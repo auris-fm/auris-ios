@@ -100,6 +100,10 @@ class VoiceControlAssembly {
         // protocol's optional member (never a downcast) supplies a conformer that has no sink.
         // Nil in production — the real executor is built unchanged.
         injectedExecutor: (any VoiceIntentExecuting)? = nil,
+        // Test-only injection: a control that must park INSIDE execution (a slow cloud dial, a
+        // long local action) supplies a decorator applied to the real executor. Nil in
+        // production — the real executor is used unchanged.
+        executorDecorator: ((any VoiceIntentExecuting) -> any VoiceIntentExecuting)? = nil,
         isPlaybackActive: @escaping () -> Bool = { PlaybackManager.shared.isAudioSessionInUse },
         // Test-only injection: a control replaces the MODEL's decision while keeping the rest of
         // the pipeline (capture registration, routing, provenance) real. Without this a control
@@ -407,7 +411,7 @@ class VoiceControlAssembly {
         // the router classified from an English utterance) supplies a recording sink. Nil in
         // production — the real manager-backed sink is used unchanged.
         let playbackSink = injectedPlaybackSink ?? PlaybackManagerSink(playbackManager: playbackManager)
-        let executor = injectedExecutor ?? VoiceIntentExecutor(
+        let baseExecutor = VoiceIntentExecutor(
             playbackSink: playbackSink,
             effectsSink: EffectsManagerSink(playbackManager: playbackManager),
             volumeSink: VolumeManagerSink(),
@@ -483,7 +487,7 @@ class VoiceControlAssembly {
             gracePeriodSignal: gracePeriodSignal,
             analytics: voiceAnalytics
         )
-
+        let executor = injectedExecutor ?? (executorDecorator?(baseExecutor) ?? baseExecutor)
         let audioEngine = AVAudioEngine()
         let earconPlayer = EarconPlayer(engine: audioEngine)
         // The earcon player is the second producer of emitted audio, after the cloud

@@ -796,9 +796,11 @@ class VoiceControlService: ObservableObject {
                     // exits count too, since the deferral IS the return. This ends
                     // the engine's recognition busy window; the answer and
                     // held-turn waits that follow cannot extend it.
-                    // Idempotent FALLBACK: the in-band releases below fire at the
-                    // router's return (before rendering); this covers exits that
-                    // never reach one — refusals, cancellations, suppressions.
+                    // Idempotent FALLBACK: the in-band releases above fire where the
+                    // router's result lands — for a local call after the action executes,
+                    // for a deferral on commit, for a cloud route BEFORE the dial, for
+                    // no_match and drops on the result. This covers the exits that never
+                    // reach an in-band site: refusals, cancellations, suppressions.
                     self?.asrEngine.recognitionRoutingReturned(utteranceId: input.utteranceId)
                     // Every terminal outcome for this turn passes through here — routed, refused,
                     // cancelled or dropped — so this is where its eligibility reservation is
@@ -1589,7 +1591,7 @@ class VoiceControlService: ObservableObject {
             // recognition slot BEFORE the dial. A local call releases AFTER the
             // action has executed and BEFORE any spoken response is rendered —
             // speech over a spoken response must not busy-drop.
-            if intent is CloudRouteIntent && false {
+            if intent is CloudRouteIntent {
                 asrEngine.recognitionRoutingReturned(utteranceId: utteranceId)
             }
             let (response, executionVerdict) = await executor.executeWithVerdict(intent, preparedObserver: preparedObserver)

@@ -88,7 +88,7 @@ final class TranslateDropTests: XCTestCase {
         let translation = StubTranslationStage(
             isReady: false,
             translateResult: "unused",
-            downloadNanos: 5_000_000_000
+            downloadNanos: .max  // a download that NEVER completes
         )
         let grace = GracePeriodSignal()
         grace.onCommandRecognized()
@@ -112,6 +112,8 @@ final class TranslateDropTests: XCTestCase {
         await engine.processUtterance(Array(repeating: Float(0.01), count: 1600))
         let elapsed = Date().timeIntervalSince(started)
 
+        // The started download never completes; the 100ms bound is on the TEST clock, so if
+        // processUtterance ever awaits it this line fails on time, not on observation.
         XCTAssertLessThan(elapsed, 0.1, "a missing model must never be awaited")
         XCTAssertEqual(translation.startDownloadCalls, 1)
         XCTAssertEqual(routed, 0)
