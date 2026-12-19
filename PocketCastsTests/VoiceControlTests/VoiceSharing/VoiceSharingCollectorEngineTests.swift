@@ -2701,10 +2701,13 @@ final class VoiceSharingModelProvenanceTests: XCTestCase {
         scheduler.fire()
         let heldRecords = try await records(awaiting: a.id)
         let whileHeld = heldRecords[a.id.uuidString]
-        let b = try begin(collector)
-        await engine.processUtterance(pcm, frozenContext: b)
+        // No-queue: the successor may only run once A's recognition slot is free, so A's
+        // invocation is released and its routing returns BEFORE B runs. The held record above
+        // still proves the deadline published while real engine work remained in flight.
         backend.releaseHeld()
         await pending.value
+        let b = try begin(collector)
+        await engine.processUtterance(pcm, frozenContext: b)
         let final = try await records(awaiting: b.id)
         let frozen = try XCTUnwrap(whileHeld, "deadline must publish while real engine work remains held")
         XCTAssertEqual(final[a.id.uuidString], frozen, "late A cannot rewrite or duplicate its deadline winner")

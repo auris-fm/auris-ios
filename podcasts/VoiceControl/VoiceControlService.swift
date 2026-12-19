@@ -790,6 +790,18 @@ class VoiceControlService: ObservableObject {
                 let notifyFinished = self?.onInputRoutingFinished
                 var terminal: InputTerminalOutcome = .dropped
                 defer {
+                    // No-queue: routing has returned for this input — every
+                    // terminal outcome counts (a local call executed, a deferral
+                    // committed, no_match, a drop), and the continuation-transfer
+                    // exits count too, since the deferral IS the return. This ends
+                    // the engine's recognition busy window; the answer and
+                    // held-turn waits that follow cannot extend it.
+                    // Idempotent FALLBACK: the in-band releases below fire where the
+                    // router's result lands — for a local call after the action executes,
+                    // for a deferral on commit, for a cloud route BEFORE the dial, for
+                    // no_match and drops on the result. This covers the exits that never
+                    // reach an in-band site: refusals, cancellations, suppressions.
+                    self?.asrEngine.recognitionRoutingReturned(utteranceId: input.utteranceId)
                     // Every terminal outcome for this turn passes through here — routed, refused,
                     // cancelled or dropped — so this is where its eligibility reservation is
                     // released. Releasing exactly once, on the turn's own identity, is what stops a
@@ -1575,10 +1587,18 @@ class VoiceControlService: ObservableObject {
                 )
                 return .suppressedByInterruption
             }
+            // A cloud route's answer wait lives after routing returned; release the
+            // recognition slot BEFORE the dial. A local call releases AFTER the
+            // action has executed and BEFORE any spoken response is rendered —
+            // speech over a spoken response must not busy-drop.
+            if intent is CloudRouteIntent {
+                asrEngine.recognitionRoutingReturned(utteranceId: utteranceId)
+            }
             let (response, executionVerdict) = await executor.executeWithVerdict(intent, preparedObserver: preparedObserver)
             reportExecution(executionVerdict, captureContext: captureContext,
                             predictedIntent: VoiceAnalytics.predictedIntentName(from: intent),
                             predictedTool: VoiceAnalytics.predictedToolName(from: intent))
+            asrEngine.recognitionRoutingReturned(utteranceId: utteranceId)
             // SUBMIT THE RETAINED FOLLOW-UP (cloud-assistant.md → Interruption).
             // When the turn that just settled was interrupted, the interrupting utterance was held
             // until its acknowledgement — a `done` for the prior turn, even `completed`, is that
@@ -1621,6 +1641,8 @@ class VoiceControlService: ObservableObject {
                 reportExecution(executionVerdict, captureContext: captureContext,
                                 predictedIntent: VoiceAnalytics.predictedIntentName(from: intent),
                                 predictedTool: VoiceAnalytics.predictedToolName(from: intent))
+                // Local call executed → the slot frees before the dialog answer renders.
+                asrEngine.recognitionRoutingReturned(utteranceId: utteranceId)
                 // Same bridge on every executor path: an interruption resolved by THIS turn must
                 // reach its follow-up whichever intent produced it.
                 await submitRetainedFollowUpIfAny()
@@ -1653,6 +1675,9 @@ class VoiceControlService: ObservableObject {
                 )
                 if enqueued {
                     self.markContinuationEnqueued(input.utteranceId)
+                    // Deferral committed → the slot frees; the continuation is the
+                    // turn's own routing result now in flight.
+                    asrEngine.recognitionRoutingReturned(utteranceId: utteranceId)
                 }
             } else if let question = dialogResult.question {
                 // A question means NOTHING was executed: execution did not run for this turn.
@@ -1660,6 +1685,10 @@ class VoiceControlService: ObservableObject {
                     stage: "execution",
                     outcome: .init(state: "not_run", reason: "client_refused"),
                     context: captureContext)
+                // A dialog question renders without executing: the slot frees
+                // before the question is spoken, so the answer speech is not
+                // busy-dropped.
+                asrEngine.recognitionRoutingReturned(utteranceId: utteranceId)
                 await audioRenderer.render(.spoken(question))
             }
             // If dialogResult has no intent and no question (e.g., cancel), nothing was executed —
@@ -1669,6 +1698,9 @@ class VoiceControlService: ObservableObject {
             }
 
         case .none:
+            // no_match is a routing result: the slot frees here, before the
+            // escalation's cloud-answer wait.
+            asrEngine.recognitionRoutingReturned(utteranceId: utteranceId)
             let stage = turnMetrics?.failedStage ?? "?"
             let reason = turnMetrics?.reason
             // The router RAN and returned no intent. Classifying that as "no candidates" would be a
