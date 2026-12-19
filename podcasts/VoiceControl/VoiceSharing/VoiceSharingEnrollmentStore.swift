@@ -365,7 +365,9 @@ final class VoiceSharingEnrollmentStore {
     /// A DELIVERED off (2xx) clears the pending flag. Nothing else does.
     func markOffDelivered() {
         lock.lock()
-        bumpOperationGenerationLocked()
+        // NO FENCE BUMP: this is the ACKNOWLEDGEMENT of a request already made, not a
+        // new local intent. Bumping would invalidate the very reply being applied right
+        // now — the fence exists to stop stale replies, not to stop this one.
         state.pendingOffToSend = false
         defaults.set(false, forKey: Key.scoped(Key.pendingOff, scope))
         captureTransitionLocked()
@@ -426,6 +428,16 @@ final class VoiceSharingEnrollmentStore {
         let changed = state.membership != projection || !state.hasAuthoritativeProjection
         state.membership = projection
         state.hasAuthoritativeProjection = true
+        // AN ADOPTED projection is an active account's own answer: when it says the
+        // account is not enrolled, and the user's own choice is still off, the off has
+        // landed — a 2xx to the off itself, but equally an off a previous process sent
+        // before it was killed, whose answer this read is the first evidence of. It never
+        // clears for a stored local opt-in: that reply is not this client's consent to spend.
+        if !projection.voiceSharingEnrolled, !state.localOptIn,
+           projection.withdrawalState != .notEnrolled, state.pendingOffToSend {
+            state.pendingOffToSend = false
+            defaults.set(false, forKey: Key.scoped(Key.pendingOff, scope))
+        }
         authoritativeLifecycle = token.lifecycleGeneration
         persist(projection)
         // IDENTICAL replays announce nothing; a first authority in this session must publish.
@@ -512,6 +524,15 @@ final class VoiceSharingEnrollmentStore {
         )
         state.membership = projected
         defaults.set(false, forKey: Key.scoped(Key.optIn, scope))
+        // The user turned sharing off, so the local off — WITH the off still to be
+        // sent — is written here, BEFORE the request goes out. One write path for
+        // both ways a switch can move off.
+        state.explicitOptOut = true
+        defaults.set(true, forKey: Key.scoped(Key.optOut, scope))
+        state.localDisclosureVersion = nil
+        defaults.set(nil, forKey: Key.scoped(Key.localDisclosure, scope))
+        state.pendingOffToSend = true
+        defaults.set(true, forKey: Key.scoped(Key.pendingOff, scope))
         persist(projected)
         captureTransitionLocked()
         lock.unlock()

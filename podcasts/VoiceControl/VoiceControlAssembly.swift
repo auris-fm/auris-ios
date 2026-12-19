@@ -286,11 +286,15 @@ class VoiceControlAssembly {
         if voiceSharingTokenProvider == nil {
             FileLog.shared.addMessage("[VoiceSharing] sharing unavailable: no Auris origin configured")
         }
+        // The off still to be sent rides the upload trigger's wakes. It is wired through the box
+        // below because the resend LIVES on the settings model, which is created after the trigger.
+        let accountModelBox = VoiceSharingAccountModelBox()
         let uploadTrigger = voiceSharingTokenProvider.map { provider in
             makeVoiceSharingUploadTrigger(
                 queue: contributionQueue, isAuthorized: uploadAuthorized, currentIdentity: uploadIdentity,
                 baseURLProvider: { CloudConfig.shared.configuredOrigin },
-                tokenProvider: provider)
+                tokenProvider: provider,
+                resendPendingOff: { await accountModelBox.model?.resendPendingOff() })
         }
         // The settings MODEL is wired here, in production, with the real live reads (reviewer
         // 8ae2b980): the policy's effective permit, the enrollment store's effective enrollment,
@@ -544,6 +548,13 @@ class VoiceControlAssembly {
         // failing wide rather than closed. The service is always constructed; with no upload trigger it
         // simply has no voice-sharing lifetime attached.
         if let uploadTrigger {
+            // The resend needs the ACCOUNT model (the half that can send a request). It is
+            // created here, after the trigger, and registered in the box the trigger reads.
+            if let provider = voiceSharingTokenProvider {
+                accountModelBox.model = VoiceSharingAccountModel(
+                    client: VoiceSharingAccountClient(tokenProvider: provider),
+                    disclosureVersion: VoiceSharingDisclosure.productionVersion)
+            }
             return installVoiceSharingLifetime(
                 on: service, settingsModel: settingsModel, uploadTrigger: uploadTrigger,
                 enrollmentStore: .shared,
@@ -562,7 +573,8 @@ class VoiceControlAssembly {
         baseURLProvider: @escaping () -> String = { CloudConfig.shared.baseUrl },
         tokenProvider: CloudTokenProviding,
         session: URLSession? = nil,
-        clock: @escaping () -> Date = Date.init
+        clock: @escaping () -> Date = Date.init,
+        resendPendingOff: (() async -> Void)? = nil
     ) -> VoiceSharingUploadTrigger {
         // `nil` lets the transport build its own session with the elapsed-time budget. Passing
         // `.shared` here would silently discard that budget in production.
@@ -582,7 +594,8 @@ class VoiceControlAssembly {
             log: { FileLog.shared.addMessage("[VoiceSharing] \($0)") })
         return VoiceSharingUploadTrigger(
             uploader: uploader, isAuthorized: isAuthorized,
-            cancelInFlight: { transport.cancelInFlight() })
+            cancelInFlight: { transport.cancelInFlight() },
+            resendPendingOff: resendPendingOff)
     }
 
 
@@ -721,6 +734,13 @@ private class DefaultAnalyticsService: AnalyticsService {
 }
 
 /// Keeps the existing sharing objects and their source registrations alive with the service.
+/// Holds the account model for the upload trigger's pending-off resend. The trigger is built
+/// before the model (the model needs the queue the trigger was made for), so the resend reads
+/// this box at WAKE time instead of capturing a model that does not exist yet.
+final class VoiceSharingAccountModelBox {
+    var model: VoiceSharingAccountModel?
+}
+
 final class VoiceSharingLifetime {
     let settingsModel: VoiceSharingSettingsModel
     let uploadTrigger: VoiceSharingUploadTrigger

@@ -425,14 +425,7 @@ final class VoiceSharingAccountModel: ObservableObject {
         case refused(VoiceSharingMutationOutcome.RefusalReason)
         case enrolled, withdrawnServerConfirmed, withdrawalUnconfirmed
     }
-    enum DeletionStatus: Equatable {
-        case idle, sending, unavailable, unauthorized
-        case refused(VoiceSharingMutationOutcome.RefusalReason)
-        /// The server deleted account data synchronously and said so with an empty `204`.
-        case deleted
-    }
     @Published private(set) var membershipStatus: MembershipStatus = .idle
-    @Published private(set) var deletionStatus: DeletionStatus = .idle
     @Published private(set) var localCleanup: VoiceSharingSettingsModel.DeleteResult?
     @Published private(set) var cleanupAttempted = false
     var localCleanupUnavailable: Bool { cleanupAttempted && localCleanup == nil }
@@ -457,7 +450,6 @@ final class VoiceSharingAccountModel: ObservableObject {
     private var serial = 0
     private var stamp: Stamp?
     private var mutation: VoiceSharingAccountClient.MutationOperation?
-    private var deletion: VoiceSharingAccountClient.DeletionOperation?
     private var withdrawing = false
     private struct Stamp: Equatable {
         let serial: Int
@@ -493,13 +485,11 @@ final class VoiceSharingAccountModel: ObservableObject {
             serial += 1
             stamp = nil
             mutation = nil
-            deletion = nil
             withdrawing = false
             busy = false
             localCleanup = nil
             cleanupAttempted = false
             membershipStatus = .idle
-            deletionStatus = .idle
             refreshUnavailable = false
         } else if let stamp, store.projectionToken() != stamp.token {
             serial += 1
@@ -666,6 +656,11 @@ final class VoiceSharingAccountModel: ObservableObject {
                 busy = false; membershipStatus = .unavailable; return
             }
             mutation = nil
+            // OFF-IS-DELETE: an off answered with a 2xx is DELIVERED — the server has
+            // withdrawn membership and marked the account's recordings deleted in that
+            // same transaction. Nothing else clears the pending flag, so a lost
+            // response is resent rather than lost.
+            if !projection.voiceSharingEnrolled { store.markOffDelivered() }
             if withdrawing {
                 membershipStatus = projection.voiceSharingEnrolled ? .withdrawalUnconfirmed : .withdrawnServerConfirmed
             } else {
@@ -697,52 +692,25 @@ final class VoiceSharingAccountModel: ObservableObject {
         busy = false
     }
 
-    func deleteAcceptedData(confirmed: Bool) async {
+    /// Sends the off the user already turned on locally and had not yet had answered
+    /// with a 2xx. The store owns the durable flag; this is the send half.
+    ///
+    /// Called where the uploader's backoff would call it — app launch, a restored or new
+    /// sign-in, and when the network returns — so an off written offline is delivered
+    /// without the person doing anything. It is a no-op unless an off is pending, and it
+    /// never turns the local choice back on: a server answer cannot restore consent.
+    func resendPendingOff() async {
         storeChanged()
-        guard confirmed, deletionStatus != .sending, let operation = client.beginDeletion() else { return }
-        deletion = operation
-        await performDeletion(operation)
-    }
-
-    func retryDeletion() async {
-        storeChanged()
-        guard deletionStatus != .sending, let operation = deletion else { return }
-        // The operation is handed to the client unchanged, so its request ID and cutoff are
-        // preserved by construction. `performDeletion` fences on ownership after its credential
-        // await and reports a missing credential as `.unavailableBackend`, which keeps the
-        // operation pending for an identical retry instead of clearing it.
-        await performDeletion(operation)
-    }
-
-    private func performDeletion(_ operation: VoiceSharingAccountClient.DeletionOperation) async {
-        guard session() == operation.originatingGeneration else { return }
-        deletionStatus = .sending
-        let result = await client.performDeletion(operation)
-        // FENCE every branch: `performDeletion` awaited a credential inside the
-        // client, and a NEWER deletion may have replaced this one meanwhile. A stale completion must
-        // not write status for an operation that is no longer current.
-        guard session() == operation.originatingGeneration else { storeChanged(); return }
-        guard deletion == operation else { return }
-        switch result {
-        case .deleted: deletion = nil; deletionStatus = .deleted
-        case .unauthorized: deletion = nil; deletionStatus = .unauthorized
-        case .refused(let reason): deletion = nil; deletionStatus = .refused(reason)
-        // Temporary: the operation is RETAINED so an identical retry can be sent later.
-        case .unavailableBackend: deletionStatus = .unavailable
+        guard store.hasPendingOffToSend, !busy else { return }
+        guard let sent = begin() else { return }
+        guard let operation = client.beginMembership(enrolled: false, acceptedDisclosureVersion: nil) else {
+            busy = false
+            return
         }
+        withdrawing = true
+        mutation = operation
+        await performMutation(operation, under: sent)
     }
-
-    // MARK: - Control accessors
-    //
-    // A READ-only view of retry state, so a control can observe identity preservation and
-    // stale-completion fencing without asserting on private storage. There is deliberately NO
-    // state-setting helper: an earlier `beginDeletionForTesting` manufactured
-    // `pending`/`unavailable` state directly and bypassed the public action's `.sending` guard, so a
-    // control could replace an in-flight deletion the real button would refuse. Controls now drive
-    // the public entry points only.
-
-    /// Whether a deletion operation is still awaiting a definitive answer.
-    var hasPendingDeletionForTesting: Bool { deletion != nil }
 
     deinit { if let observer { store.removeObserver(observer) } }
 }

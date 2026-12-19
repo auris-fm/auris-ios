@@ -68,10 +68,6 @@ final class VoiceSharingStubProtocol: URLProtocol {
 }
 
 /// Receipts carry schema_version like every other response in this contract.
-private func deletionReceipt(_ id: String, status: String = "deletion_pending", version: Int = 1) -> [String: Any] {
-    ["schema_version": version, "deletion_request_id": id, "status": status]
-}
-
 private func projection(enrolled: Bool, epoch: String?, withdrawal: String) -> [String: Any] {
     var body: [String: Any] = [
         "schema_version": 1,
@@ -236,20 +232,6 @@ final class VoiceSharingAccountClientTests: XCTestCase {
         XCTAssertTrue(VoiceSharingStubProtocol.seenRequests.isEmpty, "must refuse before transport")
     }
 
-    /// Deletion previously read identity only after awaiting the bearer inside request building — a real
-    /// suspension point. The originating generation must be checked before that await too.
-    func test_deletionBegunUnderSessionA_refusesToRunUnderSessionB() async {
-        VoiceSharingStubProtocol.replies["DELETE /api/v1/account/voice-sharing/data"] =
-            Reply(status: 202, body: deletionReceipt("del-9"))
-        let client = makeClient()
-        guard let delOp = client.beginDeletion() else { return XCTFail("no session") }
-        identity = "gen-B"   // lands after BEGIN, before performDeletion awaits a token
-        let outcome = await client.performDeletion(delOp)
-        XCTAssertEqual(outcome, .unavailableBackend, "a stale deletion must not be sent")
-        XCTAssertTrue(VoiceSharingStubProtocol.seenRequests.isEmpty,
-                      "deletion is fenced before the credential await, not merely after the response")
-    }
-
     /// A reply that arrives after the session moved is dropped rather than applied — distinct from refusing
     /// to send at all, and reachable because the transition lands while the request is in flight.
     func test_responseArrivingAfterSessionChange_isNotApplied() async {
@@ -400,8 +382,9 @@ final class VoiceSharingAccountClientTests: XCTestCase {
     /// fields only — no credential material in any form.
     func test_operationBodies_carryNoCredentialMaterial() throws {
         guard let enroll = clientForTest.beginMembership(enrolled: true, acceptedDisclosureVersion: "2026-09"),
-              let withdraw = clientForTest.beginMembership(enrolled: false, acceptedDisclosureVersion: nil),
-              let delete = clientForTest.beginDeletion() else { return XCTFail("no session") }
+              let withdraw = clientForTest.beginMembership(enrolled: false, acceptedDisclosureVersion: nil) else {
+            return XCTFail("no session")
+        }
         for op in [enroll.body, withdraw.body] {
             let text = String(describing: op)
             for forbidden in ["test-bearer", "credential", "token", "refresh"] {
@@ -678,34 +661,6 @@ final class VoiceSharingAccountClientTests: XCTestCase {
         XCTAssertEqual(outcome, .refusedStaleSession, "a projection from a superseded session must not be applied")
     }
 
-    // MARK: - Deletion is its own operation
-
-    func test_deleteData_usesOwnRequestIdAndReportsPendingOnly() async {
-        VoiceSharingStubProtocol.replies["DELETE /api/v1/account/voice-sharing/data"] =
-            Reply(status: 204, body: [:])
-        guard let delOp = clientForTest.beginDeletion() else { return XCTFail("no session") }
-        let outcome = await clientForTest.performDeletion(delOp)
-        XCTAssertEqual(outcome, .deleted, "an empty 204 is the one success")
-        guard let request = VoiceSharingStubProtocol.seenRequests.last else { return XCTFail("no request was made") }
-        XCTAssertEqual(request.httpMethod, "DELETE")
-        XCTAssertNil(requestBodyDictionary(of: request), "the request carries no body")
-        // It must not be sent to the enrollment/withdrawal routes.
-        XCTAssertFalse(request.url!.path.contains("enrollment"))
-        XCTAssertFalse(request.url!.path.contains("withdrawal"))
-    }
-
-    /// Only 204 is success. A 202 — the receipt shape the server no longer sends — must NOT be read
-    /// as deletion, because a different answer may mean the work has not happened yet.
-    func test_deleteData_onlyAnEmpty204ConfirmsDeletion() async {
-        for status in [200, 202] {
-            VoiceSharingStubProtocol.replies["DELETE /api/v1/account/voice-sharing/data"] =
-                Reply(status: status, body: [:])
-            guard let delOp = clientForTest.beginDeletion() else { return XCTFail("no session") }
-            let outcome = await clientForTest.performDeletion(delOp)
-            XCTAssertNotEqual(outcome, .deleted, "\(status) must not confirm removal")
-        }
-    }
-
     func test_backendUnavailable_isRetryableNotAStateChange() async {
         VoiceSharingStubProtocol.replies["PUT /api/v1/account/voice-sharing"] =
             Reply(status: 503, body: ["error": "state_unavailable"])
@@ -741,6 +696,8 @@ final class VoiceSharingAccountClientTests: XCTestCase {
         VoiceSharingStubProtocol.replies["GET /api/v1/account/voice-sharing"] =
             Reply(status: 200, body: projection(enrolled: true, epoch: "e9", withdrawal: "active"))
         let fresh = await client.fetchProjection()!
+        // A fresh opt-in requires the pending off to be delivered first (off-is-delete).
+        testStore.markOffDelivered()
         testStore.setLocalOptIn(true)
         let afterOptIn = testStore.projectionToken()!
         XCTAssertTrue(testStore.apply(authoritative: fresh.membership, readUnder: afterOptIn),
@@ -967,6 +924,53 @@ private actor SharingAccountHold {
 }
 
 final class VoiceSharingAccountModelTests: XCTestCase {
+    /// OFF-IS-DELETE: an off written while the network is down is still to be sent, and
+    /// the app sends it WITHOUT the person doing anything — with the same desired-state
+    /// body, so the server's last-request-wins rule applies. Delivery clears the flag;
+    /// a failure leaves it set for the next attempt.
+    @MainActor
+    func test_pendingOff_isResentWithoutFurtherUserAction_untilDelivered() async {
+        let harness = SharingAccountModelHarness()
+        defer { harness.close() }
+        harness.seed(enrolled: true)
+        let model = harness.model()
+        // The user turned sharing off while the network was down: local off recorded,
+        // request failed, so the off is still to be sent.
+        VoiceSharingStubProtocol.replies["PUT " + VoiceSharingAccountClient.membershipPath] =
+            .init(status: 503, body: ["error": "state_unavailable"])
+        VoiceSharingStubProtocol.replies["GET " + VoiceSharingAccountClient.projectionPath] =
+            .init(status: 503, body: ["error": "state_unavailable"])
+        await model.withdraw()
+        XCTAssertTrue(harness.store.hasPendingOffToSend, "premise: the off was not delivered")
+        XCTAssertFalse(harness.store.consentAllowsCollection)
+
+        // A later launch/foreground with the network back: nothing but the resend entry point runs.
+        VoiceSharingStubProtocol.reset()
+        VoiceSharingStubProtocol.replies["PUT " + VoiceSharingAccountClient.membershipPath] =
+            .init(status: 200, body: projection(enrolled: false, epoch: "old-epoch", withdrawal: "withdrawn"))
+        VoiceSharingStubProtocol.replies["GET " + VoiceSharingAccountClient.projectionPath] =
+            .init(status: 200, body: projection(enrolled: false, epoch: "old-epoch", withdrawal: "withdrawn"))
+        await model.resendPendingOff()
+        XCTAssertFalse(harness.store.hasPendingOffToSend, "a 2xx marks the off delivered")
+        guard let put = VoiceSharingStubProtocol.seenRequests.first(where: { $0.httpMethod == "PUT" }),
+              let body = requestBodyDictionary(of: put) else { return XCTFail("no PUT was sent") }
+        XCTAssertEqual(body["enrolled"] as? Bool, false, "the resend states the desired state")
+        XCTAssertNil(body["disclosure_version"], "a withdrawal carries no consent version")
+        XCTAssertFalse(harness.store.consentAllowsCollection, "a resend never turns sharing back on")
+    }
+
+    /// Nothing is sent when no off is pending: the entry point runs on every launch, so it must be
+    /// a no-op rather than a stream of withdrawals.
+    @MainActor
+    func test_noPendingOff_sendsNothing() async {
+        let harness = SharingAccountModelHarness()
+        defer { harness.close() }
+        harness.seed(enrolled: true)
+        let model = harness.model()
+        await model.resendPendingOff()
+        XCTAssertTrue(VoiceSharingStubProtocol.seenRequests.isEmpty)
+    }
+
     @MainActor
     func test_missingOrDeclinedDisclosureNeverEnrollsButWithdrawalAndDeletionRemainAvailable() async {
         let harness = SharingAccountModelHarness()
@@ -986,10 +990,10 @@ final class VoiceSharingAccountModelTests: XCTestCase {
         XCTAssertTrue(model.localCleanupUnavailable, "missing retained queue capability is not a purge-success claim")
         await model.retryLocalCleanup()
         XCTAssertTrue(model.localCleanupUnavailable)
-        VoiceSharingStubProtocol.replies["DELETE " + VoiceSharingAccountClient.dataPath] = .init(status: 204, body: [:])
-        await model.deleteAcceptedData(confirmed: true)
-        XCTAssertEqual(model.deletionStatus, .deleted)
-        XCTAssertEqual(harness.store.currentState.membership.plan, .pro)
+        // There is no separate delete request: turning sharing off IS the delete, and the
+        // withdrawal above already sent it.
+        XCTAssertFalse(VoiceSharingStubProtocol.seenRequests.contains { $0.httpMethod == "DELETE" },
+                       "the client sends no DELETE: off is the delete")
     }
 
     @MainActor
@@ -1078,7 +1082,6 @@ final class VoiceSharingAccountModelTests: XCTestCase {
         XCTAssertFalse(model.busy)
         XCTAssertNil(model.membership)
         XCTAssertEqual(model.membershipStatus, .idle)
-        XCTAssertEqual(model.deletionStatus, .idle)
         XCTAssertFalse(harness.store.currentEffectiveEnrolled)
     }
 }
@@ -1197,22 +1200,19 @@ final class VoiceSharingAccountNavigationTests: XCTestCase {
         let model = harness.model()
         let view = VoiceSharingAccountView(accountModel: model, localModel: nil)
         view.sectionsForTesting.enroll(confirmed: false)
-        view.sectionsForTesting.deleteAccepted(confirmed: false)
         XCTAssertTrue(VoiceSharingStubProtocol.seenRequests.isEmpty)
         XCTAssertFalse(harness.store.currentState.localOptIn)
         view.sectionsForTesting.enroll(confirmed: true)
-        view.sectionsForTesting.deleteAccepted(confirmed: true)
         XCTAssertTrue(VoiceSharingStubProtocol.seenRequests.isEmpty)
         harness.switchAccount(nil)
         await model.refresh()
         XCTAssertFalse(model.accountControlsAvailable)
         view.sectionsForTesting.enroll(confirmed: true)
-        view.sectionsForTesting.deleteAccepted(confirmed: true)
         XCTAssertTrue(VoiceSharingStubProtocol.seenRequests.isEmpty)
     }
 
     @MainActor
-    func test_renderRealAccountScreenWithUnavailableEnrollmentAndIndependentWithdrawalDeletion() async throws {
+    func test_renderRealAccountScreenWithUnavailableEnrollment() async throws {
         let harness = SharingAccountModelHarness()
         defer { harness.close() }
         harness.seed(enrolled: true)
@@ -1265,21 +1265,17 @@ extension VoiceSharingAccountNavigationTests {
         let model = harness.model()
         let screenA = VoiceSharingAccountView(accountModel: model, localModel: nil)
         let queuedEnrollment = screenA.sectionsForTesting.enroll(confirmed: true)
-        let queuedDeletion = screenA.sectionsForTesting.deleteAccepted(confirmed: true)
         // Still on the same actor turn: queued action Tasks have not started.
         harness.switchAccount("session-B")
         harness.seed()
         VoiceSharingStubProtocol.replies["GET " + VoiceSharingAccountClient.projectionPath] = .init(status: 200, body: projection(enrolled: false, epoch: nil, withdrawal: "not_enrolled"))
         await model.refresh()
         await queuedEnrollment?.value
-        await queuedDeletion?.value
         XCTAssertFalse(harness.store.currentState.localOptIn)
         XCTAssertTrue(VoiceSharingStubProtocol.seenRequests.allSatisfy { $0.httpMethod == "GET" }, "A's queued confirmations cannot mutate B")
         // The same confirmation can also arrive from a dialog retained across the replacement.
         let dialogEnrollment = screenA.sectionsForTesting.enroll(confirmed: true)
-        let dialogDeletion = screenA.sectionsForTesting.deleteAccepted(confirmed: true)
         await dialogEnrollment?.value
-        await dialogDeletion?.value
         XCTAssertFalse(harness.store.currentState.localOptIn)
         XCTAssertTrue(VoiceSharingStubProtocol.seenRequests.allSatisfy { $0.httpMethod == "GET" })
     }

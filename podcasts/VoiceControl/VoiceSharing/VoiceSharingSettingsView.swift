@@ -180,7 +180,6 @@ struct VoiceSharingAccountSections: View {
     }
     private var controlsAvailable: Bool { accountModel.canAct(in: originatingSession) }
     @State private var disclosureConfirmation = false
-    @State private var deletionConfirmation = false
 
     var body: some View {
         Group {
@@ -194,7 +193,7 @@ struct VoiceSharingAccountSections: View {
 
     /// The simple sharing screen.
     ///
-    /// ONE switch, its purpose sentence, the full disclosure, and a separate delete action.
+    /// ONE switch, its purpose sentence, and the full disclosure.
     /// Plan rows, membership internals, queue counts and routine refresh/retry controls are
     /// deliberately absent: they were the crowded surface the simplified screen dropped, and
     /// the spec places them out of scope here.
@@ -252,25 +251,10 @@ struct VoiceSharingAccountSections: View {
                 }
             }
 
-            // SEPARATE action with its own confirmation (spec: distinct from stopping future
-            // sharing; retained after withdrawal). Never nested under the switch.
-            Section {
-                Button(L10n.voiceSharingAccountDeleteAccepted, role: .destructive) { deletionConfirmation = true }
-                    .disabled(accountModel.deletionStatus == .sending)
-                    .confirmationDialog(L10n.voiceSharingAccountDeleteAccepted, isPresented: $deletionConfirmation, titleVisibility: .visible) {
-                        Button(L10n.voiceSharingAccountDeleteAccepted, role: .destructive) { deleteAccepted(confirmed: true) }
-                        Button(L10n.cancel, role: .cancel) { deleteAccepted(confirmed: false) }
-                    } message: { Text(L10n.voiceSharingAccountDeleteScope) }
-                if !deletionSummary.isEmpty { Text(deletionSummary).font(.caption) }
-                if accountModel.deletionStatus == .unavailable || accountModel.deletionStatus == .unauthorized {
-                    Button(L10n.voiceSharingAccountRetry) {
-                        guard controlsAvailable else { return }
-                        Task {
-                            guard controlsAvailable else { return }
-                            await accountModel.retryDeletion() }
-                    }
-                }
-            } footer: { Text(L10n.voiceSharingAccountDeleteScope) }
+            // NO separate delete action: turning the switch off withdraws membership and
+            // deletes every recording the server has accepted, in one server operation
+            // (spec, Settings). A second button would promise a partial delete the
+            // contract does not offer.
         }
         // Turning the switch ON must present the disclosure and require explicit confirmation
         // before enrollment (spec). Attached here so it is triggered by the switch itself.
@@ -363,13 +347,6 @@ struct VoiceSharingAccountSections: View {
                         guard controlsAvailable else { return }
                         await accountModel.enroll(disclosureConfirmed: true) }
     }
-    @discardableResult
-    func deleteAccepted(confirmed: Bool) -> Task<Void, Never>? {
-        guard confirmed, controlsAvailable else { return nil }
-        return Task {
-                        guard controlsAvailable else { return }
-                        await accountModel.deleteAcceptedData(confirmed: true) }
-    }
 
     private var cleanupNeedsAttention: Bool {
         guard let result = accountModel.localCleanup else { return accountModel.localCleanupUnavailable }
@@ -394,17 +371,6 @@ struct VoiceSharingAccountSections: View {
         case .withdrawalUnconfirmed: return L10n.voiceSharingAccountWithdrawalPending
         }
     }
-    private var deletionSummary: String {
-        switch accountModel.deletionStatus {
-        case .idle: return ""
-        case .sending: return L10n.voiceSharingAccountChecking
-        case .unavailable: return L10n.voiceSharingAccountOperationFailed
-        case .unauthorized: return L10n.voiceSharingAccountSignInAgain
-        case .refused: return L10n.voiceSharingAccountRefused
-        // The server deleted synchronously and said so; there is nothing left to wait for.
-        case .deleted: return L10n.voiceSharingAccountDeletionDone
-        }
-    }
 }
 
 /// The standalone sharing screen: the sections view inside its own List, with the fallback
@@ -420,7 +386,7 @@ struct VoiceSharingAccountView: View {
         self.originatingSession = accountModel.accountActionSession
     }
 
-    /// Test accessor (VoiceSharingAccountClientTests drives enroll/deleteAccepted through the
+    /// Test accessor (VoiceSharingAccountClientTests drives enroll through the
     /// view): the actions live on the mounted sections view now, so tests call through it.
     var sectionsForTesting: VoiceSharingAccountSections {
         VoiceSharingAccountSections(

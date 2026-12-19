@@ -59,6 +59,21 @@ final class VoiceSharingUploaderTests: XCTestCase {
             log: { [weak self] in self?.log.append($0) })
     }
 
+    /// OFF-IS-DELETE: an off still to be sent rides the SAME wakes as the upload pass — including
+    /// while sharing is OFF, which is exactly when the pass itself is refused. A resend that only ran
+    /// when uploads were authorized would never run for the state it exists to deliver.
+    func test_pendingOffResend_ridesTheWakeEvenWhenSharingIsOff() async throws {
+        let q = queue()
+        let resent = expectation(description: "the off was resent on the wake")
+        resent.assertForOverFulfill = false
+        let trigger = VoiceSharingUploadTrigger(
+            uploader: uploader(q, answer: { _, _ in .response(status: 200) }, sharing: { false }),
+            isAuthorized: { false },
+            resendPendingOff: { resent.fulfill() })
+        trigger.trigger()
+        await fulfillment(of: [resent], timeout: 2)
+    }
+
     // MARK: The answer table
 
     func test_any2xxDeletesTheRecording() async throws {

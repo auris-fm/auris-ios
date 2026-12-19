@@ -320,6 +320,9 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
         XCTAssertNotNil(weakModel)
         XCTAssertNotNil(weakTrigger)
         XCTAssertNotNil(weakLifetime)
+        // Any off left pending by an earlier mutation in this control is delivered first: the
+        // store refuses a later opt-in while an off is still to be sent (off-is-delete).
+        store.markOffDelivered()
         store.setLocalOptIn(true)
         // The enrollment observer refreshes from a Task, so the publication is OWED rather than
         // synchronous. Waiting for it is the control; asserting straight after the mutation measured

@@ -336,6 +336,9 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         let racer = Thread {
             started.signal()
             while !stopRacer.isSet {
+                // Deliver any off first: the store refuses a later opt-in while an off is still
+                // to be sent (off-is-delete), so the pair below needs a clean slate each cycle.
+                self.store.markOffDelivered()
                 self.store.setLocalOptIn(true)
                 self.store.setLocalOptIn(false)
                 // BREATHE: without a pause the mutation rate outruns the test thread's synchronous
@@ -431,6 +434,10 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
             // Signal at the DOOR of the first mutation: reaching here proves the thread is
             // scheduled; completing despite the held lock would prove the seam left it.
             entering.signal()
+            // A delivered off first: the store refuses a later opt-in while an off is still to
+            // be sent (off-is-delete), so without this the competitor's opt-out would be the only
+            // mutation and the sequence under test would not happen.
+            self.store.markOffDelivered()
             self.store.setLocalOptIn(true)
             self.store.setLocalOptIn(false)
             competitorDone.signal()
