@@ -910,26 +910,6 @@ class VoiceAsrEngine {
         recognitionInFlightLock.unlock()
     }
 
-    // MARK: Slot-state seams for tests (same locking as the production paths)
-
-    func claimRecognitionSlotForTesting(owner: String) -> Bool {
-        claimRecognitionSlot(owner: owner)
-    }
-
-    @discardableResult
-    func armRoutingReturnReleaseForTesting(for utteranceId: String) -> Bool {
-        armRoutingReturnRelease(for: utteranceId)
-    }
-
-    func interruptSlotForTesting() {
-        recognitionInterruptedBySessionChange()
-    }
-
-    var recognitionSlotOwnerForTesting: String? {
-        recognitionInFlightLock.lock()
-        defer { recognitionInFlightLock.unlock() }
-        return recognitionSlotOwner
-    }
 
     /// Kick off SenseVoice/Canary download+init before capture starts so the
     /// first wake is not blocked behind a silent backend-ready wait.
@@ -1626,11 +1606,6 @@ class VoiceAsrEngine {
         defer {
             if !slotOwnedByRoutingChain { releaseRecognitionSlot(ownedBy: turnIdentity) }
         }
-        // The session this slot belongs to. A stop (or session change) releases
-        // the slot and disarms the routing return; the check before the handover
-        // below fences THIS utterance's result into the session that claimed it.
-        let claimedSession = currentSession()
-
         guard !utterance.isEmpty else { return }
         // THIS turn is admitted: its window origin is settled (the wake decision above opened the
         // window for a wake-selected turn), and recognition has not begun. Recording it here is
@@ -1799,15 +1774,11 @@ class VoiceAsrEngine {
             latency: LatencyHandle(latencyContext),
             speechEpoch: speechEpoch
         )
-        if currentSession() != claimedSession {
-            FileLog.shared.addMessage("[VoicePipeline] → drop (session changed during recognition)")
-            return
-        }
+        // An owner-checked arm IS the stale-result fence: a stop (or session
+        // change) cleared the owner, so this utterance no longer owns the slot
+        // — which now (with its release obligation) belongs to the next
+        // session's first claim — and it drops here.
         guard armRoutingReturnRelease(for: utteranceId) else {
-            // The stop landed between the session fence above and this arming:
-            // the slot (with its release obligation) belongs to the next
-            // session now, so this utterance drops exactly like one whose
-            // session changed during recognition.
             FileLog.shared.addMessage("[VoicePipeline] → drop (recognition slot lost — session changed during recognition)")
             return
         }

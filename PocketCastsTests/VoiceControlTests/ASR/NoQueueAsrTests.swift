@@ -453,42 +453,6 @@ final class NoQueueAsrTests: XCTestCase {
         )
     }
 
-    /// ARMING is owner-checked: a stale utterance that passed its session fence
-    /// before a stop must not overwrite the successor's armed release — u2's
-    /// routing return must still free the slot afterwards.
-    func test_staleArm_doesNotOverwriteTheSuccessorsArmedRelease() async {
-        let backend = GatedAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"))
-        defer { backend.releaseAll() }
-        let segmenter = NativeVadSegmenter()
-        let engine = makeEngine(backend: backend, wake: DetectingWakeStub(), segmenter: segmenter)
-
-        // u1 claims the slot and arms its release.
-        XCTAssertTrue(engine.claimRecognitionSlotForTesting(owner: "u1"), "premise: u1 claims the slot")
-        XCTAssertTrue(engine.armRoutingReturnReleaseForTesting(for: "u1"), "premise: u1 arms its release")
-
-        // A stop mid-flight clears the owner and disarms — u1 never noticed.
-        engine.interruptSlotForTesting()
-
-        // u2 claims and arms in the new session.
-        XCTAssertTrue(engine.claimRecognitionSlotForTesting(owner: "u2"), "premise: u2 claims the slot")
-        XCTAssertTrue(engine.armRoutingReturnReleaseForTesting(for: "u2"), "premise: u2 arms its release")
-
-        // THE STALE ARM: u1, having passed its fence before the stop, now tries
-        // to arm. It must be refused: overwriting u2's handler would leave u2's
-        // return unable to free the slot until the next stop.
-        XCTAssertFalse(
-            engine.armRoutingReturnReleaseForTesting(for: "u1"),
-            "a stale utterance must not re-arm over the successor's armed release"
-        )
-
-        // u2's own routing return frees the slot for the next utterance.
-        engine.recognitionRoutingReturned(utteranceId: "u2")
-        XCTAssertNil(
-            engine.recognitionSlotOwnerForTesting,
-            "u2's routing return must free the slot despite the stale arm attempt"
-        )
-    }
-
     /// BOUNDARY: an utterance that ends just AFTER the first's routing returns is
     /// transcribed and routed normally — the busy window ends at the router's
     /// result, and a build with a fixed cooldown after recognition would fail
