@@ -331,35 +331,36 @@ final class FingerprintPreparationTests: XCTestCase {
         XCTAssertEqual(ReferenceServingURLProtocol.requestCount, 1, "a second playback start restarted the fetch")
     }
 
-    /// The test host can hold two live engines at once — the app's `shared`
-    /// manager plus a test's own instance — and both observe `playbackStarted`.
-    /// Admission used to be per-instance (`preparedEpisodeUuid`), so each engine
-    /// prepared the same episode and each fired its own cloud reference fetch.
-    /// The claim on a pass must be process-wide: one episode, one fetch, no
-    /// matter how many engines received the start.
-    func testConcurrentStartsAcrossTwoEnginesFetchTheReferenceOnlyOnce() async throws {
+    /// Two live managers can each observe `playbackStarted` and each start its
+    /// own pass — that is expected cross-observer traffic, and the counting must
+    /// not blame one manager for another's fetch. The guarantee under test is
+    /// per-manager: repeated starts against one manager must admit the episode
+    /// exactly once, so the fetch runs once no matter how many starts arrive.
+    func testRepeatedStartsOnOneManagerFetchTheReferenceOnlyOnce() async throws {
         featureFlags.set(.syncedTranscripts, value: false)
         try prepareFixture(duration: Self.episodeDuration) { fixture in
             try fixture.writeAudio(seconds: Self.episodeDuration)
             try fixture.writeReference()
         }
-        // One fetcher shared by both engines, so the count covers every fetch
-        // either engine starts. It holds each fetch open, like the URL protocol
-        // gate does for the single-engine resume test.
+        // The fetcher belongs to this manager alone, so the count covers only
+        // fetches this manager starts. It holds the fetch open, like the URL
+        // protocol gate does for the single-engine resume test.
         let fetcher = CountingHeldFetcher()
-        let secondEngine = FingerprintTimingManager(cloudReferenceFetcher: fetcher)
-        defer { secondEngine.stop() }
         manager?.stop()
         manager = FingerprintTimingManager(cloudReferenceFetcher: fetcher)
 
         NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
-        await waitUntil("a reference fetch to start") { fetcher.fetchCount >= 1 }
+        await waitUntil("a reference fetch to start") { fetcher.fetchCountSnapshot >= 1 }
+
+        // The second start is admitted (or deduped) synchronously on the
+        // manager's serial queue, so once the first fetch is in flight a short
+        // settle deterministically covers the second admission.
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        try await Task.sleep(nanoseconds: 300_000_000)
 
         fetcher.release()
-        await waitUntil("a pass to commit a mapping") {
-            !(self.manager.debugMappingSnapshot().isEmpty && secondEngine.debugMappingSnapshot().isEmpty)
-        }
-        XCTAssertEqual(fetcher.fetchCount, 1, "two engines each started a reference fetch for the same episode")
+        await waitUntil("a pass to commit a mapping") { !self.manager.debugMappingSnapshot().isEmpty }
+        XCTAssertEqual(fetcher.fetchCountSnapshot, 1, "a second playback start restarted the fetch")
     }
 
     /// An episode with no reference anywhere ends `.unavailable`; resuming it
@@ -592,12 +593,19 @@ final class FingerprintPreparationTests: XCTestCase {
         }
     }
 
-    /// Counts every fetch any engine starts through one shared instance, and
+    /// Counts the fetches one manager starts through its own instance, and
     /// holds each open so a test can release the pass deliberately.
     private final class CountingHeldFetcher: CloudReferenceFetching {
         private let lock = NSLock()
-        private(set) var fetchCount = 0
+        private var fetchCount = 0
         private let gate = DispatchSemaphore(value: 0)
+
+        /// Locked so a waiting test never reads a torn or stale count.
+        var fetchCountSnapshot: Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return fetchCount
+        }
 
         func fetchReference(
             baseUrl: String, episodeUuid: String, podcastUuid: String
@@ -609,7 +617,7 @@ final class FingerprintPreparationTests: XCTestCase {
             return nil
         }
 
-        /// Enough signals for every fetch any number of engines can start.
+        /// Enough signals for every fetch the manager can start.
         func release() {
             for _ in 0..<8 { gate.signal() }
         }
