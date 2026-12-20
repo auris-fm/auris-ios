@@ -106,6 +106,34 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
     // MARK: - Private State
 
     private let queue = DispatchQueue(label: "au.com.pocketcasts.FingerprintTimingManager")
+
+    /// Process-wide admission for a preparation pass. Two engines can be alive
+    /// in one process — the app's `shared` manager plus any other instance — and
+    /// both observe `playbackStarted`. The per-instance `preparedEpisodeUuid`
+    /// dedupes starts inside one engine but not across engines, so each would
+    /// reset, prepare, and fire its own cloud reference fetch for the same
+    /// episode (seen under CI load: two preparations on two threads in the same
+    /// millisecond, two fetches). The claim is checked and taken atomically on
+    /// this serial queue, so exactly one engine prepares a given episode at a
+    /// time; the losers stand down without fetching.
+    private static let admissionQueue = DispatchQueue(
+        label: "au.com.pocketcasts.FingerprintTimingManager.admission"
+    )
+    private static var admittedEpisodeUuids = Set<String>()
+
+    /// Claims preparation of `uuid` for this engine; false when another engine
+    /// already owns it.
+    private static func claimAdmission(for uuid: String) -> Bool {
+        admissionQueue.sync { admittedEpisodeUuids.insert(uuid).inserted }
+    }
+
+    /// Releases this engine's claim so a later start can prepare the episode
+    /// again (after a stop, or the deliberate re-prepare of a retried pass).
+    private static func releaseAdmission(for uuid: String?) {
+        guard let uuid else { return }
+        admissionQueue.sync { _ = admittedEpisodeUuids.remove(uuid) }
+    }
+
     private let generationQueue = DispatchQueue(
         label: "au.com.pocketcasts.FingerprintTimingManager.generation",
         qos: .utility
@@ -217,6 +245,10 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
     }
 
     deinit {
+        // A claim can outlive the engine if it dein without a stop; release it
+        // so the episode isn't blocked process-wide. `preparedEpisodeUuid` is
+        // queue-confined, so read it there.
+        Self.releaseAdmission(for: queue.sync { preparedEpisodeUuid })
         NotificationCenter.default.removeObserver(self)
     }
 
@@ -950,6 +982,7 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
     // MARK: - State Management
 
     private func resetState() {
+        Self.releaseAdmission(for: preparedEpisodeUuid)
         preparedEpisodeUuid = nil
         fetchTask?.cancel()
         fetchTask = nil
@@ -1019,18 +1052,29 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
 
     private func prepare(for episode: BaseEpisode?) {
         updateState(.idle)
-        preparedEpisodeUuid = episode?.uuid
-
-        // Not gated on FeatureFlag.syncedTranscripts: this preparation also
-        // registers the episode with the cloud assistant, which must work
-        // wherever the assistant does, independently of Pocket Casts' own
-        // transcript feature flag.
         guard let episode else {
+            preparedEpisodeUuid = nil
             updateState(.unavailable)
             track(.syncedTranscriptsUnavailable, properties: ["reason": "no_episode"])
             return
         }
 
+        // Process-wide admission next (see `admissionQueue`): when another
+        // engine owns this episode, stand down without claiming the per-instance
+        // dedupe either — this engine stays eligible for a later start once the
+        // owner releases the claim.
+        guard Self.claimAdmission(for: episode.uuid) else {
+            FileLog.shared.addMessage(
+                "FingerprintTimingManager: another engine is preparing \(episode.uuid); standing down"
+            )
+            return
+        }
+        preparedEpisodeUuid = episode.uuid
+
+        // Not gated on FeatureFlag.syncedTranscripts: this preparation also
+        // registers the episode with the cloud assistant, which must work
+        // wherever the assistant does, independently of Pocket Casts' own
+        // transcript feature flag.
         let uuid = episode.uuid
 
         // A new episode invalidates the previous episode's cloud matcher. Done

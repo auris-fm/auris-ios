@@ -331,6 +331,37 @@ final class FingerprintPreparationTests: XCTestCase {
         XCTAssertEqual(ReferenceServingURLProtocol.requestCount, 1, "a second playback start restarted the fetch")
     }
 
+    /// The test host can hold two live engines at once — the app's `shared`
+    /// manager plus a test's own instance — and both observe `playbackStarted`.
+    /// Admission used to be per-instance (`preparedEpisodeUuid`), so each engine
+    /// prepared the same episode and each fired its own cloud reference fetch.
+    /// The claim on a pass must be process-wide: one episode, one fetch, no
+    /// matter how many engines received the start.
+    func testConcurrentStartsAcrossTwoEnginesFetchTheReferenceOnlyOnce() async throws {
+        featureFlags.set(.syncedTranscripts, value: false)
+        try prepareFixture(duration: Self.episodeDuration) { fixture in
+            try fixture.writeAudio(seconds: Self.episodeDuration)
+            try fixture.writeReference()
+        }
+        // One fetcher shared by both engines, so the count covers every fetch
+        // either engine starts. It holds each fetch open, like the URL protocol
+        // gate does for the single-engine resume test.
+        let fetcher = CountingHeldFetcher()
+        let secondEngine = FingerprintTimingManager(cloudReferenceFetcher: fetcher)
+        defer { secondEngine.stop() }
+        manager?.stop()
+        manager = FingerprintTimingManager(cloudReferenceFetcher: fetcher)
+
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        await waitUntil("a reference fetch to start") { fetcher.fetchCount >= 1 }
+
+        fetcher.release()
+        await waitUntil("a pass to commit a mapping") {
+            !(self.manager.debugMappingSnapshot().isEmpty && secondEngine.debugMappingSnapshot().isEmpty)
+        }
+        XCTAssertEqual(fetcher.fetchCount, 1, "two engines each started a reference fetch for the same episode")
+    }
+
     /// An episode with no reference anywhere ends `.unavailable`; resuming it
     /// must not silently re-run the fetch every time. Android parity: prepare
     /// once per episode start.
@@ -558,6 +589,29 @@ final class FingerprintPreparationTests: XCTestCase {
         ) async -> CloudFingerprintReferenceFetcher.FetchedReference? {
             try? await Task.sleep(nanoseconds: 600_000_000_000)
             return nil
+        }
+    }
+
+    /// Counts every fetch any engine starts through one shared instance, and
+    /// holds each open so a test can release the pass deliberately.
+    private final class CountingHeldFetcher: CloudReferenceFetching {
+        private let lock = NSLock()
+        private(set) var fetchCount = 0
+        private let gate = DispatchSemaphore(value: 0)
+
+        func fetchReference(
+            baseUrl: String, episodeUuid: String, podcastUuid: String
+        ) async -> CloudFingerprintReferenceFetcher.FetchedReference? {
+            lock.lock()
+            fetchCount += 1
+            lock.unlock()
+            _ = gate.wait(timeout: .now() + 30)
+            return nil
+        }
+
+        /// Enough signals for every fetch any number of engines can start.
+        func release() {
+            for _ in 0..<8 { gate.signal() }
         }
     }
 
