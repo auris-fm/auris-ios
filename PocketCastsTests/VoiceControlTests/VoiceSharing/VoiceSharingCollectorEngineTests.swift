@@ -3,6 +3,7 @@ import CryptoKit
 #endif
 import PocketCastsUtils
 import XCTest
+import AVFAudio
 @testable import podcasts
 
 /// Drives the REAL `VoiceAsrEngine` → `NativeVadSegmenter` subscription rather than a hand-built segmenter,
@@ -41,6 +42,9 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         // closure closed, so every capture in this class was refused at `speechStarted`.
         engineTestGateOpen = enrolled
         storeState.localOptIn = enrolled
+        // The consent half of `effectiveEnrolled` demands the CURRENT disclosure version.
+        storeState.localDisclosureVersion = enrolled
+            ? VoiceSharingEnrollmentStore.currentDisclosureVersion : nil
         storeState.hasAuthoritativeProjection = enrolled
         if !enrolled { storeState.membership = .unavailable }
         if enrolled {
@@ -65,7 +69,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { "gen-A" },
-            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
             sink: { [weak self] e in self?.record(e) }
         )
         collector.deliversSynchronouslyForTesting = true
@@ -215,7 +219,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         let collector = VoiceSharingCollector(
             isCollectionPermitted: { true }, outcomeWaitLimit: .init(milliseconds: 60_000, ceilingMilliseconds: 60_000),
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
-            epochProvider: { "epoch-1" }, sessionIdentity: { "gen-A" }, selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting }, sink: { _ in }
+            epochProvider: { "epoch-1" }, sessionIdentity: { "gen-A" }, selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") }, sink: { _ in }
         )
         let segmenter = NativeVadSegmenter(threshold: 0.5, silenceTimeoutMs: -1, minSpeechFrames: 2)
         let engine = VoiceAsrEngine(capture: AdmissionSilentCapture(), segmenter: segmenter,
@@ -262,7 +266,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         openGate(enrolled: true)
         let collector = VoiceSharingCollector(isCollectionPermitted: { true }, outcomeWaitLimit: .init(milliseconds: 60_000, ceilingMilliseconds: 60_000),
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
-            epochProvider: { "epoch-1" }, sessionIdentity: { "gen-A" }, selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting }, sink: { _ in })
+            epochProvider: { "epoch-1" }, sessionIdentity: { "gen-A" }, selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") }, sink: { _ in })
         let segmenter = NativeVadSegmenter(threshold: 0.5, silenceTimeoutMs: -1, minSpeechFrames: 2)
         let engine = VoiceAsrEngine(capture: AdmissionSilentCapture(), segmenter: segmenter,
             backend: EngineStubBackend(), signalFilter: SignalFilter(), wakeWordDetector: NotDetectedWake(),
@@ -425,7 +429,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { "gen-A" },
-            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
             sink: { _ in
                 let rec = Thread.isMainThread
                 // Identify the producer thread by a thread dictionary marker set below.
@@ -495,7 +499,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
             membership: { VoiceSharingEnrollmentStore.State() },
             epochProvider: { "test-epoch" },
             sessionIdentity: { "sess-1" },
-            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
             sink: { event in delivered.append(event.kind) })
         collector.deliversSynchronouslyForTesting = true
 
@@ -531,7 +535,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
             membership: { VoiceSharingEnrollmentStore.State() },
             epochProvider: { "test-epoch" },
             sessionIdentity: { "sess-1" },
-            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
             sink: { _ in })
         collector.deliversSynchronouslyForTesting = true
         XCTAssertEqual(collector.segmentsSeenCount, 0)
@@ -648,7 +652,7 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { "epoch-1" },
             sessionIdentity: { [weak self] in self?.engineStoreSession ?? "gen-A" },
-            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
             sink: { [weak self] event in
                 guard let self else { return }
                 self.collectedLock.lock()
@@ -896,6 +900,9 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
         engineStoreSession = enrolled ? "gen-1" : "gen-2"
         engineTestGateOpen = enrolled
         storeState.localOptIn = enrolled
+        // The consent half of `effectiveEnrolled` demands the CURRENT disclosure version.
+        storeState.localDisclosureVersion = enrolled
+            ? VoiceSharingEnrollmentStore.currentDisclosureVersion : nil
         storeState.hasAuthoritativeProjection = enrolled
         if !enrolled { storeState.membership = .unavailable }
         if enrolled {
@@ -2117,7 +2124,7 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.storeState.membership.enrollmentEpoch },
             sessionIdentity: { [weak self] in self?.engineStoreSession ?? "gen-A" },
-            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
             sink: { event in Task { await sink.handle(event) } })
         collector.deliversSynchronouslyForTesting = true
         sinkUnderTest = sink
@@ -2645,7 +2652,7 @@ final class VoiceSharingModelProvenanceTests: XCTestCase {
         let collector = VoiceSharingCollector(
             isCollectionPermitted: { true }, outcomeWaitLimit: .init(milliseconds: 25, ceilingMilliseconds: 100),
             monotonicNow: { scheduler.now }, scheduleOutcome: { scheduler.work.append(($0, $1)) },
-            membership: { membership }, epochProvider: { "epoch" }, sessionIdentity: { "session" }, selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting }, sink: { event in Task { await sink.handle(event) } })
+            membership: { membership }, epochProvider: { "epoch" }, sessionIdentity: { "session" }, selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") }, sink: { event in Task { await sink.handle(event) } })
         collector.deliversSynchronouslyForTesting = true
         return collector
     }

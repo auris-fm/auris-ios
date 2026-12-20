@@ -341,13 +341,17 @@ class VoiceControlAssembly {
             // allowance is real but unreachable: consent live, allowance issued, zero captures.
             outcomeWaitLimit: VoiceSharingCollector.OutcomeWaitLimit(
                 milliseconds: 15_000, ceilingMilliseconds: 15_000),
-            // THE route rule's production source: the selected input's port
-            // type, read live. The collector keeps only external wired and
-            // Bluetooth microphones (plus car audio; iOS cannot tell Bluetooth
-            // headsets from car kits) and discards the built-in microphone,
-            // USB and any input it cannot identify.
+            // THE route rule's production source, read live. The collector keeps
+            // only external wired and Bluetooth microphones (plus car audio; iOS
+            // cannot tell Bluetooth headsets from car kits) and discards the
+            // built-in microphone, USB and any input it cannot identify.
             selectedInputPort: {
-                AVAudioSession.sharedInstance().currentRoute.inputs.first?.portType.rawValue
+                // The SEGMENT's identity for the selected input: its port type AND
+                // the device's own UID. Type alone cannot tell two headsets apart,
+                // and a route that leaves and returns keeps its type.
+                guard let input = AVAudioSession.sharedInstance().currentRoute.inputs.first else { return nil }
+                return VoiceSharingCollector.SelectedInput(
+                    port: input.portType.rawValue, uid: input.uid)
             },
             sink: { event in
                 // The collector hands segments over synchronously; publication is the queue

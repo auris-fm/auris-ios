@@ -202,7 +202,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
             membership: { [weak self] in self?.state ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { "epoch-1" },
             sessionIdentity: { "gen-A" },
-            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
             sink: sink ?? { [weak self] event in self?.collected.append(event) })
         collector.deliversSynchronouslyForTesting = true
         return collector

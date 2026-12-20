@@ -1,4 +1,5 @@
 import XCTest
+import AVFAudio
 
 @testable import PocketCastsServer
 @testable import PocketCastsUtils
@@ -298,7 +299,7 @@ final class VoiceSharingBearerTraceControls: XCTestCase {
         let collector = VoiceSharingCollector(
             isCollectionPermitted: { store.consentAllowsCollection },
             outcomeWaitLimit: .init(milliseconds: 1_000, ceilingMilliseconds: 1_000),
-            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
             sink: { _ in })
         // THE production handler, wired to the real queue; the collector stays alive for the whole
         // control so its callbacks run too.

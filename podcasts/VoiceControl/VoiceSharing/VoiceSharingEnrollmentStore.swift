@@ -70,6 +70,11 @@ final class VoiceSharingEnrollmentStore {
         /// enrolled=false until the server publishes acceptance plus an epoch.
         var effectiveEnrolled: Bool {
             guard localOptIn, hasAuthoritativeProjection else { return false }
+            // The consent half is the STORE's single check, not `localOptIn` alone: a
+            // record with no (or an older) disclosure version is not consent.
+            guard localDisclosureVersion == VoiceSharingEnrollmentStore.currentDisclosureVersion else {
+                return false
+            }
             let m = membership
             return m.voiceSharingEnrolled
                 && m.withdrawalState == .active
@@ -166,8 +171,7 @@ final class VoiceSharingEnrollmentStore {
     var consentAllowsCollection: Bool {
         lock.lock(); defer { lock.unlock() }
         // A choice recorded under an older disclosure version reads as off.
-        let localOn = state.localOptIn && isCurrentLocalDisclosure(state.localDisclosureVersion)
-        return localOn
+        return localConsentIsCurrent(state)
             && state.membership.withdrawalState != .withdrawn
     }
 
@@ -341,13 +345,24 @@ final class VoiceSharingEnrollmentStore {
         return state.pendingOffToSend
     }
 
-    /// The account-scoped local choice, as the switch should read it: a choice
-    /// recorded under an OLDER disclosure version than the current copy reads
-    /// as off. (`UserDefaults.bool` defaults false, so a missing version on an
-    /// opted-in record is handled by the nil comparison below.)
+    /// THE local-consent question, asked in exactly one place. A choice counts
+    /// only when it was recorded under the CURRENT disclosure copy: an install
+    /// from before the copy changed — including one whose record predates the
+    /// disclosure key entirely, which reads nil — holds consent to words the
+    /// person was never shown, so it reads as OFF. (An omitted nil would read
+    /// as permission; that is the bug this single check exists to prevent.)
+    static let currentDisclosureVersion = VoiceSharingDisclosure.version
+    private func localConsentIsCurrent(_ state: State) -> Bool {
+        state.localOptIn
+            && state.localDisclosureVersion == Self.currentDisclosureVersion
+            && !state.explicitOptOut
+    }
+
+    /// The account-scoped local choice exactly as the switch should read it, through
+    /// the same single consent check as collection.
     var localOptInReadsAsOn: Bool {
         lock.lock(); defer { lock.unlock() }
-        return state.localOptIn && isCurrentLocalDisclosure(state.localDisclosureVersion)
+        return localConsentIsCurrent(state)
     }
 
     /// The disclosure version the local choice was recorded under, for diagnostics.
@@ -356,13 +371,12 @@ final class VoiceSharingEnrollmentStore {
         return state.localDisclosureVersion
     }
 
-    /// The current copy's token; the comparison that makes older records read as off.
-    private static let currentDisclosureVersion = VoiceSharingDisclosure.version
-    private func isCurrentLocalDisclosure(_ version: String?) -> Bool {
-        version == Self.currentDisclosureVersion
-    }
-
     /// A DELIVERED off (2xx) clears the pending flag. Nothing else does.
+    ///
+    /// NO second fence here: callers reach this only AFTER `apply(authoritative:)`
+    /// accepted the projection under its own token check, so the reply's currency is
+    /// already proven. The store's account scope keeps one account's acknowledgement
+    /// from touching another's pending flag.
     func markOffDelivered() {
         lock.lock()
         // NO FENCE BUMP: this is the ACKNOWLEDGEMENT of a request already made, not a
@@ -378,12 +392,20 @@ final class VoiceSharingEnrollmentStore {
     /// The user's opt-in gesture. Recording it does not enroll anyone: `effectiveEnrolled` also demands a
     /// server projection carrying an epoch and accepted disclosure. Callers must not read `true` back as
     /// permission to collect.
-    func setLocalOptIn(_ value: Bool) {
+    /// Returns ADMISSION: `false` means the store refused the gesture (a later on while
+    /// an off is still to be sent). A caller must not send a request for a gesture the
+    /// store did not record.
+    @discardableResult
+    func setLocalOptIn(_ value: Bool) -> Bool {
         lock.lock()
         // A pending off belongs to its account and is delivered FIRST: a later
         // on is never recorded while an off is still to be sent.
-        if state.pendingOffToSend && value { lock.unlock(); return }
+        if state.pendingOffToSend && value { lock.unlock(); return false }
         bumpOperationGenerationLocked()
+        // An OFF only owes a delivery when it turns OFF something: a store that
+        // never held a local on has no local choice to reverse, so recording a
+        // pending off here would block the account's first opt-in forever.
+        let hadLocalOn = state.localOptIn
         state.localOptIn = value
         defaults.set(value, forKey: Key.scoped(Key.optIn, scope))
         // EXPLICIT opt-OUT is consent loss; a never-opted-in or default-wiped
@@ -397,11 +419,12 @@ final class VoiceSharingEnrollmentStore {
         // OFF-IS-DELETE: the local off — WITH the pending flag — is written
         // BEFORE the request is sent, so a crash or network failure after the
         // switch still leaves an off that will be resent until delivered.
-        state.pendingOffToSend = state.pendingOffToSend || !value
+        state.pendingOffToSend = state.pendingOffToSend || (!value && hadLocalOn)
         defaults.set(state.pendingOffToSend, forKey: Key.scoped(Key.pendingOff, scope))
         captureTransitionLocked()
         lock.unlock()
         notify()
+        return true
     }
 
     // MARK: - Authoritative projection
@@ -584,7 +607,9 @@ final class VoiceSharingEnrollmentStore {
         // shown: it reads as off (the switch shows the current copy). The
         // persisted opt-in stays for provenance; `localOptInReadsAsOn` answers
         // the question, and every consent reader goes through it.
-        if let saved = state.localDisclosureVersion, !isCurrentLocalDisclosure(saved) {
+        // A record with NO version at all (predating the disclosure key) is stale too:
+        // consent to words never shown cannot be assumed from a bare opt-in flag.
+        if state.localOptIn, state.localDisclosureVersion != Self.currentDisclosureVersion {
             state.localOptIn = false
             state.explicitOptOut = true
             defaults.set(false, forKey: Key.scoped(Key.optIn, s))

@@ -476,7 +476,10 @@ final class VoiceSharingAccountModel: ObservableObject {
     private func updateMembership() {
         let state = store.currentAuthoritativeState
         membership = state?.membership
-        locallyOptedIn = state?.localOptIn
+        // THE CONSENT ANSWER, from the store's single check — never the raw stored
+        // flag. A record saved before the disclosure copy changed (or before the key
+        // existed) reads as off here exactly as it does for collection.
+        locallyOptedIn = state.map { _ in store.localOptInReadsAsOn }
     }
 
     private func storeChanged() {
@@ -569,7 +572,14 @@ final class VoiceSharingAccountModel: ObservableObject {
         guard !busy else { membershipStatus = .unavailable; return }
         // No read-before-write: the body is the desired state, and the server issues no revision to
         // precondition on. One request takes the user from here to enrolled.
-        store.setLocalOptIn(true)
+        // ADMISSION, not a gesture: while an off is still to be sent the store refuses
+        // a later opt-in, so stop HERE — before any network work — instead of sending an
+        // `enrolled: true` the local state contradicts.
+        guard store.setLocalOptIn(true) else {
+            FileLog.shared.addMessage("[VoiceSharing] enrollment not begun: off-still-to-send")
+            membershipStatus = .withdrawalUnconfirmed
+            return
+        }
         guard let sent = begin(), let operation = client.beginMembership(
             enrolled: true, acceptedDisclosureVersion: disclosureVersion) else {
             // Diagnostic: name WHY enrollment could not begin — the two guards above

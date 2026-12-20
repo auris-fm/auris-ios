@@ -1,4 +1,5 @@
 import XCTest
+import AVFAudio
 
 @testable import podcasts
 
@@ -414,7 +415,7 @@ final class EarlyWakeResultUsageControl: XCTestCase {
             },
             epochProvider: { "epoch-wake" },
             sessionIdentity: { "gen-wake" },
-            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
             sink: { events.append($0) }
         )
         collector.deliversSynchronouslyForTesting = true

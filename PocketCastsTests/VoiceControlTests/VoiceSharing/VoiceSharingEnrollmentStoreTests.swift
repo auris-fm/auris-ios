@@ -59,6 +59,8 @@ final class VoiceSharingEnrollmentStoreTests: XCTestCase {
 
     func test_pendingOff_clearedOnlyByDelivery() throws {
         let store = makeStore()
+        // A pending off is owed only when an off turns OFF something real.
+        store.setLocalOptIn(true)
         store.setLocalOptIn(false)
         XCTAssertTrue(store.hasPendingOffToSend)
         // Only a delivered off (2xx) clears it: `markOffDelivered`.
@@ -80,6 +82,7 @@ final class VoiceSharingEnrollmentStoreTests: XCTestCase {
 
     func test_pendingOff_isScopedToItsAccount() throws {
         let store = makeStore()
+        store.setLocalOptIn(true)
         store.setLocalOptIn(false)
         XCTAssertTrue(store.hasPendingOffToSend)
         scope = "account-B"
@@ -87,6 +90,17 @@ final class VoiceSharingEnrollmentStoreTests: XCTestCase {
         let other = makeStore()
         XCTAssertFalse(other.hasPendingOffToSend,
                        "a pending off belongs to the account that turned sharing off")
+    }
+
+    /// A store that never held a local on owes no off: its off would block the
+    /// account's first opt-in forever.
+    func test_freshStoreOff_owesNoPendingOff() throws {
+        let store = makeStore()
+        store.setLocalOptIn(false)
+        XCTAssertFalse(store.hasPendingOffToSend,
+                       "turning off sharing on a never-opted-in account owes no delivery")
+        // and the first opt-in is therefore admitted
+        XCTAssertTrue(store.setLocalOptIn(true), "a fresh account's first opt-in is admitted")
     }
 
     func test_localChoiceWithAnOlderDisclosureVersion_readsAsOff() throws {

@@ -57,7 +57,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
     /// The selected input port the collector's route rule reads. Defaults to a
     /// KEPT external port so the pre-existing controls keep their meaning; the
     /// route-rule controls override it per case.
-    var selectedInputPort: String? = VoiceSharingCollector.RouteGate.keptPortForTesting
+    var selectedInputPort: VoiceSharingCollector.SelectedInput? = VoiceSharingCollectorTests.headset
 
     private func makeCollector(sink: ((VoiceSharingCollector.SegmentEvent) -> Void)? = nil) -> VoiceSharingCollector {
         let collector = VoiceSharingCollector(
@@ -86,6 +86,10 @@ final class VoiceSharingCollectorTests: XCTestCase {
 
     private func enrolledState(_ enrolled: Bool) {
         storeState.localOptIn = enrolled
+        // The consent half of `effectiveEnrolled` demands the CURRENT disclosure
+        // version on the recorded choice — set it so the premise holds.
+        storeState.localDisclosureVersion = enrolled
+            ? VoiceSharingEnrollmentStore.currentDisclosureVersion : nil
         storeState.hasAuthoritativeProjection = true
         storeState.membership = VoiceSharingMembership(
             plan: .pro,
@@ -105,6 +109,13 @@ final class VoiceSharingCollectorTests: XCTestCase {
         XCTAssertEqual(epoch, "epoch-1", "premise: epoch present", file: file, line: line)
     }
 
+    static let headset = VoiceSharingCollector.SelectedInput(
+        port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1")
+
+    static func input(_ port: AVAudioSession.Port, uid: String? = "device-1") -> VoiceSharingCollector.SelectedInput {
+        VoiceSharingCollector.SelectedInput(port: port.rawValue, uid: uid)
+    }
+
     // MARK: - Zero retention (each with a control half)
 
     // MARK: - Route gate: recordings are kept only from an external microphone
@@ -112,7 +123,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
     func test_builtInMic_producesNoCaptureAtAll() {
         let collector = makeCollector()
         enrolledState(true)
-        selectedInputPort = AVAudioSession.Port.builtInMic.rawValue
+        selectedInputPort = Self.input(.builtInMic)
 
         collector.speechStarted(confirmationFrameSamples: 320)
         let samples = [Float](repeating: 0.5, count: 1_600)
@@ -138,7 +149,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
     func test_usbInput_producesNoCapture() {
         let collector = makeCollector()
         enrolledState(true)
-        selectedInputPort = AVAudioSession.Port.usbAudio.rawValue
+        selectedInputPort = Self.input(.usbAudio)
 
         collector.speechStarted(confirmationFrameSamples: 320)
         XCTAssertNil(collector.currentCaptureContextForTesting,
@@ -153,7 +164,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
                      AVAudioSession.Port.bluetoothLE.rawValue,
                      AVAudioSession.Port.carAudio.rawValue] {
             let collector = makeCollector()
-            selectedInputPort = port
+            selectedInputPort = VoiceSharingCollector.SelectedInput(port: port, uid: "device-\(port)")
             clearEvents(collector)
             collector.speechStarted(confirmationFrameSamples: 320)
             XCTAssertNotNil(collector.currentCaptureContextForTesting, "\(port) is a kept input")
@@ -163,18 +174,66 @@ final class VoiceSharingCollectorTests: XCTestCase {
     func test_inputChangedMidSpeech_discardsTheSegment() {
         let collector = makeCollector()
         enrolledState(true)
-        selectedInputPort = AVAudioSession.Port.headsetMic.rawValue
+        selectedInputPort = Self.input(.headsetMic)
         collector.speechStarted(confirmationFrameSamples: 320)
         XCTAssertNotNil(collector.currentCaptureContextForTesting, "premise: the capture opened on the headset mic")
         let samples = [Float](repeating: 0.5, count: 1_600)
         collector.appendSamples(samples, reportedTotal: samples.count)
 
         // The route changed while the person was speaking.
-        selectedInputPort = AVAudioSession.Port.builtInMic.rawValue
+        selectedInputPort = Self.input(.builtInMic)
         collector.speechCompleted(samples, context: collector.currentCaptureContextForTesting)
 
         XCTAssertFalse(snapshot().contains { $0.kind == .completed && $0.retainedSamples > 0 },
                        "a segment whose selected input changed mid-speech is discarded")
+    }
+
+    /// Two devices of the SAME port type are two different inputs: the type
+    /// alone cannot tell them apart, so the identity is tracked too.
+    func test_secondDeviceOfTheSameType_midSpeechDiscardsTheSegment() {
+        let collector = makeCollector()
+        enrolledState(true)
+        selectedInputPort = VoiceSharingCollector.SelectedInput(
+            port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-A")
+        collector.speechStarted(confirmationFrameSamples: 320)
+        XCTAssertNotNil(collector.currentCaptureContextForTesting, "premise: the capture opened on headset A")
+        let samples = [Float](repeating: 0.5, count: 1_600)
+        collector.appendSamples(samples, reportedTotal: samples.count)
+
+        // A DIFFERENT headset of the same type takes over the route.
+        selectedInputPort = VoiceSharingCollector.SelectedInput(
+            port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-B")
+        collector.speechCompleted(samples, context: collector.currentCaptureContextForTesting)
+
+        XCTAssertFalse(snapshot().contains { $0.kind == .completed && $0.retainedSamples > 0 },
+                       "a segment spoken across two same-type inputs is discarded")
+    }
+
+    /// A→B→A: the route leaves the opening device and comes back. The ENDS
+    /// compare equal, so only the latch catches it.
+    func test_routeLeavesAndReturns_midSpeechDiscardsTheSegment() {
+        let collector = makeCollector()
+        enrolledState(true)
+        let headsetA = VoiceSharingCollector.SelectedInput(
+            port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-A")
+        let headsetB = VoiceSharingCollector.SelectedInput(
+            port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-B")
+        selectedInputPort = headsetA
+        collector.speechStarted(confirmationFrameSamples: 320)
+        let first = [Float](repeating: 0.5, count: 800)
+        collector.appendSamples(first, reportedTotal: first.count)
+
+        // The route moves to B, then a NEW segment starts (which is the only
+        // moment the collector observes the route), and it returns to A.
+        selectedInputPort = headsetB
+        let second = [Float](repeating: 0.5, count: 800)
+        collector.appendSamples(second, reportedTotal: first.count + second.count)
+        collector.speechStarted(confirmationFrameSamples: 320)
+        selectedInputPort = headsetA
+        collector.speechCompleted(first + second, context: collector.currentCaptureContextForTesting)
+
+        XCTAssertFalse(snapshot().contains { $0.kind == .completed && $0.retainedSamples > 0 },
+                       "an A->B->A route is a change even though the ends match")
     }
 
     func test_policyOff_retainsZeroSamplesAndEvents() {
@@ -355,7 +414,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { [weak self] in self?.session },
-            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
             sink: { e in
                 deliverLock.lock(); delivered.append(e); deliverLock.unlock()
                 if e.kind == .started { entered.signal(); release.wait() }   // hold the worker on event #1
@@ -419,7 +478,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { "gen-A" },
-            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
             sink: { e in
                 deliverLock.lock(); delivered.append(e); deliverLock.unlock()
                 if e.kind == .started { entered.signal(); hold.wait() }   // park the worker on the start event
@@ -566,7 +625,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { "gen-A" },
-            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
             sink: { e in
                 deliverLock.lock(); delivered.append(e); deliverLock.unlock()
                 if e.kind == .started { entered.signal(); hold.wait() }
@@ -623,7 +682,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { "gen-A" },
-            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
             sink: { e in
                 deliverLock.lock(); delivered.append(e); deliverLock.unlock()
                 if e.kind == .started { entered.signal(); hold.wait() }
@@ -893,7 +952,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { [weak self] in self?.session },
-            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
             sink: { _ in occupied.signal(); hold.wait() }
         )
         collector.speechStarted(confirmationFrameSamples: 320)
@@ -1336,7 +1395,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { [weak self] in self?.session },
-            selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
             sink: { [weak self] e in self?.record(e) }
         )
         collector.deliversSynchronouslyForTesting = true

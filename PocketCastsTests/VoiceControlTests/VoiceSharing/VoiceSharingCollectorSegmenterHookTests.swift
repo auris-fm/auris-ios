@@ -1,4 +1,5 @@
 import XCTest
+import AVFAudio
 @testable import podcasts
 
 /// Task 3, part 1: the observe-only hooks the contribution collector needs on the real segmenter.
@@ -177,7 +178,7 @@ final class VoiceSharingCollectorSegmenterHookTests: XCTestCase {
         )
         let collector = VoiceSharingCollector(isCollectionPermitted: { true }, outcomeWaitLimit: .init(milliseconds: 60_000, ceilingMilliseconds: 60_000), membership: { enrolled },
                                               epochProvider: { "epoch-1" },
-                                              sessionIdentity: { "gen-A" }, selectedInputPort: { VoiceSharingCollector.RouteGate.keptPortForTesting })
+                                              sessionIdentity: { "gen-A" }, selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") })
         collector.deliversSynchronouslyForTesting = true
 
         segmenter.process(speech1)

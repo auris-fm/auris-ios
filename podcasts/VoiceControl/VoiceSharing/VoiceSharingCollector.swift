@@ -152,7 +152,11 @@ final class VoiceSharingCollector {
         /// The selected input's port type when the capture opened, compared
         /// against the live value at the segment's end: a change mid-speech
         /// discards the segment (the route rule).
-        var inputPort: String?
+        var input: SelectedInput?
+        /// Set once the selected input differs from the one the capture opened
+        /// on; the FIRST divergence is what matters, so a route that returns to
+        /// its original device still counts as changed.
+        var inputChanged = false
         /// Stage observations the engine reported for THIS capture, accumulated as its signals arrive.
         var reportedStages: [String: VoiceSharingContributionEncoder.StageOutcome] = [:]
         let epoch: String
@@ -295,9 +299,10 @@ final class VoiceSharingCollector {
             VoiceSharingEnrollmentStore.shared.persistedEnrollmentEpochForProvenance
         },
         sessionIdentity: @escaping () -> String? = { VoiceSharingEnrollmentStore.currentSessionOwner() },
-        // The selected input's port type, read at capture open and again at the segment's end.
-        // Production wiring reads AVAudioSession's current route; tests supply fixed values.
-        selectedInputPort: @escaping () -> String? = { nil },
+        // The selected input (port type AND device UID), read at capture open, at every
+        // later segment start, and at the segment's end. Production wiring reads
+        // AVAudioSession's current route; tests supply fixed values.
+        selectedInputPort: @escaping () -> SelectedInput? = { nil },
         sink: @escaping (SegmentEvent) -> Void = { _ in }
     ) {
         self.outcomeWaitLimit = outcomeWaitLimit
@@ -318,6 +323,16 @@ final class VoiceSharingCollector {
     /// discarded; a segment whose selected input changed mid-speech is
     /// discarded too. Sharing only — listening and voice control on other
     /// routes are unchanged.
+
+    /// The selected input as a SEGMENT can see it: the port type, and the
+    /// device's own unique identifier. Both are needed: two devices of the same
+    /// type (two headsets, two car kits) differ only by UID, and a route that
+    /// leaves and returns to the same device changes neither.
+    struct SelectedInput: Equatable {
+        let port: String
+        let uid: String?
+    }
+
     enum RouteGate {
         static let keptPorts: Set<String> = [
             AVAudioSession.Port.headsetMic.rawValue,
@@ -325,16 +340,33 @@ final class VoiceSharingCollector {
             AVAudioSession.Port.bluetoothLE.rawValue,
             AVAudioSession.Port.carAudio.rawValue,
         ]
-        /// A KEPT port for test harnesses whose pre-existing controls assume
-        /// collection proceeds.
-        static let keptPortForTesting = AVAudioSession.Port.headsetMic.rawValue
-        static func keeps(_ port: String?) -> Bool {
-            guard let port else { return false }
-            return keptPorts.contains(port)
+        static func keeps(_ input: SelectedInput?) -> Bool {
+            guard let input else { return false }
+            return keptPorts.contains(input.port)
         }
     }
 
-    private let selectedInputPort: () -> String?
+    private let selectedInputPort: () -> SelectedInput?
+
+    /// Latches the first divergence of the selected input from the capture's
+    /// opening one. Called at every observation point of a live capture: a later
+    /// segment start, and the segment's end. Once latched it stays latched, which
+    /// is what makes A→B→A (and two same-type devices) a discard.
+    /// Returns whether it newly latched, so a caller holding a COPY of the
+    /// capture (a local `var c`) can write the change back to the owned one.
+    private func noteInputChange(_ c: inout FrozenCapture) -> Bool {
+        guard let opened = c.input, !c.inputChanged else { return false }
+        guard selectedInputPort() != opened else { return false }
+        c.inputChanged = true
+        return true
+    }
+
+    /// Writes a latch that landed on a local copy back into the owned capture.
+    private func commitInputLatch(_ c: FrozenCapture) {
+        guard c.inputChanged, var owned = current, owned.id == c.id else { return }
+        owned.inputChanged = true
+        current = owned
+    }
 
     deinit {
         for deadline in outcomeDeadlines.values { deadline.work.cancel() }
@@ -402,8 +434,8 @@ final class VoiceSharingCollector {
         // wired or Bluetooth microphone is kept. The built-in microphone, USB
         // (the listening gate never starts capture on a USB route) and any
         // input that cannot be identified are discarded here.
-        let portAtStart = selectedInputPort()
-        guard RouteGate.keeps(portAtStart) else {
+        let inputAtStart = selectedInputPort()
+        guard RouteGate.keeps(inputAtStart) else {
             FileLog.shared.addMessage("[VoiceSharing] capture refused reason=input-not-external")
             logDecisionProgress(force: true)
             abandonForGateMove(context: currentCaptureContext())
@@ -419,8 +451,14 @@ final class VoiceSharingCollector {
         frozen.clipSampleCeiling = Self.maxRetainedSamples
         frozen.metadataByteCeiling = VoiceSharingContributionEncoder.maximumMetadataBytes
         frozen.wakeRequired = wakeRequired
-        frozen.inputPort = portAtStart
+        frozen.input = inputAtStart
         lock.lock()
+        // A previous capture may still be live (its segment has not ended yet):
+        // the route changed if this start sees a different input than IT opened on.
+        if var previous = current, !previous.terminal, noteInputChange(&previous) {
+            current = previous
+        }
+
         guard stillPermitted(for: frozen) else {
             lock.unlock()
             return nil
@@ -642,11 +680,15 @@ final class VoiceSharingCollector {
             abandonForGateMove(context: context)
             return
         }
-        // The route rule at the segment's END: if the selected input changed
-        // while the person was speaking, the segment is discarded. Only
-        // captures opened through the route rule carry a port; anything else
+        // The route rule at the segment's END: if the selected input differed at
+        // ANY point while the person was speaking, the segment is discarded.
+        // `inputChanged` is latched by `speechStarted` on each later segment
+        // start (see `noteInputChange`), so an A→B→A route — or two devices of
+        // the same type — is caught even though the ENDS compare equal. Only
+        // captures opened through the route rule carry an input; anything else
         // never passed the start gate to begin with.
-        if let openedPort = c.inputPort, selectedInputPort() != openedPort {
+        if noteInputChange(&c) { commitInputLatch(c) }
+        if c.input != nil, c.inputChanged {
             var discarded = c
             discarded.terminal = true
             current = nil
