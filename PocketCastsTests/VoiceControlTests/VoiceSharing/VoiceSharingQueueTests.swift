@@ -450,7 +450,8 @@ final class VoiceSharingQueueTests: XCTestCase {
         segmenter.process(frame)
         segmenter.process(frame)
 
-        // B now owns the store. The capture was admitted under A, so A is whom it publishes for.
+        // B now owns the store. The capture was admitted under A, so its ownership no longer
+        // matches: publication is refused rather than charged to either account.
         storeAccount = "account-b"
 
         let context = try XCTUnwrap(collector.currentCaptureContextForTesting,

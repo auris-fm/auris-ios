@@ -36,6 +36,17 @@ final class VoiceSharingOnsetWavTests: XCTestCase {
     /// Values chosen so an accidental sample from either region is unmistakable.
     private let preRollValue: Float = 0.02
     private let speechValue: Float = -0.5
+
+    /// The speech sample at index `i`, for EVERY fixture that must actually confirm.
+    ///
+    /// Generated from an `Int16` so the encoder's 1/32768 rounding is exact and the decoded WAV can
+    /// be compared for equality. The band is chosen so every 320-sample frame is comfortably above
+    /// the 0.1 speech threshold: a ramp that crosses zero leaves frames below it, and with
+    /// `silenceTimeoutMs = -1` such a frame ends the utterance mid-run — the test then measures an
+    /// empty or truncated clip for reasons that have nothing to do with what it checks.
+    private func speech(i: Int) -> Float {
+        Float(Int16(8_000 + i % 8_191)) / 32_768
+    }
     private let frame = 320
 
     override func setUpWithError() throws {
@@ -166,9 +177,7 @@ final class VoiceSharingOnsetWavTests: XCTestCase {
         // Every sample derived from an Int16, so the encoder's 1/32768 rounding is exact and the
         // decoded buffer can be compared for equality. Distinct throughout, so any misordering or
         // duplication changes it.
-        let expected: [Float] = (0..<speechSamples).map { i in
-            Float(Int16(i % 20_000) - 10_000) / 32_768
-        }
+        let expected: [Float] = (0..<speechSamples).map { speech(i: $0) }
         var cursor = 0
         let clip = try XCTUnwrap(
             sharedSamples(onsetPrefixFrames: 2, speechSamples: speechSamples, speech: { n in
@@ -185,12 +194,9 @@ final class VoiceSharingOnsetWavTests: XCTestCase {
     /// it — precede the utterance's onset. Sharing must start at the confirming run, and that
     /// earlier audio must stay ASR-only.
     func test_anInterruptedCandidateStaysAsrOnlyAndDoesNotDisplaceTheClip() throws {
-        // ABOVE the threshold: below it these frames would never confirm at all, and the test would
-        // pass for the wrong reason.
-        let confirmingSamples = 1_280 // four 320-sample frames
-        let expected: [Float] = (0..<confirmingSamples).map { i in
-            Float(Int16(2_000 + i % 8_000)) / 32_768
-        }
+        // Above the threshold in every frame, so the run genuinely confirms.
+        let confirmingSamples = 1_280 // 640 + 320 + 320, the harness's mixed delivery sizes
+        let expected: [Float] = (0..<confirmingSamples).map { speech(i: $0) }
         var cursor = 0
         let clip = try XCTUnwrap(
             sharedSamples(onsetPrefixFrames: 0, speechSamples: confirmingSamples,
@@ -211,9 +217,7 @@ final class VoiceSharingOnsetWavTests: XCTestCase {
         let bound = VoiceSharingCollector.maxRetainedSamples
         XCTAssertEqual(bound, 80_000, "premise: the bound is five seconds at 16 kHz")
         // The full five seconds, varying throughout, in values that survive PCM16 exactly.
-        let expected: [Float] = (0..<bound).map { i in
-            Float(Int16(i % 20_000) - 10_000) / 32_768
-        }
+        let expected: [Float] = (0..<bound).map { speech(i: $0) }
         var cursor = 0
         let exactly = try XCTUnwrap(
             sharedSamples(onsetPrefixFrames: 2, speechSamples: bound, speech: { n in
