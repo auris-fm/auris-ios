@@ -114,7 +114,7 @@ enum VoiceSharingDeletionFixture {
         let event = VoiceSharingCollector.SegmentEvent(
             kind: .completed, captureID: UUID(),
             enrollmentEpoch: "epoch-1", authorizationSession: "sess-1",
-            retainedSamples: sampleFrames.count, truncated: false, droppedSpans: [],
+            retainedSamples: sampleFrames.count,
             originalSampleCount: nil, audio: sampleFrames, isGateControl: false)
         let provenance = VoiceSharingContributionEncoder.Provenance(
             platform: "ios", appVersion: "9.0", build: "1", captureSessionID: "sess",

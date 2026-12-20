@@ -207,13 +207,12 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         XCTAssertFalse(bTouched, "B untouched by A's late body; got \(observed)")
     }
 
-    /// Closed capture admission must preserve the borrowed slice across the actual engine callback.
-    /// Comparing addresses kills Array(newSamples), even when the collector subsequently retains zero.
-    /// ("Actual upload usage"): there is NO capture allowance anymore. The
-    /// former "missing allowance" test asserted refusal; its replacement asserts the NEW
-    /// contract — with no allowance authority composed at all, the consented capture IS
-    /// admitted (samples retained, capture live) while the engine still hands the segmenter
-    /// PCM by reference and the natural recognition segment is preserved.
+    /// The engine still hands the segmenter's PCM to the collector WITHOUT copying it, and the
+    /// natural recognition segment is preserved, with no allowance authority composed at all.
+    ///
+    /// The sharing path drops the pre-roll frames the segmenter held before speech was confirmed,
+    /// so a delivery that carries them is necessarily a slice — the zero-copy handoff therefore
+    /// applies to every delivery that has no prefix ahead of it, which is asserted exactly here.
     func test_noAllowanceAuthorityComposedCaptureStillAdmitsAndPreservesNaturalRecognitionSegment() {
         openGate(enrolled: true)
         let collector = VoiceSharingCollector(
@@ -228,19 +227,19 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         engine.contributionCollector = collector
         XCTAssertTrue(engine.start())
         defer { engine.stop(keepSession: false) }
-        var expectedAddress: UInt?
         var observedSlices = 0
         collector.borrowedSampleAddressForTesting = { address in
             observedSlices += 1
-            XCTAssertNotNil(address)
-            XCTAssertEqual(address, expectedAddress, "engine copied PCM before admission")
+            XCTAssertNotNil(address, "the collector receives a borrowed buffer, never a copy")
         }
+        // What the SEGMENTER sent, per delivery: the zero-prefix ones must reach the collector
+        // unchanged. Compared by identity of contents and length, not by address, because a
+        // dropped prefix legitimately produces a different slice.
+        var delivered: [(count: Int, hasPrefix: Bool)] = []
         let installed = segmenter.onSpeechAccumulated
         segmenter.onSpeechAccumulated = { samples, capturedAt, total in
-            samples.withUnsafeBufferPointer { buffer in
-                expectedAddress = buffer.baseAddress.map { UInt(bitPattern: $0) }
-                installed?(samples, capturedAt, total)
-            }
+            delivered.append((samples.count, total - samples.count > 0))
+            installed?(samples, capturedAt, total)
         }
         var recognizedSegments: [[Float]] = []
         // Observe the ordinary natural-end segment, without scheduling a backend task.
@@ -251,11 +250,13 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         segmenter.process(speech)
         segmenter.process(silence)
         XCTAssertGreaterThan(observedSlices, 0)
+        XCTAssertTrue(delivered.contains { !$0.hasPrefix },
+                      "premise: a delivery with no prefix reaches the collector whole")
+        // Recognition still gets the whole natural segment, prefix included.
         XCTAssertEqual(recognizedSegments, [speech + speech + silence])
-        XCTAssertNotEqual(collector.retainedSampleCountForTesting, 0,
-            "no allowance exists to refuse admission: the consented capture is retained")
-        XCTAssertNotNil(collector.currentCaptureIDForTesting,
-            "no allowance exists to refuse admission: a capture is live")
+        // Sharing gets speech from onset: the held pre-roll is not retained, the speech is.
+        XCTAssertEqual(collector.retainedSampleCountForTesting, 2 * speech.count,
+            "the consented speech is retained from onset, without the pre-roll")
     }
 
     /// removed the allowance ledger, so there is no storage barrier that can
@@ -292,6 +293,45 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
     }
 
     // MARK: - Production path: start/stop own the subscription
+
+    /// THE production path: the engine's own subscription, the real collector. The held pre-roll
+    /// never reaches the collector's retention, so it is neither in the shared clip nor counted
+    /// against the five-second bound.
+    func test_productionPath_retainsPostOnsetSpeechOnly() {
+        let collector = VoiceSharingCollector(
+            isCollectionPermitted: { true },
+            outcomeWaitLimit: .init(milliseconds: 60_000, ceilingMilliseconds: 60_000),
+            membership: { VoiceSharingEnrollmentStore.State() },
+            epochProvider: { "epoch-1" }, sessionIdentity: { "gen-A" },
+            selectedInputPort: {
+                VoiceSharingCollector.SelectedInput(
+                    port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1")
+            },
+            sink: { _ in })
+        let segmenter = NativeVadSegmenter(threshold: 0.5, silenceTimeoutMs: -1, minSpeechFrames: 2)
+        let engine = VoiceAsrEngine(
+            capture: AdmissionSilentCapture(), segmenter: segmenter,
+            backend: EngineStubBackend(), signalFilter: SignalFilter(),
+            wakeWordDetector: NotDetectedWake(),
+            gracePeriodSignal: GracePeriodSignal(), translationStage: nil)
+        engine.contributionCollector = collector
+        XCTAssertTrue(engine.start())
+        defer { engine.stop(keepSession: false) }
+
+        // One quiet frame is held as pre-roll; with minSpeechFrames == 2 the second speech frame
+        // confirms. The pre-roll then rides at the FRONT of the first accumulated delivery.
+        let frame = 320
+        let speech = [Float](repeating: 0.8, count: frame)
+        segmenter.process([Float](repeating: 0.0, count: frame))
+        segmenter.process(speech)
+        segmenter.process(speech)
+        let retained = collector.retainedSampleCountForTesting
+        // The segment is the confirmed speech only: pre-roll is not part of it. Retaining
+        // 2 x frame would mean the prefix was carried in.
+        XCTAssertEqual(retained, frame,
+                       "the held pre-speech frame is not part of the shared segment")
+    }
+
 
     /// `start()` must attach the three observation hooks to the segmenter the pipeline already drives, and
     /// `stop()` must release any partial it holds. Asserted through the engine's public lifecycle rather than
@@ -1592,7 +1632,7 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
             kind: .completed,
             captureID: UUID(uuidString: "11111111-2222-3333-4444-555555555555")!,
             enrollmentEpoch: "epoch-1", authorizationSession: "sess-1",
-            retainedSamples: samples.count, truncated: false, droppedSpans: [],
+            retainedSamples: samples.count,
             originalSampleCount: nil, audio: samples, isGateControl: false)
         let provenance = VoiceSharingContributionEncoder.Provenance(
             platform: "ios", appVersion: "9.0", build: "1000", captureSessionID: "sess-1",

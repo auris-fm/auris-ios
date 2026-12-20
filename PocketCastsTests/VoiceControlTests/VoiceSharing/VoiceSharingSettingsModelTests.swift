@@ -210,7 +210,7 @@ enum VoiceSharingSettingsFixture {
         let event = VoiceSharingCollector.SegmentEvent(
             kind: .completed, captureID: UUID(),
             enrollmentEpoch: "epoch-1", authorizationSession: "sess-1",
-            retainedSamples: samples.count, truncated: false, droppedSpans: [],
+            retainedSamples: samples.count,
             originalSampleCount: nil, audio: samples, isGateControl: false)
         let provenance = VoiceSharingContributionEncoder.Provenance(
             platform: "ios", appVersion: "9.0", build: "1",

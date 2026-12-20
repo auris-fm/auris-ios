@@ -249,8 +249,14 @@ class VoiceControlAssembly {
             // that holds the sharing choice. A slot is consumed only by a
             // successful publication.
             localDay: { VoiceControlAssembly.localDayToday() },
-            canKeep: { VoiceSharingEnrollmentStore.shared.canKeepToday(onLocalDay: $0) },
-            chargeKeep: { VoiceSharingEnrollmentStore.shared.chargeKeep(onLocalDay: $0) },
+            canKeep: { account, day in
+                VoiceSharingEnrollmentStore.shared.canKeepToday(forAccount: account, onLocalDay: day)
+            },
+            chargeKeep: { account, day in
+                VoiceSharingEnrollmentStore.shared.chargeKeep(forAccount: account, onLocalDay: day)
+            },
+            // The capture's account, read ONCE per publication and carried through the charge.
+            accountForPublication: { VoiceSharingEnrollmentStore.shared.currentScopeForObservers },
             // The keep conditions for audio already on disk, including a legacy folder:
             // a clip today's rules would never keep is never offered for upload.
             admit: { wav, metadata in VoiceSharingDirectSink.keepsQueuedAudio(wav, metadata: metadata) },

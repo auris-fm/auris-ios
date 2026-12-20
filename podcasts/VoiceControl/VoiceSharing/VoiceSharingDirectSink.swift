@@ -27,7 +27,6 @@ final class VoiceSharingDirectSink {
     static func keepRefusal(_ event: VoiceSharingCollector.SegmentEvent)
         -> VoiceSharingCollector.KeepRefusal? {
         if event.kind == .rejectedWake || event.kind == .rejectedBleed { return .signalRejected }
-        if event.keepEvent { return nil }
         let wake = event.reportedStages["wake"]
         if event.wakeRequired, wake?.decision != "detected" { return .wakeNotDetected }
         if event.reportedStages["bleed"]?.decision == "overlap" { return .bleedOverlap }
@@ -36,19 +35,11 @@ final class VoiceSharingDirectSink {
         return nil
     }
 
-    /// The keep conditions for audio ALREADY IN THE QUEUE — including a folder an older build
-    /// wrote before these rules existed. The queue holds the ENCODED WAV, so the bound is the
-    /// spec's byte ceiling; the metadata makes the same wake/bleed judgement the event did.
+    /// The keep conditions for a recording ALREADY IN THE QUEUE — including a folder an older
+    /// build wrote before these rules existed. ONE predicate with the encoder, so the judgement a
+    /// segment gets at collection and the judgement its bytes get at drain time cannot diverge.
     static func keepsQueuedAudio(_ wav: Data, metadata: Data) -> Bool {
-        guard wav.count <= VoiceSharingContributionEncoder.maximumWavBytes else { return false }
-        guard let record = try? JSONSerialization.jsonObject(with: metadata) as? [String: Any] else {
-            return false
-        }
-        func stage(_ name: String) -> [String: Any]? { record[name] as? [String: Any] }
-        if (stage("bleed")?["decision"] as? String) == "overlap" { return false }
-        let wakeRequired = (record["wake_required"] as? Bool) ?? true
-        if wakeRequired, (stage("wake")?["decision"] as? String) != "detected" { return false }
-        return true
+        VoiceSharingContributionEncoder.keepRefusal(ofEncodedMetadata: metadata, wav: wav) == nil
     }
 
     init(queue: VoiceSharingQueue,

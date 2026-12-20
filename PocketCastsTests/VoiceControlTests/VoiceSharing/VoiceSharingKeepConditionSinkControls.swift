@@ -39,10 +39,11 @@ final class VoiceSharingKeepConditionSinkControls: XCTestCase {
         queue = VoiceSharingQueue(
             root: root,
             localDay: { "2026-12-20" },
-            canKeep: { [weak self] _ in (self?.kept ?? 0) < VoiceSharingEnrollmentStore.dailyKeepLimit },
-            chargeKeep: { [weak self] _ in
+            canKeep: { [weak self] _, _ in (self?.kept ?? 0) < VoiceSharingEnrollmentStore.dailyKeepLimit },
+            chargeKeep: { [weak self] _, _ in
                 self?.kept += 1
                 self?.charged += 1
+                return true
             })
         storeState = VoiceSharingEnrollmentStore.State()
         storeState.localOptIn = true
@@ -218,8 +219,8 @@ final class VoiceSharingKeepConditionSinkControls: XCTestCase {
         waitForDrain(collector)
 
         assertDiscardedAndFree()
-        XCTAssertFalse(snapshot().contains { $0.kind == .completed && $0.truncated },
-                       "over-length audio is never truncated into a kept segment")
+        XCTAssertFalse(snapshot().contains { $0.kind == .completed },
+                       "over-length audio is discarded outright, never shortened into a kept segment")
     }
 
     /// THE BOUNDARY control: exactly five seconds is keepable. Without it, the bound above
@@ -259,60 +260,149 @@ final class VoiceSharingKeepConditionSinkControls: XCTestCase {
         return result
     }
 
-    // MARK: - 4. Legacy queued clips
+    // MARK: - 4. Real encoded bytes, round-tripped
 
-    /// A recording ALREADY in the queue — written by an older build, before these rules
-    /// existed — that today's rules would never keep is deleted instead of offered for
-    /// upload. A well-formed keepable one is still offered, so this is a filter and not
-    /// a purge.
-    func test_legacyQueuedClipFailingTheKeepConditions_isNotOfferedForUpload() throws {
-        // A legacy folder: a 6-second WAV (over the bound) and a wake-negative record.
-        let overBoundBytes = VoiceSharingContributionEncoder.maximumWavBytes + 2
-        try writeEntry(name: "legacy-long", audioBytes: overBoundBytes,
-                       metadata: legacyMetadata(wakeDecision: "detected"))
-        try writeEntry(name: "legacy-wake-negative", audioBytes: 1_000,
-                       metadata: legacyMetadata(wakeDecision: "rejected"))
-        try writeEntry(name: "legacy-bleed", audioBytes: 1_000,
-                       metadata: legacyMetadata(wakeDecision: "detected", bleed: "overlap"))
-        try writeEntry(name: "legacy-good", audioBytes: 1_000,
-                       metadata: legacyMetadata(wakeDecision: "detected", bleed: "clean"))
-        let legacyQueue = VoiceSharingQueue(
+
+    /// A REAL wake-positive record survives the round trip: encoded by the sink, accepted by the
+    /// queue at drain time. Without this the "not offered" controls could pass on a predicate that
+    /// rejects everything.
+    func test_realEncodedWakePositiveRecord_isOfferedForUpload() throws {
+        // Written directly through the sink, because a completed segment publishes once and the
+        // drain-time question is about the SAME bytes.
+        let collector = makeChain()
+        let ctx = try XCTUnwrap(collector.speechStarted(confirmationFrameSamples: 320))
+        collector.appendSamples([Float](repeating: 0.5, count: 8_000), reportedTotal: 8_000)
+        collector.engineReported(
+            stage: "wake",
+            outcome: .init(state: "completed", reason: nil, decision: "detected"), context: ctx)
+        collector.engineReported(
+            stage: "bleed",
+            outcome: .init(state: "completed", reason: nil, decision: "clean"), context: ctx)
+        collector.speechCompleted([Float](repeating: 0.5, count: 0), context: ctx)
+        waitForDrain(collector)
+        XCTAssertEqual(folderNames().count, 1, "premise: the record was published")
+
+        let keptQueue = VoiceSharingQueue(
             root: root,
             admit: { wav, metadata in
-                VoiceSharingDirectSink.keepsQueuedAudio(wav, metadata: metadata)
+                VoiceSharingContributionEncoder.keepRefusal(ofEncodedMetadata: metadata, wav: wav) == nil
             })
-
         let semaphore = DispatchSemaphore(value: 0)
         var offered: [String] = []
         Task {
-            offered = await legacyQueue.dueEntries().map(\.name)
+            offered = await keptQueue.dueEntries().map(\.name)
             semaphore.signal()
         }
         XCTAssertEqual(semaphore.wait(timeout: .now() + 5), .success)
-        XCTAssertEqual(offered, ["legacy-good"],
-                       "only the clip today's rules would keep is offered for upload")
-        let remaining = folderNames().sorted()
-        XCTAssertEqual(remaining, ["legacy-good"],
-                       "an ineligible legacy clip is removed, not merely skipped")
-        XCTAssertEqual(kept, 0, "no keep is charged or refunded for a legacy clip")
+        XCTAssertEqual(offered.count, 1,
+                       "a real, wake-positive encoded record is offered for upload")
     }
 
-    private func writeEntry(name: String, audioBytes: Int, metadata: [String: Any]) throws {
-        let folder = root.appendingPathComponent(name, isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try Data(repeating: 1, count: audioBytes).write(to: folder.appendingPathComponent("audio.wav"))
-        try JSONSerialization.data(withJSONObject: metadata)
-            .write(to: folder.appendingPathComponent("metadata.json"))
-        try String(Date().timeIntervalSince1970)
-            .write(to: folder.appendingPathComponent("created.at"), atomically: true, encoding: .utf8)
+    /// A REAL record whose wake decision is `rejected` is deleted at drain time, not uploaded —
+    /// read from the ENCODED bytes, which is where the stages actually live.
+    func test_realEncodedWakeNegativeRecord_isDeletedAtDrainTime() throws {
+        let collector = makeChain()
+        let ctx = try XCTUnwrap(collector.speechStarted(confirmationFrameSamples: 320))
+        collector.appendSamples([Float](repeating: 0.5, count: 8_000), reportedTotal: 8_000)
+        collector.engineReported(
+            stage: "wake",
+            outcome: .init(state: "completed", reason: nil, decision: "detected"), context: ctx)
+        collector.speechCompleted([Float](repeating: 0.5, count: 0), context: ctx)
+        waitForDrain(collector)
+        XCTAssertEqual(folderNames().count, 1, "premise: the record was published")
+
+        // Rewrite ONLY the encoded wake decision, so the queue's judgement has to read the record
+        // the way it is really written (nested under `observations`).
+        let folder = try XCTUnwrap(folderNames().first)
+        let metadataURL = root.appendingPathComponent(folder).appendingPathComponent("metadata.json")
+        var record = try XCTUnwrap(
+            (try JSONSerialization.jsonObject(with: Data(contentsOf: metadataURL))) as? [String: Any])
+        var observations = try XCTUnwrap(record["observations"] as? [String: Any])
+        var wake = try XCTUnwrap(observations["wake"] as? [String: Any])
+        wake["decision"] = "rejected"
+        observations["wake"] = wake
+        record["observations"] = observations
+        try JSONSerialization.data(withJSONObject: record).write(to: metadataURL)
+
+        let keptQueue = VoiceSharingQueue(
+            root: root,
+            admit: { wav, metadata in
+                VoiceSharingContributionEncoder.keepRefusal(ofEncodedMetadata: metadata, wav: wav) == nil
+            })
+        let semaphore = DispatchSemaphore(value: 0)
+        var offered: [String] = []
+        Task {
+            offered = await keptQueue.dueEntries().map(\.name)
+            semaphore.signal()
+        }
+        XCTAssertEqual(semaphore.wait(timeout: .now() + 5), .success)
+        XCTAssertEqual(offered, [], "a wake-negative record is never offered for upload")
+        XCTAssertEqual(folderNames(), [], "it is removed, not merely skipped")
     }
 
-    private func legacyMetadata(wakeDecision: String, bleed: String? = nil) -> [String: Any] {
-        var record: [String: Any] = [
-            "wake_required": true,
-            "wake": ["state": "completed", "decision": wakeDecision],
-        ]
-        if let bleed { record["bleed"] = ["state": "completed", "decision": bleed] }
-        return record
+    /// A GRACE record (`wake_required == false`) is judged the same way: it is kept only when its
+    /// wake decision is `detected`. Grace does not exempt it.
+    func test_realEncodedGraceRecordWithRejectedWake_isDeletedAtDrainTime() throws {
+        let collector = makeChain()
+        let ctx = try XCTUnwrap(
+            collector.speechStarted(confirmationFrameSamples: 320, wakeRequired: false))
+        collector.appendSamples([Float](repeating: 0.5, count: 6_000), reportedTotal: 6_000)
+        collector.engineReported(
+            stage: "wake",
+            outcome: .init(state: "completed", reason: nil, decision: "detected"), context: ctx)
+        collector.speechCompleted([Float](repeating: 0.5, count: 0), context: ctx)
+        waitForDrain(collector)
+        XCTAssertEqual(folderNames().count, 1, "premise: the record was published")
+
+        let folder = try XCTUnwrap(folderNames().first)
+        let metadataURL = root.appendingPathComponent(folder).appendingPathComponent("metadata.json")
+        var record = try XCTUnwrap(
+            (try JSONSerialization.jsonObject(with: Data(contentsOf: metadataURL))) as? [String: Any])
+        XCTAssertEqual(record["wake_required"] as? Bool, false, "premise: a grace record")
+        var observations = try XCTUnwrap(record["observations"] as? [String: Any])
+        var wake = try XCTUnwrap(observations["wake"] as? [String: Any])
+        wake["decision"] = "rejected"
+        observations["wake"] = wake
+        record["observations"] = observations
+        try JSONSerialization.data(withJSONObject: record).write(to: metadataURL)
+
+        XCTAssertFalse(
+            VoiceSharingDirectSink.keepsQueuedAudio(
+                (try? Data(contentsOf: root.appendingPathComponent(folder).appendingPathComponent("audio.wav"))) ?? Data(),
+                metadata: try Data(contentsOf: metadataURL)),
+            "a grace record is kept only when its wake decision is detected")
+    }
+
+    /// A REAL record whose bleed decision is `overlap` is likewise never offered.
+    func test_realEncodedBleedOverlapRecord_isDeletedAtDrainTime() throws {
+        let collector = makeChain()
+        let ctx = try XCTUnwrap(collector.speechStarted(confirmationFrameSamples: 320))
+        collector.appendSamples([Float](repeating: 0.5, count: 8_000), reportedTotal: 8_000)
+        collector.engineReported(
+            stage: "wake",
+            outcome: .init(state: "completed", reason: nil, decision: "detected"), context: ctx)
+        collector.engineReported(
+            stage: "bleed",
+            outcome: .init(state: "completed", reason: nil, decision: "clean"), context: ctx)
+        collector.speechCompleted([Float](repeating: 0.5, count: 0), context: ctx)
+        waitForDrain(collector)
+        let folder = try XCTUnwrap(folderNames().first)
+        let folderURL = root.appendingPathComponent(folder)
+        let metadataURL = folderURL.appendingPathComponent("metadata.json")
+        var record = try XCTUnwrap(
+            (try JSONSerialization.jsonObject(with: Data(contentsOf: metadataURL))) as? [String: Any])
+        var observations = try XCTUnwrap(record["observations"] as? [String: Any])
+        var bleed = try XCTUnwrap(observations["bleed"] as? [String: Any])
+        bleed["decision"] = "overlap"
+        observations["bleed"] = bleed
+        record["observations"] = observations
+        try JSONSerialization.data(withJSONObject: record).write(to: metadataURL)
+
+        let wav = try Data(contentsOf: folderURL.appendingPathComponent("audio.wav"))
+        XCTAssertEqual(
+            VoiceSharingContributionEncoder.keepRefusal(
+                ofEncodedMetadata: try Data(contentsOf: metadataURL), wav: wav),
+            .bleedOverlap,
+            "an overlap verdict on the encoded record is never keepable")
     }
 }

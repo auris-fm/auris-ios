@@ -172,8 +172,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
         func event(_ kind: VoiceSharingCollector.SignalKind) -> VoiceSharingCollector.SegmentEvent {
             VoiceSharingCollector.SegmentEvent(
                 kind: kind, captureID: UUID(), enrollmentEpoch: "epoch-1",
-                authorizationSession: "sess-1", retainedSamples: audio.count, truncated: false,
-                droppedSpans: [], originalSampleCount: nil, audio: audio, isGateControl: false,
+                authorizationSession: "sess-1", retainedSamples: audio.count, originalSampleCount: nil, audio: audio, isGateControl: false,
                 // THE keep conditions: the detector's verdict is `detected`, and no bleed.
                 reportedStages: [
                     "wake": .init(state: "completed", reason: nil, decision: "detected"),
@@ -398,8 +397,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
         let samples: [Float] = [0, 0.25, -0.5, 0.5]
         let event = { VoiceSharingCollector.SegmentEvent(
             kind: .completed, captureID: UUID(), enrollmentEpoch: "epoch-1",
-            authorizationSession: "gen-A", retainedSamples: samples.count,
-            truncated: false, droppedSpans: [], originalSampleCount: nil,
+            authorizationSession: "gen-A", retainedSamples: samples.count, originalSampleCount: nil,
             audio: samples, isGateControl: false) }
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("routing-lifetime-\(UUID().uuidString)")

@@ -54,6 +54,10 @@ class VoiceAsrEngine {
     }
 
     var contributionCollector: VoiceSharingCollector?
+    /// Where the CURRENT segment's speech begins, in the segmenter's own sample count. The sharing
+    /// path keeps speech from onset, so the frames the segmenter held as pre-roll before confirming
+    /// speech are dropped from what the collector receives. Cleared at each new segment.
+    private var contributionSegmentOnsetSample: Int?
     /// Segments that completed with NO collector attached. Zero in a healthy
     /// process; a non-zero value names the exact failure shape the incident forensics could not
     /// obtain, and the first occurrence is logged immediately.
@@ -623,6 +627,7 @@ class VoiceAsrEngine {
     }
 
     private func beginSpeechSegment() {
+        contributionSegmentOnsetSample = nil
         speechEpochLock.lock()
         speechEpochCounter &+= 1
         speechEpochOfSpeechInFlightValue = speechEpochCounter
@@ -1126,13 +1131,44 @@ class VoiceAsrEngine {
             }
             let wakeRequired = listeningMode == .wakeWord && !gracePeriodSignal.isActive
             collector.speechStarted(confirmationFrameSamples: count, wakeRequired: wakeRequired)
+            // Onset for the sharing path: the segmenter's buffer already held `total - count`
+            // samples (pre-roll) when this frame confirmed speech, so the segment begins `count`
+            // frames before the end of the buffer.
+            self.contributionSegmentOnsetSample = count
         }
         segmenter.onSpeechAccumulated = { [weak self] samples, capturedAt, total in
-            self?.contributionCollector?.appendSamples(samples, reportedTotal: total)
+            // SHARING KEEPS SPEECH FROM ONSET. The first accumulated delivery carries the frames the
+            // segmenter held as pre-roll before speech was confirmed; they are ASR context for the
+            // utterance, not the segment. Dropped HERE, on the sharing path only, so the ASR
+            // utterance is unchanged and the shared clip neither contains that audio nor spends the
+            // spec's five-second bound on it.
+            let start = total - samples.count
+            guard let self else { return }
+            // `contributionSegmentOnsetSample` holds the confirmation frame's sample count, i.e.
+            // how much of the segmenter's buffer is real speech at the moment speech is confirmed.
+            // In buffer coordinates onset is `total - that`, and the first delivery arrives with
+            // the held pre-roll merged in at the front, so everything before onset is dropped.
+            // `contributionSegmentOnsetSample` is the CONFIRMATION FRAME's sample count. If the
+            // buffer held nothing before it, the frame IS the whole buffer (onset at 0 in buffer
+            // terms) — the count only says how many samples the frame carried. Only a buffer LARGER
+            // than that count actually carries pre-roll ahead of it.
+            let confirmation = self.contributionSegmentOnsetSample ?? total
+
+            let onset = total > confirmation ? total - confirmation : 0
+            // When there is nothing to drop, hand the slice on UNCHANGED: `dropFirst(0)` is still a
+            // different slice, and the collector's zero-copy borrowed-buffer path depends on this
+            // being the very view the segmenter produced.
+            if start >= onset {
+                self.contributionCollector?.appendSamples(samples, reportedTotal: total)
+            } else {
+                let drop = min(onset - start, samples.count)
+                self.contributionCollector?.appendSamples(
+                    samples.dropFirst(drop), reportedTotal: total - onset)
+            }
             // The onset gate stays live for the whole segment: speech that joins after the echo
             // opened it must still barge in. Fired-once and confirmation-replay semantics live
             // in the gate state.
-            self?.evaluateAccumulatedFrameForOnsetGate(samples: Array(samples), capturedAt: capturedAt)
+            self.evaluateAccumulatedFrameForOnsetGate(samples: Array(samples), capturedAt: capturedAt)
         }
         segmenter.onSpeechCancelled = { [weak self] in self?.contributionCollector?.speechCancelled() }
         // Early wake scoring: score the eligible prefix while the user is still speaking, so the

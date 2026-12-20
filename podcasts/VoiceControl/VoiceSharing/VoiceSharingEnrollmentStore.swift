@@ -389,38 +389,55 @@ final class VoiceSharingEnrollmentStore {
     /// Answers whether the account is below the limit for `day` — WITHOUT
     /// consuming a slot and WITHOUT writing anything: the day is stamped only by
     /// a charge, which is what makes a day's count exist.
+    /// The storing account's own keep count/charge — the account-scoped forms below are what
+    /// production uses; these exist so store tests read naturally and are the SAME account the
+    /// store currently reports, so they cannot drift from it.
     func canKeepToday(onLocalDay day: String) -> Bool {
-        keptCount(onLocalDay: day) < Self.dailyKeepLimit
+        canKeepToday(forAccount: scope, onLocalDay: day)
     }
 
-    /// Consumes one slot for a successfully published recording. The caller must
-    /// have checked `canKeepToday` under the same serialization (the queue's
-    /// actor); the guard here is defence in depth, never the enforcement point.
-    func chargeKeep(onLocalDay day: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        let s = scope
-        let storedDay = defaults.string(forKey: Key.scoped(Key.keptDay, s))
-        var count = defaults.integer(forKey: Key.scoped(Key.keptCount, s))
-        if storedDay != day {
-            count = 0
-        }
-        guard count < Self.dailyKeepLimit else { return }
-        // The day is stamped with the charge, not before it: a charge is the only
-        // thing that makes a day's count exist.
-        defaults.set(day, forKey: Key.scoped(Key.keptDay, s))
-        defaults.set(count + 1, forKey: Key.scoped(Key.keptCount, s))
+    @discardableResult
+    func chargeKeep(onLocalDay day: String) -> Bool {
+        chargeKeep(forAccount: scope, onLocalDay: day)
     }
 
-    /// The account's keep count for `day` — the count the next admission will act
-    /// on. A day that was never stamped (nothing charged yet) reads zero; a count
-    /// stamped under ANOTHER day is this day's zero, not that day's number.
     func keptCount(onLocalDay day: String) -> Int {
+        keptCount(forAccount: scope, onLocalDay: day)
+    }
+
+    /// The admission question asked for a CAPTURE's account rather than whatever account the store
+    /// currently reports — the queue reads the account ONCE and must not be answered for another
+    /// one midway through a publication.
+    func canKeepToday(forAccount account: String, onLocalDay day: String) -> Bool {
+        keptCount(forAccount: account, onLocalDay: day) < Self.dailyKeepLimit
+    }
+
+    /// Charges one keep to `account`. Returns whether the charge was made: `false` means the account
+    /// is no longer the store's current one (or the day is already full), and the caller must NOT
+    /// publish — the recording belongs to an account that no longer owns the store.
+    @discardableResult
+    func chargeKeep(forAccount account: String, onLocalDay day: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        let s = scope
-        guard defaults.string(forKey: Key.scoped(Key.keptDay, s)) == day else { return 0 }
-        return defaults.integer(forKey: Key.scoped(Key.keptCount, s))
+        guard account == scope else { return false }
+        let storedDay = defaults.string(forKey: Key.scoped(Key.keptDay, account))
+        var count = defaults.integer(forKey: Key.scoped(Key.keptCount, account))
+        if storedDay != day { count = 0 }
+        guard count < Self.dailyKeepLimit else { return false }
+        // The day is stamped with the charge, not before it: a charge is the only thing that makes
+        // a day's count exist.
+        defaults.set(day, forKey: Key.scoped(Key.keptDay, account))
+        defaults.set(count + 1, forKey: Key.scoped(Key.keptCount, account))
+        return true
+    }
+
+    /// `account`'s keep count for `day`. A day that was never stamped reads zero; a count stamped
+    /// under ANOTHER day is this day's zero, not that day's number.
+    func keptCount(forAccount account: String, onLocalDay day: String) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        guard defaults.string(forKey: Key.scoped(Key.keptDay, account)) == day else { return 0 }
+        return defaults.integer(forKey: Key.scoped(Key.keptCount, account))
     }
 
     /// Returns ADMISSION: `false` means the store refused the gesture (a later on while

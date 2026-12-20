@@ -156,6 +156,34 @@ enum VoiceSharingContributionEncoder {
 
     static let sampleRateHz = 16_000
 
+    /// THE KEEP CONDITIONS, read from an ENCODED record — the one place they are stated about
+    /// published bytes. The collector decides the same rules on the event it is about to encode
+    /// (`VoiceSharingCollector.keepRefusal`); this is that decision stated on what was written, so
+    /// the sink and the queue cannot disagree about whether a recording is keepable.
+    ///
+    /// Returns a fixed-vocabulary reason, or nil when the record may be kept. A record this app did
+    /// not write (unreadable, or without the fields below) is not keepable: fail closed.
+    static func keepRefusal(ofEncodedMetadata metadata: Data,
+                            wav: Data) -> VoiceSharingCollector.KeepRefusal? {
+        guard wav.count <= maximumWavBytes else { return .tooLong }
+        guard let record = (try? JSONSerialization.jsonObject(with: metadata)) as? [String: Any],
+              let observations = record["observations"] as? [String: Any] else {
+            return .unreadableRecord
+        }
+        func stage(_ name: String) -> [String: Any]? { observations[name] as? [String: Any] }
+        // A GRACE segment (`wake_required == false`) still has to have been wake-POSITIVE: it is
+        // kept only when the detector's decision was `detected`, exactly like a wake-gated one.
+        if (stage("wake")?["decision"] as? String) != "detected" { return .wakeNotDetected }
+        if (stage("bleed")?["decision"] as? String) == "overlap" { return .bleedOverlap }
+        // The audio block states how many samples the segment really had; the WAV is bounded above.
+        if let audio = record["audio"] as? [String: Any],
+           let retained = audio["retained_samples"] as? Int,
+           retained > VoiceSharingCollector.maxRetainedSamples {
+            return .tooLong
+        }
+        return nil
+    }
+
     /// THE largest WAV one recording may be: the spec's 5-second bound at 16 kHz mono
     /// PCM (s16le) plus the 44-byte header. A queued record longer than this — one an
     /// older build wrote — is not offered for upload.
@@ -257,16 +285,10 @@ enum VoiceSharingContributionEncoder {
             // The collector owns mono Float32 capture; the ORIGINAL format is that, never implied.
             "original_format": "pcm_f32le",
             "conversion_version": provenance.conversionVersion,
-            "truncated": event.truncated,
-            "dropped_spans": event.droppedSpans.map {
-                ["start_sample": $0.start, "end_sample": $0.end]
-            },
+            // NOTHING IS EVER TRUNCATED on this path: a segment over the bound is discarded, not
+            // shortened, so the retired `truncated` / `dropped_spans` / `original_duration_ms`
+            // fields are not written at all. The audio block describes the audio that exists.
         ]
-        if event.truncated {
-            // Explicit, never fabricated: derived from the segmenter's own original count.
-            let original = event.originalSampleCount ?? 0
-            block["original_duration_ms"] = Int((Double(original) / Double(sampleRateHz) * 1000).rounded())
-        }
         return block
     }
 

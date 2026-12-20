@@ -45,8 +45,14 @@ actor VoiceSharingQueue {
     /// and draining the queue never restores one. Production wires these to the
     /// enrollment store's per-account counter; tests inject their own.
     private let localDay: () -> String
-    private let canKeep: (String) -> Bool
-    private let chargeKeep: (String) -> Void
+    /// Both halves are asked for ONE account — the capture's — taken once before the admission and
+    /// carried through to the charge. Reading the account scope twice would let an account switch in
+    /// between spend one account's slot on another's recording.
+    private let canKeep: (_ account: String, _ day: String) -> Bool
+    private let chargeKeep: (_ account: String, _ day: String) -> Bool
+    /// The account a publication belongs to. Read ONCE, before the admission, and never again for
+    /// that publication (defaults to the empty account for tests that have no accounts).
+    private let accountForPublication: () -> String
     /// The KEEP CONDITIONS for a recording already held in the queue, asked against its
     /// ENCODED parts. Production supplies the rule the collector applies to a segment;
     /// tests inject their own.
@@ -63,8 +69,13 @@ actor VoiceSharingQueue {
         fileManager: FileManager = .default,
         now: @escaping () -> Date = Date.init,
         localDay: @escaping () -> String = { "" },
-        canKeep: @escaping (String) -> Bool = { _ in true },
-        chargeKeep: @escaping (String) -> Void = { _ in },
+        canKeep: @escaping (_ account: String, _ day: String) -> Bool = { _, _ in true },
+        /// Returns whether the charge was accepted: a provider whose account has changed since the
+        /// admission refuses it (returns `false`), which turns the publication into a drop.
+        chargeKeep: @escaping (_ account: String, _ day: String) -> Bool = { _, _ in true },
+        /// The account the publication belongs to, read ONCE before the admission and carried to
+        /// the charge. A charge the provider refuses (its account changed) fails the publication.
+        accountForPublication: @escaping () -> String = { "" },
         admit: @escaping (_ wav: Data, _ metadata: Data) -> Bool = { _, _ in true },
         stagingLayout: @escaping StagingLayout = VoiceSharingQueue.defaultStaging,
         log: @escaping (String) -> Void = { _ in }
@@ -75,6 +86,7 @@ actor VoiceSharingQueue {
         self.localDay = localDay
         self.canKeep = canKeep
         self.chargeKeep = chargeKeep
+        self.accountForPublication = accountForPublication
         self.admit = admit
         self.stagingLayout = stagingLayout
         self.log = log
@@ -102,8 +114,10 @@ actor VoiceSharingQueue {
         // kept, at most ONE more is written and charged. The slot is consumed
         // only AFTER the rename succeeds; a failed write leaves the count alone,
         // so the next valid clip can still take that slot.
+        // The account is read ONCE and carried: check and charge are for this account and no other.
+        let account = accountForPublication()
         let day = localDay()
-        guard canKeep(day) else {
+        guard canKeep(account, day) else {
             log("drop reason=daily-keep-limit-reached name=\(name)")
             return nil
         }
@@ -125,8 +139,15 @@ actor VoiceSharingQueue {
                 atomically: true, encoding: .utf8)
             // ONE rename publishes the whole folder — and only now is the
             // keep charged: a recording that never published consumes no slot.
+            guard chargeKeep(account, day) else {
+                // The account changed under the write. The recording belongs to an account that is
+                // no longer the store's owner, so it is NOT published: charging it to whoever owns
+                // the store now would spend a slot on someone else's clip.
+                log("drop reason=stale-account name=\(name)")
+                try? fileManager.removeItem(at: staging)
+                return nil
+            }
             try fileManager.moveItem(at: staging, to: final)
-            chargeKeep(day)
             return name
         } catch {
             log("drop reason=write-failed name=\(name)")

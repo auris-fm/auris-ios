@@ -49,12 +49,6 @@ final class VoiceSharingCollector {
     static let maxTerminalHistoryIDs = 512
 
 
-    /// Half-open sample interval `[start, end)` on the original segment timeline.
-    struct DropSpan: Equatable {
-        let start: Int
-        let end: Int
-    }
-
     enum SignalKind: Equatable {
         case started, completed, cancelled, rejectedBleed, rejectedWake
     }
@@ -100,8 +94,6 @@ final class VoiceSharingCollector {
         var authorizationSession: String?
         /// Samples actually kept by the collector — never more than `maxRetainedSamples`.
         let retainedSamples: Int
-        let truncated: Bool
-        let droppedSpans: [DropSpan]
         /// Original duration when known; nil means "unknown", recorded explicitly rather than fabricated.
         let originalSampleCount: Int?
         /// The retained contribution audio itself, delivered WITH the event. A handoff that carries counts
@@ -116,9 +108,6 @@ final class VoiceSharingCollector {
         /// observations carried on the event, so downstream claims describe observations that really
         /// happened rather than claims a caller supplied. Empty for legacy/gate-control events.
         var reportedStages: [String: VoiceSharingContributionEncoder.StageOutcome] = [:]
-        /// The capture existed only to report an abandoned one (gate loss): the keep
-        /// conditions do not apply to it.
-        var keepEvent = false
         var outcomeWaitExpired = false
         /// A collector event freezes actual invocation identities, including explicit unknown slots.
         var reportedModels: VoiceSharingContributionEncoder.Models? = nil
@@ -159,9 +148,6 @@ final class VoiceSharingCollector {
         /// routes — but the spec keeps a segment only when the detector's decision is
         /// `detected`, which a grace follow-up by definition does not have of its own.
         var graceSegment = false
-        /// A consent-gate CONTROL record: it exists to report that the capture was
-        /// abandoned (gate loss), so the keep conditions do not apply to it.
-        var keepEvent = false
         /// How this capture ended, for the keep conditions: a rejection is terminal
         /// at birth and is never published.
         var kind: SignalKind = .started
@@ -377,7 +363,6 @@ final class VoiceSharingCollector {
     /// kept either: fail closed, exactly like the route rule.
     private static func keepable(_ c: FrozenCapture) -> KeepRefusal? {
         if c.kind == .rejectedWake || c.kind == .rejectedBleed { return .signalRejected }
-        if c.keepEvent { return nil }
         let wake = c.reportedStages["wake"]
         if wake?.decision != "detected" { return .wakeNotDetected }
         if c.reportedStages["bleed"]?.decision == "overlap" { return .bleedOverlap }
@@ -393,6 +378,8 @@ final class VoiceSharingCollector {
         case bleedOverlap = "bleed-overlap"
         case tooLong = "too-long"
         case signalRejected = "signal-rejected"
+        /// A queued record that cannot be read as one of ours: fail closed.
+        case unreadableRecord = "unreadable-record"
     }
 
     private let selectedInputPort: () -> SelectedInput?
@@ -1172,7 +1159,6 @@ return }
         // A controlled abandon (permission ended while the capture was open) is a
         // CONSENT-GATE control record: it exists to report the drop, so the keep
         // conditions do not apply to it. Any other abandon is an ordinary discard.
-        abandoned.keepEvent = !isCollectionPermitted()
         current = nil
         // Correct the transfer: the open ownership is subtracted and the ring records identity
         // only (discarded), so the move neither double-charges nor strands the partial's bytes.
@@ -1209,21 +1195,15 @@ return }
     }
 
     private func makeEvent(kind: SignalKind, from c: FrozenCapture) -> SegmentEvent {
-        let dropped: [DropSpan]
-        if let from = c.droppedFrom, let original = c.original, original > from {
-            dropped = [DropSpan(start: from, end: original)]
-        } else { dropped = [] }
         // A cancellation is a content-free DISPOSAL record in every case: a genuinely cancelled partial
         // can never become a contribution, so its record states identity + counts and carries no audio.
         let audio = kind == .cancelled ? [] : c.retained
         var event = SegmentEvent(kind: kind, captureID: c.id, enrollmentEpoch: c.epoch,
                             wakeRequired: c.wakeRequired,
                             authorizationSession: c.session, retainedSamples: c.retained.count,
-                            truncated: !dropped.isEmpty, droppedSpans: dropped,
                             originalSampleCount: c.original, audio: audio,
                             isGateControl: kind == .cancelled,
                             reportedStages: c.reportedStages,
-                            keepEvent: c.keepEvent,
                             reportedModels: .init(vad: c.modelReferences["vad"], wakeword: c.modelReferences["wakeword"],
                                                   asr: c.modelReferences["asr"], translation: c.modelReferences["translation"],
                                                   router: c.modelReferences["router"]),

@@ -22,16 +22,23 @@ final class VoiceSharingQueueTests: XCTestCase {
         try super.tearDownWithError()
     }
 
+    /// Set by the check seam and consumed by the charge seam: the account switch that must not
+    /// leak into the charge.
+    private var pendingSwitch = false
+    private var accountAfterCheck: String?
+
     private func makeQueue(
         now: @escaping () -> Date = Date.init,
-        canKeep: @escaping (String) -> Bool = { _ in true },
-        chargeKeep: @escaping (String) -> Void = { _ in },
+        canKeep: @escaping (String, String) -> Bool = { _, _ in true },
+        chargeKeep: @escaping (String, String) -> Bool = { _, _ in true },
+        accountForPublication: @escaping () -> String = { "" },
         stagingLayout: @escaping VoiceSharingQueue.StagingLayout = VoiceSharingQueue.defaultStaging
     ) -> VoiceSharingQueue {
         return VoiceSharingQueue(
             root: root, now: now,
             localDay: { "2026-12-20" },
             canKeep: canKeep, chargeKeep: chargeKeep,
+            accountForPublication: accountForPublication,
             stagingLayout: stagingLayout,
             log: { [weak self] in self?.log.append($0) })
     }
@@ -63,8 +70,8 @@ final class VoiceSharingQueueTests: XCTestCase {
         var kept = 19
         var charged = 0
         let queue = makeQueue(
-            canKeep: { _ in kept < 20 },
-            chargeKeep: { _ in charged += 1; kept += 1 })
+            canKeep: { _, _ in kept < 20 },
+            chargeKeep: { _, _ in charged += 1; kept += 1; return true })
         // The 20th keep is admitted.
         let twentieth = await queue.publish(audio: audio(), metadata: metadata())
         XCTAssertNotNil(twentieth, "keep 20 is admitted at 19 kept")
@@ -89,8 +96,8 @@ final class VoiceSharingQueueTests: XCTestCase {
         let blocker = root.appendingPathComponent("blocker", isDirectory: false)
         try Data([0]).write(to: blocker)
         let queue = makeQueue(
-            canKeep: { _ in kept < 20 },
-            chargeKeep: { _ in kept += 1 },
+            canKeep: { _, _ in kept < 20 },
+            chargeKeep: { _, _ in kept += 1; return true },
             stagingLayout: { _, _ in blocker })
         let failed = await queue.publish(audio: audio(), metadata: metadata())
         XCTAssertNil(failed, "the write fails")
@@ -109,8 +116,8 @@ final class VoiceSharingQueueTests: XCTestCase {
     func test_drainingTheQueue_doesNotRestoreTheKeepCount() async throws {
         var kept = 0
         let queue = makeQueue(
-            canKeep: { _ in kept < 20 },
-            chargeKeep: { _ in kept += 1 })
+            canKeep: { _, _ in kept < 20 },
+            chargeKeep: { _, _ in kept += 1; return true })
         let name = await queue.publish(audio: audio(), metadata: metadata())
         XCTAssertNotNil(name)
         XCTAssertEqual(kept, 1)
@@ -132,28 +139,107 @@ final class VoiceSharingQueueTests: XCTestCase {
             accountScopeProvider: { "account-a" },
             sessionIdentityProvider: { "session-A" })
         let day = "2026-12-20"
-        while store.keptCount(onLocalDay: day) < 19 {
-            XCTAssertTrue(store.canKeepToday(onLocalDay: day))
-            store.chargeKeep(onLocalDay: day)
+        // Seeded under the account the queue publishes as: the counter is per account, so seeding a
+        // different one would leave this account at zero and prove nothing.
+        let account = "account-a"
+        while store.keptCount(forAccount: account, onLocalDay: day) < 19 {
+            XCTAssertTrue(store.canKeepToday(forAccount: account, onLocalDay: day))
+            store.chargeKeep(forAccount: account, onLocalDay: day)
         }
         let queueRootName = "dkc-\(UUID().uuidString)"
         let queue = VoiceSharingQueue(
             root: FileManager.default.temporaryDirectory.appendingPathComponent(queueRootName),
             localDay: { day },
-            canKeep: { store.canKeepToday(onLocalDay: $0) },
-            chargeKeep: { store.chargeKeep(onLocalDay: $0) })
+            canKeep: { account, day in store.canKeepToday(forAccount: account, onLocalDay: day) },
+            chargeKeep: { account, day in store.chargeKeep(forAccount: account, onLocalDay: day) },
+            accountForPublication: { account })
         async let first: String? = queue.publish(audio: Data([1]), metadata: Data([2]), name: "clip-A")
         async let second: String? = queue.publish(audio: Data([3]), metadata: Data([4]), name: "clip-B")
         let results = await [first, second]
         XCTAssertEqual(results.compactMap { $0 }.count, 1,
                        "at 19 kept, two overlapping publications keep AT MOST one more")
-        XCTAssertEqual(store.keptCount(onLocalDay: day), 20,
+        XCTAssertEqual(store.keptCount(forAccount: account, onLocalDay: day), 20,
                        "the counter reads exactly 20")
         let names = try FileManager.default.contentsOfDirectory(
             atPath: FileManager.default.temporaryDirectory
                 .appendingPathComponent(queueRootName).path)
             .filter { !$0.hasPrefix(".") }
         XCTAssertEqual(names.count, 1, "exactly one folder on disk")
+    }
+
+    /// THE account-switch control, in two halves.
+    ///
+    /// The QUEUE half: the account is read once, before the admission, and carried to the charge —
+    /// every seam call for one publication names the SAME account, so a store whose account changes
+    /// in between cannot be charged for the wrong one.
+    func test_aPublicationAsksEverySeamForOneAccount() async throws {
+        var askedFor: [String] = []
+        var liveAccount = "account-a"
+        let queue = makeQueue(
+            canKeep: { account, _ in askedFor.append("check:\(account)"); return true },
+            chargeKeep: { account, _ in askedFor.append("charge:\(account)"); return true },
+            accountForPublication: { liveAccount },
+            // The staging path runs AFTER the admission and BEFORE the charge: the account switching
+            // here is exactly the gap the reviewer named.
+            stagingLayout: { root, name in
+                liveAccount = "account-b"
+                return VoiceSharingQueue.defaultStaging(root, name)
+            })
+        let name = await queue.publish(audio: audio(), metadata: metadata())
+        XCTAssertNotNil(name)
+        XCTAssertEqual(askedFor, ["check:account-a", "charge:account-a"],
+                       "the account is read ONCE and carried: the switch mid-publication does not leak into the charge")
+        XCTAssertEqual(liveAccount, "account-b", "premise: the account really did change mid-publication")
+    }
+
+    /// The STORE half: a charge names its account explicitly, and a charge for an account that no
+    /// longer owns the store is refused — never silently applied to the account that replaced it.
+    func test_storeChargeForAccount_isAppliedToThatAccountAndRefusedWhenStale() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "keep-scope-\(UUID().uuidString)"))
+        var current = "account-a"
+        let store = VoiceSharingEnrollmentStore(
+            defaults: defaults,
+            accountScopeProvider: { current },
+            sessionIdentityProvider: { "session-A" })
+        let day = "2026-12-20"
+
+        // A charge for the CURRENT account is applied to it.
+        XCTAssertTrue(store.chargeKeep(forAccount: "account-a", onLocalDay: day))
+        XCTAssertEqual(store.keptCount(forAccount: "account-a", onLocalDay: day), 1)
+
+        // A switches away; a charge naming A is now STALE and is refused.
+        current = "account-b"
+        XCTAssertFalse(store.chargeKeep(forAccount: "account-a", onLocalDay: day),
+                       "a charge for an account that no longer owns the store is refused")
+        XCTAssertEqual(store.keptCount(forAccount: "account-a", onLocalDay: day), 1,
+                       "the stale charge changed nothing")
+        XCTAssertEqual(store.keptCount(forAccount: "account-b", onLocalDay: day), 0,
+                       "and the account that replaced it was never charged")
+
+        // B has its own cap, unaffected by A's count.
+        while store.canKeepToday(forAccount: "account-b", onLocalDay: day) {
+            store.chargeKeep(forAccount: "account-b", onLocalDay: day)
+        }
+        XCTAssertEqual(store.keptCount(forAccount: "account-b", onLocalDay: day),
+                       VoiceSharingEnrollmentStore.dailyKeepLimit,
+                       "B fills its own twenty, not A's remainder")
+        XCTAssertLessThanOrEqual(store.keptCount(forAccount: "account-a", onLocalDay: day),
+                                 VoiceSharingEnrollmentStore.dailyKeepLimit)
+    }
+
+    /// A refused charge fails the publication: the recording belongs to an account that can no
+    /// longer be charged, and nothing is left on disk for the account that replaced it.
+    func test_chargeRefusedForAStaleAccount_doesNotPublish() async throws {
+        let queueRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dks-stale-\(UUID().uuidString)")
+        let queue = VoiceSharingQueue(
+            root: queueRoot,
+            canKeep: { _, _ in true },
+            chargeKeep: { _, _ in false })
+        let published = await queue.publish(audio: audio(), metadata: metadata(), name: "clip-A")
+        XCTAssertNil(published, "a publication whose charge was refused is not published")
+        let onDisk = (try? FileManager.default.contentsOfDirectory(atPath: queueRoot.path)) ?? []
+        XCTAssertEqual(onDisk, [], "nothing is left on disk, staged or published")
     }
 
     // MARK: Housekeeping

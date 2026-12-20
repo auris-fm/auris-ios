@@ -438,8 +438,8 @@ final class VoiceSharingCollectorTests: XCTestCase {
                        "the ceiling holds DURING the utterance, not only at completion")
 
         collector.speechCompleted([Float](repeating: 0.5, count: 0), context: collector.currentCaptureContextForTesting)
-        XCTAssertTrue(snapshot().last!.truncated,
-                      "the breach recorded mid-utterance reaches the uploader")
+        XCTAssertEqual(snapshot().last!.kind, .cancelled,
+                       "a segment over the bound is discarded, never shortened for the uploader")
     }
 
     // MARK: - Bounded non-blocking handoff (blocker 2)
@@ -1148,7 +1148,6 @@ final class VoiceSharingCollectorTests: XCTestCase {
         XCTAssertEqual(got[1].retainedSamples, 640, "both deltas were retained")
         XCTAssertEqual(got[1].audio.count, 640, "and the event carries the audio itself")
         XCTAssertEqual(got[1].originalSampleCount, 640)
-        XCTAssertFalse(got[1].truncated)
         XCTAssertNil(collector.currentCaptureIDForTesting, "the capture is released at completion")
     }
 
