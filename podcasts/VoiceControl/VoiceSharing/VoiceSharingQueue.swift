@@ -47,6 +47,10 @@ actor VoiceSharingQueue {
     private let localDay: () -> String
     private let canKeep: (String) -> Bool
     private let chargeKeep: (String) -> Void
+    /// The KEEP CONDITIONS for a recording already held in the queue, asked against its
+    /// ENCODED parts. Production supplies the rule the collector applies to a segment;
+    /// tests inject their own.
+    private let admit: (_ wav: Data, _ metadata: Data) -> Bool
     /// Where a publication stages; production uses the folder beside the final one.
     private let stagingLayout: StagingLayout
 
@@ -61,6 +65,7 @@ actor VoiceSharingQueue {
         localDay: @escaping () -> String = { "" },
         canKeep: @escaping (String) -> Bool = { _ in true },
         chargeKeep: @escaping (String) -> Void = { _ in },
+        admit: @escaping (_ wav: Data, _ metadata: Data) -> Bool = { _, _ in true },
         stagingLayout: @escaping StagingLayout = VoiceSharingQueue.defaultStaging,
         log: @escaping (String) -> Void = { _ in }
     ) {
@@ -70,6 +75,7 @@ actor VoiceSharingQueue {
         self.localDay = localDay
         self.canKeep = canKeep
         self.chargeKeep = chargeKeep
+        self.admit = admit
         self.stagingLayout = stagingLayout
         self.log = log
     }
@@ -146,6 +152,28 @@ actor VoiceSharingQueue {
 
     func count() -> Int { entries().count }
 
+    /// The gate every RETURNED entry passes: an entry is only ever offered for upload if its
+    /// audio still satisfies the keep conditions. This covers recordings written by an older
+    /// build (a legacy queue folder is just a folder), so a clip the current rules would never
+    /// keep is deleted here rather than uploaded. Returns the entries that may be offered.
+    ///
+    /// A recording that is still being written has no readable audio yet, so it is not offered
+    /// and NOT deleted: absence of a file is not a verdict about its content.
+    private func admitKept(_ entries: [Entry]) -> [Entry] {
+        var kept: [Entry] = []
+        for entry in entries {
+            guard let audio = try? Data(contentsOf: entry.audioURL) else { continue }
+            guard let metadata = try? Data(contentsOf: entry.metadataURL) else { continue }
+            if admit(audio, metadata) {
+                kept.append(entry)
+            } else {
+                log("delete reason=not-keepable name=\(entry.name)")
+                delete(entry, reason: "not-keepable")
+            }
+        }
+        return kept
+    }
+
     /// Whether the queue folder can be read at all. A count alone cannot tell "no recordings" from
     /// "could not look", and the surface must not report an unreadable device as an empty one.
     var isReadable: Bool {
@@ -179,7 +207,7 @@ actor VoiceSharingQueue {
             if let until = retryAfter[entry.name], until > current { continue }
             due.append(entry)
         }
-        return due
+        return admitKept(due)
     }
 
     // MARK: Deletion

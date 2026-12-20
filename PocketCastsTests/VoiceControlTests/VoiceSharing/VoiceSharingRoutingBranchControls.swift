@@ -173,7 +173,12 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
             VoiceSharingCollector.SegmentEvent(
                 kind: kind, captureID: UUID(), enrollmentEpoch: "epoch-1",
                 authorizationSession: "sess-1", retainedSamples: audio.count, truncated: false,
-                droppedSpans: [], originalSampleCount: nil, audio: audio, isGateControl: false)
+                droppedSpans: [], originalSampleCount: nil, audio: audio, isGateControl: false,
+                // THE keep conditions: the detector's verdict is `detected`, and no bleed.
+                reportedStages: [
+                    "wake": .init(state: "completed", reason: nil, decision: "detected"),
+                    "bleed": .init(state: "completed", reason: nil, decision: "clean"),
+                ])
         }
         for kind in [VoiceSharingCollector.SignalKind.started, .cancelled] {
             await sink.handle(event(kind))
@@ -181,12 +186,19 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
             XCTAssertTrue(published.isEmpty,
                           "\(kind) must not be published: it carries no recording to upload")
         }
-        for kind in [VoiceSharingCollector.SignalKind.completed, .rejectedBleed, .rejectedWake] {
+        // A rejection is NOT a keepable segment: the spec keeps a segment only when the
+        // detector decided `detected` and the signal filter did not reject it, so neither a
+        // wake-negative nor a bleed-rejected segment may be published either.
+        for kind in [VoiceSharingCollector.SignalKind.rejectedBleed, .rejectedWake] {
             let before = await queue.count()
             await sink.handle(event(kind))
             let after = await queue.count()
-            XCTAssertEqual(after, before + 1, "\(kind) carries a real recording and must be published")
+            XCTAssertEqual(after, before, "\(kind) is not keepable and must not be published")
         }
+        let before = await queue.count()
+        await sink.handle(event(.completed))
+        let after = await queue.count()
+        XCTAssertEqual(after, before + 1, "a completed segment carries a real recording and is published")
     }
 
     private var provenance: VoiceSharingContributionEncoder.Provenance {
@@ -702,6 +714,12 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
         guard let context = harness.collector.speechStarted(confirmationFrameSamples: 640) else {
             return nil
         }
+        // THE keep condition these controls must satisfy: a segment is kept only when the
+        // detector's decision was `detected`, and these are about what a KEPT record carries.
+        harness.collector.engineReported(
+            stage: "wake",
+            outcome: .init(state: "completed", reason: nil, decision: "detected"),
+            context: context)
         return context
     }
 

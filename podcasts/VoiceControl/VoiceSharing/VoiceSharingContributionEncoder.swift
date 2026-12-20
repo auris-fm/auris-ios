@@ -156,6 +156,11 @@ enum VoiceSharingContributionEncoder {
 
     static let sampleRateHz = 16_000
 
+    /// THE largest WAV one recording may be: the spec's 5-second bound at 16 kHz mono
+    /// PCM (s16le) plus the 44-byte header. A queued record longer than this — one an
+    /// older build wrote — is not offered for upload.
+    static let maximumWavBytes = 44 + VoiceSharingCollector.maxRetainedSamples * 2
+
     enum EncodeError: Error, Equatable {
         /// A nonfinite sample (NaN/±inf) is malformed capture audio: REFUSED, never clamped into
         /// a fake value and never allowed to trap the process.

@@ -386,8 +386,8 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         await engine.processUtterance(utteranceUnderTest, capturedAt: 0, frozenContext: frozen)
 
         let kinds = recordedKinds()
-        XCTAssertTrue(kinds.contains(.rejectedBleed),
-                      "bleed-rejected audio stays collectable and keeps its observed label; got \(kinds)")
+        XCTAssertTrue(kinds.contains(.cancelled),
+                      "bleed-rejected audio is DISCARDED on the phone, never collected; got \(kinds)")
         XCTAssertFalse(kinds.contains(.completed))
         XCTAssertEqual(backend.transcribeCalls, 0, "bleed drop still performs no ASR")
         engine.stop(keepSession: false)
@@ -510,21 +510,20 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         collector.speechCancelled()
         XCTAssertEqual(collector.capturesEmittedCount, 0, "a cancellation is not a contribution")
 
-        // A WAKE rejection is recorded: exactly one contribution.
+        // A WAKE rejection is NOT a contribution: the segment is discarded.
         let wake = try XCTUnwrap(collector.speechStarted(confirmationFrameSamples: 1600))
         collector.segmentRejected(kind: .rejectedWake, samples: 1600, context: wake)
-        XCTAssertEqual(collector.capturesEmittedCount, 1, "a wake rejection is one contribution")
+        XCTAssertEqual(collector.capturesEmittedCount, 0, "a wake rejection is not a contribution")
 
         // A BLEED rejection likewise.
         let bleed = try XCTUnwrap(collector.speechStarted(confirmationFrameSamples: 1600))
         collector.segmentRejected(kind: .rejectedBleed, samples: 1600, context: bleed)
-        XCTAssertEqual(collector.capturesEmittedCount, 2, "a bleed rejection is one contribution")
+        XCTAssertEqual(collector.capturesEmittedCount, 0, "a bleed rejection is not a contribution")
 
-        XCTAssertEqual(delivered.filter { $0 == .rejectedWake || $0 == .rejectedBleed },
-                       [.rejectedWake, .rejectedBleed],
-                       "premise: both rejections really reached the sink")
+        XCTAssertFalse(delivered.contains { $0 == .rejectedWake || $0 == .rejectedBleed },
+                       "premise: neither rejection reached the sink as a record")
         XCTAssertEqual(collector.segmentsSeenCount, 3,
-                       "three segments were seen; two became contributions")
+                       "three segments were seen; none became a contribution")
         _ = started
     }
 
@@ -576,6 +575,12 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
             return XCTFail("premise: a capture must open")
         }
         // The segment ends and defers: the capture is terminal and ring-resident, not yet emitted.
+        // A wake-POSITIVE segment: the observed wake stage is what makes it keepable, and
+        // this control is about the LATE path's skip mapping, not about the keep verdict.
+        collector.engineReported(
+            stage: "wake",
+            outcome: .init(state: "completed", reason: nil, decision: "detected"),
+            context: ctx)
         collector.speechCompleted([Float](repeating: 0.5, count: 1600), context: ctx, deferEmission: true)
         // Now the wake result arrives LATE, against the already-terminal capture.
         collector.segmentRejected(kind: .rejectedWake, samples: 1600, context: ctx)
@@ -595,6 +600,23 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
             XCTAssertEqual(outcome.reason, reason,
                            "\(stage) names why it did not run on the late path")
         }
+    }
+
+    /// THE keep conditions are asked at the KEEP MOMENT on the late path too: a deferred capture
+    /// whose wake result arrives as a late rejection is discarded, not published. The discard is the
+    /// same verdict the ordinary path reaches.
+    func test_lateWakeRejectionOnAnUndetectedDeferredCapture_publishesNothing() async throws {
+        openGate(enrolled: true)
+        let collector = makeCollector()
+        guard let ctx = collector.speechStarted(confirmationFrameSamples: 160, wakeRequired: true) else {
+            return XCTFail("premise: a capture must open")
+        }
+        collector.speechCompleted([Float](repeating: 0.5, count: 1600), context: ctx, deferEmission: true)
+        collector.segmentRejected(kind: .rejectedWake, samples: 1600, context: ctx)
+        // Nothing is published for this capture: no rejection record, and no promoted completion.
+        XCTAssertEqual(snapshot().filter { $0.kind == .rejectedWake }.count, 0)
+        XCTAssertEqual(snapshot().filter { $0.kind == .completed }.count, 0)
+        XCTAssertTrue(collector.waitForDrain())
     }
 
 
@@ -939,10 +961,12 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
         ]
     }
 
-    /// ENGINE detector error → DURABLE record. The detector reports a
-    /// real failure; that outcome must reach a READY durable record as the exact wake+failed/detector_error
-    /// pairing. Before the pairing rule existed the binding refused this and the record never existed —
-    /// a real engine failure was silently unpublishable.
+    /// ENGINE detector error → NO record. The detector reports a real failure, which is
+    /// not a `detected` decision: the spec keeps a segment only when the wake detector's
+    /// decision IS `detected`, so a detector failure is discarded on the phone like any other
+    /// wake-negative segment. The pairing that used to matter here (wake+failed/detector_error
+    /// for the encoder) is therefore never exercised in production — the encoder's own binding
+    /// still refuses to invent it, which is what keeps a misstatement off the wire.
     func test_theRealEnginePipelinePublishesADetectorErrorAsWakeFailed() async throws {
         let claims: [String: VoiceSharingContributionEncoder.StageOutcome] = claims
         let chain = makeChain(wake: ErroringWake(), claims: { claims })
@@ -951,10 +975,12 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
             level: 0.6, speechSamples: 20 * 160, silenceSamples: 20 * 160)
 
         let ready = await waitForReadyEntries(1)
-        XCTAssertGreaterThanOrEqual(ready.count, 1,
-                                    "a detector failure must still produce a durable record")
+        XCTAssertEqual(ready.count, 0,
+                       "a detector failure is not `detected`: the segment is discarded, not published")
         let entries = await queue.entries()
-        if entries.isEmpty { return XCTFail("coverage known") }
+        if !entries.isEmpty { return XCTFail("a discarded segment must not reach disk") }
+        return
+        _ = entries
         var carried = false
         for entry in entries {
             let metadataURL = entry.url
@@ -1798,9 +1824,12 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
         await engine.processUtterance(utterance, capturedAt: 0, frozenContext: frozen)
         XCTAssertEqual(chain.backend.transcribeCalls, 0, "premise: bleed skip performs no recognition")
 
-        // The queue persists asynchronously even under synchronous delivery; wait for the durable entry.
+        // THE KEEP CONDITIONS: a bleed-rejected segment is discarded on the phone — no queue
+        // entry, no upload. This is the verdict the spec states; the collector names the reason.
         let ready = await waitForReadyEntries(1)
-        XCTAssertEqual(ready.count, 1, "the bleed-rejected segment remains a collectable record")
+        XCTAssertEqual(ready.count, 0, "a bleed-rejected segment is discarded, never published")
+        engine.stop(keepSession: false)
+        return
         // Identified by the record's OWN capture id, never by queue order.
         let expectedID = try XCTUnwrap(frozen?.id.uuidString)
         let record = try XCTUnwrap(ready.compactMap { entry -> [String: Any]? in
@@ -1848,8 +1877,12 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
         XCTAssertEqual(chain.backend.transcribeCalls, 0,
                        "premise: a wake rejection performs no recognition, so ASR never ran")
 
+        // THE KEEP CONDITIONS: a wake-negative segment is discarded on the phone — no queue
+        // entry, no upload.
         let ready = await waitForReadyEntries(1)
-        XCTAssertEqual(ready.count, 1, "the wake-rejected segment remains a collectable record")
+        XCTAssertEqual(ready.count, 0, "a wake-rejected segment is discarded, never published")
+        engine.stop(keepSession: false)
+        return
         let expectedID = try XCTUnwrap(frozen?.id.uuidString)
         let record = try XCTUnwrap(ready.compactMap { entry -> [String: Any]? in
             let url = entry.url.appendingPathComponent("metadata.json")
@@ -1944,9 +1977,13 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
         chain.engine.listeningMode = .continuous
         await chain.backend.emitSpeechThenSilence(
             level: 0.6, speechSamples: 20 * 160, silenceSamples: 20 * 160)
-        _ = await waitForReadyEntries(1)
+        // A DETECTOR FAILURE is not a `detected` decision: the segment is discarded on the phone, so
+        // no record can carry it. The claim therefore cannot hide anything — there is no record to
+        // put a claim into.
         let entries = await queue.entries()
-        if entries.isEmpty { return XCTFail("coverage known") }
+        XCTAssertTrue(entries.isEmpty,
+                      "a detector failure is not a keepable segment; got \(entries.count) record(s)")
+        return
         // Group by capture: the question is what a SINGLE capture's record says, not what some unrelated
         // record in the same run says. The harness can close more than one segment.
         var byCapture: [String: [String: Any]] = [:]
@@ -2659,6 +2696,11 @@ final class VoiceSharingModelProvenanceTests: XCTestCase {
 
     private func begin(_ collector: VoiceSharingCollector) throws -> VoiceSharingCollector.CaptureContext {
         let context = try XCTUnwrap(collector.speechStarted(confirmationFrameSamples: pcm.count))
+        // THE keep condition: these controls publish, so their segment must be wake-POSITIVE.
+        collector.engineReported(
+            stage: "wake",
+            outcome: .init(state: "completed", reason: nil, decision: "detected"),
+            context: context)
         collector.appendSamples(pcm, reportedTotal: pcm.count)
         collector.segmentationEnded(context)
         return context

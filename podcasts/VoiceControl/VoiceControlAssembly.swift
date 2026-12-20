@@ -251,6 +251,9 @@ class VoiceControlAssembly {
             localDay: { VoiceControlAssembly.localDayToday() },
             canKeep: { VoiceSharingEnrollmentStore.shared.canKeepToday(onLocalDay: $0) },
             chargeKeep: { VoiceSharingEnrollmentStore.shared.chargeKeep(onLocalDay: $0) },
+            // The keep conditions for audio already on disk, including a legacy folder:
+            // a clip today's rules would never keep is never offered for upload.
+            admit: { wav, metadata in VoiceSharingDirectSink.keepsQueuedAudio(wav, metadata: metadata) },
             log: { FileLog.shared.addMessage("[VoiceSharing] \($0)") })
         // Anything left under a temporary name at startup is deleted: a process that died mid-write
         // never published a valid recording.

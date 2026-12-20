@@ -59,6 +59,25 @@ final class VoiceSharingCollectorTests: XCTestCase {
     /// route-rule controls override it per case.
     var selectedInputPort: VoiceSharingCollector.SelectedInput? = VoiceSharingCollectorTests.headset
 
+    /// Every capture these controls open reports a wake DETECTED, which is the spec's
+    /// first keep condition — a segment whose detector found no wake is discarded.
+    private func detectWake(_ collector: VoiceSharingCollector,
+                            context: VoiceSharingCollector.CaptureContext?) {
+        collector.engineReported(
+            stage: "wake",
+            outcome: .init(state: "completed", reason: nil, decision: "detected"),
+            context: context)
+    }
+
+    /// Starts a capture AND reports the wake detection, the shape production has for a
+    /// segment that may be kept.
+    @discardableResult
+    private func startDetected(_ collector: VoiceSharingCollector) -> VoiceSharingCollector.CaptureContext? {
+        let ctx = collector.speechStarted(confirmationFrameSamples: 320)
+        detectWake(collector, context: ctx ?? collector.currentCaptureContextForTesting)
+        return ctx
+    }
+
     private func makeCollector(sink: ((VoiceSharingCollector.SegmentEvent) -> Void)? = nil) -> VoiceSharingCollector {
         let collector = VoiceSharingCollector(
             isCollectionPermitted: { [weak self] in self?.gateOpen ?? false },
@@ -365,14 +384,17 @@ final class VoiceSharingCollectorTests: XCTestCase {
         XCTAssertEqual(collector.retainedSampleCountForTesting, ceiling,
                        "the collector must not hold one sample past the ceiling")
 
+        // THE KEEP CONDITION: retention past the ceiling is never truncated into shape.
+        // Over-length audio is DISCARDED, so the ceiling control asserts the discard and
+        // the drop accounting that accompanies it.
         collector.speechCompleted([Float](repeating: 0.5, count: ceiling + 10_000), context: ctx)
         let done = snapshot().last!
-        XCTAssertEqual(done.kind, .completed)
-        XCTAssertEqual(done.retainedSamples, ceiling, "the event reports what was ACTUALLY retained")
-        XCTAssertTrue(done.truncated)
-        XCTAssertEqual(done.droppedSpans.count, 1)
-        XCTAssertEqual(done.droppedSpans[0].end - done.droppedSpans[0].start, 10_000,
-                       "the dropped span length matches what was refused")
+        XCTAssertEqual(done.kind, .cancelled,
+                       "audio past the five-second ceiling is discarded, never truncated")
+        XCTAssertTrue(done.audio.isEmpty, "a discarded segment carries no audio with it")
+        XCTAssertEqual(done.retainedSamples, ceiling,
+                       "the discarded record still states what had been retained")
+        XCTAssertEqual(collector.retainedSampleCountForTesting, 0)
         XCTAssertEqual(done.originalSampleCount, ceiling + 10_000,
                        "original duration is stated, not fabricated from the retained length")
     }
@@ -387,7 +409,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
         enrolledState(true)
         assertPremisesOpen()
 
-        collector.speechStarted(confirmationFrameSamples: 320)
+        startDetected(collector)
         collector.appendSamples(original, reportedTotal: original.count)
         collector.speechCompleted(original, context: collector.currentCaptureContextForTesting)
         XCTAssertLessThanOrEqual(collector.retainedSampleCountForTesting, ceiling)
@@ -406,7 +428,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
         assertPremisesOpen()
 
         let ceiling = VoiceSharingCollector.maxRetainedSamples
-        collector.speechStarted(confirmationFrameSamples: 320)
+        startDetected(collector)
         // Breach delivered the way production does: real PCM through appendSamples. The bound holds DURING
         // the utterance (verified by the held count); the drop bookkeeping reaches the uploader on the
         // terminal event, proving it was captured live rather than reconstructed at completion.
@@ -450,7 +472,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
         )
 
         let started = Date()
-        collector.speechStarted(confirmationFrameSamples: 320)
+        startDetected(collector)
         XCTAssertEqual(entered.wait(timeout: .now() + 2), .success, "sink should have been reached")
 
         // Everything from here happens while the sink is parked. Each call must return immediately.
@@ -513,7 +535,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             }
         )
 
-        collector.speechStarted(confirmationFrameSamples: 320)
+        startDetected(collector)
         XCTAssertEqual(entered.wait(timeout: .now() + 2), .success, "premise: start event is parked in the sink")
 
         // Complete the segment WHILE the sink is held, so its completion queues behind it.
@@ -598,7 +620,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
         XCTAssertEqual(collector.ringDropCountForTesting, 0,
                              "inline delivery leaves the ring unsaturated: nothing is dropped")
         // And the collector still works after all that pruning:
-        collector.speechStarted(confirmationFrameSamples: 320)
+        startDetected(collector)
         let ctx = collector.currentCaptureContextForTesting
         collector.speechCompleted([Float](repeating: 1, count: 320), context: ctx)
         XCTAssertTrue(snapshot().contains { $0.kind == .completed },
@@ -765,7 +787,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
         enrolledState(true)
         assertPremisesOpen()
         let collector = makeCollector()
-        let context = collector.speechStarted(confirmationFrameSamples: 320)
+        let context = startDetected(collector)
         collector.appendSamples([Float](repeating: 1, count: 640), reportedTotal: 640)
         collector.speechCompleted([Float](repeating: 1, count: 640), context: context)
         let completed = snapshot().filter { $0.kind == .completed }
@@ -1053,7 +1075,9 @@ final class VoiceSharingCollectorTests: XCTestCase {
         clearEvents(collector)
         collector.segmentRejected(kind: .rejectedWake, samples: 8_000,
                                   context: collector.currentCaptureContextForTesting)
-        XCTAssertEqual(snapshot().map(\.kind), [.rejectedWake])
+        // The rejection resolves B (and only B) — and, being a rejection, it is discarded rather
+        // than published: attribution is visible in what it did NOT disturb.
+        XCTAssertEqual(snapshot().map(\.kind), [.cancelled])
         XCTAssertEqual(snapshot().last!.captureID, secondID)
     }
 
@@ -1096,7 +1120,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
         enrolledState(true)
         assertPremisesOpen()
 
-        collector.speechStarted(confirmationFrameSamples: 320)
+        startDetected(collector)
         let ctx = collector.currentCaptureContextForTesting
         epoch = "epoch-rotated"
         collector.speechCompleted([Float](repeating: 1, count: 640), context: ctx)
@@ -1112,7 +1136,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
         enrolledState(true)
         assertPremisesOpen()
 
-        collector.speechStarted(confirmationFrameSamples: 320)
+        startDetected(collector)
         collector.appendSamples([Float](repeating: 1, count: 320), reportedTotal: 320)
         collector.appendSamples([Float](repeating: 1, count: 320), reportedTotal: 640)
         // Completion carries NO audio — deltas already delivered every sample. It finalizes only.
@@ -1128,9 +1152,11 @@ final class VoiceSharingCollectorTests: XCTestCase {
         XCTAssertNil(collector.currentCaptureIDForTesting, "the capture is released at completion")
     }
 
-    /// Wake-negative and bleed-rejected segments are collectable, carrying their observed decision — the whole
-    /// reason this is an observer rather than a stage inside recognition.
-    func test_rejectedSegments_areCollected_withObservedDecision() {
+    /// NO rejection is collectable: a bleed-rejected or wake-negative segment fails the
+    /// spec's keep conditions, so it is DISCARDED on the phone and never reaches the sink,
+    /// disk or the day's twenty keeps. The refusal is named in the collector's log, which is
+    /// where the observation stays.
+    func test_rejectedSegments_areDiscarded_notCollected() {
         activateLease()
         let collector = makeCollector()
         enrolledState(true)
@@ -1145,8 +1171,11 @@ final class VoiceSharingCollectorTests: XCTestCase {
         let b = ctxB?.id
         collector.segmentRejected(kind: .rejectedWake, samples: 7_000, context: ctxB)
 
-        XCTAssertEqual(snapshot().map(\.kind), [.started, .rejectedBleed, .started, .rejectedWake])
-        XCTAssertEqual(snapshot()[1].retainedSamples, 0, "nothing was appended for A, so nothing is claimed")
+        XCTAssertEqual(snapshot().map(\.kind), [.started, .cancelled, .started, .cancelled],
+                       "a signal rejection is a discard, never a published record")
+        for event in snapshot() where event.kind == .cancelled {
+            XCTAssertTrue(event.audio.isEmpty, "a discard carries no audio")
+        }
         XCTAssertNotEqual(a!, b!)
     }
 
