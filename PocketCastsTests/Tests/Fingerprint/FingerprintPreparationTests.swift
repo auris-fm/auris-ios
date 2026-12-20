@@ -313,18 +313,35 @@ final class FingerprintPreparationTests: XCTestCase {
     /// the observer's independently on its own counter — and both admissions
     /// are synchronized on their managers' serial queues before the fetch is
     /// released.
-    ///
-    /// Counting is per manager: each of the two live observers gets its own
-    /// counting fetcher, so neither counter can pick up the other's fetch. The
-    /// before/after comparison proves the isolation — the observer's fetch is
-    /// real and counted separately, yet the manager under test still starts
-    /// exactly one fetch across both starts.
     func testAResumeDuringTheReferenceFetchDoesNotRestartPreparation() async throws {
         featureFlags.set(.syncedTranscripts, value: false)
         try prepareFixture(duration: Self.episodeDuration) { fixture in
             try fixture.writeAudio(seconds: Self.episodeDuration)
             try fixture.writeReference()
         }
+        // Pin both gateway settings so the injected fetchers run regardless of host configuration.
+        let gatewayKey = GatewayURLProvider.baseURLKey
+        let directUpstreamKey = GatewayURLProvider.directUpstreamKey
+        let previousGateway = UserDefaults.standard.object(forKey: gatewayKey)
+        let previousDirectUpstream = UserDefaults.standard.object(forKey: directUpstreamKey)
+        UserDefaults.standard.set("https://gateway.test.example.com", forKey: gatewayKey)
+        UserDefaults.standard.set(false, forKey: directUpstreamKey)
+        defer {
+            if let previousGateway {
+                UserDefaults.standard.set(previousGateway, forKey: gatewayKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: gatewayKey)
+            }
+            if let previousDirectUpstream {
+                UserDefaults.standard.set(previousDirectUpstream, forKey: directUpstreamKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: directUpstreamKey)
+            }
+        }
+        XCTAssertEqual(
+            CloudConfig.shared.baseUrl, "https://gateway.test.example.com",
+            "the fetch has no gateway to ask, so this case cannot prove anything about it"
+        )
         let fetcher = CountingHeldFetcher()
         manager?.stop()
         manager = FingerprintTimingManager(cloudReferenceFetcher: fetcher)
