@@ -52,7 +52,10 @@ final class VoiceSharingOnsetWavTests: XCTestCase {
 
     /// Drives the REAL engine → segmenter → collector → sink → queue chain and returns the samples
     /// of the WAV published for the segment, or nil when nothing was kept.
+    /// - Parameter interruptedCandidate: feeds one isolated positive followed by silence before
+    ///   any pre-roll — a candidate `minSpeechFrames` abandons. Its audio must stay ASR-only.
     private func sharedSamples(onsetPrefixFrames: Int, speechSamples: Int,
+                               interruptedCandidate: Bool = false,
                                speech: (Int) -> [Float] = { n in
                                    [Float](repeating: -0.5, count: n)
                                }) throws -> [Float]? {
@@ -110,6 +113,12 @@ final class VoiceSharingOnsetWavTests: XCTestCase {
         defer { engine.stop(keepSession: false) }
         let feed = try XCTUnwrap(engine.captureCallbackForTesting, "premise: capture is delivering")
 
+        if interruptedCandidate {
+            // One positive too few to confirm, then silence: the run is abandoned and every sample
+            // held so far precedes whatever run actually confirms.
+            feed([Float](repeating: 0.9, count: frame))
+            for _ in 0..<3 { feed([Float](repeating: 0.0001, count: frame)) }
+        }
         // DISTINCT pre-roll: held while speech is unconfirmed, so it sits ahead of onset and must
         // never reach the clip.
         for _ in 0..<onsetPrefixFrames {
@@ -154,8 +163,12 @@ final class VoiceSharingOnsetWavTests: XCTestCase {
     /// clip that holds every sample in the wrong place or duplicates one.
     func test_sharedClipIsTheSpeechBufferExactly() throws {
         let speechSamples = 8_000
-        // Every sample distinct, so any misordering or duplication changes the buffer.
-        let expected: [Float] = (0..<speechSamples).map { i in Float(i % 1000) / 1000 - 0.5 }
+        // Every sample derived from an Int16, so the encoder's 1/32768 rounding is exact and the
+        // decoded buffer can be compared for equality. Distinct throughout, so any misordering or
+        // duplication changes it.
+        let expected: [Float] = (0..<speechSamples).map { i in
+            Float(Int16(i % 20_000) - 10_000) / 32_768
+        }
         var cursor = 0
         let clip = try XCTUnwrap(
             sharedSamples(onsetPrefixFrames: 2, speechSamples: speechSamples, speech: { n in
@@ -168,92 +181,28 @@ final class VoiceSharingOnsetWavTests: XCTestCase {
     }
 
     /// An INTERRUPTED candidate: one isolated positive, silence, then the run that actually
-    /// confirms. `minSpeechFrames` makes the first frame a candidate that never completes, so its
-    /// audio — and the silence after it — precede the utterance's onset. Sharing must start at the
-    /// confirming run, and that earlier audio must stay ASR-only.
+    /// confirms. `minSpeechFrames` abandons the first frame, so its audio — and the silence after
+    /// it — precede the utterance's onset. Sharing must start at the confirming run, and that
+    /// earlier audio must stay ASR-only.
     func test_anInterruptedCandidateStaysAsrOnlyAndDoesNotDisplaceTheClip() throws {
-        let confirming: [Float] = [0.04, 0.041, 0.042, 0.043]
+        // ABOVE the threshold: below it these frames would never confirm at all, and the test would
+        // pass for the wrong reason.
+        let confirmingSamples = 1_280 // four 320-sample frames
+        let expected: [Float] = (0..<confirmingSamples).map { i in
+            Float(Int16(2_000 + i % 8_000)) / 32_768
+        }
+        var cursor = 0
         let clip = try XCTUnwrap(
-            sharedSamplesAfterInterruptedCandidate(confirmingSpeech: confirming),
-            "premise: a clip was kept")
-        XCTAssertEqual(clip.count, confirming.count,
-                       "the clip is the confirming run alone, not the abandoned candidate")
-        XCTAssertEqual(Array(clip.prefix(confirming.count)), confirming,
-                       "the confirming run is kept from its first sample, in order")
-        XCTAssertFalse(clip.contains(0.9),
-                       "the isolated candidate positive is ASR-only and never reaches the clip")
-    }
-
-    /// One isolated positive, silence, then a run long enough to confirm. Returns the kept clip.
-    private func sharedSamplesAfterInterruptedCandidate(confirmingSpeech: [Float]) throws -> [Float]? {
-        let root = self.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let queue = VoiceSharingQueue(
-            root: root, localDay: { "2026-12-20" },
-            canKeep: { _, _ in true }, chargeKeep: { _, _ in true },
-            accountForPublication: { "account-a" }, ownerForPublication: { "account-a" })
-        let sink = VoiceSharingDirectSink(
-            queue: queue, isEnabled: { true },
-            encoderProvenance: {
-                VoiceSharingContributionEncoder.Provenance(
-                    platform: "ios", appVersion: "9.0", build: "1000", captureSessionID: "gen-A",
-                    models: .init(vad: nil, wakeword: nil, asr: nil, translation: nil, router: nil),
-                    conversionVersion: "v1")
-            },
-            keepConditions: { _ in nil },
-            requestUploadDrain: {})
-        let collector = VoiceSharingCollector(
-            isCollectionPermitted: { true },
-            outcomeWaitLimit: .init(milliseconds: 60_000, ceilingMilliseconds: 60_000),
-            membership: { VoiceSharingEnrollmentStore.State() },
-            epochProvider: { "epoch-1" }, sessionIdentity: { "gen-A" },
-            selectedInputPort: {
-                VoiceSharingCollector.SelectedInput(
-                    port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1")
-            },
-            currentOwner: { "account-a" },
-            sink: { event in
-                let done = DispatchSemaphore(value: 0)
-                Task { await sink.handle(event); done.signal() }
-                _ = done.wait(timeout: .now() + 10)
-            })
-        collector.deliversSynchronouslyForTesting = true
-
-        let segmenter = NativeVadSegmenter(threshold: 0.1, silenceTimeoutMs: -1, minSpeechFrames: 2)
-        let engine = VoiceAsrEngine(
-            capture: SucceedingCapture(), segmenter: segmenter,
-            backend: OnsetStubBackend(), signalFilter: SignalFilter(),
-            wakeWordDetector: OnsetDetectedWake(),
-            gracePeriodSignal: GracePeriodSignal(), translationStage: nil)
-        engine.contributionCollector = collector
-        XCTAssertTrue(engine.start(), "premise: engine started")
-        defer { engine.stop(keepSession: false) }
-        let feed = try XCTUnwrap(engine.captureCallbackForTesting, "premise: capture is delivering")
-
-        // A single positive, then silence: a candidate the `minSpeechFrames == 2` rule abandons.
-        feed([Float](repeating: 0.9, count: frame))
-        for _ in 0..<3 { feed([Float](repeating: 0.0001, count: frame)) }
-        // Then the run that confirms.
-        for value in confirmingSpeech { feed([Float](repeating: value, count: frame)) }
-
-        let context = collector.currentCaptureContextForTesting
-        if let context {
-            collector.engineReported(
-                stage: "wake",
-                outcome: .init(state: "completed", reason: nil, decision: "detected"),
-                context: context)
-        }
-        collector.speechCompleted([Float](repeating: 0, count: 0), context: context)
-
-        let folders = ((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [])
-            .filter { !$0.hasPrefix(".") }
-        guard let folder = folders.first,
-              let wav = try? Data(contentsOf: root.appendingPathComponent(folder)
-                .appendingPathComponent("audio.wav")) else { return nil }
-        return stride(from: 44, to: wav.count - 1, by: 2).map { offset in
-            let raw = wav.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: Int16.self) }
-            return Float(Int16(littleEndian: raw)) / 32_768
-        }
+            sharedSamples(onsetPrefixFrames: 0, speechSamples: confirmingSamples,
+                          interruptedCandidate: true,
+                          speech: { n in
+                              let slice = Array(expected[cursor..<min(cursor + n, expected.count)])
+                              cursor += slice.count
+                              return slice
+                          }), "premise: a kept clip exists")
+        XCTAssertEqual(clip, expected,
+                       "the clip is the confirming run from its first sample, in order; the "
+                       + "abandoned candidate and the silence after it never reach it")
     }
 
     /// The five-second bound is on the SEGMENT: 80,000 speech samples are kept and fit the byte
@@ -261,8 +210,10 @@ final class VoiceSharingOnsetWavTests: XCTestCase {
     func test_theBoundIsFiveSecondsOfSpeech() throws {
         let bound = VoiceSharingCollector.maxRetainedSamples
         XCTAssertEqual(bound, 80_000, "premise: the bound is five seconds at 16 kHz")
-        // The full five seconds, varying throughout, compared as a whole buffer.
-        let expected: [Float] = (0..<bound).map { i in Float(i % 1000) / 1000 - 0.5 }
+        // The full five seconds, varying throughout, in values that survive PCM16 exactly.
+        let expected: [Float] = (0..<bound).map { i in
+            Float(Int16(i % 20_000) - 10_000) / 32_768
+        }
         var cursor = 0
         let exactly = try XCTUnwrap(
             sharedSamples(onsetPrefixFrames: 2, speechSamples: bound, speech: { n in

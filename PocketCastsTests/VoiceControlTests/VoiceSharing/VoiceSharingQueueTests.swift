@@ -396,11 +396,11 @@ final class VoiceSharingQueueTests: XCTestCase {
 
     // MARK: - Capture ownership end to end
 
-    /// The ownership a capture ADOPTS at speech admission is the one it publishes under. Nothing
+    /// The ownership a capture ADOPTS at speech admission rides with the event, and a publication
+    /// whose capture belongs to a former owner is REFUSED — never charged, never written. Nothing
     /// here injects `captureOwner`: the collector is driven exactly as production does it, the sink
-    /// hands the event on, and only the STORE's account changes in between. A capture admitted
-    /// under A therefore still publishes under A even though by then B owns the store.
-    func test_captureAdmittedUnderOneAccountPublishesUnderThatAccount() async throws {
+    /// hands the event on, and only the store's account changes in between.
+    func test_aCaptureWhoseAccountLostTheStoreIsRefusedAtPublication() async throws {
         var storeAccount = "account-a"
         var chargedAccounts: [String] = []
         var deliveredOwners: [String?] = []
@@ -462,8 +462,77 @@ final class VoiceSharingQueueTests: XCTestCase {
 
         XCTAssertEqual(deliveredOwners.last ?? nil, "account-a",
                        "the capture carries the account it was ADMITTED under, not a later one")
+        XCTAssertEqual(chargedAccounts, [],
+                       "a capture whose account no longer owns the store is refused BEFORE the charge")
+        let queued = await queue.count()
+        XCTAssertEqual(queued, 0, "and nothing is written")
+    }
+
+    /// The other side of the same guard: when the capture's account still owns the store, the
+    /// publication goes through and is charged to it EXACTLY once. Without this, a guard that
+    /// refused everything would satisfy the refusal control above.
+    func test_aCaptureWhoseAccountStillOwnsTheStorePublishesAndIsChargedOnce() async throws {
+        var storeAccount = "account-a"
+        var chargedAccounts: [String] = []
+        var deliveredOwners: [String?] = []
+        let queue = makeQueue(
+            canKeep: { _, _ in true },
+            chargeKeep: { account, _ in chargedAccounts.append(account); return true },
+            accountForPublication: { storeAccount },
+            ownerForPublication: { storeAccount })
+        let sink = VoiceSharingDirectSink(
+            queue: queue, isEnabled: { true },
+            encoderProvenance: {
+                VoiceSharingContributionEncoder.Provenance(
+                    platform: "ios", appVersion: "9.0", build: "1000", captureSessionID: "gen-A",
+                    models: .init(vad: nil, wakeword: nil, asr: nil, translation: nil, router: nil),
+                    conversionVersion: "v1")
+            },
+            keepConditions: { _ in nil },
+            requestUploadDrain: {})
+        let collector = VoiceSharingCollector(
+            isCollectionPermitted: { true },
+            outcomeWaitLimit: .init(milliseconds: 60_000, ceilingMilliseconds: 60_000),
+            membership: { VoiceSharingEnrollmentStore.State() },
+            epochProvider: { "epoch-1" }, sessionIdentity: { "gen-A" },
+            selectedInputPort: {
+                VoiceSharingCollector.SelectedInput(
+                    port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1")
+            },
+            currentOwner: { storeAccount },
+            sink: { event in
+                deliveredOwners.append(event.captureOwner)
+                let done = DispatchSemaphore(value: 0)
+                Task { await sink.handle(event); done.signal() }
+                _ = done.wait(timeout: .now() + 10)
+            })
+        collector.deliversSynchronouslyForTesting = true
+        let segmenter = NativeVadSegmenter(threshold: 0.5, silenceTimeoutMs: -1, minSpeechFrames: 2)
+        let engine = VoiceAsrEngine(
+            capture: OwnershipSilentCapture(), segmenter: segmenter,
+            backend: OwnershipStubBackend(), signalFilter: SignalFilter(),
+            wakeWordDetector: OwnershipDetectedWake(),
+            gracePeriodSignal: GracePeriodSignal(), translationStage: nil)
+        engine.contributionCollector = collector
+        XCTAssertTrue(engine.start(), "premise: engine started")
+        defer { engine.stop(keepSession: false) }
+
+        let frame = [Float](repeating: 0.8, count: 320)
+        segmenter.process(frame)
+        segmenter.process(frame)
+
+        let context = try XCTUnwrap(collector.currentCaptureContextForTesting,
+                                    "premise: a capture is open")
+        collector.engineReported(
+            stage: "wake", outcome: .init(state: "completed", reason: nil, decision: "detected"),
+            context: context)
+        collector.speechCompleted(frame, context: context)
+
+        XCTAssertEqual(deliveredOwners.last ?? nil, "account-a")
         XCTAssertEqual(chargedAccounts, ["account-a"],
-                       "the keep is charged to the account the capture was admitted under")
+                       "the publication is charged to the account once, not twice")
+        let queued = await queue.count()
+        XCTAssertEqual(queued, 1, "the capture reaches disk")
     }
 }
 
