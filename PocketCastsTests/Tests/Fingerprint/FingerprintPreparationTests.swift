@@ -307,28 +307,42 @@ final class FingerprintPreparationTests: XCTestCase {
     /// A resume or seek while the reference fetch is still in flight must NOT
     /// cancel and restart it — dedup covers the whole pass, not just the part
     /// after `context` exists.
+    ///
+    /// Counting is per manager: each of the two live observers gets its own
+    /// counting fetcher, so neither counter can pick up the other's fetch. The
+    /// before/after comparison proves the isolation — the observer's fetch is
+    /// real and counted separately, yet the manager under test still starts
+    /// exactly one fetch across both starts.
     func testAResumeDuringTheReferenceFetchDoesNotRestartPreparation() async throws {
         featureFlags.set(.syncedTranscripts, value: false)
         try prepareFixture(duration: Self.episodeDuration) { fixture in
             try fixture.writeAudio(seconds: Self.episodeDuration)
             try fixture.writeReference()
         }
-        ReferenceServingURLProtocol.body = try Data(contentsOf: fixture!.referenceURL)
-        ReferenceServingURLProtocol.holdRequests = true
-        URLProtocol.registerClass(ReferenceServingURLProtocol.self)
+        let fetcher = CountingHeldFetcher()
+        manager?.stop()
+        manager = FingerprintTimingManager(cloudReferenceFetcher: fetcher)
+        let observerFetcher = CountingHeldFetcher()
+        let observer = FingerprintTimingManager(cloudReferenceFetcher: observerFetcher)
         defer {
-            ReferenceServingURLProtocol.releaseHeldRequests()
-            URLProtocol.unregisterClass(ReferenceServingURLProtocol.self)
-            ReferenceServingURLProtocol.body = nil
+            observer.stop()
+            fetcher.release()
+            observerFetcher.release()
         }
 
         NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
-        await waitUntil("the reference fetch to start") { ReferenceServingURLProtocol.requestCount == 1 }
+        await waitUntil("the reference fetch to start") { fetcher.fetchCountSnapshot == 1 }
+        await waitUntil("the observer's own fetch to start") { observerFetcher.fetchCountSnapshot == 1 }
 
         NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
-        ReferenceServingURLProtocol.releaseHeldRequests()
+        // debugMappingSnapshot() syncs onto the manager's serial queue, so the
+        // second start's admission has settled before the fetch is released.
+        _ = self.manager.debugMappingSnapshot()
+        fetcher.release()
+        observerFetcher.release()
         await waitUntil("preparation to commit the mapping") { !self.manager.debugMappingSnapshot().isEmpty }
-        XCTAssertEqual(ReferenceServingURLProtocol.requestCount, 1, "a second playback start restarted the fetch")
+        XCTAssertEqual(fetcher.fetchCountSnapshot, 1, "a second playback start restarted the fetch")
+        XCTAssertEqual(observerFetcher.fetchCountSnapshot, 1, "the observer started more than its own fetch")
     }
 
     /// Two live managers can each observe `playbackStarted` and each start its
@@ -352,11 +366,10 @@ final class FingerprintPreparationTests: XCTestCase {
         NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
         await waitUntil("a reference fetch to start") { fetcher.fetchCountSnapshot >= 1 }
 
-        // The second start is admitted (or deduped) synchronously on the
-        // manager's serial queue, so once the first fetch is in flight a short
-        // settle deterministically covers the second admission.
         NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
-        try await Task.sleep(nanoseconds: 300_000_000)
+        // debugMappingSnapshot() syncs onto the manager's serial queue, so the
+        // second start's admission has settled before the fetch is released.
+        _ = self.manager.debugMappingSnapshot()
 
         fetcher.release()
         await waitUntil("a pass to commit a mapping") { !self.manager.debugMappingSnapshot().isEmpty }
@@ -598,7 +611,8 @@ final class FingerprintPreparationTests: XCTestCase {
     private final class CountingHeldFetcher: CloudReferenceFetching {
         private let lock = NSLock()
         private var fetchCount = 0
-        private let gate = DispatchSemaphore(value: 0)
+        private var released = false
+        private var waiters: [CheckedContinuation<Void, Never>] = []
 
         /// Locked so a waiting test never reads a torn or stale count.
         var fetchCountSnapshot: Int {
@@ -613,13 +627,32 @@ final class FingerprintPreparationTests: XCTestCase {
             lock.lock()
             fetchCount += 1
             lock.unlock()
-            _ = gate.wait(timeout: .now() + 30)
+            await holdUntilReleased()
             return nil
         }
 
-        /// Enough signals for every fetch the manager can start.
+        /// Suspends the fetch until `release()`. A release that lands before a
+        /// waiter arrives still lets it through, so no fetch can hang.
+        private func holdUntilReleased() async {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                lock.lock()
+                if released {
+                    lock.unlock()
+                    continuation.resume()
+                    return
+                }
+                waiters.append(continuation)
+                lock.unlock()
+            }
+        }
+
         func release() {
-            for _ in 0..<8 { gate.signal() }
+            lock.lock()
+            released = true
+            let pending = waiters
+            waiters.removeAll()
+            lock.unlock()
+            pending.forEach { $0.resume() }
         }
     }
 
