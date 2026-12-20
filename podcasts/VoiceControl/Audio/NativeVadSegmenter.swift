@@ -44,8 +44,15 @@ class NativeVadSegmenter {
     /// leave a tag behind for the next utterance to inherit.
     private var earlyConnectionTagForCurrentUtterance: String?
     private var speechFrameCount = 0
-    /// How many samples at the FRONT of `preRoll` were held before speech was first heard there.
-    /// They are the only part of the held audio that precedes the utterance's onset.
+    /// How many samples at the FRONT of `preRoll` precede the CURRENT consecutive run of speech.
+    /// They are the only part of the held audio that precedes the utterance's onset, so they are
+    /// what a consumer keeping the segment from its onset drops.
+    ///
+    /// It tracks the RUN, not the first speech frame ever seen: an isolated positive followed by
+    /// silence invalidates the run (`speechFrameCount` goes back to zero), and the audio before the
+    /// run that eventually confirms is pre-roll again. Leaving the count latched at the first
+    /// positive would retain that earlier audio — and the silence after it — inside a clip that is
+    /// supposed to start at speech.
     private var preRollLeadingNonSpeechSamples = 0
     /// Audio that arrived while the classifier had not yet reported speech.
     ///
@@ -435,6 +442,9 @@ class NativeVadSegmenter {
             silenceStart = nil
             silenceStartSampleCount = nil
             appendPreRoll(samples, capturedAt: capturedAt, wasSpeech: false)
+            // The interrupted run is over: every sample held so far now precedes whatever run
+            // comes next. `appendPreRoll` has already absorbed this frame into the tally.
+            preRollLeadingNonSpeechSamples = preRoll.count
         } else {
             // Active utterance: a sub-threshold frame is part of the utterance (silence inside
             // or after the command) and is retained for the endpoint decision above.
@@ -494,10 +504,10 @@ class NativeVadSegmenter {
     /// rather than recomputed here: the classifier is consulted once per frame, and a scripted or
     /// stateful classifier would answer differently to a second call.
     private func appendPreRoll(_ samples: [Float], capturedAt: MonotonicTime?, wasSpeech: Bool) {
-        // Only the frames BEFORE the first speech frame are the pre-roll proper: once speech has
-        // begun, the held frames are part of the segment, and a consumer keeping the segment from
-        // its onset must not drop them.
-        if preRollLeadingNonSpeechSamples == preRoll.count, !wasSpeech {
+        // Non-speech extends the run of audio that precedes speech; a positive frame does not, and
+        // neither does anything held after one — the utterance's onset is where the confirming run
+        // begins, and the caller resets this tally when a run is interrupted.
+        if !wasSpeech {
             preRollLeadingNonSpeechSamples += samples.count
         }
         preRoll.append(contentsOf: samples)

@@ -1214,7 +1214,13 @@ return }
         let audio = kind == .cancelled ? [] : c.retained
         var event = SegmentEvent(kind: kind, captureID: c.id, enrollmentEpoch: c.epoch,
                             wakeRequired: c.wakeRequired,
-                            authorizationSession: c.session, retainedSamples: c.retained.count,
+                            authorizationSession: c.session,
+                            // The account that owned the store when this segment was ADMITTED, not
+                            // whoever owns it now: the sink hands the event off the collector's
+                            // thread, and only this identity lets the queue refuse a publication
+                            // whose capture belongs to a former owner.
+                            captureOwner: c.owner,
+                            retainedSamples: c.retained.count,
                             originalSampleCount: c.original, audio: audio,
                             isGateControl: kind == .cancelled,
                             reportedStages: c.reportedStages,

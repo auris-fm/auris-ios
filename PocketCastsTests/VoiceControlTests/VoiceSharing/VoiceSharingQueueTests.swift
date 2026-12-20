@@ -1,3 +1,4 @@
+import AVFAudio
 import XCTest
 @testable import podcasts
 
@@ -392,4 +393,106 @@ final class VoiceSharingQueueTests: XCTestCase {
         XCTAssertEqual(names.count, 2)
         XCTAssertLessThanOrEqual(names[0], names[1], "oldest first")
     }
+
+    // MARK: - Capture ownership end to end
+
+    /// The ownership a capture ADOPTS at speech admission is the one it publishes under. Nothing
+    /// here injects `captureOwner`: the collector is driven exactly as production does it, the sink
+    /// hands the event on, and only the STORE's account changes in between. A capture admitted
+    /// under A therefore still publishes under A even though by then B owns the store.
+    func test_captureAdmittedUnderOneAccountPublishesUnderThatAccount() async throws {
+        var storeAccount = "account-a"
+        var chargedAccounts: [String] = []
+        var deliveredOwners: [String?] = []
+        let queue = makeQueue(
+            canKeep: { _, _ in true },
+            chargeKeep: { account, _ in chargedAccounts.append(account); return true },
+            accountForPublication: { storeAccount },
+            ownerForPublication: { storeAccount })
+        let sink = VoiceSharingDirectSink(
+            queue: queue, isEnabled: { true },
+            encoderProvenance: {
+                VoiceSharingContributionEncoder.Provenance(
+                    platform: "ios", appVersion: "9.0", build: "1000", captureSessionID: "gen-A",
+                    models: .init(vad: nil, wakeword: nil, asr: nil, translation: nil, router: nil),
+                    conversionVersion: "v1")
+            },
+            keepConditions: { _ in nil },
+            requestUploadDrain: {})
+        let collector = VoiceSharingCollector(
+            isCollectionPermitted: { true },
+            outcomeWaitLimit: .init(milliseconds: 60_000, ceilingMilliseconds: 60_000),
+            membership: { VoiceSharingEnrollmentStore.State() },
+            epochProvider: { "epoch-1" }, sessionIdentity: { "gen-A" },
+            selectedInputPort: {
+                VoiceSharingCollector.SelectedInput(
+                    port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1")
+            },
+            currentOwner: { storeAccount },
+            sink: { event in
+                deliveredOwners.append(event.captureOwner)
+                let done = DispatchSemaphore(value: 0)
+                Task { await sink.handle(event); done.signal() }
+                _ = done.wait(timeout: .now() + 10)
+            })
+        collector.deliversSynchronouslyForTesting = true
+        let segmenter = NativeVadSegmenter(threshold: 0.5, silenceTimeoutMs: -1, minSpeechFrames: 2)
+        let engine = VoiceAsrEngine(
+            capture: OwnershipSilentCapture(), segmenter: segmenter,
+            backend: OwnershipStubBackend(), signalFilter: SignalFilter(),
+            wakeWordDetector: OwnershipDetectedWake(),
+            gracePeriodSignal: GracePeriodSignal(), translationStage: nil)
+        engine.contributionCollector = collector
+        XCTAssertTrue(engine.start(), "premise: engine started")
+        defer { engine.stop(keepSession: false) }
+
+        let frame = [Float](repeating: 0.8, count: 320)
+        segmenter.process(frame)
+        segmenter.process(frame)
+
+        // B now owns the store. The capture was admitted under A, so A is whom it publishes for.
+        storeAccount = "account-b"
+
+        let context = try XCTUnwrap(collector.currentCaptureContextForTesting,
+                                    "premise: a capture is open")
+        collector.engineReported(
+            stage: "wake", outcome: .init(state: "completed", reason: nil, decision: "detected"),
+            context: context)
+        collector.speechCompleted(frame, context: context)
+
+        XCTAssertEqual(deliveredOwners.last ?? nil, "account-a",
+                       "the capture carries the account it was ADMITTED under, not a later one")
+        XCTAssertEqual(chargedAccounts, ["account-a"],
+                       "the keep is charged to the account the capture was admitted under")
+    }
+}
+
+/// Stubs for the ownership control: silent capture, a backend that never runs, and a wake detector
+/// that reports a positive verdict (the keep conditions require one).
+private final class OwnershipSilentCapture: NativeAudioCapture {
+    var isRunning: Bool = false
+    func start(onSamples: @escaping ([Float]) -> Void, onError: @escaping (Error) -> Void) -> Bool {
+        isRunning = true
+        return true
+    }
+    func stop() { isRunning = false }
+}
+
+private final class OwnershipStubBackend: AsrBackend {
+    func ensureReady() async -> Result<Void, Error> { .success(()) }
+    func transcribe(samples: [Float], sampleRateHz: Int) async -> AsrResult {
+        AsrResult(text: "", detectedLanguage: nil)
+    }
+    var requiredModel: ModelSpec {
+        ModelSpec(id: "stub", files: [], targetDir: NSTemporaryDirectory())
+    }
+    var capabilities: AsrCapabilities { AsrCapabilities(canTranslateToEnglish: false) }
+    func release() {}
+}
+
+private final class OwnershipDetectedWake: WakeWordDetectorProtocol {
+    func detect(samples: [Float], sampleRate: Int) -> WakeWordResult {
+        .detected(confidence: 1, completionSample: samples.count)
+    }
+    func release() {}
 }
