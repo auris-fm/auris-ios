@@ -379,15 +379,24 @@ final class VoiceSharingEnrollmentStore {
     /// The user's opt-in gesture. Recording it does not enroll anyone: `effectiveEnrolled` also demands a
     /// server projection carrying an epoch and accepted disclosure. Callers must not read `true` back as
     /// permission to collect.
-    /// THE daily keep counter, asked at the moment a completed segment is kept.
-    /// Atomic under the store's lock, so overlapping completions serialize: at
-    /// limit-1 kept, at most ONE more is admitted. The counter is per account
-    /// (account-scoped keys) and survives another account's session: when A
-    /// returns the same local day, A is still capped. A new local day rolls the
-    /// count to zero; anything persisted under an older day is ignored.
-    /// `admitted` is the caller's permission to persist the segment; a refused
-    /// segment is discarded exactly like a gate-loss discard.
-    func admitDailyKeep(onLocalDay day: String) -> Bool {
+    /// THE daily keep counter, split so the QUEUE can serialize check -> write ->
+    /// charge in its actor-isolated publish section: a slot is consumed only by a
+    /// SUCCESSFUL publication (a failed write never charges, so the next valid
+    /// clip can still take that slot), and draining the queue never restores a
+    /// charge. Both halves are per account (account-scoped keys) and survive
+    /// another account's session: when A returns the same local day, A is still
+    /// capped. A new local day rolls the count to zero.
+    /// Answers whether the account is below the limit for `day` — WITHOUT
+    /// consuming a slot and WITHOUT writing anything: the day is stamped only by
+    /// a charge, which is what makes a day's count exist.
+    func canKeepToday(onLocalDay day: String) -> Bool {
+        keptCount(onLocalDay: day) < Self.dailyKeepLimit
+    }
+
+    /// Consumes one slot for a successfully published recording. The caller must
+    /// have checked `canKeepToday` under the same serialization (the queue's
+    /// actor); the guard here is defence in depth, never the enforcement point.
+    func chargeKeep(onLocalDay day: String) {
         lock.lock()
         defer { lock.unlock() }
         let s = scope
@@ -395,12 +404,23 @@ final class VoiceSharingEnrollmentStore {
         var count = defaults.integer(forKey: Key.scoped(Key.keptCount, s))
         if storedDay != day {
             count = 0
-            defaults.set(day, forKey: Key.scoped(Key.keptDay, s))
         }
-        guard count < Self.dailyKeepLimit else { return false }
-        count += 1
-        defaults.set(count, forKey: Key.scoped(Key.keptCount, s))
-        return true
+        guard count < Self.dailyKeepLimit else { return }
+        // The day is stamped with the charge, not before it: a charge is the only
+        // thing that makes a day's count exist.
+        defaults.set(day, forKey: Key.scoped(Key.keptDay, s))
+        defaults.set(count + 1, forKey: Key.scoped(Key.keptCount, s))
+    }
+
+    /// The account's keep count for `day` — the count the next admission will act
+    /// on. A day that was never stamped (nothing charged yet) reads zero; a count
+    /// stamped under ANOTHER day is this day's zero, not that day's number.
+    func keptCount(onLocalDay day: String) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        let s = scope
+        guard defaults.string(forKey: Key.scoped(Key.keptDay, s)) == day else { return 0 }
+        return defaults.integer(forKey: Key.scoped(Key.keptCount, s))
     }
 
     /// Returns ADMISSION: `false` means the store refused the gesture (a later on while

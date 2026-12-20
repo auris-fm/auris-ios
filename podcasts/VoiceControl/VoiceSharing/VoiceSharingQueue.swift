@@ -16,9 +16,6 @@ import Foundation
 /// went could delete another publish's staging folder mid-flight.
 actor VoiceSharingQueue {
 
-    /// At most 32 recordings. The spec's only queue limit.
-    static let capacity = 32
-
     /// Recordings older than this are deleted without sending.
     static let maximumAge: TimeInterval = 7 * 24 * 60 * 60
     /// The same bound under the name the retention controls use.
@@ -30,10 +27,28 @@ actor VoiceSharingQueue {
     /// The recording's creation instant, written with the folder and published by the same rename.
     private static let creationFile = "created.at"
 
+    /// Injected staging layout. A control uses it to force a REAL write failure
+    /// (a staged file's parent is a regular file) instead of poking a knob into
+    /// production behaviour. Production always uses `defaultStaging`.
+    typealias StagingLayout = (_ root: URL, _ stagingName: String) -> URL
+    static let defaultStaging: StagingLayout = { root, stagingName in
+        root.appendingPathComponent(stagingName, isDirectory: true)
+    }
+
     private let root: URL
     private let fileManager: FileManager
     private let now: () -> Date
     private let log: (String) -> Void
+    /// THE DAILY KEEP LIMIT's two halves, asked inside the actor-isolated publish
+    /// section, so check -> write -> charge is serialized per queue: a slot is
+    /// consumed ONLY by a successful publication (a failed write never charges),
+    /// and draining the queue never restores one. Production wires these to the
+    /// enrollment store's per-account counter; tests inject their own.
+    private let localDay: () -> String
+    private let canKeep: (String) -> Bool
+    private let chargeKeep: (String) -> Void
+    /// Where a publication stages; production uses the folder beside the final one.
+    private let stagingLayout: StagingLayout
 
     /// Entries currently in their backoff window. Kept in memory only: a restart simply tries again,
     /// which is what the spec asks for and removes the durable not-before bookkeeping entirely.
@@ -43,11 +58,19 @@ actor VoiceSharingQueue {
         root: URL,
         fileManager: FileManager = .default,
         now: @escaping () -> Date = Date.init,
+        localDay: @escaping () -> String = { "" },
+        canKeep: @escaping (String) -> Bool = { _ in true },
+        chargeKeep: @escaping (String) -> Void = { _ in },
+        stagingLayout: @escaping StagingLayout = VoiceSharingQueue.defaultStaging,
         log: @escaping (String) -> Void = { _ in }
     ) {
         self.root = root
         self.fileManager = fileManager
         self.now = now
+        self.localDay = localDay
+        self.canKeep = canKeep
+        self.chargeKeep = chargeKeep
+        self.stagingLayout = stagingLayout
         self.log = log
     }
 
@@ -68,12 +91,18 @@ actor VoiceSharingQueue {
     func publish(audio: Data, metadata: Data, name: String = UUID().uuidString) -> String? {
         createRootIfNeeded()
 
-        guard entries().count < Self.capacity else {
-            log("drop reason=queue-full name=\(name)")
+        // THE DAILY KEEP LIMIT — check, write, charge, all inside this
+        // actor-isolated section, so overlapping publications serialize: at 19
+        // kept, at most ONE more is written and charged. The slot is consumed
+        // only AFTER the rename succeeds; a failed write leaves the count alone,
+        // so the next valid clip can still take that slot.
+        let day = localDay()
+        guard canKeep(day) else {
+            log("drop reason=daily-keep-limit-reached name=\(name)")
             return nil
         }
 
-        let staging = root.appendingPathComponent(Self.writingPrefix + name, isDirectory: true)
+        let staging = stagingLayout(root, Self.writingPrefix + name)
         let final = root.appendingPathComponent(name, isDirectory: true)
         do {
             try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
@@ -88,8 +117,10 @@ actor VoiceSharingQueue {
             try String(Self.creationStamp(for: now())).write(
                 to: staging.appendingPathComponent(Self.creationFile),
                 atomically: true, encoding: .utf8)
-            // ONE rename publishes the whole folder.
+            // ONE rename publishes the whole folder — and only now is the
+            // keep charged: a recording that never published consumes no slot.
             try fileManager.moveItem(at: staging, to: final)
+            chargeKeep(day)
             return name
         } catch {
             log("drop reason=write-failed name=\(name)")

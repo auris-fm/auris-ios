@@ -196,7 +196,7 @@ final class VoiceSharingSettingsModelTests: XCTestCase {
     /// The compiled bounds line is derived from the queue's constants.
     func test_compiledBoundsDescriptionMatchesTheQueueConstants() async {
         let text = model().compiledBoundsDescription
-        XCTAssertTrue(text.contains("\(VoiceSharingQueue.capacity) recordings"))
+        XCTAssertTrue(text.contains("At most 5 seconds per recording"))
         //: the bound is stated in DAYS, and the copy must match the constant.
         XCTAssertTrue(text.contains("\(Int(VoiceSharingQueue.maxEntryAge / (24 * 60 * 60))) days"))
     }

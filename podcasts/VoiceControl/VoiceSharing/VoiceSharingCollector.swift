@@ -27,7 +27,10 @@ final class VoiceSharingCollector {
 
     /// Ceiling on retained contribution audio for ONE capture, enforced as samples arrive. 60 s at 16 kHz.
     /// This is a compiled ceiling, not an approved activation value — activation limits stay an owner decision.
-    static let maxRetainedSamples = 16_000 * 60
+    /// THE five-second bound (spec §bounds): at most 5 seconds of 16 kHz mono PCM,
+    /// i.e. 160,044 WAV bytes with the 44-byte header. A segment over the bound is
+    /// not kept; it is never truncated past this.
+    static let maxRetainedSamples = 16_000 * 5
 
     /// In-memory cost per retained sample (mono Float = 4 bytes). Any int16 conversion at queue time is the
     /// queue's concern and is not claimed here.
@@ -303,9 +306,6 @@ final class VoiceSharingCollector {
         // later segment start, and at the segment's end. Production wiring reads
         // AVAudioSession's current route; tests supply fixed values.
         selectedInputPort: @escaping () -> SelectedInput? = { nil },
-        // THE daily keep limit's admission (spec: up to 20 kept per device-local
-        // day, per account), asked at the moment a completed segment is kept.
-        admitDailyKeep: @escaping () -> Bool = { true },
         sink: @escaping (SegmentEvent) -> Void = { _ in }
     ) {
         self.outcomeWaitLimit = outcomeWaitLimit
@@ -316,7 +316,6 @@ final class VoiceSharingCollector {
         self.epochProvider = epochProvider
         self.sessionIdentity = sessionIdentity
         self.selectedInputPort = selectedInputPort
-        self.admitDailyKeep = admitDailyKeep
         self.sink = sink
     }
 
@@ -351,7 +350,6 @@ final class VoiceSharingCollector {
     }
 
     private let selectedInputPort: () -> SelectedInput?
-    private let admitDailyKeep: () -> Bool
 
     /// Latches the first divergence of the selected input from the capture's
     /// opening one. Called at every observation point of a live capture: a later
@@ -459,10 +457,10 @@ final class VoiceSharingCollector {
             return nil
         }
         let stamp = VoiceSharingCaptureStamp(session: session, epoch: epoch, policyGeneration: 0)
-        // No capture allowance is requested before retaining audio ("Actual upload
-        // usage"): daily quota is metered from ACTUAL accepted bytes at the server, so there is
-        // nothing to acquire here and nothing that can refuse local retention. The clip and
-        // metadata ceilings are the compiled bounds, applied unconditionally.
+        // No upload allowance is requested before retaining audio: upload metering
+        // is the server's, and the DAILY KEEP LIMIT is charged by the queue at
+        // publication, not here. The clip and metadata ceilings are the compiled
+        // bounds, applied unconditionally.
         var frozen = FrozenCapture(id: UUID(), epoch: epoch, session: session,
                                    retained: [], sawStart: true, original: confirmationFrameSamples)
         frozen.clipSampleCeiling = Self.maxRetainedSamples
@@ -710,22 +708,6 @@ final class VoiceSharingCollector {
             discarded.terminal = true
             current = nil
             FileLog.shared.addMessage("[VoiceSharing] capture discarded reason=input-changed-mid-speech")
-            markTerminal(discarded, discarded: true)
-            let event = makeEvent(kind: .cancelled, from: discarded)
-            lock.unlock()
-            submit(event)
-            return
-        }
-        // THE daily keep limit, at the keep moment: a completed segment is kept
-        // only while the account has kept fewer than 20 today. Asked here — under
-        // the collector's lock — so overlapping completions serialize and at 19
-        // kept, at most ONE more is kept. A refused segment is discarded exactly
-        // like a route-rule discard.
-        guard admitDailyKeep() else {
-            var discarded = c
-            discarded.terminal = true
-            current = nil
-            FileLog.shared.addMessage("[VoiceSharing] capture discarded reason=daily-keep-limit-reached")
             markTerminal(discarded, discarded: true)
             let event = makeEvent(kind: .cancelled, from: discarded)
             lock.unlock()

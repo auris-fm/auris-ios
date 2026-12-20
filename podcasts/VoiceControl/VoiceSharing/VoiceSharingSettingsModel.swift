@@ -164,7 +164,7 @@ final class VoiceSharingSettingsModel {
 
     var compiledBoundsDescription: String {
         let days = Int(VoiceSharingQueue.maximumAge / (24 * 60 * 60))
-        return "At most \(VoiceSharingQueue.capacity) recordings, "
+        return "At most 5 seconds per recording, "
             + "retained for at most \(days) \(days == 1 ? "day" : "days")."
     }
     // MARK: - Recovery / stopped state

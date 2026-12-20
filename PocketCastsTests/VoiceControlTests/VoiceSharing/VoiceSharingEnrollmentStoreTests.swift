@@ -127,22 +127,26 @@ final class VoiceSharingEnrollmentStoreTests: XCTestCase {
     func test_dailyKeepLimit_isPerAccount_andSurvivesAnotherAccount() throws {
         let store = makeStore()
         for _ in 0..<VoiceSharingEnrollmentStore.dailyKeepLimit {
-            XCTAssertTrue(store.admitDailyKeep(onLocalDay: "2026-12-20"),
-                          "keeps 1..20 are admitted")
+            XCTAssertTrue(store.canKeepToday(onLocalDay: "2026-12-20"),
+                          "keeps 1..20 are below the limit")
+            store.chargeKeep(onLocalDay: "2026-12-20")
         }
-        XCTAssertFalse(store.admitDailyKeep(onLocalDay: "2026-12-20"),
+        XCTAssertEqual(store.keptCount(onLocalDay: "2026-12-20"),
+                       VoiceSharingEnrollmentStore.dailyKeepLimit)
+        XCTAssertFalse(store.canKeepToday(onLocalDay: "2026-12-20"),
                        "keep 21 is refused: at most 20 today")
         // B keeps one on ITS account; A's counter is untouched.
         scope = "account-B"
         let other = makeStore()
-        XCTAssertTrue(other.admitDailyKeep(onLocalDay: "2026-12-20"),
+        XCTAssertTrue(other.canKeepToday(onLocalDay: "2026-12-20"),
                       "B's own counter starts at zero")
         scope = "account-A"
-        XCTAssertFalse(store.admitDailyKeep(onLocalDay: "2026-12-20"),
+        XCTAssertFalse(store.canKeepToday(onLocalDay: "2026-12-20"),
                        "A returning the same local day is still capped")
         // A new local day rolls A's count to zero.
-        XCTAssertTrue(store.admitDailyKeep(onLocalDay: "2026-12-21"),
-                      "the next local day admits again")
+        XCTAssertTrue(store.canKeepToday(onLocalDay: "2026-12-21"),
+                      "the next local day rolls the count to zero")
+        XCTAssertEqual(store.keptCount(onLocalDay: "2026-12-21"), 0)
     }
 
     /// A restart GET that finds the account STILL ENROLLED and .active is the

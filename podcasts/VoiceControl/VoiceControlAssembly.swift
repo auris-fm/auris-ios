@@ -244,6 +244,13 @@ class VoiceControlAssembly {
         let queueRoot = VoiceSharingQueue.defaultRoot()
         let contributionQueue = VoiceSharingQueue(
             root: queueRoot,
+            // THE DAILY KEEP LIMIT: checked, written and charged inside the queue's
+            // actor-isolated publish section, against the same account-scoped store
+            // that holds the sharing choice. A slot is consumed only by a
+            // successful publication.
+            localDay: { VoiceControlAssembly.localDayToday() },
+            canKeep: { VoiceSharingEnrollmentStore.shared.canKeepToday(onLocalDay: $0) },
+            chargeKeep: { VoiceSharingEnrollmentStore.shared.chargeKeep(onLocalDay: $0) },
             log: { FileLog.shared.addMessage("[VoiceSharing] \($0)") })
         // Anything left under a temporary name at startup is deleted: a process that died mid-write
         // never published a valid recording.
@@ -362,11 +369,6 @@ class VoiceControlAssembly {
                 guard let input = AVAudioSession.sharedInstance().currentRoute.inputs.first else { return nil }
                 return VoiceSharingCollector.SelectedInput(
                     port: input.portType.rawValue, uid: input.uid)
-            },
-            // THE daily keep limit: at most 20 kept per device-local day, per
-            // account, counted in the same settings store as the sharing choice.
-            admitDailyKeep: {
-                VoiceSharingEnrollmentStore.shared.admitDailyKeep(onLocalDay: VoiceControlAssembly.localDayToday())
             },
             sink: { event in
                 // The collector hands segments over synchronously; publication is the queue
