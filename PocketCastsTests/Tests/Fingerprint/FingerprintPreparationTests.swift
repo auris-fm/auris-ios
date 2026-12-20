@@ -40,7 +40,6 @@ final class FingerprintPreparationTests: XCTestCase {
     }
 
     override func tearDown() {
-        ReferenceServingURLProtocol.releaseHeldRequests()
         manager?.stop()
         manager = nil
         currentEpisode?.restore()
@@ -306,7 +305,14 @@ final class FingerprintPreparationTests: XCTestCase {
 
     /// A resume or seek while the reference fetch is still in flight must NOT
     /// cancel and restart it — dedup covers the whole pass, not just the part
-    /// after `context` exists.
+    /// after `context` exists — and the count that proves it must belong to
+    /// this manager alone.
+    ///
+    /// Two live observers each own a counting fetcher, so neither counter can
+    /// pick up the other's fetch. Both fetches are proven to have started —
+    /// the observer's independently on its own counter — and both admissions
+    /// are synchronized on their managers' serial queues before the fetch is
+    /// released.
     ///
     /// Counting is per manager: each of the two live observers gets its own
     /// counting fetcher, so neither counter can pick up the other's fetch. The
@@ -335,45 +341,16 @@ final class FingerprintPreparationTests: XCTestCase {
         await waitUntil("the observer's own fetch to start") { observerFetcher.fetchCountSnapshot == 1 }
 
         NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
-        // debugMappingSnapshot() syncs onto the manager's serial queue, so the
-        // second start's admission has settled before the fetch is released.
+        // debugMappingSnapshot() syncs onto each manager's serial queue, so
+        // the second start's admission has settled on both before the release.
         _ = self.manager.debugMappingSnapshot()
+        _ = observer.debugMappingSnapshot()
         fetcher.release()
         observerFetcher.release()
         await waitUntil("preparation to commit the mapping") { !self.manager.debugMappingSnapshot().isEmpty }
+        await waitUntil("the observer's pass to commit its mapping") { !observer.debugMappingSnapshot().isEmpty }
         XCTAssertEqual(fetcher.fetchCountSnapshot, 1, "a second playback start restarted the fetch")
         XCTAssertEqual(observerFetcher.fetchCountSnapshot, 1, "the observer started more than its own fetch")
-    }
-
-    /// Two live managers can each observe `playbackStarted` and each start its
-    /// own pass — that is expected cross-observer traffic, and the counting must
-    /// not blame one manager for another's fetch. The guarantee under test is
-    /// per-manager: repeated starts against one manager must admit the episode
-    /// exactly once, so the fetch runs once no matter how many starts arrive.
-    func testRepeatedStartsOnOneManagerFetchTheReferenceOnlyOnce() async throws {
-        featureFlags.set(.syncedTranscripts, value: false)
-        try prepareFixture(duration: Self.episodeDuration) { fixture in
-            try fixture.writeAudio(seconds: Self.episodeDuration)
-            try fixture.writeReference()
-        }
-        // The fetcher belongs to this manager alone, so the count covers only
-        // fetches this manager starts. It holds the fetch open, like the URL
-        // protocol gate does for the single-engine resume test.
-        let fetcher = CountingHeldFetcher()
-        manager?.stop()
-        manager = FingerprintTimingManager(cloudReferenceFetcher: fetcher)
-
-        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
-        await waitUntil("a reference fetch to start") { fetcher.fetchCountSnapshot >= 1 }
-
-        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
-        // debugMappingSnapshot() syncs onto the manager's serial queue, so the
-        // second start's admission has settled before the fetch is released.
-        _ = self.manager.debugMappingSnapshot()
-
-        fetcher.release()
-        await waitUntil("a pass to commit a mapping") { !self.manager.debugMappingSnapshot().isEmpty }
-        XCTAssertEqual(fetcher.fetchCountSnapshot, 1, "a second playback start restarted the fetch")
     }
 
     /// An episode with no reference anywhere ends `.unavailable`; resuming it
@@ -385,7 +362,6 @@ final class FingerprintPreparationTests: XCTestCase {
             try fixture.writeAudio(seconds: Self.episodeDuration)
             // No reference written: the server answers nothing usable.
         }
-        ReferenceServingURLProtocol.holdRequests = false
         URLProtocol.registerClass(ReferenceServingURLProtocol.self)
         defer {
             URLProtocol.unregisterClass(ReferenceServingURLProtocol.self)
@@ -624,9 +600,7 @@ final class FingerprintPreparationTests: XCTestCase {
         func fetchReference(
             baseUrl: String, episodeUuid: String, podcastUuid: String
         ) async -> CloudFingerprintReferenceFetcher.FetchedReference? {
-            lock.lock()
-            fetchCount += 1
-            lock.unlock()
+            lock.withLock { fetchCount += 1 }
             await holdUntilReleased()
             return nil
         }
@@ -836,27 +810,14 @@ final class FingerprintPreparationTests: XCTestCase {
 /// production hook; unregistered by the test that installs it.
 private final class ReferenceServingURLProtocol: URLProtocol {
     static var body: Data?
-    /// Test-visible request counter, and a gate that holds responses open so a
-    /// test can fire `playbackStarted` while the reference fetch is in flight.
+    /// Test-visible request counter.
     static var requestCount = 0
-    static var holdRequests = false
-    private static let gate = DispatchSemaphore(value: 0)
-
-    static func releaseHeldRequests() {
-        if holdRequests {
-            holdRequests = false
-            for _ in 0..<100 { gate.signal() }
-        }
-    }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         Self.requestCount += 1
-        if Self.holdRequests {
-            _ = Self.gate.wait(timeout: .now() + 30)
-        }
         guard let body = Self.body else {
             client?.urlProtocol(self, didFailWithError: URLError(.fileDoesNotExist))
             return
