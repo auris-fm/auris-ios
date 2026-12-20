@@ -955,6 +955,21 @@ final class VoiceSharingAccountModelTests: XCTestCase {
         XCTAssertTrue(harness.store.hasPendingOffToSend, "premise: the off was not delivered")
         XCTAssertFalse(harness.store.consentAllowsCollection)
 
+        // A restart GET lands FIRST and finds the account still enrolled (.active):
+        // the opposite of delivery. The pending off must survive it, and the resend
+        // below must still be sent.
+        VoiceSharingStubProtocol.replies["GET " + VoiceSharingAccountClient.projectionPath] =
+            .init(status: 200, body: projection(enrolled: true, epoch: "epoch-1", withdrawal: "active"))
+        // The GET arrives through the store's own adoption path (a refresh in production).
+        let stillEnrolled = VoiceSharingMembership(plan: .pro, voiceSharingEnrolled: true,
+            enrollmentEpoch: "epoch-1", acceptedDisclosureVersion: "synthetic",
+            withdrawalState: .active)
+        XCTAssertTrue(harness.store.apply(authoritative: stillEnrolled,
+                                          readUnder: harness.store.projectionToken()!),
+                      "premise: the active GET is adopted")
+        XCTAssertTrue(harness.store.hasPendingOffToSend,
+                      "an active, enrolled GET must NOT acknowledge the off")
+
         // A later launch/foreground with the network back: nothing but the resend entry point runs.
         VoiceSharingStubProtocol.reset()
         VoiceSharingStubProtocol.replies["PUT " + VoiceSharingAccountClient.membershipPath] =

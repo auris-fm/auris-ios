@@ -10,6 +10,16 @@ class VoiceControlAssembly {
     init(interruptionHandler: AudioSessionInterruptionHandler = AudioSessionInterruptionHandler()) {
         self.interruptionHandler = interruptionHandler
     }
+
+    /// The device-local day, as the daily keep counter rolls on it.
+    static func localDayToday() -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .iso8601)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone.current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: Date())
+    }
     /// Retains the route-scope subscription for the lifetime of the assembly. The
     /// service holds the engine, so the binding must live at least as long.
     private var cancellables = Set<AnyCancellable>()
@@ -352,6 +362,11 @@ class VoiceControlAssembly {
                 guard let input = AVAudioSession.sharedInstance().currentRoute.inputs.first else { return nil }
                 return VoiceSharingCollector.SelectedInput(
                     port: input.portType.rawValue, uid: input.uid)
+            },
+            // THE daily keep limit: at most 20 kept per device-local day, per
+            // account, counted in the same settings store as the sharing choice.
+            admitDailyKeep: {
+                VoiceSharingEnrollmentStore.shared.admitDailyKeep(onLocalDay: VoiceControlAssembly.localDayToday())
             },
             sink: { event in
                 // The collector hands segments over synchronously; publication is the queue

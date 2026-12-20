@@ -303,6 +303,9 @@ final class VoiceSharingCollector {
         // later segment start, and at the segment's end. Production wiring reads
         // AVAudioSession's current route; tests supply fixed values.
         selectedInputPort: @escaping () -> SelectedInput? = { nil },
+        // THE daily keep limit's admission (spec: up to 20 kept per device-local
+        // day, per account), asked at the moment a completed segment is kept.
+        admitDailyKeep: @escaping () -> Bool = { true },
         sink: @escaping (SegmentEvent) -> Void = { _ in }
     ) {
         self.outcomeWaitLimit = outcomeWaitLimit
@@ -313,6 +316,7 @@ final class VoiceSharingCollector {
         self.epochProvider = epochProvider
         self.sessionIdentity = sessionIdentity
         self.selectedInputPort = selectedInputPort
+        self.admitDailyKeep = admitDailyKeep
         self.sink = sink
     }
 
@@ -347,6 +351,7 @@ final class VoiceSharingCollector {
     }
 
     private let selectedInputPort: () -> SelectedInput?
+    private let admitDailyKeep: () -> Bool
 
     /// Latches the first divergence of the selected input from the capture's
     /// opening one. Called at every observation point of a live capture: a later
@@ -705,6 +710,22 @@ final class VoiceSharingCollector {
             discarded.terminal = true
             current = nil
             FileLog.shared.addMessage("[VoiceSharing] capture discarded reason=input-changed-mid-speech")
+            markTerminal(discarded, discarded: true)
+            let event = makeEvent(kind: .cancelled, from: discarded)
+            lock.unlock()
+            submit(event)
+            return
+        }
+        // THE daily keep limit, at the keep moment: a completed segment is kept
+        // only while the account has kept fewer than 20 today. Asked here — under
+        // the collector's lock — so overlapping completions serialize and at 19
+        // kept, at most ONE more is kept. A refused segment is discarded exactly
+        // like a route-rule discard.
+        guard admitDailyKeep() else {
+            var discarded = c
+            discarded.terminal = true
+            current = nil
+            FileLog.shared.addMessage("[VoiceSharing] capture discarded reason=daily-keep-limit-reached")
             markTerminal(discarded, discarded: true)
             let event = makeEvent(kind: .cancelled, from: discarded)
             lock.unlock()

@@ -117,7 +117,14 @@ final class VoiceSharingEnrollmentStore {
         static let disclosure = "VoiceSharing.acceptedDisclosureVersion"
         static let withdrawal = "VoiceSharing.withdrawalState"
         static let plan = "VoiceSharing.plan"
+        static let keptDay = "VoiceSharing.keptDay"
+        static let keptCount = "VoiceSharing.keptCount"
     }
+
+    /// THE daily keep limit: at most this many recordings are kept per device-local
+    /// day, per account (spec: "up to 20 times a day", counted at KEEP time —
+    /// the moment a completed segment is persisted, not uploaded).
+    static let dailyKeepLimit = 20
 
     /// Reads the CURRENT account/session lifecycle generation. A projection is applicable only while the
     /// lifecycle it was read under is still live — the half no content comparison can supply, because
@@ -372,6 +379,30 @@ final class VoiceSharingEnrollmentStore {
     /// The user's opt-in gesture. Recording it does not enroll anyone: `effectiveEnrolled` also demands a
     /// server projection carrying an epoch and accepted disclosure. Callers must not read `true` back as
     /// permission to collect.
+    /// THE daily keep counter, asked at the moment a completed segment is kept.
+    /// Atomic under the store's lock, so overlapping completions serialize: at
+    /// limit-1 kept, at most ONE more is admitted. The counter is per account
+    /// (account-scoped keys) and survives another account's session: when A
+    /// returns the same local day, A is still capped. A new local day rolls the
+    /// count to zero; anything persisted under an older day is ignored.
+    /// `admitted` is the caller's permission to persist the segment; a refused
+    /// segment is discarded exactly like a gate-loss discard.
+    func admitDailyKeep(onLocalDay day: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let s = scope
+        let storedDay = defaults.string(forKey: Key.scoped(Key.keptDay, s))
+        var count = defaults.integer(forKey: Key.scoped(Key.keptCount, s))
+        if storedDay != day {
+            count = 0
+            defaults.set(day, forKey: Key.scoped(Key.keptDay, s))
+        }
+        guard count < Self.dailyKeepLimit else { return false }
+        count += 1
+        defaults.set(count, forKey: Key.scoped(Key.keptCount, s))
+        return true
+    }
+
     /// Returns ADMISSION: `false` means the store refused the gesture (a later on while
     /// an off is still to be sent). A caller must not send a request for a gesture the
     /// store did not record.

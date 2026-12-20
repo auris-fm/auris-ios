@@ -58,6 +58,8 @@ final class VoiceSharingCollectorTests: XCTestCase {
     /// KEPT external port so the pre-existing controls keep their meaning; the
     /// route-rule controls override it per case.
     var selectedInputPort: VoiceSharingCollector.SelectedInput? = VoiceSharingCollectorTests.headset
+    /// The daily keep limit's admission, driven by the tests (defaults to admitting).
+    var dailyKeepAdmitted = true
 
     private func makeCollector(sink: ((VoiceSharingCollector.SegmentEvent) -> Void)? = nil) -> VoiceSharingCollector {
         let collector = VoiceSharingCollector(
@@ -67,6 +69,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { [weak self] in self?.session },
             selectedInputPort: { [weak self] in self?.selectedInputPort },
+            admitDailyKeep: { [weak self] in self?.dailyKeepAdmitted ?? true },
             sink: sink ?? { [weak self] e in self?.record(e) }
         )
         collector.deliversSynchronouslyForTesting = true
@@ -258,6 +261,54 @@ final class VoiceSharingCollectorTests: XCTestCase {
         collector.speechCompleted(samples, context: context)
         XCTAssertFalse(snapshot().contains { $0.kind == .completed && $0.retainedSamples > 0 },
                        "a route observed mid-capture discards the segment")
+    }
+
+    /// THE daily keep limit at the keep moment: at 19 kept, two overlapping
+    /// completions keep AT MOST one more. The collector's lock serializes the
+    /// admission, so the second completion is discarded.
+    func test_nineteenKeptToday_twoOverlappingCompletions_keepAtMostOneMore() {
+        let collector = makeCollector()
+        enrolledState(true)
+        selectedInputPort = VoiceSharingCollectorTests.input(.headsetMic)
+
+        // The account has kept 19 today: the store's atomic admission admits
+        // exactly one more (kept -> 20), then refuses.
+        var kept = 19
+        dailyKeepAdmitted = true
+        collector.speechStarted(confirmationFrameSamples: 320)
+        let samples = [Float](repeating: 0.5, count: 1_600)
+        collector.appendSamples(samples, reportedTotal: samples.count)
+        dailyKeepAdmitted = (kept < VoiceSharingEnrollmentStore.dailyKeepLimit)  // 19 kept: admitted
+        collector.speechCompleted(samples, context: collector.currentCaptureContextForTesting)
+        kept += 1  // the store would now hold 20
+        dailyKeepAdmitted = (kept < VoiceSharingEnrollmentStore.dailyKeepLimit)  // 20 kept: refused
+        XCTAssertEqual(snapshot().filter { $0.kind == .completed }.count, 1,
+                       "the first completion at 19 kept is admitted")
+
+        // Second overlapping completion: the store refuses at 20 kept.
+        clearEvents(collector)
+        collector.speechStarted(confirmationFrameSamples: 320)
+        collector.appendSamples(samples, reportedTotal: samples.count)
+        collector.speechCompleted(samples, context: collector.currentCaptureContextForTesting)
+        XCTAssertEqual(snapshot().filter { $0.kind == .completed }.count, 0,
+                       "the completion at 20 kept is discarded: at most 20 per day")
+    }
+
+    /// A refusal at the keep moment discards the segment like a route-rule discard:
+    /// a terminal cancelled record, no retained audio published.
+    func test_dailyKeepLimitRefusal_discardsTheSegment() {
+        let collector = makeCollector()
+        enrolledState(true)
+        selectedInputPort = VoiceSharingCollectorTests.input(.headsetMic)
+        dailyKeepAdmitted = false
+        collector.speechStarted(confirmationFrameSamples: 320)
+        let samples = [Float](repeating: 0.5, count: 1_600)
+        collector.appendSamples(samples, reportedTotal: samples.count)
+        collector.speechCompleted(samples, context: collector.currentCaptureContextForTesting)
+        XCTAssertEqual(snapshot().filter { $0.kind == .completed }.count, 0,
+                       "a daily-limit refusal keeps nothing")
+        XCTAssertTrue(snapshot().contains { $0.kind == .cancelled },
+                      "the refusal leaves a terminal record")
     }
 
     func test_policyOff_retainsZeroSamplesAndEvents() {

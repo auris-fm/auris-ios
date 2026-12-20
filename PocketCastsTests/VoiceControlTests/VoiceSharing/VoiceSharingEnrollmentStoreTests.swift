@@ -121,8 +121,30 @@ final class VoiceSharingEnrollmentStoreTests: XCTestCase {
                       "the newer pending off survives the stale acknowledgement")
     }
 
-    /// A store that never held a local on owes no off: its off would block the
-    /// account's first opt-in forever.
+    /// THE daily keep counter, per account: A caps at 20, B's session does not
+    /// lift A's cap, and A returning the same local day is still capped. A new
+    /// local day rolls the count to zero.
+    func test_dailyKeepLimit_isPerAccount_andSurvivesAnotherAccount() throws {
+        let store = makeStore()
+        for _ in 0..<VoiceSharingEnrollmentStore.dailyKeepLimit {
+            XCTAssertTrue(store.admitDailyKeep(onLocalDay: "2026-12-20"),
+                          "keeps 1..20 are admitted")
+        }
+        XCTAssertFalse(store.admitDailyKeep(onLocalDay: "2026-12-20"),
+                       "keep 21 is refused: at most 20 today")
+        // B keeps one on ITS account; A's counter is untouched.
+        scope = "account-B"
+        let other = makeStore()
+        XCTAssertTrue(other.admitDailyKeep(onLocalDay: "2026-12-20"),
+                      "B's own counter starts at zero")
+        scope = "account-A"
+        XCTAssertFalse(store.admitDailyKeep(onLocalDay: "2026-12-20"),
+                       "A returning the same local day is still capped")
+        // A new local day rolls A's count to zero.
+        XCTAssertTrue(store.admitDailyKeep(onLocalDay: "2026-12-21"),
+                      "the next local day admits again")
+    }
+
     /// A restart GET that finds the account STILL ENROLLED and .active is the
     /// opposite of delivery: it must PRESERVE the pending off so the resend path
     /// still owes it, and resend must stay available.
@@ -139,11 +161,12 @@ final class VoiceSharingEnrollmentStoreTests: XCTestCase {
                       "premise: the GET itself is accepted")
         XCTAssertTrue(store.hasPendingOffToSend,
                       "an active, enrolled GET must NOT acknowledge the off")
-        // And the resend path is still admitted (a fresh off request can be issued).
-        let token = store.projectionToken()
-        XCTAssertNotNil(token, "resend can capture a token to send under")
+        // The resend that follows is exercised end-to-end in the account-client
+        // control (`test_pendingOff_isResentWithoutFurtherUserAction_untilDelivered`).
     }
 
+    /// A store that never held a local on owes no off: its off would block the
+    /// account's first opt-in forever.
     func test_freshStoreOff_owesNoPendingOff() throws {
         let store = makeStore()
         store.setLocalOptIn(false)
