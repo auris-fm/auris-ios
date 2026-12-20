@@ -17,6 +17,17 @@
 import XCTest
 import PocketCastsServer
 
+/// The projection a delivered off answers with.
+private func offProjection() -> VoiceSharingMembership {
+    // .notEnrolled: an off the server accepts may legitimately read not_enrolled,
+    // and the ack path (acknowledgingOff) clears the pending flag whatever label
+    // the reply carries. Using .withdrawn here would ALSO drag the membership
+    // into consent-gone, which these controls must not do.
+    VoiceSharingMembership(plan: .pro, voiceSharingEnrolled: false,
+        enrollmentEpoch: nil, acceptedDisclosureVersion: nil, withdrawalState: .notEnrolled)
+}
+
+
 @testable import podcasts
 
 final class VoiceSharingGateLossScopeControls: XCTestCase {
@@ -338,7 +349,7 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
             while !stopRacer.isSet {
                 // Deliver any off first: the store refuses a later opt-in while an off is still
                 // to be sent (off-is-delete), so the pair below needs a clean slate each cycle.
-                self.store.markOffDelivered()
+                self.store.apply(authoritative: offProjection(), readUnder: self.store.projectionToken()!, acknowledgingOff: true)
                 self.store.setLocalOptIn(true)
                 self.store.setLocalOptIn(false)
                 // BREATHE: without a pause the mutation rate outruns the test thread's synchronous
@@ -437,7 +448,7 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
             // A delivered off first: the store refuses a later opt-in while an off is still to
             // be sent (off-is-delete), so without this the competitor's opt-out would be the only
             // mutation and the sequence under test would not happen.
-            self.store.markOffDelivered()
+            self.store.apply(authoritative: offProjection(), readUnder: self.store.projectionToken()!, acknowledgingOff: true)
             self.store.setLocalOptIn(true)
             self.store.setLocalOptIn(false)
             competitorDone.signal()

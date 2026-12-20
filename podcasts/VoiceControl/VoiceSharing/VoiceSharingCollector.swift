@@ -352,6 +352,18 @@ final class VoiceSharingCollector {
     /// opening one. Called at every observation point of a live capture: a later
     /// segment start, and the segment's end. Once latched it stays latched, which
     /// is what makes A→B→A (and two same-type devices) a discard.
+    /// THE production route-change path (assembly wires AVAudioSession's
+    /// routeChangeNotification here): re-reads the selected input and, if a live
+    /// capture is open, latches the FIRST divergence from the input it was
+    /// opened on. Observing during the capture — not only at its ends — is what
+    /// makes an A→B→A route a discard even though the ends compare equal.
+    func routeDidChange() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard var live = current, !live.terminal else { return }
+        if noteInputChange(&live) { current = live }
+    }
+
     /// Returns whether it newly latched, so a caller holding a COPY of the
     /// capture (a local `var c`) can write the change back to the owned one.
     private func noteInputChange(_ c: inout FrozenCapture) -> Bool {

@@ -2,6 +2,17 @@ import XCTest
 import SwiftUI
 import UIKit
 import PocketCastsServer
+
+/// The projection a delivered off answers with.
+private func offProjection() -> VoiceSharingMembership {
+    // .notEnrolled: an off the server accepts may legitimately read not_enrolled,
+    // and the ack path (acknowledgingOff) clears the pending flag whatever label
+    // the reply carries. Using .withdrawn here would ALSO drag the membership
+    // into consent-gone, which these controls must not do.
+    VoiceSharingMembership(plan: .pro, voiceSharingEnrolled: false,
+        enrollmentEpoch: nil, acceptedDisclosureVersion: nil, withdrawalState: .notEnrolled)
+}
+
 @testable import podcasts
 
 /// Transport seam: the client builds REAL `URLRequest`s through a real `URLSession`; this stub answers them
@@ -697,7 +708,7 @@ final class VoiceSharingAccountClientTests: XCTestCase {
             Reply(status: 200, body: projection(enrolled: true, epoch: "e9", withdrawal: "active"))
         let fresh = await client.fetchProjection()!
         // A fresh opt-in requires the pending off to be delivered first (off-is-delete).
-        testStore.markOffDelivered()
+        testStore.apply(authoritative: offProjection(), readUnder: testStore.projectionToken()!, acknowledgingOff: true)
         testStore.setLocalOptIn(true)
         let afterOptIn = testStore.projectionToken()!
         XCTAssertTrue(testStore.apply(authoritative: fresh.membership, readUnder: afterOptIn),

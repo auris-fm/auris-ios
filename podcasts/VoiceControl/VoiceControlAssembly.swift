@@ -360,6 +360,14 @@ class VoiceControlAssembly {
             }
         )
         asrEngine.contributionCollector = contributionCollector
+        // THE route rule's mid-speech observation: the route monitor re-reads and
+        // republishes on AVAudioSession's routeChangeNotification, so every real
+        // route change reaches a LIVE capture while it is open — not only at a
+        // segment's start or end. The collector latches the first divergence.
+        routeMonitor.$currentRoute
+            .dropFirst()
+            .sink { [weak contributionCollector] _ in contributionCollector?.routeDidChange() }
+            .store(in: &cancellables)
         // The COLLECTOR owns its registration: a held sink or queued drain can keep the collector
         // alive after the engine is gone, and that collector must still be purged at consent loss.
         // Consent loss purges BOTH holders of retained contribution state: the collector's

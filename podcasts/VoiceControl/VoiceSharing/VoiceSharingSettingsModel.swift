@@ -662,15 +662,18 @@ final class VoiceSharingAccountModel: ObservableObject {
         guard current(sent) else { storeChanged(); return }
         switch result {
         case .applied(let projection, let issuedUnder):
-            guard issuedUnder == sent.token, store.apply(authoritative: projection, readUnder: issuedUnder) else {
+            // OFF-IS-DELETE: an off answered with a 2xx is DELIVERED — the
+            // server has withdrawn membership and marked the account's
+            // recordings deleted in that same transaction. The acknowledgement
+            // rides INSIDE the token-checked apply transition, so a stale reply
+            // can never clear a pending off written after it was issued.
+            let acknowledgedOff = !projection.voiceSharingEnrolled
+            guard issuedUnder == sent.token,
+                  store.apply(authoritative: projection, readUnder: issuedUnder,
+                              acknowledgingOff: acknowledgedOff) else {
                 busy = false; membershipStatus = .unavailable; return
             }
             mutation = nil
-            // OFF-IS-DELETE: an off answered with a 2xx is DELIVERED — the server has
-            // withdrawn membership and marked the account's recordings deleted in that
-            // same transaction. Nothing else clears the pending flag, so a lost
-            // response is resent rather than lost.
-            if !projection.voiceSharingEnrolled { store.markOffDelivered() }
             if withdrawing {
                 membershipStatus = projection.voiceSharingEnrolled ? .withdrawalUnconfirmed : .withdrawnServerConfirmed
             } else {

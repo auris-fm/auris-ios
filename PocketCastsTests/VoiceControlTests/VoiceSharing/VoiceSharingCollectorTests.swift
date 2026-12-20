@@ -209,9 +209,12 @@ final class VoiceSharingCollectorTests: XCTestCase {
                        "a segment spoken across two same-type inputs is discarded")
     }
 
-    /// A→B→A: the route leaves the opening device and comes back. The ENDS
-    /// compare equal, so only the latch catches it.
-    func test_routeLeavesAndReturns_midSpeechDiscardsTheSegment() {
+    /// A→B→A within ONE live capture: the route leaves the opening device and
+    /// comes back before the person stops speaking. The ENDS compare equal, so
+    /// only the mid-capture observation — the production route-change path —
+    /// catches it. One start, intermediate B, return to A, one completion with
+    /// the ORIGINAL context; no second start.
+    func test_routeLeavesAndReturns_withinOneLiveCapture_discardsTheSegment() {
         let collector = makeCollector()
         enrolledState(true)
         let headsetA = VoiceSharingCollector.SelectedInput(
@@ -220,20 +223,41 @@ final class VoiceSharingCollectorTests: XCTestCase {
             port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-B")
         selectedInputPort = headsetA
         collector.speechStarted(confirmationFrameSamples: 320)
-        let first = [Float](repeating: 0.5, count: 800)
-        collector.appendSamples(first, reportedTotal: first.count)
+        let context = collector.currentCaptureContextForTesting
+        XCTAssertNotNil(context, "premise: one capture opened on headset A")
+        let samples = [Float](repeating: 0.5, count: 1_600)
+        collector.appendSamples(samples, reportedTotal: samples.count)
 
-        // The route moves to B, then a NEW segment starts (which is the only
-        // moment the collector observes the route), and it returns to A.
+        // The route moves to B: the production route-change path fires.
         selectedInputPort = headsetB
-        let second = [Float](repeating: 0.5, count: 800)
-        collector.appendSamples(second, reportedTotal: first.count + second.count)
-        collector.speechStarted(confirmationFrameSamples: 320)
+        collector.routeDidChange()
+        // ...and returns to A before the person stops.
         selectedInputPort = headsetA
-        collector.speechCompleted(first + second, context: collector.currentCaptureContextForTesting)
+        collector.routeDidChange()
+        collector.speechCompleted(samples, context: context)
 
         XCTAssertFalse(snapshot().contains { $0.kind == .completed && $0.retainedSamples > 0 },
-                       "an A->B->A route is a change even though the ends match")
+                       "an A->B->A route inside one capture is a change even though the ends match")
+    }
+
+    /// The production path reaches a live capture through `routeDidChange`, so a
+    /// change observed mid-speech (B while A was the opening input) discards the
+    /// segment at its ordinary end — no second start, no replaced capture.
+    func test_midCaptureRouteChange_discardsAtTheOrdinaryEnd() {
+        let collector = makeCollector()
+        enrolledState(true)
+        selectedInputPort = VoiceSharingCollector.SelectedInput(
+            port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-A")
+        collector.speechStarted(confirmationFrameSamples: 320)
+        let context = collector.currentCaptureContextForTesting
+        let samples = [Float](repeating: 0.5, count: 1_600)
+        collector.appendSamples(samples, reportedTotal: samples.count)
+        selectedInputPort = VoiceSharingCollector.SelectedInput(
+            port: AVAudioSession.Port.headsetMic.rawValue, uid: "wired-1")
+        collector.routeDidChange()
+        collector.speechCompleted(samples, context: context)
+        XCTAssertFalse(snapshot().contains { $0.kind == .completed && $0.retainedSamples > 0 },
+                       "a route observed mid-capture discards the segment")
     }
 
     func test_policyOff_retainsZeroSamplesAndEvents() {

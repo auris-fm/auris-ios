@@ -63,8 +63,11 @@ final class VoiceSharingEnrollmentStoreTests: XCTestCase {
         store.setLocalOptIn(true)
         store.setLocalOptIn(false)
         XCTAssertTrue(store.hasPendingOffToSend)
-        // Only a delivered off (2xx) clears it: `markOffDelivered`.
-        store.markOffDelivered()
+        // Only a delivered off (2xx) clears it: apply, acknowledging the off.
+        let offProjection = VoiceSharingMembership(plan: .pro, voiceSharingEnrolled: false,
+            enrollmentEpoch: nil, acceptedDisclosureVersion: nil, withdrawalState: .withdrawn)
+        XCTAssertTrue(store.apply(authoritative: offProjection, readUnder: store.projectionToken()!,
+                                  acknowledgingOff: true))
         XCTAssertFalse(store.hasPendingOffToSend)
     }
 
@@ -75,7 +78,10 @@ final class VoiceSharingEnrollmentStoreTests: XCTestCase {
         store.setLocalOptIn(true)           // a later ON
         XCTAssertFalse(store.localOptInReadsAsOn,
                        "a later on is sent only after the pending off is delivered")
-        store.markOffDelivered()
+        let offProjection = VoiceSharingMembership(plan: .pro, voiceSharingEnrolled: false,
+            enrollmentEpoch: nil, acceptedDisclosureVersion: nil, withdrawalState: .withdrawn)
+        _ = store.apply(authoritative: offProjection, readUnder: store.projectionToken()!,
+                        acknowledgingOff: true)
         store.setLocalOptIn(true)
         XCTAssertTrue(store.localOptInReadsAsOn, "after delivery, the user can opt in again")
     }
@@ -90,6 +96,29 @@ final class VoiceSharingEnrollmentStoreTests: XCTestCase {
         let other = makeStore()
         XCTAssertFalse(other.hasPendingOffToSend,
                        "a pending off belongs to the account that turned sharing off")
+    }
+
+    /// A STALE off acknowledgement (a reply issued before a newer local intent
+    /// bumped the fence) must not clear the NEWER pending off: the ack rides the
+    /// token-checked apply transition, so the refusal happens before any state moves.
+    func test_staleOffAcknowledgement_cannotClearANewerPendingOff() throws {
+        let store = makeStore()
+        store.setLocalOptIn(true)
+        store.setLocalOptIn(false)          // pending off #1, fence bumped
+        let staleToken = store.projectionToken()
+        XCTAssertNotNil(staleToken)
+        // A NEWER local intent: off again (fence bumps past the stale reply).
+        store.setLocalOptIn(true)           // refused while pending -- no bump, no state change
+        XCTAssertFalse(store.localOptInReadsAsOn, "premise: later on refused while pending")
+        // Make the fence genuinely move: a local withdrawal records intent under a new generation.
+        _ = store.withdrawLocally(acceptedServerProjectionAfterward: false)
+        let offProjection = VoiceSharingMembership(plan: .pro, voiceSharingEnrolled: false,
+            enrollmentEpoch: nil, acceptedDisclosureVersion: nil, withdrawalState: .withdrawn)
+        XCTAssertFalse(store.apply(authoritative: offProjection, readUnder: staleToken!,
+                                   acknowledgingOff: true),
+                       "a stale reply is refused")
+        XCTAssertTrue(store.hasPendingOffToSend,
+                      "the newer pending off survives the stale acknowledgement")
     }
 
     /// A store that never held a local on owes no off: its off would block the
@@ -125,8 +154,14 @@ final class VoiceSharingEnrollmentStoreTests: XCTestCase {
         store.setLocalOptIn(false)
         XCTAssertTrue(store.consentGoneForPurge, "local opt-out is explicit consent loss")
         // Re-opting in requires the pending off to be delivered first.
-        store.markOffDelivered()
+        _ = store.apply(authoritative: VoiceSharingMembership(plan: .pro, voiceSharingEnrolled: false,
+            enrollmentEpoch: nil, acceptedDisclosureVersion: nil, withdrawalState: .withdrawn), readUnder: store.projectionToken()!, acknowledgingOff: true)
         store.setLocalOptIn(true)
+        // The re-enroll's server projection replaces the withdrawn membership the
+        // off reply left behind (a real flow never stays on the off's projection).
+        _ = store.apply(authoritative: .init(plan: .pro, voiceSharingEnrolled: true,
+            enrollmentEpoch: "e0", acceptedDisclosureVersion: "2026-09",
+            withdrawalState: .active), readUnder: store.projectionToken()!)
         XCTAssertFalse(store.consentGoneForPurge)
         // Server withdrawal flips the projection's withdrawal state.
         guard let t = store.projectionToken() else { return XCTFail("projection token") }

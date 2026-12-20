@@ -61,4 +61,3 @@ enum VoiceSharingMutationOutcome: Equatable {
 }
 
 /// Deletion is its own operation with its own request identity, independent of enrollment and plan.
-

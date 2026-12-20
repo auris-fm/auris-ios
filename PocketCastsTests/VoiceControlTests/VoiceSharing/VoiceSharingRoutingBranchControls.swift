@@ -2,6 +2,17 @@ import AVFoundation
 import Network
 import XCTest
 
+/// The projection a delivered off answers with.
+private func offProjection() -> VoiceSharingMembership {
+    // .notEnrolled: an off the server accepts may legitimately read not_enrolled,
+    // and the ack path (acknowledgingOff) clears the pending flag whatever label
+    // the reply carries. Using .withdrawn here would ALSO drag the membership
+    // into consent-gone, which these controls must not do.
+    VoiceSharingMembership(plan: .pro, voiceSharingEnrolled: false,
+        enrollmentEpoch: nil, acceptedDisclosureVersion: nil, withdrawalState: .notEnrolled)
+}
+
+
 @testable import podcasts
 
 /// Drives `VoiceControlService.handleRoutingInput` with an INJECTED classifier and executor, so the REAL
@@ -276,7 +287,10 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
         let suite = "sharing-lifetime-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let store = VoiceSharingEnrollmentStore(defaults: defaults, accountScopeProvider: { "account-a" })
+        // A session identity is required: without one `projectionToken()` is nil and the
+        // off-delivery seam below cannot carry the token it must be fenced by.
+        let store = VoiceSharingEnrollmentStore(defaults: defaults, accountScopeProvider: { "account-a" },
+                                                sessionIdentityProvider: { "session-A" })
         store.setLocalOptIn(false)
         let collector = makeCollector()
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("sharing-lifetime-\(UUID().uuidString)")
@@ -322,7 +336,9 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
         XCTAssertNotNil(weakLifetime)
         // Any off left pending by an earlier mutation in this control is delivered first: the
         // store refuses a later opt-in while an off is still to be sent (off-is-delete).
-        store.markOffDelivered()
+        if let token = store.projectionToken() {
+            store.apply(authoritative: offProjection(), readUnder: token, acknowledgingOff: true)
+        }
         store.setLocalOptIn(true)
         // The enrollment observer refreshes from a Task, so the publication is OWED rather than
         // synchronous. Waiting for it is the control; asserting straight after the mutation measured
