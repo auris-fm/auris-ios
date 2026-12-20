@@ -123,6 +123,27 @@ final class VoiceSharingEnrollmentStoreTests: XCTestCase {
 
     /// A store that never held a local on owes no off: its off would block the
     /// account's first opt-in forever.
+    /// A restart GET that finds the account STILL ENROLLED and .active is the
+    /// opposite of delivery: it must PRESERVE the pending off so the resend path
+    /// still owes it, and resend must stay available.
+    func test_activeEnrolledGet_preservesPendingOff_andResendStillOwed() throws {
+        let store = makeStore()
+        store.setLocalOptIn(true)
+        store.setLocalOptIn(false)
+        XCTAssertTrue(store.hasPendingOffToSend, "premise: pending off recorded")
+        // The restart GET: the server still says the account is enrolled and active.
+        let stillEnrolled = VoiceSharingMembership(plan: .pro, voiceSharingEnrolled: true,
+            enrollmentEpoch: "epoch-1", acceptedDisclosureVersion: "voice-sharing-v2",
+            withdrawalState: .active)
+        XCTAssertTrue(store.apply(authoritative: stillEnrolled, readUnder: store.projectionToken()!),
+                      "premise: the GET itself is accepted")
+        XCTAssertTrue(store.hasPendingOffToSend,
+                      "an active, enrolled GET must NOT acknowledge the off")
+        // And the resend path is still admitted (a fresh off request can be issued).
+        let token = store.projectionToken()
+        XCTAssertNotNil(token, "resend can capture a token to send under")
+    }
+
     func test_freshStoreOff_owesNoPendingOff() throws {
         let store = makeStore()
         store.setLocalOptIn(false)

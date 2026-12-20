@@ -446,11 +446,15 @@ final class VoiceSharingEnrollmentStore {
         //  - an ADOPTED read (GET): the account is not enrolled and the user's
         //    own choice is still off — the first evidence that an off a previous
         //    process sent before it was killed has landed. A not_enrolled read is
-        //    NOT evidence of delivery (an account may simply never have enrolled),
-        //    so it does not clear. It never clears for a stored local opt-in:
-        //    that reply is not this client's consent to spend.
+        //    NOT evidence of delivery: it needs POSITIVE withdrawal evidence —
+        //    the account NOT enrolled AND withdrawn. An .active enrolled read
+        //    (e.g. the restart GET that finds the account still sharing) is the
+        //    opposite of delivery and must PRESERVE the pending off so the
+        //    resend path still owes it. It never clears for a stored local
+        //    opt-in: that reply is not this client's consent to spend.
         if state.pendingOffToSend, !state.localOptIn,
-           acknowledgingOff || (projection.withdrawalState != .notEnrolled) {
+           acknowledgingOff
+               || (!projection.voiceSharingEnrolled && projection.withdrawalState == .withdrawn) {
             state.pendingOffToSend = false
             defaults.set(false, forKey: Key.scoped(Key.pendingOff, scope))
         }
