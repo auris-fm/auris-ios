@@ -54,10 +54,11 @@ class VoiceAsrEngine {
     }
 
     var contributionCollector: VoiceSharingCollector?
-    /// Where the CURRENT segment's speech begins, in the segmenter's own sample count. The sharing
-    /// path keeps speech from onset, so the frames the segmenter held as pre-roll before confirming
-    /// speech are dropped from what the collector receives. Cleared at each new segment.
-    private var contributionSegmentOnsetSample: Int?
+    /// How many samples the segmenter held as PRE-ROLL ahead of speech for the current segment.
+    /// Measured ONCE, at confirmation, and then subtracted from every cumulative total the segmenter
+    /// reports — a fixed prefix, not a moving one. The sharing path keeps speech from onset, so these
+    /// frames are dropped from what the collector receives. Cleared at each new segment.
+    private var contributionSegmentPrefixSamples: Int?
     /// Segments that completed with NO collector attached. Zero in a healthy
     /// process; a non-zero value names the exact failure shape the incident forensics could not
     /// obtain, and the first occurrence is logged immediately.
@@ -627,7 +628,6 @@ class VoiceAsrEngine {
     }
 
     private func beginSpeechSegment() {
-        contributionSegmentOnsetSample = nil
         speechEpochLock.lock()
         speechEpochCounter &+= 1
         speechEpochOfSpeechInFlightValue = speechEpochCounter
@@ -1131,10 +1131,13 @@ class VoiceAsrEngine {
             }
             let wakeRequired = listeningMode == .wakeWord && !gracePeriodSignal.isActive
             collector.speechStarted(confirmationFrameSamples: count, wakeRequired: wakeRequired)
-            // Onset for the sharing path: the segmenter's buffer already held `total - count`
-            // samples (pre-roll) when this frame confirmed speech, so the segment begins `count`
-            // frames before the end of the buffer.
-            self.contributionSegmentOnsetSample = count
+        }
+        // THE PREFIX is what the segmenter held ahead of the utterance; it reports it directly,
+        // because the buffer also carries however many frames confirmed speech.
+        // Fires BEFORE `onSpeechStarted` for the same segment (the segmenter reports what it
+        // inserted as it confirms speech), so this cannot be cleared by the segment's opening.
+        segmenter.onPreRollInserted = { [weak self] count in
+            self?.contributionSegmentPrefixSamples = count
         }
         segmenter.onSpeechAccumulated = { [weak self] samples, capturedAt, total in
             // SHARING KEEPS SPEECH FROM ONSET. The first accumulated delivery carries the frames the
@@ -1144,26 +1147,30 @@ class VoiceAsrEngine {
             // spec's five-second bound on it.
             let start = total - samples.count
             guard let self else { return }
-            // `contributionSegmentOnsetSample` holds the confirmation frame's sample count, i.e.
-            // how much of the segmenter's buffer is real speech at the moment speech is confirmed.
-            // In buffer coordinates onset is `total - that`, and the first delivery arrives with
-            // the held pre-roll merged in at the front, so everything before onset is dropped.
-            // `contributionSegmentOnsetSample` is the CONFIRMATION FRAME's sample count. If the
-            // buffer held nothing before it, the frame IS the whole buffer (onset at 0 in buffer
-            // terms) — the count only says how many samples the frame carried. Only a buffer LARGER
-            // than that count actually carries pre-roll ahead of it.
-            let confirmation = self.contributionSegmentOnsetSample ?? total
+            // The first delivery finishes the prefix measurement: whatever the buffer held beyond
+            // the confirmation frame came before speech. Measured ONCE — every later delivery is
+            // cumulative, so re-deriving it from `total` would slide the prefix forward and eat
+            // real speech.
+            // A FIXED prefix, measured once when the segmenter confirmed speech. Every later
+            // delivery is cumulative, so re-deriving it from `total` would slide it forward.
+            let prefix = self.contributionSegmentPrefixSamples ?? 0
 
-            let onset = total > confirmation ? total - confirmation : 0
-            // When there is nothing to drop, hand the slice on UNCHANGED: `dropFirst(0)` is still a
-            // different slice, and the collector's zero-copy borrowed-buffer path depends on this
-            // being the very view the segmenter produced.
-            if start >= onset {
-                self.contributionCollector?.appendSamples(samples, reportedTotal: total)
-            } else {
-                let drop = min(onset - start, samples.count)
+            // Everything this delivery carries lies before the prefix: nothing belongs to the
+            // segment yet, and the totals must keep counting DOWN from the fixed prefix.
+            if start + samples.count <= prefix {
                 self.contributionCollector?.appendSamples(
-                    samples.dropFirst(drop), reportedTotal: total - onset)
+                    samples.dropFirst(samples.count), reportedTotal: max(total - prefix, 0))
+            } else if start >= prefix {
+                // Entirely after the prefix: hand the slice on UNCHANGED — `dropFirst(0)` is still
+                // a different slice, and the collector's zero-copy borrowed-buffer path depends on
+                // receiving the very view the segmenter produced.
+                self.contributionCollector?.appendSamples(
+                    samples, reportedTotal: total - prefix)
+            } else {
+                // Straddles the prefix: drop the leading pre-roll only.
+                let drop = min(prefix - start, samples.count)
+                self.contributionCollector?.appendSamples(
+                    samples.dropFirst(drop), reportedTotal: total - prefix)
             }
             // The onset gate stays live for the whole segment: speech that joins after the echo
             // opened it must still barge in. Fired-once and confirmation-replay semantics live

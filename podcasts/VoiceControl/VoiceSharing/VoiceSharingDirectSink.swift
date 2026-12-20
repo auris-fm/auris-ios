@@ -89,7 +89,12 @@ final class VoiceSharingDirectSink {
                 event: event, provenance: encoderProvenance(), observations: claims)
             // The drain is requested only once the recording is actually on disk: asking first
             // would have the uploader look at a queue that does not yet contain this segment.
-            guard await queue.publish(audio: encoded.wav, metadata: encoded.metadata) != nil else {
+            // The capture's OWNERSHIP crosses the hop with its bytes: the sink runs off the queue's
+            // actor, so an event admitted under one account can arrive when another owns the store.
+            // The queue validates this identity itself, inside `publish`.
+            guard await queue.publish(
+                audio: encoded.wav, metadata: encoded.metadata,
+                captureOwner: event.captureOwner) != nil else {
                 return // the queue logs its own drop reason
             }
             requestUploadDrain()

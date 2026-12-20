@@ -32,6 +32,7 @@ final class VoiceSharingQueueTests: XCTestCase {
         canKeep: @escaping (String, String) -> Bool = { _, _ in true },
         chargeKeep: @escaping (String, String) -> Bool = { _, _ in true },
         accountForPublication: @escaping () -> String = { "" },
+        ownerForPublication: @escaping () -> String = { "" },
         stagingLayout: @escaping VoiceSharingQueue.StagingLayout = VoiceSharingQueue.defaultStaging
     ) -> VoiceSharingQueue {
         return VoiceSharingQueue(
@@ -39,6 +40,7 @@ final class VoiceSharingQueueTests: XCTestCase {
             localDay: { "2026-12-20" },
             canKeep: canKeep, chargeKeep: chargeKeep,
             accountForPublication: accountForPublication,
+            ownerForPublication: ownerForPublication,
             stagingLayout: stagingLayout,
             log: { [weak self] in self?.log.append($0) })
     }
@@ -240,6 +242,90 @@ final class VoiceSharingQueueTests: XCTestCase {
         XCTAssertNil(published, "a publication whose charge was refused is not published")
         let onDisk = (try? FileManager.default.contentsOfDirectory(atPath: queueRoot.path)) ?? []
         XCTAssertEqual(onDisk, [], "nothing is left on disk, staged or published")
+    }
+
+    /// The charge follows the RENAME, never precedes it. Two publications with the SAME name: the
+    /// second cannot create its folder (the name is taken), so it must not consume a slot. Charging
+    /// first would spend two of the day's twenty on one recording.
+    func test_publishingTwiceWithTheSameName_chargesOnlyOnce() async throws {
+        var kept = 0
+        let queue = makeQueue(
+            canKeep: { _, _ in kept < 20 },
+            chargeKeep: { _, _ in kept += 1; return true })
+        let first = await queue.publish(audio: audio(), metadata: metadata(), name: "dup")
+        XCTAssertEqual(first, "dup")
+        let second = await queue.publish(audio: audio(), metadata: metadata(), name: "dup")
+        XCTAssertNil(second, "the second publication cannot take a name that is already on disk")
+        XCTAssertEqual(kept, 1, "only the recording that actually published spent a slot")
+        let count = await queue.count()
+        XCTAssertEqual(count, 1)
+    }
+
+    /// A refused charge leaves nothing behind: the staged folder is removed and no entry exists.
+    func test_aRefusedChargeRemovesTheStagedEntry() async throws {
+        let queue = makeQueue(chargeKeep: { _, _ in false })
+        let name = await queue.publish(audio: audio(), metadata: metadata(), name: "clip-A")
+        XCTAssertNil(name)
+        let count = await queue.count()
+        XCTAssertEqual(count, 0)
+        let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        XCTAssertEqual(leftovers, [], "neither a published nor a staged folder is left behind")
+    }
+
+    /// THE ownership control the reviewer named: only bytes cross the actor hop today, so an event
+    /// admitted under account A can sit behind a queue operation and reach `publish` when B owns the
+    /// store — and today both the admission and the charge would then be B's. The capture's
+    /// ownership rides WITH the publication and is validated inside `publish`, against the owner at
+    /// that moment, before anything is written.
+    func test_aPublicationWhoseCaptureOwnershipIsStale_isNotWritten() async throws {
+        var owner = "account-b"
+        var charged = 0
+        let queue = makeQueue(
+            canKeep: { _, _ in true },
+            chargeKeep: { _, _ in charged += 1; return true },
+            ownerForPublication: { owner })
+        // Captured under A, while B owns the store by the time it publishes.
+        let published = await queue.publish(
+            audio: audio(), metadata: metadata(), captureOwner: "account-a")
+        XCTAssertNil(published, "a capture owned by an account that no longer owns the store is dropped")
+        XCTAssertEqual(charged, 0, "nothing is charged for it")
+        let count = await queue.count()
+        XCTAssertEqual(count, 0, "nothing reaches disk")
+    }
+
+    /// The same control at the moment of ownership change DURING the write: the account was the
+    /// owner when `publish` began and is not by the time the folder is ready to rename.
+    func test_ownershipChangingDuringTheWrite_stillPreventsThePublication() async throws {
+        var owner = "account-a"
+        var charged = 0
+        let queue = makeQueue(
+            canKeep: { _, _ in true },
+            chargeKeep: { _, _ in charged += 1; return true },
+            ownerForPublication: { owner },
+            stagingLayout: { root, name in
+                owner = "account-b" // A signs out mid-write
+                return VoiceSharingQueue.defaultStaging(root, name)
+            })
+        let published = await queue.publish(
+            audio: audio(), metadata: metadata(), captureOwner: "account-a")
+        XCTAssertNil(published)
+        XCTAssertEqual(charged, 0)
+        let count = await queue.count()
+        XCTAssertEqual(count, 0)
+    }
+
+    /// A capture whose owner still owns the store publishes normally: without this the two
+    /// controls above could pass on a queue that refuses everything.
+    func test_aPublicationWhoseCaptureOwnershipIsCurrent_isWritten() async throws {
+        var charged = 0
+        let queue = makeQueue(
+            chargeKeep: { _, _ in charged += 1; return true },
+            ownerForPublication: { "account-a" })
+        let published = await queue.publish(
+            audio: audio(), metadata: metadata(), captureOwner: "account-a")
+        XCTAssertEqual(published, published, "a current owner publishes")
+        XCTAssertNotNil(published)
+        XCTAssertEqual(charged, 1)
     }
 
     // MARK: Housekeeping

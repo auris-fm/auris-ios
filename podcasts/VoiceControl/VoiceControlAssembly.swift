@@ -257,6 +257,9 @@ class VoiceControlAssembly {
             },
             // The capture's account, read ONCE per publication and carried through the charge.
             accountForPublication: { VoiceSharingEnrollmentStore.shared.currentScopeForObservers },
+            // WHO OWNS THE STORE: the capture's account rides with its bytes and is checked
+            // against this inside `publish`.
+            ownerForPublication: { VoiceSharingEnrollmentStore.shared.currentScopeForObservers },
             // The keep conditions for audio already on disk, including a legacy folder:
             // a clip today's rules would never keep is never offered for upload.
             admit: { wav, metadata in VoiceSharingDirectSink.keepsQueuedAudio(wav, metadata: metadata) },

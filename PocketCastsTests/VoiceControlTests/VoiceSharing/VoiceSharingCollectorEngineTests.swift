@@ -254,8 +254,9 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
                       "premise: a delivery with no prefix reaches the collector whole")
         // Recognition still gets the whole natural segment, prefix included.
         XCTAssertEqual(recognizedSegments, [speech + speech + silence])
-        // Sharing gets speech from onset: the held pre-roll is not retained, the speech is.
-        XCTAssertEqual(collector.retainedSampleCountForTesting, 2 * speech.count,
+        // Sharing gets speech from onset: no pre-roll frame is retained, and every speech frame
+        // delivered after onset is — including the one that arrives with the closing silence.
+        XCTAssertEqual(collector.retainedSampleCountForTesting, 3 * speech.count,
             "the consented speech is retained from onset, without the pre-roll")
     }
 
@@ -326,10 +327,11 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         segmenter.process(speech)
         segmenter.process(speech)
         let retained = collector.retainedSampleCountForTesting
-        // The segment is the confirmed speech only: pre-roll is not part of it. Retaining
-        // 2 x frame would mean the prefix was carried in.
-        XCTAssertEqual(retained, frame,
-                       "the held pre-speech frame is not part of the shared segment")
+        // Onset is where SPEECH began, not where the segmenter's buffer began. The quiet frame is
+        // pre-roll and is not part of the segment; the first speech frame is, even though the
+        // segmenter held it until the second one confirmed.
+        XCTAssertEqual(retained, 2 * frame,
+                       "the segment is the speech from onset, without the quiet pre-roll")
     }
 
 

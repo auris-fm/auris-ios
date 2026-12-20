@@ -44,6 +44,9 @@ class NativeVadSegmenter {
     /// leave a tag behind for the next utterance to inherit.
     private var earlyConnectionTagForCurrentUtterance: String?
     private var speechFrameCount = 0
+    /// How many samples at the FRONT of `preRoll` were held before speech was first heard there.
+    /// They are the only part of the held audio that precedes the utterance's onset.
+    private var preRollLeadingNonSpeechSamples = 0
     /// Audio that arrived while the classifier had not yet reported speech.
     ///
     /// A windowed classifier cannot report speech until it has judged a full window, and Silero
@@ -249,6 +252,11 @@ class NativeVadSegmenter {
     /// the barge-in onset gate correlates these against the playback echo reference, which needs
     /// audio to compare and an instant to place it. Both are nil-safe for existing consumers.
     var onSpeechStarted: ((_ initialSamples: [Float], _ capturedAt: MonotonicTime?, _ confirmationFrameSamples: Int) -> Void)?
+    /// How many samples of the inserted pre-roll came BEFORE the speech that confirmed the
+    /// utterance — i.e. where speech really began. The buffer also holds the frames that satisfied
+    /// `minSpeechFrames`; those are speech, so they are part of the segment and are NOT reported
+    /// here. A consumer that keeps the segment from its onset subtracts exactly this much.
+    var onPreRollInserted: ((_ leadingNonSpeechSamples: Int) -> Void)?
 
     /// Fires per retained frame while a segment is active, reporting the total samples retained so far. Lets a
     /// consumer enforce a ceiling during the utterance instead of discovering overshoot after it ends.
@@ -333,6 +341,10 @@ class NativeVadSegmenter {
             let wasActive = speechActive
             if !speechActive && speechFrameCount >= minSpeechFrames {
                 speechActive = true
+                // The inserted pre-roll is everything held before this confirming frame. Its
+                // leading NON-SPEECH run is where the utterance really begins; any speech frames
+                // among it belong to the segment.
+                let leadingNonSpeech = preRollLeadingNonSpeechSamples
                 if !preRoll.isEmpty {
                     // Confirmed: the held audio precedes this frame and belongs to the command.
                     // The utterance therefore starts when the earliest held frame was captured,
@@ -341,13 +353,15 @@ class NativeVadSegmenter {
                     utteranceCapturedAt = preRollCapturedAt ?? utteranceCapturedAt
                     preRoll.removeAll(keepingCapacity: true)
                     preRollInstants.removeAll()
+                    preRollLeadingNonSpeechSamples = 0
                     preRollCapturedAt = nil
                 }
+                onPreRollInserted?(leadingNonSpeech)
             } else if !speechActive, !preRoll.isEmpty || preRollCapturedAt == nil {
                 // Still unconfirmed: keep holding this frame with the earlier ones so ordering
                 // is preserved, and let the buffer stay empty until confirmation.
                 buffer.removeAll(keepingCapacity: true)
-                appendPreRoll(samples, capturedAt: capturedAt)
+                appendPreRoll(samples, capturedAt: capturedAt, wasSpeech: true)
                 return
             }
             if speechActive {
@@ -420,7 +434,7 @@ class NativeVadSegmenter {
             speechFrameCount = 0
             silenceStart = nil
             silenceStartSampleCount = nil
-            appendPreRoll(samples, capturedAt: capturedAt)
+            appendPreRoll(samples, capturedAt: capturedAt, wasSpeech: false)
         } else {
             // Active utterance: a sub-threshold frame is part of the utterance (silence inside
             // or after the command) and is retained for the endpoint decision above.
@@ -459,6 +473,7 @@ class NativeVadSegmenter {
         buffer.removeAll(keepingCapacity: true)
         preRoll.removeAll(keepingCapacity: true)
         preRollInstants.removeAll()
+        preRollLeadingNonSpeechSamples = 0
         preRollCapturedAt = nil
         utteranceCapturedAt = nil
         speechFrameCount = 0
@@ -475,7 +490,16 @@ class NativeVadSegmenter {
     /// wrong as soon as trimming cuts inside a frame: the first retained sample would be reported
     /// at the frame's start rather than its own position. Copying a value per sample costs memory
     /// only inside the bounded pre-roll window.
-    private func appendPreRoll(_ samples: [Float], capturedAt: MonotonicTime?) {
+    /// `wasSpeech` is the classification the CALLER already made for these samples. It is passed in
+    /// rather than recomputed here: the classifier is consulted once per frame, and a scripted or
+    /// stateful classifier would answer differently to a second call.
+    private func appendPreRoll(_ samples: [Float], capturedAt: MonotonicTime?, wasSpeech: Bool) {
+        // Only the frames BEFORE the first speech frame are the pre-roll proper: once speech has
+        // begun, the held frames are part of the segment, and a consumer keeping the segment from
+        // its onset must not drop them.
+        if preRollLeadingNonSpeechSamples == preRoll.count, !wasSpeech {
+            preRollLeadingNonSpeechSamples += samples.count
+        }
         preRoll.append(contentsOf: samples)
         if let base = capturedAt {
             preRollInstants.append(contentsOf: (0..<samples.count).map { index in
@@ -488,6 +512,9 @@ class NativeVadSegmenter {
             let excess = preRoll.count - Self.maxPreRollSamples
             preRoll.removeFirst(excess)
             preRollInstants.removeFirst(excess)
+            // Evicted samples are gone from the buffer too, so the run of leading non-speech
+            // samples it describes shrinks with them.
+            preRollLeadingNonSpeechSamples = max(preRollLeadingNonSpeechSamples - excess, 0)
         }
         // The buffer's start is the instant of the oldest retained SAMPLE, not of its frame.
         // flatMap flattens the double optional (first gives MonotonicTime??). Written this

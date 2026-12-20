@@ -50,9 +50,13 @@ actor VoiceSharingQueue {
     /// between spend one account's slot on another's recording.
     private let canKeep: (_ account: String, _ day: String) -> Bool
     private let chargeKeep: (_ account: String, _ day: String) -> Bool
-    /// The account a publication belongs to. Read ONCE, before the admission, and never again for
-    /// that publication (defaults to the empty account for tests that have no accounts).
+    /// The account a publication is attributed to when the caller states no other.
     private let accountForPublication: () -> String
+    /// WHO OWNS THE STORE right now. A publication carries the account its CAPTURE was admitted
+    /// under; that identity is checked against this, inside the actor, before anything is written —
+    /// with only bytes crossing the hop, an event admitted under one account could otherwise
+    /// publish under another's ownership. An empty answer means "no ownership model" (tests).
+    private let ownerForPublication: () -> String
     /// The KEEP CONDITIONS for a recording already held in the queue, asked against its
     /// ENCODED parts. Production supplies the rule the collector applies to a segment;
     /// tests inject their own.
@@ -73,9 +77,10 @@ actor VoiceSharingQueue {
         /// Returns whether the charge was accepted: a provider whose account has changed since the
         /// admission refuses it (returns `false`), which turns the publication into a drop.
         chargeKeep: @escaping (_ account: String, _ day: String) -> Bool = { _, _ in true },
-        /// The account the publication belongs to, read ONCE before the admission and carried to
-        /// the charge. A charge the provider refuses (its account changed) fails the publication.
+        /// The account a publication is attributed to when the caller states none.
         accountForPublication: @escaping () -> String = { "" },
+        /// The account that owns the store now, validated inside `publish`.
+        ownerForPublication: @escaping () -> String = { "" },
         admit: @escaping (_ wav: Data, _ metadata: Data) -> Bool = { _, _ in true },
         stagingLayout: @escaping StagingLayout = VoiceSharingQueue.defaultStaging,
         log: @escaping (String) -> Void = { _ in }
@@ -87,6 +92,7 @@ actor VoiceSharingQueue {
         self.canKeep = canKeep
         self.chargeKeep = chargeKeep
         self.accountForPublication = accountForPublication
+        self.ownerForPublication = ownerForPublication
         self.admit = admit
         self.stagingLayout = stagingLayout
         self.log = log
@@ -106,16 +112,27 @@ actor VoiceSharingQueue {
     /// The caller supplies already-encoded bytes; the queue never invents or validates content beyond
     /// what it needs to write a folder atomically.
     @discardableResult
-    func publish(audio: Data, metadata: Data, name: String = UUID().uuidString) -> String? {
+    func publish(audio: Data, metadata: Data, name: String = UUID().uuidString,
+                 captureOwner: String? = nil) -> String? {
         createRootIfNeeded()
+
+        // OWNERSHIP FIRST. The capture's account rides across the hop WITH the bytes and is checked
+        // against whoever owns the store now: an event admitted under one account and published
+        // after another took over belongs to neither.
+        let captureAccount = captureOwner ?? accountForPublication()
+        let owner = ownerForPublication()
+        guard owner.isEmpty || captureAccount == owner else {
+            log("drop reason=stale-ownership name=\(name)")
+            return nil
+        }
 
         // THE DAILY KEEP LIMIT — check, write, charge, all inside this
         // actor-isolated section, so overlapping publications serialize: at 19
         // kept, at most ONE more is written and charged. The slot is consumed
         // only AFTER the rename succeeds; a failed write leaves the count alone,
         // so the next valid clip can still take that slot.
-        // The account is read ONCE and carried: check and charge are for this account and no other.
-        let account = accountForPublication()
+        // The account is fixed ONCE and carried: check and charge are for this account, no other.
+        let account = captureAccount
         let day = localDay()
         guard canKeep(account, day) else {
             log("drop reason=daily-keep-limit-reached name=\(name)")
@@ -137,17 +154,26 @@ actor VoiceSharingQueue {
             try String(Self.creationStamp(for: now())).write(
                 to: staging.appendingPathComponent(Self.creationFile),
                 atomically: true, encoding: .utf8)
-            // ONE rename publishes the whole folder — and only now is the
-            // keep charged: a recording that never published consumes no slot.
-            guard chargeKeep(account, day) else {
-                // The account changed under the write. The recording belongs to an account that is
-                // no longer the store's owner, so it is NOT published: charging it to whoever owns
-                // the store now would spend a slot on someone else's clip.
-                log("drop reason=stale-account name=\(name)")
+            // ONE rename publishes the whole folder. The rename comes FIRST and the charge
+            // SECOND: a name already taken on disk fails here, and a publication that never
+            // reached disk must not consume one of the day's twenty.
+            // Ownership is re-read at the last moment: it can change while the folder is written,
+            // and nothing may be published on an account that has since lost it.
+            let ownerNow = ownerForPublication()
+            guard ownerNow.isEmpty || captureAccount == ownerNow else {
+                log("drop reason=stale-ownership name=\(name)")
                 try? fileManager.removeItem(at: staging)
                 return nil
             }
             try fileManager.moveItem(at: staging, to: final)
+            guard chargeKeep(account, day) else {
+                // The account changed under the write. The recording belongs to an account that is
+                // no longer the store's owner, so it is withdrawn again rather than left for an
+                // uploader to send on someone else's authority.
+                log("drop reason=stale-account name=\(name)")
+                try? fileManager.removeItem(at: final)
+                return nil
+            }
             return name
         } catch {
             log("drop reason=write-failed name=\(name)")

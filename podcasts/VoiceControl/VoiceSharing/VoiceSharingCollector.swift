@@ -92,6 +92,10 @@ final class VoiceSharingCollector {
         /// LIVE session at dequeue; a mismatch means the account moved while this event waited, and the sink
         /// never sees it.
         var authorizationSession: String?
+        /// The account that admitted this capture. Carried WITH the event so the queue can validate
+        /// ownership itself: the sink runs off the queue's actor, and only bytes crossing that hop
+        /// would let a capture admitted under one account publish under another's ownership.
+        var captureOwner: String?
         /// Samples actually kept by the collector — never more than `maxRetainedSamples`.
         let retainedSamples: Int
         /// Original duration when known; nil means "unknown", recorded explicitly rather than fabricated.
@@ -163,6 +167,8 @@ final class VoiceSharingCollector {
         var reportedStages: [String: VoiceSharingContributionEncoder.StageOutcome] = [:]
         let epoch: String
         let session: String?
+        /// The account owning the store when this capture opened.
+        let owner: String?
         var modelReferences: [String: VoiceSharingContributionEncoder.ModelRef] = [:]
         var observedModelSlots: Set<String> = []
         var conflictingModelSlots: Set<String> = []
@@ -191,6 +197,9 @@ final class VoiceSharingCollector {
     private let sessionIdentity: () -> String?
 
     /// Off-callback sink. Invoked on the collector's OWN serial queue, never on the capture thread.
+    /// The account that owns the store NOW. Read once when a capture opens and carried on the
+    /// event, so the queue can refuse a publication whose capture belongs to a former owner.
+    private let currentOwner: () -> String
     private let sink: (SegmentEvent) -> Void
     private let workQueue = DispatchQueue(label: "fm.auris.voicesharing.collector", qos: .utility,
                                           attributes: [], autoreleaseFrequency: .workItem)
@@ -305,6 +314,9 @@ final class VoiceSharingCollector {
         // later segment start, and at the segment's end. Production wiring reads
         // AVAudioSession's current route; tests supply fixed values.
         selectedInputPort: @escaping () -> SelectedInput? = { nil },
+        currentOwner: @escaping () -> String = {
+            VoiceSharingEnrollmentStore.shared.currentScopeForObservers
+        },
         sink: @escaping (SegmentEvent) -> Void = { _ in }
     ) {
         self.outcomeWaitLimit = outcomeWaitLimit
@@ -315,6 +327,7 @@ final class VoiceSharingCollector {
         self.epochProvider = epochProvider
         self.sessionIdentity = sessionIdentity
         self.selectedInputPort = selectedInputPort
+        self.currentOwner = currentOwner
         self.sink = sink
     }
 
@@ -495,6 +508,7 @@ final class VoiceSharingCollector {
         // publication, not here. The clip and metadata ceilings are the compiled
         // bounds, applied unconditionally.
         var frozen = FrozenCapture(id: UUID(), epoch: epoch, session: session,
+                                   owner: currentOwner(),
                                    retained: [], sawStart: true, original: confirmationFrameSamples)
         frozen.clipSampleCeiling = Self.maxRetainedSamples
         frozen.metadataByteCeiling = VoiceSharingContributionEncoder.maximumMetadataBytes
