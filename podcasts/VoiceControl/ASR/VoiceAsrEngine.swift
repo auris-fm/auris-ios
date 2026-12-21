@@ -692,6 +692,18 @@ class VoiceAsrEngine {
     /// play the `WAKE_WORD` earcon exactly once.
     var onWakeWordDetected: (() -> Void)?
 
+    /// The same-speaker check for the CURRENT grace period
+    /// (recognition-pipeline.md "Same-speaker check during grace"). The
+    /// assembly creates it only where the check is enabled
+    /// (`FeatureFlag.speakerCheck` — off in release until a threshold is
+    /// pinned) and binds it to the grace window's open/close; nil here means
+    /// the check does not exist and nothing below runs.
+    var speakerCheckController: SpeakerCheckController?
+
+    /// Placeholder until the threshold is pinned from the recording set with
+    /// the model's hash. Read only where the check is enabled (debug builds).
+    static let speakerCheckThreshold: Float = 0.3
+
     /// Called once when trailing silence begins on an utterance whose early wake score is already
     /// positive — that is, an addressed utterance the user appears to have finished speaking.
     ///
@@ -1612,6 +1624,18 @@ class VoiceAsrEngine {
             }
             if detected {
                 onWakeWordDetected?()
+                // The opener's (or re-opener's) voice becomes the reference:
+                // outside grace it opens the period; during grace it replaces
+                // the reference under the same rules (a bare "Auris" makes it
+                // pending again).
+                if let controller = speakerCheckController {
+                    let speechSeconds = Double(utterance.count) / 16_000.0
+                    if gracePeriodSignal.isActive {
+                        controller.wakePositiveDuringGraceClosed(speechSeconds: speechSeconds, audio: utterance)
+                    } else {
+                        controller.openerClosed(speechSeconds: speechSeconds, audio: utterance)
+                    }
+                }
                 detectedConfidence = confidence(of: result)
                 completionSample = self.completionSample(of: result)
                 selection = .wakeWord
@@ -1626,6 +1650,25 @@ class VoiceAsrEngine {
             }
         }
 
+        // SAME-SPEAKER CHECK (recognition-pipeline.md "Same-speaker check during
+        // grace"): a wake-negative follow-up in grace is compared with the
+        // opener's voice BEFORE anything routes, so a stranger's words never
+        // reach a provider. The embedding runs here, at the end-of-speech
+        // decision, well inside ASR's time; the check takes no measurable share
+        // of the turn's latency. A DIFFERENT speaker drops silently — no earcon,
+        // no playback change, no cloud dispatch, and NO grace reset: the
+        // deadline runs from its last reset, and if that passed, grace ends at
+        // once. Every other answer (same, too short, error) proceeds.
+        if !wakePositive, gracePeriodSignal.isActive, let controller = speakerCheckController {
+            let speechSeconds = Double(utterance.count) / 16_000.0
+            let decision = controller.checkFollowUp(
+                speechSeconds: speechSeconds, audio: utterance, threshold: Self.speakerCheckThreshold)
+            if decision == .differentSpeaker {
+                FileLog.shared.addMessage(
+                    "[VoicePipeline] speaker check → drop (different speaker)")
+                return
+            }
+        }
         // No-queue: an utterance that ends while another one's recognition is in
         // flight never starts ASR and is never processed later. A wake-positive
         // drop is a question we heard but could not answer in time — one ERROR,

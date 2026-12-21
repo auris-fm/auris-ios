@@ -230,6 +230,18 @@ class VoiceControlAssembly {
             wakeThreshold: deployment.threshold,
             translationStage: AppleTranslationTranslator()
         )
+        // Same-speaker check (recognition-pipeline.md "Same-speaker check during grace").
+        // Built ONLY where the check is enabled: the flag is off in release
+        // builds until a threshold is pinned from the recording set. The model
+        // loads when grace opens and the reference is dropped when it closes,
+        // so nothing outlives the window; where the flag is off, no model is
+        // downloaded and the engine never runs a check.
+        if FeatureFlag.speakerCheck.enabled {
+            let speakerCheckController = SpeakerCheckController(engineProvider: { nil })
+            asrEngine.speakerCheckController = speakerCheckController
+            gracePeriodSignal.onWindowOpened = { [weak speakerCheckController] in speakerCheckController?.graceOpened() }
+            gracePeriodSignal.onWindowClosed = { [weak speakerCheckController] in speakerCheckController?.graceEnded() }
+        }
         // Voice-sharing composition (production). The collector observes the engine with production
         // defaults for membership/epoch/session; consent loss on the coordinator's gate — membership
         // withdrawal, sign-out, refresh observing the switch off, and the SCHEDULED lease-EXPIRY
