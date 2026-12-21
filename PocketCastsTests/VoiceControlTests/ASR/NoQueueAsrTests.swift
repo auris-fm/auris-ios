@@ -204,6 +204,8 @@ final class NoQueueAsrTests: XCTestCase {
     /// while recognition is in flight is dropped SILENTLY — nothing was asked,
     /// so no ERROR.
     func test_wakeNegativeUtterance_whileRecognitionInFlight_droppedSilently() async throws {
+        let log = LoggedLines()
+        log.attach()
         let backend = GatedAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"))
         defer { backend.releaseAll() }
         let segmenter = NativeVadSegmenter()
@@ -233,11 +235,6 @@ final class NoQueueAsrTests: XCTestCase {
         }
         engine.onUnroutable = { lock.lock(); unroutable += 1; lock.unlock() }
 
-        // Release the held terminal, exactly as the router would.
-        func releaseHeldReturn(for utteranceId: String) {
-            engine.recognitionRoutingReturned(utteranceId: utteranceId)
-        }
-
         emit([Float](repeating: 0.01, count: 1600))
         XCTAssertTrue(
             waitUntil(Date().addingTimeInterval(5)) { backend.transcribeCalls == 1 },
@@ -245,7 +242,7 @@ final class NoQueueAsrTests: XCTestCase {
         )
 
         // The follow-up arrives WHILE the first utterance is still in recognition. Nothing here
-        // releases the slot, so the drop below is decided under the premise the test names.
+        // releases the slot, so its drop below is decided under the premise the test names.
         emit([Float](repeating: 0.02, count: 1600))
         // Let recognition finish so the first utterance reaches routing and parks on its held
         // terminal; the slot stays claimed until this test releases it.
@@ -256,6 +253,14 @@ final class NoQueueAsrTests: XCTestCase {
                 return heldUtteranceId != nil
             },
             "the first utterance must reach routing while its terminal is held"
+        )
+        // The drop's ORDER, not just its outcome, is what this control is about: the follow-up
+        // must have reached its slot check and been dropped BEFORE the first utterance's terminal
+        // frees the slot. The engine logs that drop, so the test waits for the line and the
+        // release below cannot overtake it.
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(2)) { log.contains("drop (recognition busy, no wake)") },
+            "the follow-up must be dropped while the slot is still claimed"
         )
         lock.lock(); let terminal = heldUtteranceId; lock.unlock()
         // Now let the first utterance's routing return, as the router would.
