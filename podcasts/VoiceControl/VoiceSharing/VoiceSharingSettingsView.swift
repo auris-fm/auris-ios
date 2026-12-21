@@ -191,16 +191,6 @@ struct VoiceSharingAccountSections: View {
         }
     }
 
-    /// The simple sharing screen.
-    ///
-    /// ONE switch, its purpose sentence, and the full disclosure.
-    /// Plan rows, membership internals, queue counts and routine refresh/retry controls are
-    /// deliberately absent: they were the crowded surface the simplified screen dropped, and
-    /// the spec places them out of scope here.
-    ///
-    /// The switch is a *preference*, never a claim: it reflects the last projection the client
-    /// actually received. Turning it off stops local collection immediately and then asks the
-    /// server to withdraw — the switch alone never renders as server-confirmed.
     /// The lines the disclosure section shows, in order. A nil body must yield
     /// the "unavailable" line and NEVER a shorter sentence: consent to a shorter
     /// text is not the consent the spec requires.
@@ -220,6 +210,16 @@ struct VoiceSharingAccountSections: View {
         !controlsAvailable || busy || locallyOptedIn == nil
     }
 
+    /// The simple sharing screen.
+    ///
+    /// ONE switch, its purpose sentence, and the full disclosure.
+    /// Plan rows, membership internals, queue counts and routine refresh/retry controls are
+    /// deliberately absent: they were the crowded surface the simplified screen dropped, and
+    /// the spec places them out of scope here.
+    ///
+    /// The switch is a *preference*, never a claim: it reflects the last projection the client
+    /// actually received. Turning it off stops local collection immediately and then asks the
+    /// server to withdraw — the switch alone never renders as server-confirmed.
     /// The sharing rows WITHOUT a List wrapper, so both surfaces compose them: the standalone
     /// screen wraps them in ONE List; the combined Voice Control screen embeds them as plain
     /// sections in its own single List.
