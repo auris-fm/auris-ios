@@ -90,7 +90,8 @@ final class DuplicateRequestAdmissionControl: XCTestCase {
             playbackPositionMs: { 0 },
             cloudPlaybackContextState: CloudPlaybackContextState(),
             operationResultConsumer: UnusedResultConsumer(),
-            conversationManager: manager
+            conversationManager: manager,
+            hostPauseObserver: NoHostPauseObserving()
         )
     }
 

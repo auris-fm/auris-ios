@@ -483,7 +483,7 @@ class VoiceControlAssembly {
                 dispatchAdmissionBoundary: { gracePeriodSignal.markTurnDispatched(utteranceId: $0) },
                 speechEpochOfSpeechInFlight: injectedSpeechEpochOfSpeechInFlight ?? { asrEngine.speechEpochOfSpeechInFlight },
                 // A pause the user makes while the answer hold is active must survive the
-                // hold's release (pause-dont-duck, cloud-assistant PR 350).
+                // hold's release (cloud-assistant.md → playback hold).
                 hostPauseObserver: HostPauseNotificationObserver()
             ),
             playbackContextProvider: playbackContextProvider,

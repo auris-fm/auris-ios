@@ -492,11 +492,11 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     private var wasPlayingBeforeHold = false
     /// A pause the USER made while the answer hold was active (UI, lock screen,
     /// headset, voice — any host pause event after our own hold pause). The
-    /// hold's release honors it: no resume. (pause-dont-duck, cloud-assistant PR 350.)
+    /// hold's release honors it: no resume (cloud-assistant.md → playback hold).
     private var userPausedDuringAnswerHold = false
     /// Source of host pause events while the hold is active; nil in direct-constructed
     /// sinks that do not model a host (most tests).
-    private let hostPauseObserver: HostPauseObserving?
+    private let hostPauseObserver: HostPauseObserving
 
     /// Set when the turn has completed and the player is draining: the hold is
     /// released from `audioPlayerDidStop` rather than at `done`.
@@ -795,10 +795,10 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // error. Default nil, so a direct-constructed sink without an engine keeps the
         // onset-fed fallback.
         speechEpochOfSpeechInFlight: (() -> UInt64)? = nil,
-        // Host pause events while the turn's hold is active. Production passes an observer on
-        // the app's playbackPaused notification; absent by default, so a direct-constructed
-        // test sink keeps the previous behaviour (release always resumes what it stopped).
-        hostPauseObserver: HostPauseObserving? = nil
+        // Host pause events while the turn's hold is active (cloud-assistant.md → playback
+        // hold). Required: production passes the playbackPaused notification observer, tests
+        // a no-op or a fake — no sink may silently lose the rule.
+        hostPauseObserver: HostPauseObserving
     ) {
         self.onGracePlaybackHoldBegin = onGracePlaybackHoldBegin
         self.onGracePlaybackHoldEnd = onGracePlaybackHoldEnd
@@ -1898,7 +1898,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 // pause already happened (and posts before this observer starts), so the
                 // observer can only see pauses we did not cause.
                 userPausedDuringAnswerHold = false
-                hostPauseObserver?.start { [weak self] in
+                hostPauseObserver.start { [weak self] in
                     self?.userPausedDuringAnswerHold = true
                 }
             }
@@ -2744,7 +2744,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         }
         // The observation window ends with the hold: after this, host pause events are
         // ordinary playback state again.
-        hostPauseObserver?.stop()
+        hostPauseObserver.stop()
         // Release only a hold we took, and only if it stopped playback the user
         // was already hearing. A hold that cannot be told apart from the user's
         // own pause must not be released — resuming here would start audio the
