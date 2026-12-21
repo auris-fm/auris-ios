@@ -353,7 +353,7 @@ class IOSAudioRouteMonitor: ObservableObject {
     /// must never be treated as the selected microphone.
     func refreshRoute() {
         let output = classifyOutput(audioSession.currentOutputs.first)
-        let input = audioSession.currentInputs.first.flatMap { classifyInput($0.portType) }
+        let input = audioSession.currentInputs.first.flatMap { Self.classifyInput($0.portType) }
         let previousExposure = micExposure
         currentRoute = AudioRoute(output: output, input: input)
         micExposure = MicExposureClassifier.classify(currentRoute)
@@ -658,16 +658,17 @@ class IOSAudioRouteMonitor: ObservableObject {
     /// monitor's own callers classify through this. It dispatches on the port TYPE only, so it shares
     /// the classification with the AVAudioSession overload rather than duplicating it.
     func classifyOutput(_ port: AudioPort?) -> AudioRouteOutput {
-        classifyOutput(portType: port?.portType)
+        Self.classifyOutput(portType: port?.portType)
     }
 
     private func classifyOutput(_ port: AVAudioSessionPortDescription?) -> AudioRouteOutput {
-        classifyOutput(portType: port?.portType)
+        Self.classifyOutput(portType: port?.portType)
     }
 
     /// Shared classification: dispatches on the port TYPE raw value, so both overloads agree on every
-    /// route. A missing port and an unrecognised type both map to `unknown`.
-    private func classifyOutput(portType: AVAudioSession.Port?) -> AudioRouteOutput {
+    /// route. A missing port and an unrecognised type both map to `unknown`. Static so the
+    /// sharing gate (RouteGate) reads the SAME mapping rather than a copy of it.
+    static func classifyOutput(portType: AVAudioSession.Port?) -> AudioRouteOutput {
         guard let portType else { return .unknown }
         switch portType {
         case .headphones: return .headphones
@@ -685,7 +686,9 @@ class IOSAudioRouteMonitor: ObservableObject {
         }
     }
 
-    private func classifyInput(_ portType: AVAudioSession.Port) -> AudioRouteInput? {
+    /// Static for the same reason as `classifyOutput(portType:)`: the sharing gate must read
+    /// this mapping, not a copy of it.
+    static func classifyInput(_ portType: AVAudioSession.Port) -> AudioRouteInput? {
         switch portType {
         case .headsetMic: return .headsetMic
         case .bluetoothHFP: return .bluetoothHFP

@@ -363,30 +363,15 @@ final class VoiceSharingCollector {
         /// or `.unknown` (output), both of which refuse — fail-closed.
         static func keeps(_ input: SelectedInput?) -> Bool {
             guard let input else { return false }
-            let typedInput: AudioRouteInput? = {
-                switch input.port {
-                case AVAudioSession.Port.headsetMic.rawValue: return .headsetMic
-                case AVAudioSession.Port.bluetoothHFP.rawValue: return .bluetoothHFP
-                case AVAudioSession.Port.bluetoothLE.rawValue: return .bluetoothLE
-                case AVAudioSession.Port.usbAudio.rawValue: return .usbAudio
-                case AVAudioSession.Port.carAudio.rawValue: return .carAudio
-                case AVAudioSession.Port.builtInMic.rawValue: return .builtInMic
-                default: return nil
-                }
-            }()
-            let typedOutput: AudioRouteOutput = {
-                switch input.outputPort {
-                case AVAudioSession.Port.usbAudio.rawValue: return .usbAudio
-                case AVAudioSession.Port.headphones.rawValue: return .headphones
-                case AVAudioSession.Port.bluetoothHFP.rawValue: return .bluetoothHFP
-                case AVAudioSession.Port.bluetoothA2DP.rawValue: return .bluetoothA2DP
-                case AVAudioSession.Port.bluetoothLE.rawValue: return .bluetoothLE
-                case AVAudioSession.Port.carAudio.rawValue: return .carAudio
-                case AVAudioSession.Port.builtInSpeaker.rawValue: return .builtInSpeaker
-                case AVAudioSession.Port.airPlay.rawValue: return .airPlay
-                default: return .unknown
-                }
-            }()
+            // `Port(rawValue:)` is total here; the shared mappers answer nil (input) or
+            // `.unknown` (output) for an unrecognised type — both refuse, fail-closed.
+            let typedInput = IOSAudioRouteMonitor.classifyInput(AVAudioSession.Port(rawValue: input.port))
+            let typedOutput: AudioRouteOutput
+            if let out = input.outputPort {
+                typedOutput = IOSAudioRouteMonitor.classifyOutput(portType: AVAudioSession.Port(rawValue: out))
+            } else {
+                typedOutput = .unknown
+            }
             return MicExposureClassifier.classify(AudioRoute(output: typedOutput, input: typedInput)) == .isolated
         }
     }
