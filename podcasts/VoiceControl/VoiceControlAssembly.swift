@@ -378,9 +378,13 @@ class VoiceControlAssembly {
                 // The SEGMENT's identity for the selected input: its port type AND
                 // the device's own UID. Type alone cannot tell two headsets apart,
                 // and a route that leaves and returns keeps its type.
-                guard let input = AVAudioSession.sharedInstance().currentRoute.inputs.first else { return nil }
+                let session = AVAudioSession.sharedInstance()
+                guard let input = session.currentRoute.inputs.first else { return nil }
+                // The OUTPUT decides one row of the spec's table: a USB microphone is
+                // `Isolated` only while playback is also on USB.
                 return VoiceSharingCollector.SelectedInput(
-                    port: input.portType.rawValue, uid: input.uid)
+                    port: input.portType.rawValue, uid: input.uid,
+                    outputPort: session.currentRoute.outputs.first?.portType.rawValue)
             },
             sink: { event in
                 // The collector hands segments over synchronously; publication is the queue

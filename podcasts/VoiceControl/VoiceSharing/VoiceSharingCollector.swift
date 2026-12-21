@@ -335,32 +335,42 @@ final class VoiceSharingCollector {
         self.sink = sink
     }
 
-    /// THE route rule: a recording is kept only from an external wired or
-    /// Bluetooth microphone. NO USB input is kept — the listening gate never
-    /// starts capture on a USB route, so a USB keep rule could never apply.
-    /// The built-in microphone and any input that cannot be identified are
-    /// discarded; a segment whose selected input changed mid-speech is
-    /// discarded too. Sharing only — listening and voice control on other
-    /// routes are unchanged.
+    /// THE route rule: a recording is kept only when the route the spec's table
+    /// classifies `Isolated` is what capture is using. The built-in microphone and
+    /// any input that cannot be identified are discarded; a segment whose selected
+    /// input changed mid-speech is discarded too. Sharing only — listening and
+    /// voice control on other routes are unchanged.
 
-    /// The selected input as a SEGMENT can see it: the port type, and the
-    /// device's own unique identifier. Both are needed: two devices of the same
-    /// type (two headsets, two car kits) differ only by UID, and a route that
-    /// leaves and returns to the same device changes neither.
+    /// The selected input as a SEGMENT can see it: the port type, the device's own
+    /// unique identifier, and the OUTPUT port. The UID is needed because two devices
+    /// of the same type (two headsets, two car kits) differ only by it, and a route
+    /// that leaves and returns to the same device changes neither. The output port is
+    /// needed because a USB microphone is `Isolated` only while playback is also on
+    /// USB — a USB mic whose playback is elsewhere is `Exposed`.
     struct SelectedInput: Equatable {
         let port: String
         let uid: String?
+        var outputPort: String? = nil
     }
 
     enum RouteGate {
+        /// Port types the spec's table classifies `Isolated` regardless of output.
         static let keptPorts: Set<String> = [
             AVAudioSession.Port.headsetMic.rawValue,
             AVAudioSession.Port.bluetoothHFP.rawValue,
             AVAudioSession.Port.bluetoothLE.rawValue,
             AVAudioSession.Port.carAudio.rawValue,
         ]
+
+        /// `Isolated` is decided by port type, plus the one row whose classification
+        /// depends on the OUTPUT: `.usbAudio` is `Isolated` only when the output is also
+        /// USB (a USB-C headset or adapter). A USB microphone whose playback is not on
+        /// USB is `Exposed` and never starts capture.
         static func keeps(_ input: SelectedInput?) -> Bool {
             guard let input else { return false }
+            if input.port == AVAudioSession.Port.usbAudio.rawValue {
+                return input.outputPort == AVAudioSession.Port.usbAudio.rawValue
+            }
             return keptPorts.contains(input.port)
         }
     }
