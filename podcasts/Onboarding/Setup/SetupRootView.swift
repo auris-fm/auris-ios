@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import Combine
 
 /// Drives setup: the opening, then steps 1–5 under shared chrome. Reaching the player hands off
 /// to `onFinished`, which opens the app.
@@ -15,6 +16,10 @@ struct SetupRootView: View {
     @State private var practicePlayer = PlaybackManagerPracticePlayer()
     @State private var practiceLiveLine = ""
     @State private var practiceBridge: SetupPracticePlayerBridge?
+    /// The bundled clip, loaded so practice never touches the person's own episode.
+    @State private var practiceClip: SetupPracticeClip?
+    @State private var downloadObserver: AnyCancellable?
+
     @State private var account = SetupAccountModel(
         providers: SetupAccountModel.configuredProviders(googleClientId: SetupAccountModel.googleClientId)
     )
@@ -89,14 +94,14 @@ struct SetupRootView: View {
 
         case .commands:
             SetupPracticeStepView(model: $practice, liveLine: practiceLiveLine) {
-                practiceBridge?.stopped()
+                stopPractice()
                 practice.finish(in: &flow)
                 var advance = SetupAdvance(flow: flow, settings: voiceSettings)
                 advance.practiceFinished()
                 flow = advance.flow
             }
             .onAppear { startPractice() }
-            .onDisappear { practiceBridge?.stopped() }
+            .onDisappear { stopPractice() }
             .onReceive(
                 Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
             ) { _ in tickPractice() }
@@ -141,10 +146,55 @@ struct SetupRootView: View {
 
     /// Step 4: the clip plays in the real player; each command is confirmed from its state.
     private func startPractice() {
-        var bridge = SetupPracticePlayerBridge(model: practice, player: practicePlayer)
+        // Until the models are on disk the step shows the download and offers "Practice later"; the
+        // status object is the one that knows, and it publishes progress while it downloads.
+        practice.updateDownload(percent: OnboardingDownloadStatus.shared.percent)
+        observeDownload()
+
+        // The clip is a temporary player item; whatever was playing comes back when practice ends.
+        let clip = SetupPracticeClip(host: practicePlayer)
+        clip?.begin()
+        practiceClip = clip
+
+        var bridge = SetupPracticePlayerBridge(
+            model: SetupPracticeModel(downloadReady: practice.downloadReady, defaults: defaults),
+            player: practicePlayer
+        )
         bridge.started()
         practiceBridge = bridge
+        installVoiceHandoff()
         tickPractice()
+    }
+
+    /// Voice intents reach practice while step 4 is on screen: the executor offers each playback
+    /// intent here first, and only the command being tried is taken.
+    private func installVoiceHandoff() {
+        PracticePlaybackHandoff.shared.handler = { intent in
+            guard var bridge = practiceBridge else { return false }
+            let took = SetupPracticeCommandRouter.voiceIntent(intent, into: &bridge)
+            if took {
+                practiceBridge = bridge
+                practice = bridge.model
+            }
+            return took
+        }
+    }
+
+    private func observeDownload() {
+        downloadObserver = OnboardingDownloadStatus.shared.$percent
+            .receive(on: RunLoop.main)
+            .sink { percent in
+                // The step's model is replaced by the next player event, so the percent is folded
+                // in here and read back by `updateDownload` on the way through.
+                practice.updateDownload(percent: percent)
+            }
+    }
+
+    private func stopPractice() {
+        PracticePlaybackHandoff.shared.handler = nil
+        practiceBridge?.stopped()
+        practiceClip?.end()
+        practiceClip = nil
     }
 
     private func practicePlayerStateChanged() {

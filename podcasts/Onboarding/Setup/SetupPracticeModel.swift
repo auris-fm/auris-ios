@@ -19,13 +19,20 @@ struct SetupPracticeModel {
     private(set) var currentCommand: SetupPracticeCommand?
     private(set) var downloadPercent: Int?
     private(set) var movedPracticeToGuidedFirstTry = false
+    /// The command the person actually said, which is the only thing a player state may confirm.
+    /// A pause from anywhere else (headset out, an interruption) leaves this unset.
+    private(set) var commanded: SetupPracticeCommand?
 
-    private let downloadReady: Bool
+    /// Whether the models practice needs are already on disk. Until they are, the step shows the
+    /// download and "Practice later" instead of the commands.
+    let downloadReady: Bool
     private let skipToleranceSeconds: Int
+    private let defaults: UserDefaults
 
-    init(downloadReady: Bool, skipToleranceSeconds: Int = 1) {
+    init(downloadReady: Bool, skipToleranceSeconds: Int = 1, defaults: UserDefaults = .standard) {
         self.downloadReady = downloadReady
         self.skipToleranceSeconds = skipToleranceSeconds
+        self.defaults = defaults
         self.currentCommand = downloadReady ? .pause : nil
     }
 
@@ -38,16 +45,21 @@ struct SetupPracticeModel {
         downloadPercent = percent
     }
 
-    /// "Practice later" goes to the account step and moves practice to the guided first try.
+    /// "Practice later" goes to the account step and leaves practice to the guided first try. It is
+    /// not a finish: reaching the player later is what offers the practice again.
     mutating func practiceLater(in flow: inout SetupFlowModel) {
         guard !downloadReady else { return }
         movedPracticeToGuidedFirstTry = true
-        // Remembered so the player offers the practice once voice can work.
-        UserDefaults.standard.set(true, forKey: "onboarding_practice_deferred")
         flow.jumpTo(.account)
     }
 
     // MARK: - player confirmations
+
+    /// The practice took a spoken command for the step on screen.
+    mutating func record(_ command: SetupPracticeCommand) {
+        guard command == currentCommand else { return }
+        commanded = command
+    }
 
     mutating func playerDidPause() {
         guard currentCommand == .pause else { return }
@@ -67,9 +79,9 @@ struct SetupPracticeModel {
 
     // MARK: - finishing
 
-    /// "Finish practice" goes on to the account step.
+    /// All three commands done: practice is finished, so the player need not offer it again.
     mutating func finish(in flow: inout SetupFlowModel) {
-        UserDefaults.standard.set(true, forKey: GuidedFirstTryPresenter.practiceDoneKey)
+        defaults.set(true, forKey: GuidedFirstTryPresenter.practiceDoneKey)
         flow.jumpTo(.account)
     }
 }

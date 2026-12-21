@@ -9,21 +9,32 @@ protocol SetupPracticePlayer: AnyObject {
     func play()
     func pause()
     func skip(by seconds: Int)
+    /// True while a seek is still in flight, so a position read mid-seek is not mistaken for a
+    /// landed one.
+    var isSeeking: Bool { get }
 }
 
-/// Connects step 4's practice to the player. Practice commands drive the player, and a command is
-/// only confirmed once the player reports the state that command was supposed to produce — the
-/// order of events never confirms anything on its own.
+extension SetupPracticePlayer {
+    var isSeeking: Bool { false }
+}
+
+/// Connects step 4's practice to the player.
+///
+/// A command is only confirmed once the player reports the state that command was supposed to
+/// produce, and only for the command on screen: a pause the person did not ask for (headset out,
+/// an interruption, the lock screen) confirms nothing. The skip is confirmed when the seek
+/// completes and the position has moved by the amount asked for, so ordinary playback drifting
+/// past a stale baseline can never pass for a jump.
 struct SetupPracticePlayerBridge {
     private(set) var model: SetupPracticeModel
     private let player: SetupPracticePlayer
-    /// How far the position may differ from the asked skip and still count (the player seeks to
-    /// keyframes, so a second of slack is normal).
+    /// How far the landed position may differ from the asked skip and still count (the player seeks
+    /// to keyframes, so a second of slack is normal).
     private let skipToleranceSeconds: Int
 
-    /// The position the skip command started from, so confirmation compares movement, not an
-    /// absolute number.
-    private var positionBeforeSkip: TimeInterval?
+    /// Where the position stood when the skip was asked for, and how far it had to move. Cleared the
+    /// moment the skip is confirmed or superseded, so a later pause cannot ride on it.
+    private var skipBaseline: TimeInterval?
 
     init(model: SetupPracticeModel, player: SetupPracticePlayer, skipToleranceSeconds: Int = 1) {
         self.model = model
@@ -47,33 +58,47 @@ struct SetupPracticePlayerBridge {
         model.currentCommand == command
     }
 
-    /// A command reached practice through the voice pipeline.
-    mutating func voiceCommand(_ command: SetupPracticeCommand) {
+    /// A command reached practice through the voice pipeline, taken only when it is the command on
+    /// screen. Returns whether practice took it.
+    mutating func voiceCommand(_ command: SetupPracticeCommand) -> Bool {
+        guard accepts(command) else { return false }
+        model.record(command)
+
         switch command {
         case .pause:
             player.pause()
         case .play:
             player.play()
         case .skipAhead:
-            positionBeforeSkip = player.currentPosition
+            skipBaseline = player.currentPosition
             player.skip(by: command.skipSeconds ?? 30)
         case .done:
-            break
+            return false
         }
+        return true
     }
 
     /// The player reported a change: read the real state and let the model decide whether that
     /// state confirms the command practice is waiting for.
     mutating func playerStateChanged() {
-        switch model.currentCommand {
+        // Only the command the person actually said can be confirmed; a state the player reached on
+        // its own (headset out, an interruption, the lock screen) is not the command.
+        guard let commanded = model.commanded, commanded == model.currentCommand else { return }
+
+        switch commanded {
         case .pause where !player.isCurrentlyPlaying:
             model.playerDidPause()
         case .play where player.isCurrentlyPlaying:
             model.playerDidPlay()
         case .skipAhead:
-            guard let before = positionBeforeSkip else { return }
-            let moved = player.currentPosition - before
+            // A position read mid-seek is the seek's target, not where the player landed: wait for
+            // the seek to finish before deciding.
+            guard let baseline = skipBaseline, !player.isSeeking else { return }
+            let moved = player.currentPosition - baseline
             model.playerDidSkip(by: Int(moved.rounded()))
+            if model.currentCommand != .skipAhead {
+                skipBaseline = nil
+            }
         default:
             break
         }
@@ -96,6 +121,14 @@ enum SetupPracticeCommandRouter {
         default:
             return nil
         }
+    }
+
+    /// Takes a voice intent for practice when it is the command on screen. Anything else is left to
+    /// the rest of the pipeline.
+    static func voiceIntent(_ intent: PlaybackIntent,
+                            into bridge: inout SetupPracticePlayerBridge) -> Bool {
+        guard let command = command(for: intent) else { return false }
+        return bridge.voiceCommand(command)
     }
 }
 
