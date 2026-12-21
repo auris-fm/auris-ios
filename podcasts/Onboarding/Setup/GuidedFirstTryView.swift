@@ -1,9 +1,17 @@
 import SwiftUI
-import Combine
 
 /// Step 4 as a sheet over the player, offered once when setup ended without practice. It uses the
 /// same practice models as setup, restores whatever was playing when it closes, and can be
 /// dismissed at any point.
+/// The two facts the sheet keeps for itself: whether it has been offered here, and whether the
+/// person practised (in setup or in the sheet).
+@MainActor
+enum GuidedFirstTryPresenter {
+    static let offeredKey = "onboarding_guided_first_try_offered"
+    /// Set when the person practised, in setup or in the guided first try.
+    static let practiceDoneKey = "onboarding_guided_first_try_practised"
+}
+
 struct GuidedFirstTryView: View {
     let onClose: () -> Void
 
@@ -64,54 +72,5 @@ struct GuidedFirstTryView: View {
 
     private func stop() {
         session.end()
-    }
-}
-
-/// Decides when the guided first try is shown. It is offered once, after setup ended without
-/// practice, and only when voice can actually work.
-@MainActor
-final class GuidedFirstTryPresenter: ObservableObject {
-    static let offeredKey = "onboarding_guided_first_try_offered"
-    /// Set when the person practised, in setup or in the guided first try.
-    static let practiceDoneKey = "onboarding_guided_first_try_practised"
-
-    @Published private(set) var isPresented = false
-
-    private let defaults: UserDefaults
-    private var practisedDuringSetup: Bool
-    private var cancellables = Set<AnyCancellable>()
-
-    init(defaults: UserDefaults = .standard, practisedDuringSetup: Bool) {
-        self.defaults = defaults
-        self.practisedDuringSetup = practisedDuringSetup
-    }
-
-    private var state: GuidedFirstTryState {
-        GuidedFirstTryState(
-            offered: defaults.bool(forKey: Self.offeredKey),
-            practicedDuringSetup: practisedDuringSetup
-        )
-    }
-
-    /// Offered when the app comes forward with voice just becoming possible, which is the moment
-    /// the spec describes ("the player offers the practice once voice can work").
-    func appBecameActive(modelsReady: Bool, microphoneGranted: Bool, externalMicrophone: Bool) {
-        let model = GuidedFirstTryModel(
-            state: state,
-            modelsReady: modelsReady,
-            microphoneGranted: microphoneGranted,
-            externalMicrophone: externalMicrophone
-        )
-        guard model.isOffered else { return }
-        defaults.set(true, forKey: Self.offeredKey)
-        isPresented = true
-    }
-
-    func dismiss() {
-        isPresented = false
-    }
-
-    var presentation: GuidedFirstTryModel {
-        GuidedFirstTryModel(state: state, modelsReady: true, microphoneGranted: true, externalMicrophone: true)
     }
 }

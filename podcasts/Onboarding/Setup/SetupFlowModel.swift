@@ -68,6 +68,12 @@ struct SetupFlowModel {
     mutating func markDone() {
         defaults.set(true, forKey: Self.doneKey)
         defaults.removeObject(forKey: Self.resumeKey)
+        // Recorded here, where setup actually ended, so the guided first try is offered only to
+        // installs that ran setup: an upgrade never did, and never qualifies.
+        GuidedFirstTryOffer.recordSetupFinished(
+            practised: defaults.bool(forKey: GuidedFirstTryPresenter.practiceDoneKey),
+            defaults: defaults
+        )
     }
 
     /// The opening finished (or reduce-motion showed the still lockup): never play it again.

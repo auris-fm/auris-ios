@@ -93,30 +93,59 @@ struct SetupAccountModel {
     }
 }
 
-/// Whether the guided first try was offered, and whether setup already practiced.
+/// What the guided first try is allowed to offer, and what it needs to know to decide.
+///
+/// It exists for the person who left setup without practising — "Practice later", no external
+/// microphone, a denied permission — and is offered over whatever is on screen once voice can work.
+/// It does not need an episode: the sheet carries its own clip, so it never touches what the person
+/// was listening to. Once only: being turned down is an answer, and turning voice on later in
+/// Settings offers it again.
 struct GuidedFirstTryState {
+    /// Setup ended without practice on this install, recorded when setup finished. An upgrade that
+    /// never ran setup fails this, which is what keeps it away from existing listeners.
+    var setupEndedWithoutPractice: Bool
+    /// Voice is switched on.
+    var voiceEnabled: Bool
+    /// Everything voice needs is on disk. On a zh/ja/ko/yue phone that includes the translation
+    /// model, which those voice sessions translate through.
+    var modelsReady: Bool
+    /// Something to speak into.
+    var microphoneGranted: Bool
+    /// A headset or external microphone is connected, as the spec requires.
+    var externalMicrophoneConnected: Bool
+    /// Already offered once and dismissed here.
     var offered: Bool
-    var practicedDuringSetup: Bool
 }
 
-/// The guided first try: step 4 as a sheet over the player, offered once, only when voice can
-/// actually work.
 struct GuidedFirstTryModel {
     let state: GuidedFirstTryState
-    let modelsReady: Bool
-    let microphoneGranted: Bool
-    let externalMicrophone: Bool
 
     var isOffered: Bool {
-        guard !state.offered, !state.practicedDuringSetup else { return false }
-        return modelsReady && microphoneGranted && externalMicrophone
+        state.setupEndedWithoutPractice
+            && state.voiceEnabled
+            && state.modelsReady
+            && state.microphoneGranted
+            && state.externalMicrophoneConnected
+            && !state.offered
+    }
+}
+
+/// "The models are ready" means different things by phone language: a phone whose voice sessions
+/// translate (Chinese, Japanese, Korean, Cantonese) needs the translation model too, because
+/// without it the session has nothing to translate through.
+enum SetupVoiceReadiness {
+    static let translatingLanguages: Set<String> = ["zh", "ja", "ko", "yue"]
+
+    static func needsTranslationModel(languageCode: String) -> Bool {
+        translatingLanguages.contains(languageCode)
     }
 
-    /// The background notification is offered only when the models finished while the app was in
-    /// the background and notification permission is already granted; without it the practice is
-    /// offered the next time the app opens.
-    func shouldNotify(modelsFinishedInBackground: Bool, notificationsGranted: Bool) -> Bool {
-        isOffered && modelsFinishedInBackground && notificationsGranted
+    /// `translationInstalled` is only consulted where it is needed, so a phone that never
+    /// translates is never held back by a model it will not use.
+    static func modelsReady(asrInstalled: Bool, translationInstalled: Bool, languageCode: String) -> Bool {
+        guard asrInstalled else { return false }
+        guard needsTranslationModel(languageCode: languageCode) else { return true }
+        return translationInstalled
     }
 }
 

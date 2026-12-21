@@ -1173,25 +1173,15 @@ private extension MainTabBarController {
 
 extension MainTabBarController {
 
-    /// Offered once, after setup ended without practice, when voice can actually work. Called
-    /// when the player comes to the foreground; the rules live in `GuidedFirstTryModel`.
+    /// Offered once, when the app comes forward and voice can actually work: setup ended without
+    /// practice on this install, voice is on, the models are ready. The rules live in
+    /// `GuidedFirstTryModel`; this only gathers the facts and presents.
     func showGuidedFirstTry() {
         guard presentedViewController == nil else { return }
 
         let defaults = UserDefaults.standard
-        let state = GuidedFirstTryState(
-            offered: defaults.bool(forKey: GuidedFirstTryPresenter.offeredKey),
-            // Practice happened when setup's step 4 was finished; "Practice later", a missing
-            // external microphone or a denied permission all leave it for this sheet.
-            practicedDuringSetup: defaults.bool(forKey: GuidedFirstTryPresenter.practiceDoneKey)
-        )
-        let model = GuidedFirstTryModel(
-            state: state,
-            modelsReady: OnboardingDownloadStatus.shared.isReadyFromDisk(),
-            microphoneGranted: AVAudioSession.sharedInstance().recordPermission == .granted,
-            externalMicrophone: ExternalMicrophoneProbe.isConnected
-        )
-        guard model.isOffered else { return }
+        guard let state = GuidedFirstTryOffer.state(defaults: defaults),
+              GuidedFirstTryModel(state: state).isOffered else { return }
 
         defaults.set(true, forKey: GuidedFirstTryPresenter.offeredKey)
         let sheet = GuidedFirstTryView { [weak self] in
