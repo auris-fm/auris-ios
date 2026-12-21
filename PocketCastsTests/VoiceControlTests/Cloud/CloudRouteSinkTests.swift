@@ -889,6 +889,27 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         XCTAssertEqual(playback.calls.last, .resume)
     }
 
+    /// Rule 3, server refusal: an `error` terminal is a real refusal, not a stale drop.
+    /// Playing, hold taken, the server answers `error` — the hold releases at once.
+    func testServerErrorReleasesTheHoldAtOnce() async {
+        self.pendingFixture =
+            """
+            event: token
+            data: {"text":"partial"}
+
+            event: error
+            data: {"code":"provider_error","message":"upstream failed"}
+
+            """
+        let result = await makeSink().routeToCloud(
+            request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-4g")
+
+        XCTAssertNotEqual(result.outcome, .completed, "premise: the turn failed")
+        XCTAssertEqual(playback.calls.first, .pause, "premise: the turn held (paused) before the error")
+        XCTAssertTrue(playback.calls.contains(.resume), "a server refusal releases the pause at once")
+        XCTAssertEqual(playback.calls.last, .resume)
+    }
+
     /// Rule 3, refusal after the hold: a turn dropped for supersession AFTER it took its
     /// pause releases that pause through the settler, at once.
     func testRefusalAfterTheHoldReleasesThePauseAtOnce() async {

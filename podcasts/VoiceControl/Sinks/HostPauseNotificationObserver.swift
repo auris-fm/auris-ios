@@ -29,7 +29,9 @@ final class HostPauseNotificationObserver: HostPauseObserving {
         observer = NotificationCenter.default.addObserver(
             forName: Constants.Notifications.playbackPaused, object: nil, queue: nil
         ) { _ in
-            onHostPaused()
+            MainActor.assumeIsolated {
+                onHostPaused()
+            }
         }
     }
 

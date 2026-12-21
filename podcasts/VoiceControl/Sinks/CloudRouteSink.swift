@@ -494,8 +494,8 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// headset, voice — any host pause event after our own hold pause). The
     /// hold's release honors it: no resume (cloud-assistant.md → playback hold).
     private var userPausedDuringAnswerHold = false
-    /// Source of host pause events while the hold is active; nil in direct-constructed
-    /// sinks that do not model a host (most tests).
+    /// Source of host pause events while the hold is active. Required: production passes
+    /// the playbackPaused notification observer, tests a no-op or a fake.
     private let hostPauseObserver: HostPauseObserving
 
     /// Set when the turn has completed and the player is draining: the hold is
