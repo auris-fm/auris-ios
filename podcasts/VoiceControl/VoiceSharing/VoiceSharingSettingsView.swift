@@ -201,21 +201,28 @@ struct VoiceSharingAccountSections: View {
     /// The switch is a *preference*, never a claim: it reflects the last projection the client
     /// actually received. Turning it off stops local collection immediately and then asks the
     /// server to withdraw — the switch alone never renders as server-confirmed.
-    /// The sharing rows WITHOUT a List wrapper, so both surfaces compose them: the standalone
-    /// screen wraps them in ONE List; the combined Voice Control screen embeds them as plain
-    /// sections in its own single List.
-    /// The full disclosure paragraph, or nil when it is unavailable. A nil body
-    /// must show NOTHING in place of the paragraph — never a shorter sentence —
-    /// because consent to a shorter text is not the consent the spec requires.
-    nonisolated static func disclosureParagraph(_ body: String?) -> String? { body }
+    /// The lines the disclosure section shows, in order. A nil body must yield
+    /// the "unavailable" line and NEVER a shorter sentence: consent to a shorter
+    /// text is not the consent the spec requires.
+    nonisolated static func disclosureTexts(body: String?, enrollmentAvailable: Bool) -> [String] {
+        var lines: [String] = []
+        if let body { lines.append(body) }
+        if body == nil || !enrollmentAvailable {
+            lines.append(L10n.voiceSharingAccountDisclosureUnavailable)
+        }
+        return lines
+    }
 
     /// Turning sharing OFF must always work; only turning ON needs the disclosure
     /// (it goes through the confirm dialog, whose button is disabled when the body
-    /// is nil). So the body's availability does NOT belong in this condition.
-    nonisolated static func enrollToggleDisabled(controlsAvailable: Bool, busy: Bool, locallyOptedIn: Bool?, disclosureAvailable: Bool) -> Bool {
+    /// is nil). The predicate has NO disclosure input: withdrawal never depends on it.
+    nonisolated static func enrollToggleDisabled(controlsAvailable: Bool, busy: Bool, locallyOptedIn: Bool?) -> Bool {
         !controlsAvailable || busy || locallyOptedIn == nil
     }
 
+    /// The sharing rows WITHOUT a List wrapper, so both surfaces compose them: the standalone
+    /// screen wraps them in ONE List; the combined Voice Control screen embeds them as plain
+    /// sections in its own single List.
     private var sectionsContent: some View {
         Group {
             // Remote pause must not hide the preference. When the server says sharing is
@@ -228,16 +235,14 @@ struct VoiceSharingAccountSections: View {
 
             Section {
                 Text(L10n.voiceSharingAccountPurpose)
-                // Full truthful disclosure (scope, purpose, background speech, one-year
-                // retention, withdrawal, separate deletion) — shown in full rather than hidden
-                // behind a link we cannot verify the destination of offline.
-                if let body = VoiceSharingAccountSections.disclosureParagraph(VoiceSharingDisclosure.englishBody) {
-                    Text(body)
+                // The full v2 disclosure, shown in full rather than hidden behind a
+                // link we cannot verify the destination of offline.
+                ForEach(VoiceSharingAccountSections.disclosureTexts(
+                    body: VoiceSharingDisclosure.englishBody,
+                    enrollmentAvailable: accountModel.enrollmentAvailable), id: \.self) { line in
+                    Text(line)
                         .font(.caption)
                         .foregroundColor(.secondary)
-                }
-                if VoiceSharingDisclosure.englishBody == nil || !accountModel.enrollmentAvailable {
-                    Text(L10n.voiceSharingAccountDisclosureUnavailable).font(.caption)
                 }
             }
 
@@ -247,8 +252,7 @@ struct VoiceSharingAccountSections: View {
                 }
                 .disabled(VoiceSharingAccountSections.enrollToggleDisabled(
                     controlsAvailable: controlsAvailable, busy: accountModel.busy,
-                    locallyOptedIn: accountModel.locallyOptedIn,
-                    disclosureAvailable: VoiceSharingDisclosure.englishBody != nil))
+                    locallyOptedIn: accountModel.locallyOptedIn))
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L10n.voiceSharingAccountSharingOptional)

@@ -38,31 +38,35 @@ final class VoiceSharingDisclosureTests: XCTestCase {
         XCTAssertEqual(VoiceSharingDisclosure.englishBody, Self.specCopy)
     }
 
-    /// (a) With a nil body, no view may show the one-sentence substitute: consent
-    /// to a shorter text is not the consent the spec requires.
+    /// (a) With a nil body, the section shows only the "unavailable" line and
+    /// NEVER the one-sentence substitute: consent to a shorter text is not the
+    /// consent the spec requires.
     func test_aNilBodyShowsNoSubstituteSentence() {
-        let paragraph = VoiceSharingAccountSections.disclosureParagraph(nil)
-        XCTAssertNil(paragraph, "a nil body must render nothing, never a shorter sentence")
-        if let paragraph {
-            XCTAssertNotEqual(paragraph, L10n.voiceSharingAccountBackgroundSpeech)
-        }
+        let lines = VoiceSharingAccountSections.disclosureTexts(body: nil, enrollmentAvailable: true)
+        XCTAssertEqual(lines, [L10n.voiceSharingAccountDisclosureUnavailable])
+        XCTAssertFalse(lines.contains(L10n.voiceSharingAccountBackgroundSpeech),
+                       "no view may show the one-sentence substitute")
     }
 
-    func test_aPresentBodyRendersAsTheParagraph() {
+    func test_aPresentBodyRendersAsTheParagraph_withNoUnavailableLineWhenEnrollmentIsAvailable() {
         XCTAssertEqual(
-            VoiceSharingAccountSections.disclosureParagraph("some body"), "some body")
+            VoiceSharingAccountSections.disclosureTexts(body: "some body", enrollmentAvailable: true),
+            ["some body"])
+        XCTAssertEqual(
+            VoiceSharingAccountSections.disclosureTexts(body: "some body", enrollmentAvailable: false),
+            ["some body", L10n.voiceSharingAccountDisclosureUnavailable])
     }
 
-    /// (b) With a nil body, an enrolled user must still be able to turn sharing
-    /// OFF. Only turning ON needs the disclosure.
+    /// (b) An enrolled user with controls available can always toggle — the
+    /// predicate has no disclosure input, so withdrawal never depends on it.
     func test_aNilBodyStillAllowsTurningSharingOff() {
         XCTAssertFalse(
             VoiceSharingAccountSections.enrollToggleDisabled(
-                controlsAvailable: true, busy: false, locallyOptedIn: true, disclosureAvailable: false),
+                controlsAvailable: true, busy: false, locallyOptedIn: true),
             "an enrolled user must be able to withdraw even without a disclosure")
         XCTAssertTrue(
             VoiceSharingAccountSections.enrollToggleDisabled(
-                controlsAvailable: false, busy: false, locallyOptedIn: nil, disclosureAvailable: true),
+                controlsAvailable: false, busy: false, locallyOptedIn: nil),
             "the ordinary disable conditions still hold")
     }
 }
