@@ -16,8 +16,8 @@
 # This repository is a public fork of Pocket Casts, and that decides three things:
 #
 #   - **Scope.** The audit covers what Auris adds or changes, not upstream's code. A pull
-#     request run sees the pull request's own changes; for an `upstream-sync/*` branch,
-#     which merges an upstream release, that is the workflow changes only. The weekly run
+#     request run sees the pull request's own changes; for an `upstream-sync/*` branch —
+#     the weekly upstream release merge PR — that is the workflow changes only. The weekly run
 #     scans the files that differ from the upstream release last merged, and the history
 #     since it. Workflows are always scanned, upstream's included: every workflow here runs
 #     with this repository's secrets, whoever wrote it.
