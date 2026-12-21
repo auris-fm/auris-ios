@@ -4583,6 +4583,10 @@ Vous pouvez donc avoir lâ€™esprit tranquille, sachant que le dur labeur consacrÃ
 	<string>Try your first command</string>
 	<key>onboarding_setup_guided_later</key>
 	<string>Later</string>
+	<key>onboarding_setup_terms_link</key>
+	<string>Terms of Service</string>
+	<key>onboarding_setup_privacy_link</key>
+	<string>Privacy Policy</string>
 </dict>
 </plist>
 

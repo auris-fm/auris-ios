@@ -168,9 +168,14 @@ struct SetupPracticeStepView: View {
     }
 }
 
-/// Step 5 — optional account. Providers, then email, then guest, with the terms line above.
+/// Step 5 — optional account. Providers, then email, then guest, with the terms line above. Each
+/// choice reaches the same sign-in path the login landing screen uses, so every provider completes
+/// a real sign-in.
 struct SetupAccountStepView: View {
     let model: SetupAccountModel
+    /// Provider and email taps land here: the coordinator starts the real sign-in.
+    let onProvider: (SetupSignInProvider) -> Void
+    let onEmail: () -> Void
     let onGuest: () -> Void
 
     var body: some View {
@@ -181,26 +186,36 @@ struct SetupAccountStepView: View {
                 .font(.system(size: 17))
                 .foregroundColor(.secondary)
 
-            Text(L10n.onboardingSetupTermsLine)
-                .font(.system(size: 13))
-                .foregroundColor(.secondary)
+            termsLine
                 .padding(.top, 16)
 
             Spacer()
 
             ForEach(model.providers, id: \.rawValue) { provider in
-                Text(provider == .apple ? L10n.onboardingSetupContinueApple : L10n.onboardingSetupContinueGoogle)
+                Button {
+                    onProvider(provider)
+                } label: {
+                    Text(provider == .apple ? L10n.onboardingSetupContinueApple : L10n.onboardingSetupContinueGoogle)
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Color(uiColor: .secondarySystemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("setup.signin.provider.\(provider.rawValue)")
+            }
+
+            Button(action: onEmail) {
+                Text(L10n.onboardingSetupContinueEmail)
+                    .font(.system(size: 17, weight: .semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
                     .background(Color(uiColor: .secondarySystemBackground))
                     .clipShape(RoundedRectangle(cornerRadius: 12))
             }
-
-            Text(L10n.onboardingSetupContinueEmail)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .background(Color(uiColor: .secondarySystemBackground))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("setup.signin.email")
 
             Button(action: onGuest) {
                 Text(L10n.onboardingSetupContinueGuest)
@@ -209,8 +224,28 @@ struct SetupAccountStepView: View {
                     .padding(.vertical, 14)
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("setup.signin.guest")
         }
         .padding(.top, 32)
         .padding(.bottom, 24)
+    }
+
+    /// The terms line links to the Auris Terms and Privacy pages rather than stating them blind.
+    private var termsLine: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button(L10n.onboardingSetupTermsLink) {
+                SetupLegalLinks.open(SetupLegalLinks.terms)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("setup.terms")
+
+            Button(L10n.onboardingSetupPrivacyLink) {
+                SetupLegalLinks.open(SetupLegalLinks.privacy)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("setup.privacy")
+        }
+        .font(.system(size: 13))
+        .foregroundColor(.secondary)
     }
 }

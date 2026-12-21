@@ -15,17 +15,24 @@ struct SetupRootView: View {
     @State private var practicePlayer = PlaybackManagerPracticePlayer()
     @State private var practiceLiveLine = ""
     @State private var practiceBridge: SetupPracticePlayerBridge?
-    @State private var account = SetupAccountModel(providers: SetupSignInProvider.configured(googleClientId: nil))
+    @State private var account = SetupAccountModel(
+        providers: SetupAccountModel.configuredProviders(googleClientId: SetupAccountModel.googleClientId)
+    )
 
     private let defaults: UserDefaults
     private let externalMicrophoneConnected: Bool
+    /// Where step 5's sign-in choices go. In the app this is the `LoginCoordinator`, so Apple,
+    /// Google and email reach the same paths the login landing screen uses.
+    private let onSignIn: (SetupAccountModel.Action) -> Void
 
     init(defaults: UserDefaults = .standard,
          externalMicrophoneConnected: Bool,
          downloadReady: Bool,
+         onSignIn: @escaping (SetupAccountModel.Action) -> Void = { _ in },
          onFinished: @escaping () -> Void) {
         self.defaults = defaults
         self.externalMicrophoneConnected = externalMicrophoneConnected
+        self.onSignIn = onSignIn
         self.onFinished = onFinished
         let flow = SetupFlowModel(defaults: defaults)
         _flow = State(initialValue: flow)
@@ -97,6 +104,12 @@ struct SetupRootView: View {
         case .account:
             SetupAccountStepView(
                 model: account,
+                onProvider: { provider in
+                    onSignIn(account.providerTapped(provider))
+                },
+                onEmail: {
+                    onSignIn(account.emailTapped())
+                },
                 onGuest: {
                     account.continueAsGuest(in: &flow)
                     onFinished()

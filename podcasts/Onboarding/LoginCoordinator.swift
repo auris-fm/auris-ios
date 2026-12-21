@@ -283,7 +283,18 @@ extension LoginCoordinator {
             // First run is the five-step setup; reaching the player dismisses onboarding.
             let view = SetupRootView(
                 externalMicrophoneConnected: ExternalMicrophoneProbe.isConnected,
-                downloadReady: MainActor.assumeIsolated { OnboardingDownloadStatus.shared.isReadyFromDisk() }
+                downloadReady: MainActor.assumeIsolated { OnboardingDownloadStatus.shared.isReadyFromDisk() },
+                onSignIn: { [weak coordinator] action in
+                    guard let coordinator else { return }
+                    switch action {
+                    case .signIn(let provider):
+                        coordinator.signIn(with: provider.socialProvider)
+                    case .email:
+                        coordinator.signUpTapped()
+                    case .guest:
+                        break
+                    }
+                }
             ) {
                 coordinator.finishSetup()
             }

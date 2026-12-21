@@ -6847,7 +6847,7 @@
 "onboarding_setup_say_skip" = "Say “Auris, skip ahead 30 seconds”";
 "onboarding_setup_skip_hint" = "Watch the time change.";
 "onboarding_setup_slogan" = "Listen while life happens";
-"onboarding_setup_terms_line" = "By continuing you agree to the Terms of Service and Privacy Policy.";
+"onboarding_setup_terms_line" = "By continuing you agree to";
 "onboarding_setup_wake_body" = "Just the name. Watch for the wave when Auris hears you.";
 "onboarding_setup_wake_hint" = "Nothing yet? Move the microphone closer and try again.";
 "onboarding_setup_wake_title" = "Say “Auris”";
@@ -6857,6 +6857,9 @@
 
 "onboarding_setup_guided_title" = "Try your first command";
 "onboarding_setup_guided_later" = "Later";
+
+"onboarding_setup_terms_link" = "Terms of Service";
+"onboarding_setup_privacy_link" = "Privacy Policy";
 
 /* Unsupported-language onboarding offer */
 "onboarding_voice_offer_line" = "Voice isn't supported in your language yet. You can use voice in one of these languages:";

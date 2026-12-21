@@ -24,6 +24,9 @@
 "onboarding_setup_guided_title" = "Try your first command";
 "onboarding_setup_guided_later" = "Later";
 
+"onboarding_setup_terms_link" = "Terms of Service";
+"onboarding_setup_privacy_link" = "Privacy Policy";
+
 /* Unsupported-language onboarding offer */
 "onboarding_voice_offer_line" = "사용 중인 언어로는 아직 음성 기능을 사용할 수 없어요. 다음 언어 중 하나로 음성을 사용할 수 있어요:";
 

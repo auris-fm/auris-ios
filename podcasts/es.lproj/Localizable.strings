@@ -4614,6 +4614,10 @@ Con esta función, el trabajo que has hecho para organizar tu página de podcast
 	<string>Try your first command</string>
 	<key>onboarding_setup_guided_later</key>
 	<string>Later</string>
+	<key>onboarding_setup_terms_link</key>
+	<string>Terms of Service</string>
+	<key>onboarding_setup_privacy_link</key>
+	<string>Privacy Policy</string>
 </dict>
 </plist>
 
