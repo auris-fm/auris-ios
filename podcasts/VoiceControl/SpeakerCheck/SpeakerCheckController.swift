@@ -5,23 +5,37 @@ import PocketCastsUtils
 /// reference (`SpeakerCheckReference`'s rules) and the model, and decides one
 /// wake-negative follow-up.
 ///
-/// An ACTOR is the confinement: there is no lock, no queue, and no second place
-/// where the reference or the model is touched.
+/// ORDER. An actor confines the state, but it does not order the calls: every
+/// `await` inside it lets another caller in, and two tasks that reach it at the
+/// same moment run in whatever order the scheduler picks. The order that matters
+/// here is the order the events were PRODUCED in — a window opening, an opener
+/// closing, a follow-up's check — which is known only at the source, and by the
+/// time a `Task` has been created for it, it is lost. So every producer hands
+/// its event to `submit`, which is synchronous and takes a place in the FIFO
+/// before it returns; ONE consumer then applies the events in that order.
 ///
-/// An actor alone does not order the work. Every caller starts its own task, and
-/// tasks reach an actor in no fixed order; inside the actor every `await` lets
-/// another call run in between. So the controller keeps ONE chain: each
-/// operation waits for the one before it, which is the order the events were
-/// produced in. A window GENERATION closes the remaining hole — the model load
-/// and an embedding pass are long waits, and anything that finishes under a
-/// generation the window has since left is discarded: a load never outlives its
-/// window, and an opener never writes a reference into a window that ended.
+/// A window GENERATION closes the remaining hole. The model load and a model
+/// pass are long waits, and the work they are part of may have been overtaken by
+/// the window closing: anything that finishes under a generation the window has
+/// since left is discarded, so a load never outlives its window and an opener
+/// never writes a reference into a window that ended.
 ///
-/// The model is loaded when grace OPENS (not at the first follow-up), so the
-/// one-time load stays out of the check. The opener waits for that load; the
-/// check never does. Every failure is an ERROR, and an error PROCEEDS: a failed
-/// check must never cost the wearer a command.
+/// The model is loaded when grace OPENS, so the one-time load is not in the
+/// first check's way, and the opener that follows it waits for the load as it
+/// applies. A check is queued behind whatever the events before it still have
+/// to do, INCLUDING that load: a check that cannot answer before ASR's
+/// completion is cancelled by the caller and answers `.error` — a missing or
+/// late answer always PROCEEDS, because a failed check must never cost the
+/// wearer a command.
 actor SpeakerCheckController {
+    /// One event, in the order its producer saw it.
+    enum Event: Sendable {
+        case windowOpened
+        case windowClosed
+        case openerClosed(speechSeconds: Double, audio: [Float])
+        case check(speechSeconds: Double, audio: [Float], threshold: Float, answer: Answer)
+    }
+
     /// Loads the model. Called when grace opens, and again at a wake-positive
     /// utterance if that load failed.
     private let loadEngine: @Sendable () async -> EmbeddingPass?
@@ -31,186 +45,113 @@ actor SpeakerCheckController {
     /// Bumped whenever the window opens or closes; work that finishes under an
     /// older value belongs to a window that no longer exists.
     private var windowGeneration = 0
-    /// The tail of the serial chain: the next operation awaits it.
-    private var chainTail: Task<Void, Never>?
-    /// The window's load. The opener waits for it — the check never does.
+    /// The window's load. The opener waits for it; a check is queued behind it.
     private var loadTask: Task<Void, Never>?
+
+    private let events: AsyncStream<Event>
+    private let submissions: AsyncStream<Event>.Continuation
 
     init(loadEngine: @escaping @Sendable () async -> EmbeddingPass?) {
         self.loadEngine = loadEngine
+        let (stream, continuation) = AsyncStream.makeStream(of: Event.self)
+        events = stream
+        submissions = continuation
+        Task { [weak self] in
+            guard let self else { return }
+            for await event in events {
+                if Task.isCancelled { return }
+                await apply(event)
+            }
+        }
     }
 
-    // MARK: - Window
+    // MARK: - Producers
+
+    /// Takes a place in the queue NOW, and returns: a producer that is about to
+    /// vanish (an event callback, a cancelled task) has still ordered its event
+    /// against the ones around it.
+    nonisolated func submit(_ event: Event) {
+        submissions.yield(event)
+    }
 
     /// Grace opened: load the model now, outside any check's critical path.
-    /// A model that fails to load leaves the engine nil — every check is then an
-    /// ERROR, which proceeds.
-    func graceOpened() async {
-        await chainTail?.value
-        windowGeneration += 1
-        openWindow()
-    }
-
-    /// The window's state, applied in arrival order: the previous reference and
-    /// model are gone, and the new window's load joins the chain.
-    private func openWindow() {
-        let generation = windowGeneration
-        reference.graceEnded() // a new window never sees the previous reference
-        engine = nil
-        loadTask = enqueueUngated { [weak self] in
-            await self?.load(generation: generation)
-        }
+    nonisolated func graceOpened() {
+        submit(.windowOpened)
     }
 
     /// Grace ended (timeout, route change, backgrounding, privacy closure): the
     /// reference is dropped and the model released. Anything still in flight
     /// under this window is discarded when it finishes.
-    func graceEnded() async {
-        await chainTail?.value
+    nonisolated func graceEnded() {
+        submit(.windowClosed)
+    }
+
+    /// A wake-positive utterance closed: its embedding becomes the reference,
+    /// and outside grace it opens the period.
+    nonisolated func openerClosed(speechSeconds: Double, audio: [Float]) {
+        submit(.openerClosed(speechSeconds: speechSeconds, audio: audio))
+    }
+
+    /// Starts the decision for a closed wake-negative follow-up. The caller
+    /// hands the task to `SpeakerCheckKickoff`, which reads it at ASR's
+    /// completion and abandons it if it has not answered by then.
+    nonisolated func startCheck(speechSeconds: Double, audio: [Float], threshold: Float) -> CheckTask {
+        CheckTask(controller: self, speechSeconds: speechSeconds, audio: audio, threshold: threshold)
+    }
+
+    // MARK: - The consumer
+
+    private func apply(_ event: Event) async {
+        switch event {
+        case .windowOpened:
+            openWindow()
+        case .windowClosed:
+            closeWindow()
+        case .openerClosed(let speechSeconds, let audio):
+            await recordOpener(speechSeconds: speechSeconds, audio: audio)
+        case .check(let speechSeconds, let audio, let threshold, let answer):
+            // A cancelled check answers nothing: it is dropped where it stands,
+            // so the reference and the model see none of it.
+            if answer.isDiscarded {
+                answer.record(.error)
+                return
+            }
+            answer.record(await decide(speechSeconds: speechSeconds, audio: audio, threshold: threshold))
+        }
+    }
+
+    // MARK: - Window
+
+    /// The new window's state: the previous reference and model are gone, and
+    /// the new window's load follows the event it was opened by.
+    private func openWindow() {
         windowGeneration += 1
-        closeWindow()
+        let generation = windowGeneration
+        reference.graceEnded() // a new window never sees the previous reference
+        engine = nil
+        loadTask = startLoad(generation: generation)
     }
 
     private func closeWindow() {
+        windowGeneration += 1
         reference.graceEnded()
         engine = nil
         loadTask = nil
     }
 
-    // MARK: - Opener
-
-    /// A wake-positive utterance closed OUTSIDE grace: it is the opener, and its
-    /// embedding becomes the reference. A nil embedding is never a reference.
-    func openerClosed(speechSeconds: Double, audio: [Float]) async {
-        await chainTail?.value
-        let load = loadTask
-        enqueueOpener(load: load, speechSeconds: speechSeconds, audio: audio)
-    }
-
-    /// Enqueues the opener's write. The window it belongs to is read when the
-    /// operation RUNS, i.e. in the order the events arrived.
-    private func enqueueOpener(load: Task<Void, Never>?, speechSeconds: Double, audio: [Float]) {
-        _ = enqueueUngated { [weak self] in
-            // The opener's embedding needs the model; the load it waits for is
-            // the window's, started when the window opened.
-            await load?.value
-            await self?.recordOpener(speechSeconds: speechSeconds, audio: audio)
+    /// The window's load: it starts now, and its result is kept only if the
+    /// window it belongs to is still open when it finishes.
+    private func startLoad(generation: Int) -> Task<Void, Never> {
+        Task { [weak self] in
+            guard let self else { return }
+            await load(generation: generation)
         }
-    }
-
-    /// A wake-positive utterance closed DURING grace: replaces the reference
-    /// under the same rules as an opener.
-    func wakePositiveDuringGraceClosed(speechSeconds: Double, audio: [Float]) async {
-        await chainTail?.value
-        // A re-opener needs the model too; when the window's load is already
-        // running (or done) this is that same task.
-        let load = loadTask ?? enqueueUngated { [weak self] in
-            let generation = await self?.openWindowGeneration() ?? 0
-            await self?.load(generation: generation)
-        }
-        enqueueOpener(load: load, speechSeconds: speechSeconds, audio: audio)
-    }
-
-    // MARK: - The check
-
-    /// Starts the decision for a closed wake-negative follow-up. The caller
-    /// hands the task to `SpeakerCheckKickoff`, which reads it at ASR's
-    /// completion and abandons it if it has not answered by then.
-    ///
-    /// Under 1.2 s of SPEECH the utterance is not checked and costs no
-    /// embedding. A reference that is pending (bare opener, or an opener whose
-    /// embedding failed) takes the utterance's audio and speech time unchecked
-    /// and freezes ONE embedding once the joined audio holds enough.
-    nonisolated func startCheck(
-        speechSeconds: Double,
-        audio: [Float],
-        threshold: Float
-    ) -> CheckTask {
-        CheckTask(controller: self, speechSeconds: speechSeconds, audio: audio, threshold: threshold)
-    }
-
-    /// Answers the decision for one follow-up. A check joins the chain like any
-    /// other operation — it decides on the state its event followed, not on a
-    /// half-applied one — but it starts no load and never waits for one: the
-    /// model belongs to the window, and a missing one is an error.
-    func check(speechSeconds: Double, audio: [Float], threshold: Float) async -> SpeakerCheckDecision {
-        await chainTail?.value
-        // The window this check belongs to: its utterance was produced under it.
-        let generation = windowGeneration
-        // A check that runs past ASR's completion is cancelled by the caller; it
-        // must then stop here rather than mutate the reference.
-        if Task.isCancelled { return .error }
-        // A cancellation that arrives while the check waits its turn leaves the
-        // state alone: nothing of this utterance was applied yet.
-        let task = enqueueGated(generation: generation) { [weak self] in
-            if Task.isCancelled { return SpeakerCheckDecision.error }
-            guard let self else { return SpeakerCheckDecision.error }
-            return await self.decide(
-                generation: generation, speechSeconds: speechSeconds, audio: audio, threshold: threshold)
-        }
-        // The chain's turn ends when the decision is made; a cancelled check
-        // abandons the wait instead of holding the chain behind it.
-        return await withTaskCancellationHandler {
-            await task.value ?? .error
-        } onCancel: {
-            task.cancel()
-        }
-    }
-
-    // MARK: - Chain
-
-    /// Appends one operation to the chain, returning a handle on its result: it
-    /// starts only after everything enqueued before it has finished.
-    ///
-    /// The WINDOW operations join the chain without a generation check — they
-    /// are the ones that change the window, so the value they would compare
-    /// against is the one they themselves set.
-    @discardableResult
-    private func enqueueUngated<T: Sendable>(_ operation: @escaping @Sendable () async -> T) -> Task<T, Never> {
-        let previous = chainTail
-        let task = Task<T, Never> {
-            await previous?.value
-            return await operation()
-        }
-        chainTail = Task { _ = await task.value }
-        return task
-    }
-
-    /// Appends an operation whose effect is a step in the chain.
-    @discardableResult
-    private func enqueueGated<T: Sendable>(
-        generation: Int,
-        _ operation: @escaping @Sendable () async -> T
-    ) -> Task<T?, Never> {
-        let previous = chainTail
-        // The generation is read when the work RUNS and when it FINISHES, so it
-        // is checked by the operations themselves (on the actor); this only
-        // orders them.
-        let task = Task<T?, Never> {
-            await previous?.value
-            return await operation()
-        }
-        chainTail = Task { _ = await task.value }
-        return task
-    }
-
-
-    // MARK: - Operations
-
-    /// The window a load started outside `graceOpened` belongs to.
-    private func openWindowGeneration() -> Int { windowGeneration }
-
-    /// Whether `generation` is still the open window.
-    private func isOpen(_ generation: Int) -> Bool {
-        generation == windowGeneration
     }
 
     /// Loads the model for `generation` — the window that asked for it. A load
     /// that starts and finishes under the same window is kept; anything else is
     /// discarded.
-    private func load(generation: Int?) async {
-
-        let generation = generation ?? windowGeneration
+    private func load(generation: Int) async {
         guard generation == windowGeneration, engine == nil else { return }
         let loaded = await loadEngine()
         guard generation == windowGeneration, engine == nil else { return }
@@ -220,22 +161,35 @@ actor SpeakerCheckController {
         }
     }
 
+    // MARK: - Opener
+
+    /// The opener's embedding needs the model; the load it waits for started
+    /// when the window opened, and it is awaited HERE, after the opener has
+    /// already taken its place in the order.
     private func recordOpener(speechSeconds: Double, audio: [Float]) async {
-        // The window this opener writes into, read IN ORDER: an opener that
-        // followed a close belongs to the window that is open when it runs.
         let generation = windowGeneration
+        var load = loadTask
+        if load == nil {
+            // No load under this window (a re-opener needs one too). It belongs
+            // to the window the opener arrived in.
+            load = startLoad(generation: generation)
+            loadTask = load
+        }
+        await load?.value
         let embedding = await embedding(for: audio, generation: generation)
         guard generation == windowGeneration else { return }
         reference.openerOpened(speechSeconds: speechSeconds, audio: audio, embedding: embedding)
     }
 
-    private func decide(
-        generation: Int,
-        speechSeconds: Double,
-        audio: [Float],
-        threshold: Float
-    ) async -> SpeakerCheckDecision {
-        guard generation == windowGeneration else { return .error }
+    // MARK: - The check
+
+    /// Applies one follow-up, in its place in the order. Under 1.2 s of SPEECH
+    /// the utterance is not checked and costs no embedding. A reference that is
+    /// pending (bare opener, or an opener whose embedding failed) takes the
+    /// utterance's audio and speech time unchecked and freezes ONE embedding
+    /// once the joined audio holds enough.
+    private func decide(speechSeconds: Double, audio: [Float], threshold: Float) async -> SpeakerCheckDecision {
+        let generation = windowGeneration
         if reference.isPending {
             reference.followUpAppendedWhilePending(speechSeconds: speechSeconds, audio: audio)
             guard reference.isReadyForJoinedEmbedding, let joined = reference.joinedAudioForEmbedding() else {
@@ -270,9 +224,13 @@ actor SpeakerCheckController {
 
     // MARK: - Introspection (tests and the assembly)
 
-    /// Wait for the work already enqueued, so a reader sees its effect.
+    /// Wait for the events already submitted, so a reader sees their effect.
     func waitForPendingWork() async {
-        await chainTail?.value
+        // A follow-up of ZERO seconds: it is too short to check, so it asserts
+        // nothing when it reaches its turn — it only marks the end of the queue.
+        let finished = Answer()
+        submit(.check(speechSeconds: 0, audio: [], threshold: 0, answer: finished))
+        await finished.wait()
     }
 
     func referenceIsPending() -> Bool { reference.isPending }
@@ -284,21 +242,13 @@ actor SpeakerCheckController {
 /// ASR's completion WITHOUT waiting: a finished check answers, one still running
 /// yields nil and the caller answers `.error` and cancels it.
 final class CheckTask: @unchecked Sendable {
-    private let task: Task<Void, Never>
     private let answer: Answer
 
     init(controller: SpeakerCheckController, speechSeconds: Double, audio: [Float], threshold: Float) {
         let answer = Answer()
         self.answer = answer
-        task = Task { [weak controller] in
-            guard let controller else {
-                answer.record(.error)
-                return
-            }
-            let decision = await controller.check(
-                speechSeconds: speechSeconds, audio: audio, threshold: threshold)
-            answer.record(decision)
-        }
+        controller.submit(.check(
+            speechSeconds: speechSeconds, audio: audio, threshold: threshold, answer: answer))
     }
 
     /// The answer, if there is one yet. Never waits.
@@ -306,25 +256,78 @@ final class CheckTask: @unchecked Sendable {
         answer.read()
     }
 
+    /// Drops the check's answer: the consumer discards the event when it reaches
+    /// it, so a cancelled check that has not started applies nothing.
     func cancel() {
-        task.cancel()
+        answer.discard()
     }
 }
 
-/// The answer a `CheckTask` writes once and its reader polls without waiting.
-private final class Answer: @unchecked Sendable {
+/// The answer one check writes once, and its reader polls without waiting. It
+/// also lets the tests wait for the work already submitted, which is why it can
+/// carry "started" as a value.
+final class Answer: @unchecked Sendable {
     private let lock = NSLock()
-    private var decision: SpeakerCheckDecision?
+    private var state: State = .pending
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    private enum State {
+        case pending
+        case answered(SpeakerCheckDecision)
+        case discarded
+    }
 
     func record(_ decision: SpeakerCheckDecision) {
         lock.lock()
-        self.decision = decision
+        guard case .pending = state else {
+            lock.unlock()
+            return
+        }
+        state = .answered(decision)
+        let waiters = self.waiters
+        self.waiters = []
         lock.unlock()
+        waiters.forEach { $0.resume() }
+    }
+
+    func discard() {
+        lock.lock()
+        guard case .pending = state else {
+            lock.unlock()
+            return
+        }
+        state = .discarded
+        let waiters = self.waiters
+        self.waiters = []
+        lock.unlock()
+        waiters.forEach { $0.resume() }
+    }
+
+    var isDiscarded: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if case .discarded = state { return true }
+        return false
     }
 
     func read() -> SpeakerCheckDecision? {
         lock.lock()
         defer { lock.unlock() }
-        return decision
+        if case .answered(let decision) = state { return decision }
+        return nil
+    }
+
+    /// Waits for this answer to be settled (recorded or discarded).
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if case .pending = state {
+                waiters.append(continuation)
+                lock.unlock()
+            } else {
+                lock.unlock()
+                continuation.resume()
+            }
+        }
     }
 }

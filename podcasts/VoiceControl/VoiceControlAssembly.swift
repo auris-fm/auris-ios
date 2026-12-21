@@ -242,8 +242,10 @@ class VoiceControlAssembly {
             // and an error proceeds. Nothing here runs where the flag is off.
             let speakerCheckController = SpeakerCheckController(loadEngine: { await SpeakerCheckModel.load() })
             asrEngine.speakerCheckController = speakerCheckController
-            gracePeriodSignal.onWindowOpened = { Task { await speakerCheckController.graceOpened() } }
-            gracePeriodSignal.onWindowClosed = { Task { await speakerCheckController.graceEnded() } }
+            // Submitted on the signal's own thread: the window order is the order
+            // the signal saw, not the order its tasks got scheduled.
+            gracePeriodSignal.onWindowOpened = { speakerCheckController.graceOpened() }
+            gracePeriodSignal.onWindowClosed = { speakerCheckController.graceEnded() }
         }
         // Voice-sharing composition (production). The collector observes the engine with production
         // defaults for membership/epoch/session; consent loss on the coordinator's gate — membership

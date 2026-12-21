@@ -1,8 +1,8 @@
 import Foundation
 import PocketCastsUtils
 
-/// One utterance's same-speaker check, started at the end-of-speech decision so
-/// it runs alongside ASR (recognition-pipeline.md "Same-speaker check during
+/// One utterance's same-speaker check. It takes its place in the controller's
+/// order at the moment it starts, and runs alongside ASR (recognition-pipeline.md "Same-speaker check during
 /// grace"). The decision is read only when the turn is about to route; the
 /// deadline is ASR's completion, and a check that has not answered by then is an
 /// ERROR — it proceeds, and the check is abandoned rather than waited for.

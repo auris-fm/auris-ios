@@ -84,8 +84,8 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
 
     private func makeController(score: @escaping () -> Float) async -> SpeakerCheckController {
         let controller = SpeakerCheckController(loadEngine: { FixedScoreModel(score: score) })
-        await controller.graceOpened()
-        await controller.openerClosed(speechSeconds: 2.0, audio: [Float](repeating: 0.1, count: 16_000 * 2))
+        controller.graceOpened()
+        controller.openerClosed(speechSeconds: 2.0, audio: [Float](repeating: 0.1, count: 16_000 * 2))
         return controller
     }
 

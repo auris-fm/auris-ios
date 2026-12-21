@@ -1639,22 +1639,16 @@ class VoiceAsrEngine {
                 // The opener's (or re-opener's) voice becomes the reference:
                 // outside grace it opens the period; during grace it replaces
                 // the reference under the same rules (a bare "Auris" makes it
-                // pending again).
+                // pending again). Which of the two applies is decided when the
+                // event is APPLIED, from the window that is open then.
                 if let controller = speakerCheckController {
-                    // At THIS hop's reading of the window, not at a later task's:
-                    // the opener and its re-opener differ only in which window the
-                    // utterance belongs to, and that is a property of now.
-                    let duringGrace = gracePeriodSignal.isActive
                     // The opener's own duration — the one captured with this
                     // utterance at its emission, never the segmenter's "last".
                     let openerSpeechSeconds = speechSeconds
-                    Task {
-                        guard let speechSeconds = openerSpeechSeconds else { return }
-                        if duringGrace {
-                            await controller.wakePositiveDuringGraceClosed(speechSeconds: speechSeconds, audio: utterance)
-                        } else {
-                            await controller.openerClosed(speechSeconds: speechSeconds, audio: utterance)
-                        }
+                    // Submitted HERE, synchronously: the opener's place in the
+                    // controller's order is the order its utterance closed in.
+                    if let openerSpeechSeconds {
+                        controller.openerClosed(speechSeconds: openerSpeechSeconds, audio: utterance)
                     }
                 }
                 detectedConfidence = confidence(of: result)
