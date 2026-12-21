@@ -1,0 +1,155 @@
+import SwiftUI
+import AVFoundation
+
+/// Drives setup: the opening, then steps 1–5 under shared chrome. Reaching the player hands off
+/// to `onFinished`, which opens the app.
+struct SetupRootView: View {
+    let onFinished: () -> Void
+
+    @State private var flow: SetupFlowModel
+    @State private var showingOpening: Bool
+    @State private var headset = SetupHeadsetModel.hasExternalMicrophone(false)
+    @State private var microphone = SetupMicrophoneModel(permission: .notDetermined)
+    @State private var wakeWord = SetupWakeWordModel()
+    @State private var practice: SetupPracticeModel
+    @State private var practicePlayer = PlaybackManagerPracticePlayer()
+    @State private var practiceLiveLine = ""
+    @State private var practiceBridge: SetupPracticePlayerBridge?
+    @State private var account = SetupAccountModel(providers: SetupSignInProvider.configured(googleClientId: nil))
+
+    private let defaults: UserDefaults
+    private let externalMicrophoneConnected: Bool
+
+    init(defaults: UserDefaults = .standard,
+         externalMicrophoneConnected: Bool,
+         downloadReady: Bool,
+         onFinished: @escaping () -> Void) {
+        self.defaults = defaults
+        self.externalMicrophoneConnected = externalMicrophoneConnected
+        self.onFinished = onFinished
+        let flow = SetupFlowModel(defaults: defaults)
+        _flow = State(initialValue: flow)
+        _showingOpening = State(initialValue: flow.shouldPlayOpening)
+        _practice = State(initialValue: SetupPracticeModel(downloadReady: downloadReady))
+    }
+
+    var body: some View {
+        if showingOpening {
+            SetupOpeningView(model: SetupOpeningModel(defaults: defaults, reduceMotion: UIAccessibility.isReduceMotionEnabled)) {
+                guard var flow = Optional(self.flow) else { return }
+                flow.markOpeningPlayed()
+                self.flow = flow
+                showingOpening = false
+            }
+        } else {
+            SetupChrome(stepNumber: flow.stepNumber, stepCount: flow.stepCount) {
+                stepContent
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var stepContent: some View {
+        switch flow.step {
+        case .headset:
+            SetupHeadsetStepView(
+                model: $headset,
+                onContinue: { advance() },
+                onListenWithoutVoice: {
+                    headset.listenWithoutVoice(in: &flow)
+                    onFinished()
+                }
+            )
+            .onAppear { headset = SetupHeadsetModel.hasExternalMicrophone(externalMicrophoneConnected) }
+
+        case .microphone:
+            SetupMicrophoneStepView(
+                model: $microphone,
+                onAllowTapped: {
+                    guard microphone.tappedAllow() else { return }
+                    requestMicrophone()
+                }
+            )
+
+        case .wakeWord:
+            SetupWakeWordStepView(model: $wakeWord, onHeard: {
+                wakeWord.heardWakeWord(in: &flow)
+            })
+
+        case .commands:
+            SetupPracticeStepView(model: $practice, liveLine: practiceLiveLine) {
+                practiceBridge?.stopped()
+                practice.finish(in: &flow)
+                onFinished()
+            }
+            .onAppear { startPractice() }
+            .onDisappear { practiceBridge?.stopped() }
+            .onReceive(
+                Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
+            ) { _ in tickPractice() }
+            .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.playbackPaused)) { _ in
+                practicePlayerStateChanged()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.playbackStarted)) { _ in
+                practicePlayerStateChanged()
+            }
+
+        case .account:
+            SetupAccountStepView(
+                model: account,
+                onGuest: {
+                    account.continueAsGuest(in: &flow)
+                    onFinished()
+                }
+            )
+        }
+    }
+
+    private func advance() {
+        var flow = self.flow
+        if flow.step == .headset {
+            flow.advance()
+        }
+        self.flow = flow
+    }
+
+    /// Step 4: the clip plays in the real player; each command is confirmed from its state.
+    private func startPractice() {
+        var bridge = SetupPracticePlayerBridge(model: practice, player: practicePlayer)
+        bridge.started()
+        practiceBridge = bridge
+        tickPractice()
+    }
+
+    private func practicePlayerStateChanged() {
+        guard var bridge = practiceBridge else { return }
+        bridge.playerStateChanged()
+        practice = bridge.model
+        practiceBridge = bridge
+        practiceLiveLine = SetupPracticeLiveLine.make(
+            playing: practicePlayer.isCurrentlyPlaying,
+            position: practicePlayer.currentPosition
+        )
+    }
+
+    /// Keeps the clock moving while the clip plays; the command confirmations arrive with the
+    /// playback notifications, not from this timer.
+    private func tickPractice() {
+        practiceLiveLine = SetupPracticeLiveLine.make(
+            playing: practicePlayer.isCurrentlyPlaying,
+            position: practicePlayer.currentPosition
+        )
+    }
+
+    private func requestMicrophone() {
+        AVAudioSession.sharedInstance().requestRecordPermission { granted in
+            DispatchQueue.main.async {
+                microphone = SetupMicrophoneModel(permission: granted ? .granted : .denied)
+                microphone.resolve(in: &flow)
+                if flow.step == .account {
+                    onFinished()
+                }
+            }
+        }
+    }
+}

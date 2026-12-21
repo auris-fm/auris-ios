@@ -1,5 +1,6 @@
 import XCTest
 import AVFoundation
+import PocketCastsServer
 
 @testable import podcasts
 
@@ -21,6 +22,11 @@ final class EarlyConnectionWiringControl: XCTestCase {
     /// Every case here asserts wiring, not a dial, so all of them get a loopback route client
     /// through the assembly's factory seam; the injected cloud config keeps the sink's own
     /// configured predicate true with a loopback origin.
+    ///
+    /// The service reads the app's stored account for its signed-out predicate, and this
+    /// host is signed out — the simulator container holds only what a manual app launch left
+    /// behind. These cases drive connection ownership, not sign-in, so an account is present
+    /// for the whole build and restored afterwards.
     private func makeService() -> VoiceControlService? {
         let loopbackClient: () -> CloudRouteClient = { CloudRouteClient(baseURL: "127.0.0.1:1") }
         let modelManager = ModelManager(
@@ -38,6 +44,10 @@ final class EarlyConnectionWiringControl: XCTestCase {
             batteryOk: .allowed,
             otherAppPlaying: .allowed
         )
+        // The signed-out predicate reads the app's own state, so the account must be
+        // present for the whole build, not just the call — the shared helper covers
+        // the credential-write marker as well as the email and user id.
+        installHostAccount(for: self)
         let defaultsSuite = "early_conn_cloud_\(UUID().uuidString)"
         let cloudDefaults = UserDefaults(suiteName: defaultsSuite)!
         cloudDefaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)

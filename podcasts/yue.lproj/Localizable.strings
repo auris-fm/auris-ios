@@ -1,0 +1,68 @@
+// Onboarding (part 1: launch model download)
+"onboarding_setup_step_of" = "第 %d 步，共 %d 步";
+"onboarding_getting_voice_ready" = "準備緊語音 · %d%%";
+"onboarding_needs_free_space" = "需要 %@ 空間";
+"onboarding_download_failed" = "下載失敗";
+"onboarding_retry" = "再試";
+
+// Onboarding conversation card (step 2) — wording from the website i18n.
+"onboarding_card_label_you" = "你:";
+"onboarding_card_label_auris" = "Auris:";
+"onboarding_card_ask_request" = "“Auris， 一个习惯要多久才能养成？”";
+"onboarding_card_ask_reply" = "她说大约两个月，不是21天。";
+"onboarding_card_jump_request" = "“Auris， 回到讲早晨的那部分。”";
+"onboarding_card_jump_reply" = "到这里她开始讲早晨了。";
+"onboarding_card_find_request" = "“Auris， 放点讲古罗马的。”";
+"onboarding_card_find_reply" = "这里有一期关于罗马道路的节目。";
+"onboarding_card_tab_ask" = "提问";
+"onboarding_card_tab_jump" = "跳转";
+"onboarding_card_tab_find" = "寻找";
+"onboarding_card_tabs_label" = "可以问什么";
+"onboarding_card_find_episode" = "罗马道路";
+"onboarding_card_player_at" = "节目 %@ 处";
+
+"onboarding_setup_guided_title" = "Try your first command";
+"onboarding_setup_guided_later" = "Later";
+
+/* Unsupported-language onboarding offer */
+"onboarding_voice_offer_line" = "你嘅語言仲未支援語音。你可以用以下其中一種語言嚟講嘢：";
+
+/* Onboarding setup screens */
+"onboarding_setup_slogan" = "Listen while life happens";
+"onboarding_setup_headset_title" = "Connect earbuds or a headset";
+"onboarding_setup_headset_body" = "Auris listens through an external microphone. Connect earbuds, a headset or another external microphone to continue.";
+"onboarding_setup_headset_connected" = "External microphone connected";
+"onboarding_setup_headset_waiting" = "Waiting for an external microphone…";
+"onboarding_setup_listen_without_voice" = "Listen without voice";
+"onboarding_setup_continue" = "Continue";
+"onboarding_setup_microphone_title" = "Let Auris use the microphone";
+"onboarding_setup_microphone_external" = "Auris uses your connected external microphone. It never listens through the phone's built-in microphone.";
+"onboarding_setup_microphone_on_device" = "Your phone turns speech into text. Audio is processed on the device.";
+"onboarding_setup_microphone_router" = "When you ask a question, a local router checks whether the phone can answer it. If it needs the cloud, Auris sends the text and what's playing.";
+"onboarding_setup_allow_microphone" = "Allow microphone access";
+"onboarding_setup_wake_title" = "Say “Auris”";
+"onboarding_setup_wake_body" = "Just the name. Watch for the wave when Auris hears you.";
+"onboarding_setup_wake_hint" = "Nothing yet? Move the microphone closer and try again.";
+"onboarding_setup_listening" = "Listening…";
+"onboarding_setup_heard_you" = "I heard you.";
+"onboarding_setup_heard_confirmation" = "Your microphone and wake word work. Next, try controlling a practice clip.";
+"onboarding_setup_practice_title" = "Try a practice clip";
+"onboarding_setup_say_pause" = "Say “Auris, pause”";
+"onboarding_setup_say_play" = "Say “Auris, play”";
+"onboarding_setup_say_skip" = "Say “Auris, skip ahead 30 seconds”";
+"onboarding_setup_pause_hint" = "Listen for the sound to stop.";
+"onboarding_setup_play_hint" = "Listen for the episode to start again.";
+"onboarding_setup_skip_hint" = "Watch the time change.";
+"onboarding_setup_practice_done" = "You did it.";
+"onboarding_setup_practice_done_body" = "Pause, play and jumping ahead all work.";
+"onboarding_setup_finish_practice" = "Finish practice";
+"onboarding_setup_practice_later" = "Practice later";
+"onboarding_setup_account_title" = "Sign in to ask";
+"onboarding_setup_account_body" = "“Auris, how long does a habit take to stick?” Questions need an account. You can still listen and use voice playback controls without one.";
+"onboarding_setup_terms_line" = "By continuing you agree to the Terms of Service and Privacy Policy.";
+"onboarding_setup_continue_apple" = "Continue with Apple";
+"onboarding_setup_continue_google" = "Continue with Google";
+"onboarding_setup_continue_email" = "Continue with email";
+"onboarding_setup_continue_guest" = "Continue as guest";
+"onboarding_setup_playing" = "Playing";
+"onboarding_setup_paused" = "Paused";

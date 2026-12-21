@@ -2,6 +2,7 @@ import PocketCastsDataModel
 import PocketCastsServer
 import SafariServices
 import UIKit
+import AVFoundation
 import Combine
 import Kingfisher
 import PocketCastsUtils
@@ -177,6 +178,7 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
         // presenting or dismissing runs into the transition that is still tearing down.
         DispatchQueue.main.async { [weak self] in
             self?.showLaunchPromptsIfNeeded(isFirstAppearance: isFirstAppearance)
+            self?.showGuidedFirstTry()
         }
     }
 
@@ -1149,6 +1151,40 @@ private extension MainTabBarController {
             controller.present(whatsNewViewController, animated: true)
             isShowingWhatsNew = true
         }
+    }
+}
+
+// MARK: - Guided first try
+
+extension MainTabBarController {
+
+    /// Offered once, after setup ended without practice, when voice can actually work. Called
+    /// when the player comes to the foreground; the rules live in `GuidedFirstTryModel`.
+    func showGuidedFirstTry() {
+        guard presentedViewController == nil else { return }
+
+        let defaults = UserDefaults.standard
+        let state = GuidedFirstTryState(
+            offered: defaults.bool(forKey: GuidedFirstTryPresenter.offeredKey),
+            // Practice happened when setup's step 4 was finished; "Practice later", a missing
+            // external microphone or a denied permission all leave it for this sheet.
+            practicedDuringSetup: defaults.bool(forKey: GuidedFirstTryPresenter.practiceDoneKey)
+        )
+        let model = GuidedFirstTryModel(
+            state: state,
+            modelsReady: OnboardingDownloadStatus.shared.isReadyFromDisk(),
+            microphoneGranted: AVAudioSession.sharedInstance().recordPermission == .granted,
+            externalMicrophone: ExternalMicrophoneProbe.isConnected
+        )
+        guard model.isOffered else { return }
+
+        defaults.set(true, forKey: GuidedFirstTryPresenter.offeredKey)
+        let sheet = GuidedFirstTryView { [weak self] in
+            self?.dismiss(animated: true)
+        }
+        let controller = UIHostingController(rootView: sheet.setupDefaultEnvironment())
+        controller.modalPresentationStyle = .pageSheet
+        present(controller, animated: true)
     }
 }
 

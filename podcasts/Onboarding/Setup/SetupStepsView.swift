@@ -1,0 +1,216 @@
+import SwiftUI
+
+/// Step 1 — headset. Checks for an external microphone on its own and shows the name once one
+/// connects; without one, "Listen without voice" goes straight to the account step.
+struct SetupHeadsetStepView: View {
+    @Binding var model: SetupHeadsetModel
+    let onContinue: () -> Void
+    let onListenWithoutVoice: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L10n.onboardingSetupHeadsetTitle)
+                .font(.system(size: 28, weight: .semibold))
+
+            Text(L10n.onboardingSetupHeadsetBody)
+                .font(.system(size: 17))
+                .foregroundColor(.secondary)
+
+            if model.canContinue {
+                Text(L10n.onboardingSetupHeadsetConnected)
+                    .font(.system(size: 17, weight: .semibold))
+                    .padding(.top, 24)
+            }
+
+            Spacer()
+
+            if model.canContinue {
+                Button(L10n.onboardingSetupContinue, action: onContinue)
+                    .buttonStyle(RoundedButtonStyle(theme: Theme.shared))
+            } else {
+                Text(L10n.onboardingSetupHeadsetWaiting)
+                    .font(.system(size: 15))
+                    .foregroundColor(.secondary)
+
+                Button(L10n.onboardingSetupListenWithoutVoice, action: onListenWithoutVoice)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 17))
+                    .padding(.top, 12)
+            }
+        }
+        .padding(.top, 32)
+        .padding(.bottom, 24)
+    }
+}
+
+/// Step 2 — microphone. Says what the microphone is used for, then asks the system only on tap.
+struct SetupMicrophoneStepView: View {
+    @Binding var model: SetupMicrophoneModel
+    let onAllowTapped: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L10n.onboardingSetupMicrophoneTitle)
+                .font(.system(size: 28, weight: .semibold))
+
+            Text(L10n.onboardingSetupMicrophoneExternal)
+            Text(L10n.onboardingSetupMicrophoneOnDevice)
+            Text(L10n.onboardingSetupMicrophoneRouter)
+
+            Spacer()
+
+            Button(L10n.onboardingSetupAllowMicrophone, action: onAllowTapped)
+                .buttonStyle(RoundedButtonStyle(theme: Theme.shared))
+        }
+        .font(.system(size: 17))
+        .padding(.top, 32)
+        .padding(.bottom, 24)
+    }
+}
+
+/// Step 3 — wake word. A wave while listening, "I heard you" on detection; a miss keeps listening
+/// with a hint rather than moving on.
+struct SetupWakeWordStepView: View {
+    @Binding var model: SetupWakeWordModel
+    let onHeard: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(model.didHearYou ? L10n.onboardingSetupHeardYou : L10n.onboardingSetupWakeTitle)
+                .font(.system(size: 28, weight: .semibold))
+
+            Text(L10n.onboardingSetupWakeBody)
+                .font(.system(size: 17))
+                .foregroundColor(.secondary)
+
+            Text(model.didHearYou ? L10n.onboardingSetupHeardConfirmation : L10n.onboardingSetupListening)
+                .font(.system(size: 17, weight: .semibold))
+                .padding(.top, 24)
+
+            if model.retryHintShown {
+                Text(L10n.onboardingSetupWakeHint)
+                    .font(.system(size: 15))
+                    .foregroundColor(.secondary)
+            }
+
+            Spacer()
+        }
+        .padding(.top, 32)
+        .padding(.bottom, 24)
+        // The detector feeds `onHeard` when the bundled wake-word model confirms the name.
+        .onReceive(NotificationCenter.default.publisher(for: .onboardingWakeWordHeard)) { _ in
+            onHeard()
+        }
+    }
+}
+
+/// Step 4 — practice. Says which command to try next, confirms it against the player, and while
+/// the models download shows their progress with "Practice later".
+struct SetupPracticeStepView: View {
+    @Binding var model: SetupPracticeModel
+    var liveLine: String = ""
+    let onFinish: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let percent = model.downloadPercent, model.currentCommand == nil {
+                Text(L10n.onboardingSetupHeardYou)
+                    .font(.system(size: 28, weight: .semibold))
+                Text(L10n.onboardingSetupHeardConfirmation)
+                Text(L10n.onboardingGettingVoiceReady(percent))
+                    .font(.system(size: 17, weight: .semibold))
+                    .padding(.top, 24)
+                Spacer()
+                Button(L10n.onboardingSetupPracticeLater) {
+                    // Handled by the root: practice moves to the guided first try.
+                    onFinish()
+                }
+                .buttonStyle(.plain)
+            } else {
+                Text(title)
+                    .font(.system(size: 28, weight: .semibold))
+                Text(hint)
+                    .font(.system(size: 17))
+                    .foregroundColor(.secondary)
+                if !liveLine.isEmpty {
+                    Text(liveLine)
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                Spacer()
+                if model.currentCommand == .done {
+                    Button(L10n.onboardingSetupFinishPractice, action: onFinish)
+                        .buttonStyle(RoundedButtonStyle(theme: Theme.shared))
+                }
+            }
+        }
+        .padding(.top, 32)
+        .padding(.bottom, 24)
+    }
+
+    private var title: String {
+        switch model.currentCommand {
+        case .pause: return L10n.onboardingSetupSayPause
+        case .play: return L10n.onboardingSetupSayPlay
+        case .skipAhead: return L10n.onboardingSetupSaySkip
+        case .done: return L10n.onboardingSetupPracticeDone
+        case .none: return L10n.onboardingSetupPracticeTitle
+        }
+    }
+
+    private var hint: String {
+        switch model.currentCommand {
+        case .pause: return L10n.onboardingSetupPauseHint
+        case .play: return L10n.onboardingSetupPlayHint
+        case .skipAhead: return L10n.onboardingSetupSkipHint
+        case .done: return L10n.onboardingSetupPracticeDoneBody
+        case .none: return L10n.onboardingSetupPracticeTitle
+        }
+    }
+}
+
+/// Step 5 — optional account. Providers, then email, then guest, with the terms line above.
+struct SetupAccountStepView: View {
+    let model: SetupAccountModel
+    let onGuest: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L10n.onboardingSetupAccountTitle)
+                .font(.system(size: 28, weight: .semibold))
+            Text(L10n.onboardingSetupAccountBody)
+                .font(.system(size: 17))
+                .foregroundColor(.secondary)
+
+            Text(L10n.onboardingSetupTermsLine)
+                .font(.system(size: 13))
+                .foregroundColor(.secondary)
+                .padding(.top, 16)
+
+            Spacer()
+
+            ForEach(model.providers, id: \.rawValue) { provider in
+                Text(provider == .apple ? L10n.onboardingSetupContinueApple : L10n.onboardingSetupContinueGoogle)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(Color(uiColor: .secondarySystemBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+
+            Text(L10n.onboardingSetupContinueEmail)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(Color(uiColor: .secondarySystemBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+
+            Button(action: onGuest) {
+                Text(L10n.onboardingSetupContinueGuest)
+                    .font(.system(size: 17))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.top, 32)
+        .padding(.bottom, 24)
+    }
+}

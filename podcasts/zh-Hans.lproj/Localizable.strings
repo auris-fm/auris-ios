@@ -4492,5 +4492,128 @@ Auris。</string>
     <string>每年</string>
     <key>you_might_like</key>
     <string>您可能会喜欢</string>
-  </dict>
+
+	<key>onboarding_card_label_you</key>
+	<string>你:</string>
+	<key>onboarding_card_label_auris</key>
+	<string>Auris:</string>
+	<key>onboarding_card_ask_request</key>
+	<string>“Auris， 一个习惯要多久才能养成？”</string>
+	<key>onboarding_card_ask_reply</key>
+	<string>她说大约两个月，不是21天。</string>
+	<key>onboarding_card_jump_request</key>
+	<string>“Auris， 回到讲早晨的那部分。”</string>
+	<key>onboarding_card_jump_reply</key>
+	<string>到这里她开始讲早晨了。</string>
+	<key>onboarding_card_find_request</key>
+	<string>“Auris， 放点讲古罗马的。”</string>
+	<key>onboarding_card_find_reply</key>
+	<string>这里有一期关于罗马道路的节目。</string>
+	<key>onboarding_card_tab_ask</key>
+	<string>提问</string>
+	<key>onboarding_card_tab_jump</key>
+	<string>跳转</string>
+	<key>onboarding_card_tab_find</key>
+	<string>寻找</string>
+	<key>onboarding_card_tabs_label</key>
+	<string>可以问什么</string>
+	<key>onboarding_card_find_episode</key>
+	<string>罗马道路</string>
+	<key>onboarding_card_player_at</key>
+	<string>节目 %@ 处</string>
+	<key>onboarding_voice_offer_line</key>
+	<string>你的语言暂不支持语音。你可以使用以下任一语言使用语音：</string>
+	<key>onboarding_getting_voice_ready</key>
+	<string>正在准备语音 · %d%%</string>
+	<key>onboarding_needs_free_space</key>
+	<string>需要 %@ 可用空间</string>
+	<key>onboarding_download_failed</key>
+	<string>下载失败</string>
+	<key>onboarding_retry</key>
+	<string>重试</string>
+	
+<key>onboarding_setup_step_of</key>
+	<string>第 %d 步，共 %d 步</string>
+	<key>onboarding_setup_slogan</key>
+	<string>Listen while life happens</string>
+	<key>onboarding_setup_headset_title</key>
+	<string>Connect earbuds or a headset</string>
+	<key>onboarding_setup_headset_body</key>
+	<string>Auris listens through an external microphone. Connect earbuds, a headset or another external microphone to continue.</string>
+	<key>onboarding_setup_headset_connected</key>
+	<string>External microphone connected</string>
+	<key>onboarding_setup_headset_waiting</key>
+	<string>Waiting for an external microphone…</string>
+	<key>onboarding_setup_listen_without_voice</key>
+	<string>Listen without voice</string>
+	<key>onboarding_setup_continue</key>
+	<string>Continue</string>
+	<key>onboarding_setup_microphone_title</key>
+	<string>Let Auris use the microphone</string>
+	<key>onboarding_setup_microphone_external</key>
+	<string>Auris uses your connected external microphone. It never listens through the phone's built-in microphone.</string>
+	<key>onboarding_setup_microphone_on_device</key>
+	<string>Your phone turns speech into text. Audio is processed on the device.</string>
+	<key>onboarding_setup_microphone_router</key>
+	<string>When you ask a question, a local router checks whether the phone can answer it. If it needs the cloud, Auris sends the text and what's playing.</string>
+	<key>onboarding_setup_allow_microphone</key>
+	<string>Allow microphone access</string>
+	<key>onboarding_setup_wake_title</key>
+	<string>Say “Auris”</string>
+	<key>onboarding_setup_wake_body</key>
+	<string>Just the name. Watch for the wave when Auris hears you.</string>
+	<key>onboarding_setup_wake_hint</key>
+	<string>Nothing yet? Move the microphone closer and try again.</string>
+	<key>onboarding_setup_listening</key>
+	<string>Listening…</string>
+	<key>onboarding_setup_heard_you</key>
+	<string>I heard you.</string>
+	<key>onboarding_setup_heard_confirmation</key>
+	<string>Your microphone and wake word work. Next, try controlling a practice clip.</string>
+	<key>onboarding_setup_practice_title</key>
+	<string>Try a practice clip</string>
+	<key>onboarding_setup_say_pause</key>
+	<string>Say “Auris, pause”</string>
+	<key>onboarding_setup_say_play</key>
+	<string>Say “Auris, play”</string>
+	<key>onboarding_setup_say_skip</key>
+	<string>Say “Auris, skip ahead 30 seconds”</string>
+	<key>onboarding_setup_pause_hint</key>
+	<string>Listen for the sound to stop.</string>
+	<key>onboarding_setup_play_hint</key>
+	<string>Listen for the episode to start again.</string>
+	<key>onboarding_setup_skip_hint</key>
+	<string>Watch the time change.</string>
+	<key>onboarding_setup_practice_done</key>
+	<string>You did it.</string>
+	<key>onboarding_setup_practice_done_body</key>
+	<string>Pause, play and jumping ahead all work.</string>
+	<key>onboarding_setup_finish_practice</key>
+	<string>Finish practice</string>
+	<key>onboarding_setup_practice_later</key>
+	<string>Practice later</string>
+	<key>onboarding_setup_account_title</key>
+	<string>Sign in to ask</string>
+	<key>onboarding_setup_account_body</key>
+	<string>“Auris, how long does a habit take to stick?” Questions need an account. You can still listen and use voice playback controls without one.</string>
+	<key>onboarding_setup_terms_line</key>
+	<string>By continuing you agree to the Terms of Service and Privacy Policy.</string>
+	<key>onboarding_setup_continue_apple</key>
+	<string>Continue with Apple</string>
+	<key>onboarding_setup_continue_google</key>
+	<string>Continue with Google</string>
+	<key>onboarding_setup_continue_email</key>
+	<string>Continue with email</string>
+	<key>onboarding_setup_continue_guest</key>
+	<string>Continue as guest</string>
+	<key>onboarding_setup_playing</key>
+	<string>Playing</string>
+	<key>onboarding_setup_paused</key>
+	<string>Paused</string>
+	<key>onboarding_setup_guided_title</key>
+	<string>Try your first command</string>
+	<key>onboarding_setup_guided_later</key>
+	<string>Later</string>
+</dict>
 </plist>
+

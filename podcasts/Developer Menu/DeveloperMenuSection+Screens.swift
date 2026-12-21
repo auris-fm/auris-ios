@@ -6,8 +6,13 @@ extension DeveloperMenuSection {
         DeveloperMenuSection(title: "Screens", items: [
             .menu("Present Screen", sections: [
                 DeveloperMenuSection(title: "Onboarding", items: [
-                    .sheet("Intro Carousel") { _ in
-                        IntroCarouselView(coordinator: LoginCoordinator())
+                    .sheet("Setup") { dismiss in
+                        SetupRootView(
+                            externalMicrophoneConnected: ExternalMicrophoneProbe.isConnected,
+                            downloadReady: MainActor.assumeIsolated { OnboardingDownloadStatus.shared.isReadyFromDisk() }
+                        ) {
+                            dismiss()
+                        }
                     },
                     .sheet("Onboarding Recommendations") { _ in
                         NavigationStack {

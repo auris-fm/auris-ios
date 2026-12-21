@@ -1711,6 +1711,8 @@
 		AB0C000000000000000003 /* fr */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/VoiceTemplates.strings; sourceTree = "<group>"; };
 		AB0C000000000000000004 /* ja */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/VoiceTemplates.strings; sourceTree = "<group>"; };
 		AB0C000000000000000005 /* ko */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = ko; path = ko.lproj/VoiceTemplates.strings; sourceTree = "<group>"; };
+		AB0C00000000000000000B01 /* ko */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = ko; path = ko.lproj/Localizable.strings; sourceTree = "<group>"; };
+		AB0C00000000000000000B02 /* yue */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = yue; path = yue.lproj/Localizable.strings; sourceTree = "<group>"; };
 		AB0C000000000000000006 /* zh-Hans */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/VoiceTemplates.strings"; sourceTree = "<group>"; };
 		AB0C000000000000000007 /* zh-Hant */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "zh-Hant.lproj/VoiceTemplates.strings"; sourceTree = "<group>"; };
 		AB0C000000000000000008 /* yue */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = yue; path = yue.lproj/VoiceTemplates.strings; sourceTree = "<group>"; };
@@ -7199,6 +7201,8 @@
 				BDCE59A827D9A394009642C1 /* fr-CA */,
 				BDCE59AB27D9A3B6009642C1 /* es-MX */,
 				8B17365C298D47B10057E893 /* ca */,
+				AB0C00000000000000000B01 /* ko */,
+				AB0C00000000000000000B02 /* yue */,
 			);
 			name = Localizable.strings;
 			sourceTree = "<group>";

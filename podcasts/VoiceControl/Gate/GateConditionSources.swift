@@ -127,7 +127,12 @@ class LiveConditionMonitor: ObservableObject {
         return .init(
             enabledByUser: enabled ? .allowed : .blocked(reason: "user_disabled"),
             deviceSupported: .allowed,
-            modelsReady: .allowed
+            // Start UNKNOWN = blocked: readiness is a REPORT from the async
+            // router task, not an assumption. Starting `.allowed` let the gate
+            // reach `.listening(wakeWord)` and open the microphone during
+            // onboarding, before any model existed, until the first
+            // `voiceNotReady` flipped it (see GateConditionSourcesTests).
+            modelsReady: .blocked(reason: "models_unchecked")
         )
     }()
     @Published var conflicts: GateConflicts = .init(

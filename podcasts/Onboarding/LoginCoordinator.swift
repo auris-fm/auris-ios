@@ -228,6 +228,12 @@ extension LoginCoordinator: SyncSigninDelegate, CreateAccountDelegate {
         goToPlus(from: .accountCreated)
     }
 
+    /// Setup reached the player: leave onboarding the same way a finished login flow does.
+    func finishSetup() {
+        OnboardingFlow.shared.reset()
+        navigationController?.dismiss(animated: true)
+    }
+
     private func handleDismiss() {
         if OnboardingFlow.shared.currentFlow == .promoCode {
             navigationController?.popToRootViewController(animated: true)
@@ -274,10 +280,15 @@ extension LoginCoordinator {
         let controller: UIViewController
 
         if isOnboarding {
-            let view = IntroCarouselView(coordinator: coordinator)
-                .setupDefaultEnvironment()
-            let hostingController = IntroCarouselHostingController(rootView: view)
-            controller = hostingController
+            // First run is the five-step setup; reaching the player dismisses onboarding.
+            let view = SetupRootView(
+                externalMicrophoneConnected: ExternalMicrophoneProbe.isConnected,
+                downloadReady: MainActor.assumeIsolated { OnboardingDownloadStatus.shared.isReadyFromDisk() }
+            ) {
+                coordinator.finishSetup()
+            }
+            .setupDefaultEnvironment()
+            controller = OnboardingHostingViewController(rootView: view)
         } else {
             let view = LoginLandingView(coordinator: coordinator, fullScreenMode: true)
             let hostingController = LoginLandingHostingController(rootView: view.setupDefaultEnvironment())

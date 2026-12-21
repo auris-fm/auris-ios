@@ -58,4 +58,6 @@ protocol NavigationProtocol: AnyObject {
     func dismissPresentedViewController(completion: (() -> Void)?)
     func showOnboardingFlow(flow: OnboardingFlow.Flow?, source: PlusUpgradeViewSource?)
     func showNotificationsPermissions()
+    /// The one-time practice sheet offered over the player after a setup without practice.
+    func showGuidedFirstTry()
 }

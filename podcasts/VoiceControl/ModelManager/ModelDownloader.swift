@@ -23,11 +23,163 @@ final class ModelDownloader {
 
     private let sessionOverride: URLSession?
 
-    init(session: URLSession? = nil) {
+    /// The transfer used by the plan-driven path (`download(files:progress:to:)`); the
+    /// background transport keeps a download running while the app is suspended.
+    private let fileTransport: ModelFileTransport?
+
+    init(session: URLSession? = nil, transport: ModelFileTransport? = nil) {
         self.sessionOverride = session
+        self.fileTransport = transport
     }
 
     private var session: URLSession { sessionOverride ?? Self.session }
+
+    /// Plan-driven download (onboarding spec): each file is fetched via the file transport
+    /// (the background session), hash-verified when pinned, and installed with an atomic
+    /// rename. Reports fractional progress across all files when a handler is given.
+    ///
+    /// Every exit — success or failure — passes through the discard at the end, so a
+    /// failed plan never leaves a parked temp behind.
+    func download(
+        files: [ModelDownloadPlan.File],
+        progress: ((Double) -> Void)? = nil,
+        to directory: URL
+    ) async -> Result<Void, Error> {
+        let transport = fileTransport ?? BackgroundModelTransport.shared
+        let result = await downloadPlan(files: files, progress: progress, to: directory, transport: transport)
+        // Nothing claimed a parked temp? Delete it — never leak 239 MB in tmp.
+        await transport.discardUnclaimedResults()
+        return result
+    }
+
+    /// Fetches `file` into a verified temporary file. A checksum mismatch is one
+    /// discarded fetch and one whole-file refetch — a resume can succeed and still be
+    /// wrong (the server's resource moved, so the cached prefix and the resumed suffix
+    /// came from different versions of the file); any second mismatch is a genuinely
+    /// corrupt transfer. Returns nil for a still-corrupt transfer; throws when the
+    /// refetch itself fails (the caller keeps the real network error).
+    private func fetchVerified(
+        file: ModelDownloadPlan.File,
+        at fetched: URL,
+        transport: ModelFileTransport,
+        retriedWhole: inout Set<String>
+    ) async throws -> URL? {
+        guard !ModelVerifier.verify(fileAt: fetched, expectedSHA256: file.sha256) else { return fetched }
+        try? FileManager.default.removeItem(at: fetched)
+        guard !retriedWhole.contains(file.name) else { return nil }
+        retriedWhole.insert(file.name)
+        FileLog.shared.addMessage("[ModelDownloader] \(file.name) failed its checksum; fetching it whole")
+        let fresh = try await transport.fetchToTemporary(url: file.url)
+        guard ModelVerifier.verify(fileAt: fresh, expectedSHA256: file.sha256) else {
+            try? FileManager.default.removeItem(at: fresh)
+            return nil
+        }
+        return fresh
+    }
+
+    private func downloadPlan(
+        files: [ModelDownloadPlan.File],
+        progress: ((Double) -> Void)?,
+        to directory: URL,
+        transport: ModelFileTransport
+    ) async -> Result<Void, Error> {
+        var transport = transport
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            return .failure(error)
+        }
+        // Byte-weighted progress (review finding 2): each completed file advances the
+        // fraction by its declared share of the total. Completed files are skipped, so a
+        // retried plan resumes at its true position and the fraction never goes back.
+        let totalBytes = max(files.reduce(0) { $0 + $1.bytes }, 1)
+        let alreadyThere: Set<String> = Set(
+            files.filter { file in
+                let candidate = directory.appendingPathComponent(file.name)
+                guard FileManager.default.fileExists(atPath: candidate.path) else { return false }
+                return ModelVerifier.isReady(fileAt: candidate, expectedSHA256: file.sha256)
+            }.map(\.name)
+        )
+        // A retried plan starts at its true position: the bytes already on disk count
+        // toward the fraction, and the start value is reported once up front so the line
+        // never goes backwards.
+        // Files whose resumed bytes failed the checksum and were re-fetched whole once.
+        var retriedWhole: Set<String> = []
+        var doneBytes: UInt64 = files
+            .filter { alreadyThere.contains($0.name) }
+            .reduce(0) { $0 + $1.bytes }
+        // Byte-weighted, not per-file: the in-flight file's received bytes count too, so
+        // a 239 MB file moves the line during its download, not only at completion. The
+        // handler fires on the transport's session thread; the accounting is lock-guarded
+        // and only ever reports forward (a relaunch adopts a task whose delta restarted
+        // at zero — that must not move the line backwards).
+        let accounting = ProgressAccounting(doneBytes: doneBytes, totalBytes: totalBytes, progress: progress)
+        transport.bytesProgressHandler = { url, bytes in
+            accounting.update(url: url, bytes: bytes)
+        }
+        defer { transport.bytesProgressHandler = nil }
+        accounting.seedInstalled()
+        let adopted = await transport.adoptInFlightTasks(matching: files.map(\.url))
+        for file in files where !alreadyThere.contains(file.name) {
+            do {
+                var tmp: URL
+                // A download that finished while the app was dead arrives as a parked
+                // result redelivered by identifier — matched here by URL, so the bytes
+                // are installed without a second fetch.
+                if let parked = await transport.claimFinishedDownload(url: file.url) {
+                    tmp = parked
+                } else if let identifier = adopted[file.url] {
+                    tmp = try await transport.awaitAdoptedTask(url: file.url, identifier: identifier)
+                } else {
+                    // One download path: the background session
+                    // keeps transfers alive across a kill, a finished download arrives
+                    // parked and is claimed above, and a task the system DID cancel
+                    // hands back resume data at relaunch — `fetchToTemporary` consumes
+                    // it with `downloadTask(withResumeData:)`. No resume data means
+                    // that file starts over.
+                    tmp = try await transport.fetchToTemporary(url: file.url)
+                }
+                accounting.fileCompleted(url: file.url, bytes: file.bytes)
+                let finalURL = directory.appendingPathComponent(file.name)
+                let verified: URL?
+                if file.sha256.isEmpty {
+                    verified = tmp
+                } else {
+                    do {
+                        verified = try await fetchVerified(file: file, at: tmp, transport: transport,
+                                                           retriedWhole: &retriedWhole)
+                    } catch {
+                        return .failure(error)
+                    }
+                }
+                guard let tmp = verified else { return .failure(ModelError.downloadFailed) }
+                // Plan files are named "subdir/file" under the root; a fresh root has
+                // no subdirectories yet, so create the destination's parent before the move.
+                do {
+                    try FileManager.default.createDirectory(
+                        at: finalURL.deletingLastPathComponent(),
+                        withIntermediateDirectories: true
+                    )
+                } catch {
+                    try? FileManager.default.removeItem(at: tmp)
+                    return .failure(error)
+                }
+                if FileManager.default.fileExists(atPath: finalURL.path) {
+                    try FileManager.default.removeItem(at: finalURL)
+                }
+                try FileManager.default.moveItem(at: tmp, to: finalURL)
+                if !file.sha256.isEmpty {
+                    ModelVerifier.writeMarker(finalURL, sha256: file.sha256)
+                }
+            } catch {
+                return .failure(error)
+            }
+            // Completion accounting (and the report) happens in ProgressAccounting, so
+            // the in-flight bytes are moved to done instead of counted twice.
+        }
+        accounting.markAllDone()
+        return .success(())
+    }
 
     /// Downloads every file in `files` into `directory` (creating it if needed), applying the
     /// per-file download contract above. Short-circuits on the first failure.
@@ -94,40 +246,6 @@ final class ModelDownloader {
         return hasher.finalize().compactMap { String(format: "%02x", $0) }.joined()
     }
 
-    /// A verified-file marker: the pin, size and modification date at the moment the file
-    /// passed its hash check. On later starts a matching marker skips the full hash — hashing
-    /// 239 MB on every launch would add seconds to the first voice start. Any difference (or a
-    /// missing marker) falls back to the full streamed hash.
-    private struct VerifiedMarker: Codable {
-        let sha256: String
-        let size: Int
-        let mtime: TimeInterval
-    }
-
-    private func markerURL(for finalURL: URL) -> URL {
-        finalURL.appendingPathExtension("verified")
-    }
-
-    private func markerMatches(_ finalURL: URL, sha256: String) -> Bool {
-        guard let data = try? Data(contentsOf: markerURL(for: finalURL)),
-              let marker = try? JSONDecoder().decode(VerifiedMarker.self, from: data),
-              marker.sha256 == sha256,
-              let attrs = try? FileManager.default.attributesOfItem(atPath: finalURL.path),
-              let size = attrs[.size] as? Int, size == marker.size,
-              let mtime = attrs[.modificationDate] as? Date,
-              abs(mtime.timeIntervalSince1970 - marker.mtime) < 1 else { return false }
-        return true
-    }
-
-    private func writeMarker(_ finalURL: URL, sha256: String) {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: finalURL.path),
-              let size = attrs[.size] as? Int,
-              let mtime = attrs[.modificationDate] as? Date else { return }
-        let marker = VerifiedMarker(sha256: sha256, size: size, mtime: mtime.timeIntervalSince1970)
-        if let data = try? JSONEncoder().encode(marker) {
-            try? data.write(to: markerURL(for: finalURL), options: .atomic)
-        }
-    }
 
     /// Reads `finalURL` and checks it against `sha256` when a hash is pinned. An un-pinned
     /// asset cannot be verified, so it reports valid. A matching verified-marker skips the
@@ -138,7 +256,7 @@ final class ModelDownloader {
 
     private func checkExistingFile(_ finalURL: URL, sha256: String) -> ExistingCheck {
         if sha256.isEmpty { return .verified }
-        if markerMatches(finalURL, sha256: sha256) { return .verified }
+        if ModelVerifier.hasMatchingMarker(finalURL, sha256: sha256) { return .verified }
         let start = Date()
         let computed = streamedSHA256(of: finalURL)
         let elapsed = Date().timeIntervalSince(start)
@@ -149,7 +267,7 @@ final class ModelDownloader {
             FileLog.shared.addMessage("[ModelDownloader] pin mismatch for \(finalURL.lastPathComponent): expected \(sha256), computed \(computed)")
             return .mismatch
         }
-        writeMarker(finalURL, sha256: sha256)
+        ModelVerifier.writeMarker(finalURL, sha256: sha256)
         return .verified
     }
 
@@ -175,7 +293,7 @@ final class ModelDownloader {
                 return .failure(ModelError.downloadFailed)
             case .mismatch:
                 // The marker describes the OLD file; it must not sit next to its replacement.
-                try? FileManager.default.removeItem(at: markerURL(for: finalURL))
+                try? FileManager.default.removeItem(at: ModelVerifier.markerURL(for: finalURL))
                 try? FileManager.default.removeItem(at: finalURL)
             }
         }
@@ -233,14 +351,14 @@ final class ModelDownloader {
             }
 
             // Atomic rename. Any stale marker goes first so it never describes the new file.
-            try? FileManager.default.removeItem(at: markerURL(for: finalURL))
+            try? FileManager.default.removeItem(at: ModelVerifier.markerURL(for: finalURL))
             if FileManager.default.fileExists(atPath: finalURL.path) {
                 try FileManager.default.removeItem(at: finalURL)
             }
             try FileManager.default.moveItem(at: tmpURL, to: finalURL)
             // The bytes were just hashed above, so the marker is written right here — the
             // first start after install adds no extra hash.
-            if !sha256.isEmpty { writeMarker(finalURL, sha256: sha256) }
+            if !sha256.isEmpty { ModelVerifier.writeMarker(finalURL, sha256: sha256) }
             return .success(())
         } catch {
             return .failure(error)
@@ -311,8 +429,97 @@ final class ModelDownloader {
     }
 }
 
+/// Lock-guarded sum of installed and in-flight bytes feeding one monotonic fraction.
+/// Session-thread callbacks and the fetch loop both mutate under the same lock, so the
+/// reported value never tears and never goes backwards.
+final class ProgressAccounting {
+    private let lock = NSLock()
+    private let totalBytes: UInt64
+    private let progress: ((Double) -> Void)?
+    private var doneBytes: UInt64
+    private var inflightBytes: [URL: Int64] = [:]
+    private var lastReportedBytes: UInt64
+
+    init(doneBytes: UInt64, totalBytes: UInt64, progress: ((Double) -> Void)?) {
+        self.doneBytes = doneBytes
+        self.totalBytes = max(totalBytes, 1)
+        self.progress = progress
+        self.lastReportedBytes = doneBytes
+    }
+
+    /// The initial position: already-installed files' bytes, reported once so a retried
+    /// plan starts at (or above) the last reported value.
+    func seedInstalled() {
+        guard doneBytes > 0 else { return }
+        report(doneBytes)
+    }
+
+    /// The plan finished: report exactly 100% once.
+    func markAllDone() {
+        maybeReport(totalBytes)
+    }
+
+    func update(url: URL, bytes: Int64) {
+        lock.lock()
+        inflightBytes[url] = bytes
+        let done = doneBytes + UInt64(max(0, inflightBytes.values.reduce(0, +)))
+        lock.unlock()
+        maybeReport(done)
+    }
+
+    /// A file finished: its bytes move from in-flight to done, so it is never counted
+    /// twice.
+    func fileCompleted(url: URL, bytes: UInt64) {
+        lock.lock()
+        inflightBytes.removeValue(forKey: url)
+        doneBytes += bytes
+        let done = doneBytes
+        lock.unlock()
+        maybeReport(done)
+    }
+
+    private func maybeReport(_ done: UInt64) {
+        // Compare-and-set in ONE lock section: the session thread and the fetch loop can
+        // both report, and an older value must never win.
+        let fire: Bool = lock.withLock {
+            guard done > lastReportedBytes else { return false }
+            lastReportedBytes = done
+            return true
+        }
+        // Clamped at the source: a retry race must never move the line past 100%.
+        if fire { progress?(min(1, Double(done) / Double(totalBytes))) }
+    }
+
+    private func report(_ done: UInt64) {
+        maybeReport(done)
+    }
+}
+
 enum ModelError: Error {
     case hashMismatch
     case downloadFailed
+    case planBuildFailed
+    /// The server answered with a non-2xx status; the body was never a model file.
+    case httpStatus(Int)
+    /// Voice start while the model is not yet disk-verified Ready. Distinct from
+    /// `downloadFailed`: during a normal onboarding download this is the expected
+    /// transient state ("getting voice ready"), not an error the user must retry.
+    case voiceNotReady
     case rangeNotSatisfiable
+}
+
+// MARK: - plan execution (launch scheduler)
+
+/// Bridges the plan executor's shape onto `download(files:progress:to:)`. The launch plan
+/// installs into the shared model root; each plan file's name is its destination path
+/// relative to that root (the backend's subdirectory + filename).
+extension ModelDownloader: ModelDownloadPlanExecuting {
+    func download(
+        files: [ModelDownloadPlan.File],
+        progress: ((Double) -> Void)?
+    ) async -> Result<Void, Error> {
+        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
+            .first!.appendingPathComponent("Auris/Models", isDirectory: true)
+        return await download(files: files, progress: progress, to: root)
+    }
 }
