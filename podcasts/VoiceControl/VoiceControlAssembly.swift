@@ -237,25 +237,13 @@ class VoiceControlAssembly {
         // so nothing outlives the window; where the flag is off, no model is
         // downloaded and the engine never runs a check.
         if FeatureFlag.speakerCheck.enabled {
-            // The model is bundled once the hosted CAM++ copy exists (see the
-            // PR): until then the loader answers nil, every check is an error,
-            // and an error proceeds — no release path changes because none of
-            // this runs where the flag is off.
-            let speakerCheckEngineBox = SpeakerCheckEngineBox()
-            let speakerCheckController = SpeakerCheckController(
-                loadEngine: {
-                    let engine = await SpeakerCheckModel.load()
-                    speakerCheckEngineBox.engine = engine
-                    return engine
-                },
-                embed: { audio in speakerCheckEngineBox.engine?.embedding(for: audio) }
-            )
+            // The model is downloaded under "ASR Model Hosting" with the ASR model;
+            // until that copy exists the loader answers nil, every check is an error,
+            // and an error proceeds. Nothing here runs where the flag is off.
+            let speakerCheckController = SpeakerCheckController(loadEngine: { await SpeakerCheckModel.load() })
             asrEngine.speakerCheckController = speakerCheckController
-            gracePeriodSignal.onWindowOpened = { [weak speakerCheckController] in speakerCheckController?.graceOpened() }
-            gracePeriodSignal.onWindowClosed = { [weak speakerCheckController] in
-                speakerCheckController?.graceEnded()
-                speakerCheckEngineBox.engine = nil
-            }
+            gracePeriodSignal.onWindowOpened = { Task { await speakerCheckController.graceOpened() } }
+            gracePeriodSignal.onWindowClosed = { Task { await speakerCheckController.graceEnded() } }
         }
         // Voice-sharing composition (production). The collector observes the engine with production
         // defaults for membership/epoch/session; consent loss on the coordinator's gate — membership
@@ -812,17 +800,11 @@ private class DefaultAnalyticsService: AnalyticsService {
 /// Holds the account model for the upload trigger's pending-off resend. The trigger is built
 /// before the model (the model needs the queue the trigger was made for), so the resend reads
 /// this box at WAKE time instead of capturing a model that does not exist yet.
-/// Holds the loaded same-speaker model for its window, so an embedding and the
-/// load that produced it cannot disagree. Confined with the controller.
-final class SpeakerCheckEngineBox {
-    var engine: SpeakerEmbeddingEngine?
-}
-
 /// TEMPORARY SEAM: the CAM++ model is not hosted yet (recognition-pipeline.md
 /// "ASR Model Hosting" — the one-time R2 copy lands with the download slice).
 /// Returning nil makes every check an error, which proceeds.
 enum SpeakerCheckModel {
-    static func load() async -> SpeakerEmbeddingEngine? { nil }
+    static func load() async -> EmbeddingPass? { nil }
 }
 
 final class VoiceSharingAccountModelBox {

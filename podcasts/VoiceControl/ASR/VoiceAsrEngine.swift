@@ -700,9 +700,25 @@ class VoiceAsrEngine {
     /// the check does not exist and nothing below runs.
     var speakerCheckController: SpeakerCheckController?
 
-    /// TEST seam: the speech duration the check would read from the segmenter,
-    /// which never runs in a test that calls `processUtterance` directly.
-    var speechSecondsForTesting: (() -> Double)?
+    /// The SPEECH duration of the segment most recently closed, captured at the
+    /// segmenter's emission (see `wireCaptureCallbacks`) so it belongs to the
+    /// utterance it is read with. For the same-speaker check's 1.2 s rule; nil
+    /// when no segment has closed in this session.
+    private var pendingSegmentSpeechSeconds: Double?
+
+    /// TEST seam for the capture path: a test that calls `processUtterance`
+    /// directly never closes a segment, so it hands over the duration the
+    /// segmenter would have delivered — and the session those utterances belong
+    /// to, which only a running capture would otherwise set.
+    func installSpeechSecondsForTesting(_ seconds: Double) async {
+        pendingSegmentSpeechSeconds = seconds
+    }
+
+    /// TEST seam: a running capture would have registered the session these
+    /// utterances belong to; without it, the stale-session fence drops them.
+    func adoptTestCaptureSession() {
+        _ = beginNewSession()
+    }
 
     /// Same-speaker check analytics (recognition-pipeline.md "Production
     /// wake-word analytics"): one callback per CHECKED utterance, `true` when
@@ -1097,6 +1113,10 @@ class VoiceAsrEngine {
             }
             let frozen = self.contributionCollector?.currentCaptureContext()
             self.contributionCollector?.segmentationEnded(frozen)
+            // Read HERE, at emission: the segmenter has already moved on to the next
+            // segment by the time this turn's task runs, so its "last" value is not
+            // this utterance's.
+            self.pendingSegmentSpeechSeconds = self.segmenter.lastSpeechSeconds
             // Read the identity NOW, at emission, before the task is launched: a later
             // segment's start overwrites the slot, and this utterance must carry its own
             // segment's value, not whatever is in flight when the task runs.
@@ -1639,11 +1659,17 @@ class VoiceAsrEngine {
                 // the reference under the same rules (a bare "Auris" makes it
                 // pending again).
                 if let controller = speakerCheckController {
-                    let speechSeconds = Double(utterance.count) / 16_000.0
-                    if gracePeriodSignal.isActive {
-                        controller.wakePositiveDuringGraceClosed(speechSeconds: speechSeconds, audio: utterance)
-                    } else {
-                        controller.openerClosed(speechSeconds: speechSeconds, audio: utterance)
+                    // At THIS hop's reading of the window, not at a later task's:
+                    // the opener and its re-opener differ only in which window the
+                    // utterance belongs to, and that is a property of now.
+                    let duringGrace = gracePeriodSignal.isActive
+                    let speechSeconds = segmenter.lastSpeechSeconds
+                    Task {
+                        if duringGrace {
+                            await controller.wakePositiveDuringGraceClosed(speechSeconds: speechSeconds, audio: utterance)
+                        } else {
+                            await controller.openerClosed(speechSeconds: speechSeconds, audio: utterance)
+                        }
                     }
                 }
                 detectedConfidence = confidence(of: result)
@@ -1660,25 +1686,6 @@ class VoiceAsrEngine {
             }
         }
 
-        // SAME-SPEAKER CHECK (recognition-pipeline.md "Same-speaker check during
-        // grace"). STARTED here, at the end-of-speech decision, so it runs
-        // ALONGSIDE ASR rather than before it — the check takes about a tenth of
-        // a second, well inside ASR's time. The DECISION is awaited before the
-        // transcript routes, so a stranger's words never reach a provider; its
-        // deadline is ASR's completion, and a check that has not answered by
-        // then is an ERROR (it proceeds) and is never waited for afterwards.
-        // A different speaker drops silently — no earcon, no playback change, no
-        // cloud dispatch, and NO grace reset: the deadline runs from its last
-        // reset, and if that passed, grace ends at once. Every other answer
-        // (same, too short, error) proceeds.
-        let speakerDecisionSource = SpeakerCheckKickoff.start(
-            enabled: !wakePositive && gracePeriodSignal.isActive && speakerCheckController != nil,
-            speechSeconds: speechSecondsForTesting?() ?? segmenter.lastSpeechSeconds,
-            audio: utterance,
-            controller: speakerCheckController
-        )
-        var speakerDecisionConsumed = false
-
         // No-queue: an utterance that ends while another one's recognition is in
         // flight never starts ASR and is never processed later. A wake-positive
         // drop is a question we heard but could not answer in time — one ERROR,
@@ -1693,8 +1700,28 @@ class VoiceAsrEngine {
             }
             return
         }
+        // SAME-SPEAKER CHECK (recognition-pipeline.md "Same-speaker check during
+        // grace"). STARTED here, at the end-of-speech decision, so it runs
+        // ALONGSIDE ASR rather than before it — the check takes about a tenth of
+        // a second, well inside ASR's time. The DECISION is awaited before the
+        // transcript routes, so a stranger's words never reach a provider; its
+        // deadline is ASR's completion, and a check that has not answered by
+        // then is an ERROR (it proceeds) and is never waited for afterwards.
+        // A different speaker drops silently — no earcon, no playback change, no
+        // cloud dispatch, and NO grace reset: the deadline runs from its last
+        // reset, and if that passed, grace ends at once. Every other answer
+        // (same, too short, error) proceeds.
+        // Started only now, past the no-queue gate: a dropped utterance runs no
+        // check (its defer below cancels it on every other exit too), and the
+        // duration this reads belongs to the utterance just closed.
+        let speakerDecisionSource: SpeakerCheckKickoff? = SpeakerCheckKickoff.start(
+            enabled: !wakePositive && gracePeriodSignal.isActive && speakerCheckController != nil,
+            speechSeconds: pendingSegmentSpeechSeconds ?? segmenter.lastSpeechSeconds,
+            audio: utterance,
+            controller: speakerCheckController
+        )
         defer {
-            if !speakerDecisionConsumed { speakerDecisionSource.cancel() }
+            speakerDecisionSource?.cancel()
         }
         // This function's exit is NOT routing's return — it only enqueues into
         // the service's routing chain. On acceptance the release is handed to the
@@ -1764,20 +1791,16 @@ class VoiceAsrEngine {
 
         // The check's deadline is ASR's completion: whatever has not answered by
         // now is an error, recorded once, and never consulted again.
-        if let decision = await speakerDecisionSource.decisionAtDeadline() {
-            speakerDecisionConsumed = true
+        if let decision = speakerDecisionSource?.decisionAtDeadline() {
             if decision == .sameSpeaker || decision == .differentSpeaker {
                 onSpeakerCheck?(decision == .differentSpeaker)
             }
             if decision == .differentSpeaker {
-                // PRIVACY: the utterance dies here. Its closing message is empty
-                // so the collector purges what it recorded for the turn.
+                // PRIVACY: the utterance dies here — nothing routes, and the
+                // sharing path consumes its capture instead of finalizing it, so
+                // a stranger's audio never leaves the device.
                 FileLog.shared.addMessage("[VoicePipeline] speaker check → drop (different speaker)")
-                contributionCollector?.engineReported(
-                    stage: "asr",
-                    outcome: .init(state: "completed", reason: nil, text: ""),
-                    context: utteranceContext)
-                contributionCollector?.finalizeDeferredCompletion(context: utteranceContext)
+                contributionCollector?.speechCancelled(context: utteranceContext)
                 return
             }
         }

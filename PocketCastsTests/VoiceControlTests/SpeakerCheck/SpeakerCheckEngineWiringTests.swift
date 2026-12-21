@@ -43,9 +43,15 @@ private final class StubAsrBackend: AsrBackend {
 /// is compared with the opener BEFORE anything routes, and a different speaker
 /// is dropped silently — no routing, no unroutable earcon, no grace reset.
 final class SpeakerCheckEngineWiringTests: XCTestCase {
-    private func makeEngine(backend: StubAsrBackend, controller: SpeakerCheckController?, speechSeconds: Double = 2.0) -> VoiceAsrEngine {
-        let grace = GracePeriodSignal()
-        grace.onCommandRecognized() // open grace
+    /// The engine's own segmenter never runs when a test calls
+    /// `processUtterance` directly, so the test drives the close itself: the
+    /// speech duration and the utterance arrive together.
+    private func makeEngine(
+        backend: StubAsrBackend,
+        controller: SpeakerCheckController?,
+        speechSeconds: Double = 2.0
+    ) -> (VoiceAsrEngine, () async -> Void) {
+        let grace = stoppedWindow()
         let engine = VoiceAsrEngine(
             capture: NativeAudioCapture(),
             segmenter: NativeVadSegmenter(),
@@ -57,22 +63,39 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         )
         engine.listeningMode = .continuous
         engine.speakerCheckController = controller
-        // The ENGINE reads the segmenter's SPEECH duration (the engine's own
-        // segmenter never runs in these tests), so the tests supply it.
-        engine.speechSecondsForTesting = { speechSeconds }
-        return engine
+        return (engine, {
+            await engine.installSpeechSecondsForTesting(speechSeconds)
+        })
+    }
+
+    /// Drives one closed utterance the way the segmenter does: the speech
+    /// duration and the audio arrive together, on one main-actor hop.
+    private func process(_ engine: VoiceAsrEngine, _ audio: [Float], speechSeconds: Double) async {
+        // The engine fences a turn on the CAPTURE session, which only a running
+        // capture sets; these tests inject no microphone, so they state the one
+        // session the utterances belong to.
+        engine.adoptTestCaptureSession()
+        await engine.installSpeechSecondsForTesting(speechSeconds)
+        await engine.processUtterance(audio)
+    }
+
+    /// A grace window that does not start a clock: these tests decide the
+    /// window's state themselves, and a live timer would expire the window under
+    /// a slow simulator, changing what is being tested.
+    private func stoppedWindow() -> GracePeriodSignal {
+        let grace = GracePeriodSignal(timeout: 3_600)
+        grace.onCommandRecognized()
+        return grace
     }
 
     private func makeController(score: @escaping () -> Float) async -> SpeakerCheckController {
+        let model = FakePass()
         let controller = SpeakerCheckController(
-            loadEngine: { nil },
+            loadEngine: { model },
             embed: { _ in [0.1, 0.1] },
             score: { _, _ in score() })
-        controller.graceOpened()
-        controller.openerClosed(speechSeconds: 2.0, audio: [Float](repeating: 0.1, count: 16_000 * 2))
-        // The opener's embedding lands on the controller's own queue.
-        let deadline = Date().addingTimeInterval(5)
-        while !controller.referenceIsFrozen, Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
+        await controller.graceOpened()
+        await controller.openerClosed(speechSeconds: 2.0, audio: [Float](repeating: 0.1, count: 16_000 * 2))
         return controller
     }
 
@@ -83,51 +106,52 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
 
     func test_aDifferentSpeaker_isDroppedBeforeRouting_silently() async {
         let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false)
-        let engine = makeEngine(backend: backend, controller: await makeController(score: { 0.05 }))
+        let (engine, _) = makeEngine(backend: backend, controller: await makeController(score: { 0.05 }))
         var routed: [String] = []
         var unroutable = 0
         engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(utteranceId: input.utteranceId); routed.append(input.routerTranscript); return true }
         engine.onUnroutable = { unroutable += 1 }
 
-        await engine.processUtterance(utterance())
+        await process(engine, utterance(), speechSeconds: 2.0)
         XCTAssertEqual(routed, [], "a stranger's words never reach a provider")
         XCTAssertEqual(unroutable, 0, "the drop is SILENT: no earcon, no playback change")
     }
 
     func test_onlyCheckedUtterances_emitAnalytics_aDropCountsBoth() async {
         let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false)
-        let engine = makeEngine(backend: backend, controller: await makeController(score: { 0.05 }))
+        let (engine, _) = makeEngine(backend: backend, controller: await makeController(score: { 0.05 }))
         var checks: [Bool] = []
         engine.onSpeakerCheck = { checks.append($0) }
-        await engine.processUtterance(utterance()) // different speaker → checked and dropped
+        await process(engine, utterance(), speechSeconds: 2.0) // different speaker → checked and dropped
         XCTAssertEqual(checks, [true])
 
-        let unchecked = makeEngine(backend: backend, controller: await makeController(score: { 0.9 }), speechSeconds: 1.0)
+        let (unchecked, _) = makeEngine(backend: backend, controller: await makeController(score: { 0.9 }))
         var checks2: [Bool] = []
         unchecked.onSpeakerCheck = { checks2.append($0) }
-        await unchecked.processUtterance([Float](repeating: 0.05, count: 16_000)) // 1.0 s → tooShort, NOT checked
+        await process(unchecked, [Float](repeating: 0.05, count: 16_000), speechSeconds: 1.0)
         XCTAssertEqual(checks2, [], "a too-short utterance is not checked and counts nothing")
     }
 
-    func test_theWearer_stillRoutes_andAnErrorStillRoutes() async {
+    func test_theWearer_stillRoutes() async {
         let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false)
-        // Same speaker: proceeds as any grace-period utterance.
-        let same = makeEngine(backend: backend, controller: await makeController(score: { 0.9 }))
+        let (engine, _) = makeEngine(backend: backend, controller: await makeController(score: { 0.9 }))
         var routed: [String] = []
-        same.onRoutingInput = { [weak same] input in same?.recognitionRoutingReturned(utteranceId: input.utteranceId); routed.append(input.routerTranscript); return true }
-        same.onUnroutable = { routed.append("<unroutable>") }
-        await same.processUtterance(utterance())
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(utteranceId: input.utteranceId); routed.append(input.routerTranscript); return true }
+        engine.onUnroutable = { routed.append("<unroutable>") }
+        await process(engine, utterance(), speechSeconds: 2.0)
         XCTAssertEqual(routed, ["pause"])
+    }
 
-        // A failed model load is an ERROR: the utterance proceeds.
-        var failed = makeEngine(backend: backend, controller: await makeController(score: { 0.9 }))
-        failed.speakerCheckController = SpeakerCheckController(loadEngine: { nil })
-        failed.speakerCheckController?.graceOpened()
-        var routed2: [String] = []
-        failed.onRoutingInput = { [weak failed] input in failed?.recognitionRoutingReturned(utteranceId: input.utteranceId); routed2.append(input.routerTranscript); return true }
-        failed.onUnroutable = { routed2.append("<unroutable>") }
-        await failed.processUtterance(utterance())
-        XCTAssertEqual(routed2, ["pause"], "a failed check must not cost the wearer a command")
+    func test_aFailedModelLoad_proceedsAsIfTheCheckDidNotExist() async {
+        // One engine per test: the routing-return fence is keyed on the capture
+        // session, so a second engine in the same test would be fenced out.
+        let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false)
+        let (engine, _) = makeEngine(backend: backend, controller: SpeakerCheckController(loadEngine: { nil }))
+        var routed: [String] = []
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(utteranceId: input.utteranceId); routed.append(input.routerTranscript); return true }
+        engine.onUnroutable = { routed.append("<unroutable>") }
+        await process(engine, utterance(), speechSeconds: 2.0)
+        XCTAssertEqual(routed, ["pause"], "a failed check must not cost the wearer a command")
     }
 
     func test_aWakeNegativeUtteranceOutsideGrace_isNeverChecked() async {
@@ -136,7 +160,8 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         // is untouched (recorded by seeding then re-checking through a fresh
         // controller the wiring never consulted).
         let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false)
-        let grace = GracePeriodSignal() // closed
+        let grace = stoppedWindow()
+        grace.deactivateForTesting(trigger: "privacy") // closed
         let controller = await makeController(score: { 0.05 })
         let engine = VoiceAsrEngine(
             capture: NativeAudioCapture(),
@@ -149,7 +174,6 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         )
         engine.listeningMode = .wakeWord
         engine.speakerCheckController = controller
-        engine.speechSecondsForTesting = { 2.0 }
         var routed = 0
         var unroutable = 0
         engine.onRoutingInput = { _ in
@@ -158,9 +182,14 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
             return true
         }
         engine.onUnroutable = { unroutable += 1 }
-        await engine.processUtterance(utterance())
+        await process(engine, utterance(), speechSeconds: 2.0)
         XCTAssertEqual(unroutable, 0, "a wake-negative drop outside grace is silent: nothing was asked")
         XCTAssertEqual(routed, 0)
-        XCTAssertTrue(controller.referenceIsFrozen, "the wiring never touched the reference")
+        let frozen = await controller.referenceIsFrozen()
+        XCTAssertTrue(frozen, "the wiring never touched the reference")
     }
+}
+
+private final class FakePass: EmbeddingPass {
+    func embedding(_ audio: [Float]) -> [Float]? { [0.1, 0.1] }
 }

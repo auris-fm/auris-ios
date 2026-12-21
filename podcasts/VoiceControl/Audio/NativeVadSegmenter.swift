@@ -573,11 +573,14 @@ class NativeVadSegmenter {
         // Read BEFORE the clears below, which drop the silence run this utterance ended on. The
         // acoustic end of speech is only recoverable from that run's opening sample count.
         let endedAt = speechEndedAt(sampleCount: utterance.count)
-        // SPEECH, not segment: the retained buffer also carries pre-roll and the trailing
-        // hangover, and the same-speaker check's 1.2 s rule is about speech
-        // (recognition-pipeline.md "Same-speaker check during grace").
-        let speechSamples = min(silenceStartSampleCount ?? utterance.count, utterance.count)
-        lastSpeechSeconds = Double(speechSamples) / Double(Self.captureSampleRate)
+        // SPEECH, not segment: the retained buffer also carries the PRE-ROLL in front of
+        // the utterance and the trailing hangover behind it, and the same-speaker
+        // check's 1.2 s rule is about speech (recognition-pipeline.md "Same-speaker
+        // check during grace"). The speech run starts where the utterance's retained
+        // audio starts — the confirmed frame and the pre-roll before it are all speech —
+        // and ends where the final silence run begins.
+        let speechEnd = min(silenceStartSampleCount ?? utterance.count, utterance.count)
+        lastSpeechSeconds = Double(max(0, speechEnd)) / Double(Self.captureSampleRate)
         // A windowed classifier carries state across frames; clearing it here keeps the next
         // utterance from being biased by the one that just closed.
         speechClassifier.reset()
