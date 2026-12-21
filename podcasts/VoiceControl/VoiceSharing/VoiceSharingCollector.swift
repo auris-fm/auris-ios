@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import PocketCastsServer
 import PocketCastsUtils
@@ -26,7 +27,10 @@ final class VoiceSharingCollector {
 
     /// Ceiling on retained contribution audio for ONE capture, enforced as samples arrive. 60 s at 16 kHz.
     /// This is a compiled ceiling, not an approved activation value — activation limits stay an owner decision.
-    static let maxRetainedSamples = 16_000 * 60
+    /// THE five-second bound (spec §bounds): at most 5 seconds of 16 kHz mono PCM,
+    /// i.e. 160,044 WAV bytes with the 44-byte header. A segment over the bound is
+    /// not kept; it is never truncated past this.
+    static let maxRetainedSamples = 16_000 * 5
 
     /// In-memory cost per retained sample (mono Float = 4 bytes). Any int16 conversion at queue time is the
     /// queue's concern and is not claimed here.
@@ -44,12 +48,6 @@ final class VoiceSharingCollector {
     /// per hop, so anything older than the live window cannot still be in flight; prune to half once exceeded.
     static let maxTerminalHistoryIDs = 512
 
-
-    /// Half-open sample interval `[start, end)` on the original segment timeline.
-    struct DropSpan: Equatable {
-        let start: Int
-        let end: Int
-    }
 
     enum SignalKind: Equatable {
         case started, completed, cancelled, rejectedBleed, rejectedWake
@@ -94,10 +92,16 @@ final class VoiceSharingCollector {
         /// LIVE session at dequeue; a mismatch means the account moved while this event waited, and the sink
         /// never sees it.
         var authorizationSession: String?
+        /// The account that admitted this capture. Carried WITH the event so the queue can validate
+        /// ownership itself: the sink runs off the queue's actor, and only bytes crossing that hop
+        /// would let a capture admitted under one account publish under another's ownership.
+        var captureOwner: String?
+        /// True when the selected input differed at ANY point during this segment, latched at the
+        /// first divergence. Carried on the event so the sink can apply the route rule without
+        /// re-reading live session state off the queue's actor.
+        var inputChanged: Bool = false
         /// Samples actually kept by the collector — never more than `maxRetainedSamples`.
         let retainedSamples: Int
-        let truncated: Bool
-        let droppedSpans: [DropSpan]
         /// Original duration when known; nil means "unknown", recorded explicitly rather than fabricated.
         let originalSampleCount: Int?
         /// The retained contribution audio itself, delivered WITH the event. A handoff that carries counts
@@ -148,10 +152,27 @@ final class VoiceSharingCollector {
 
     private struct FrozenCapture {
         let id: UUID
+        /// A GRACE follow-up: the person was heard without a wake word, so the segment
+        /// routes — but the spec keeps a segment only when the detector's decision is
+        /// `detected`, which a grace follow-up by definition does not have of its own.
+        var graceSegment = false
+        /// How this capture ended, for the keep conditions: a rejection is terminal
+        /// at birth and is never published.
+        var kind: SignalKind = .started
+        /// The selected input's port type when the capture opened, compared
+        /// against the live value at the segment's end: a change mid-speech
+        /// discards the segment (the route rule).
+        var input: SelectedInput?
+        /// Set once the selected input differs from the one the capture opened
+        /// on; the FIRST divergence is what matters, so a route that returns to
+        /// its original device still counts as changed.
+        var inputChanged = false
         /// Stage observations the engine reported for THIS capture, accumulated as its signals arrive.
         var reportedStages: [String: VoiceSharingContributionEncoder.StageOutcome] = [:]
         let epoch: String
         let session: String?
+        /// The account owning the store when this capture opened.
+        let owner: String?
         var modelReferences: [String: VoiceSharingContributionEncoder.ModelRef] = [:]
         var observedModelSlots: Set<String> = []
         var conflictingModelSlots: Set<String> = []
@@ -180,6 +201,9 @@ final class VoiceSharingCollector {
     private let sessionIdentity: () -> String?
 
     /// Off-callback sink. Invoked on the collector's OWN serial queue, never on the capture thread.
+    /// The account that owns the store NOW. Read once when a capture opens and carried on the
+    /// event, so the queue can refuse a publication whose capture belongs to a former owner.
+    private let currentOwner: () -> String
     private let sink: (SegmentEvent) -> Void
     private let workQueue = DispatchQueue(label: "fm.auris.voicesharing.collector", qos: .utility,
                                           attributes: [], autoreleaseFrequency: .workItem)
@@ -290,6 +314,13 @@ final class VoiceSharingCollector {
             VoiceSharingEnrollmentStore.shared.persistedEnrollmentEpochForProvenance
         },
         sessionIdentity: @escaping () -> String? = { VoiceSharingEnrollmentStore.currentSessionOwner() },
+        // The selected input (port type AND device UID), read at capture open, at every
+        // later segment start, and at the segment's end. Production wiring reads
+        // AVAudioSession's current route; tests supply fixed values.
+        selectedInputPort: @escaping () -> SelectedInput? = { nil },
+        currentOwner: @escaping () -> String = {
+            VoiceSharingEnrollmentStore.shared.currentScopeForObservers
+        },
         sink: @escaping (SegmentEvent) -> Void = { _ in }
     ) {
         self.outcomeWaitLimit = outcomeWaitLimit
@@ -299,7 +330,141 @@ final class VoiceSharingCollector {
         self.membership = membership
         self.epochProvider = epochProvider
         self.sessionIdentity = sessionIdentity
+        self.selectedInputPort = selectedInputPort
+        self.currentOwner = currentOwner
         self.sink = sink
+    }
+
+    /// THE route rule: a recording is kept only when the route the spec's table
+    /// classifies `Isolated` is what capture is using. The built-in microphone and
+    /// any input that cannot be identified are discarded; a segment whose selected
+    /// input changed mid-speech is discarded too. Sharing only — listening and
+    /// voice control on other routes are unchanged.
+
+    /// The selected input as a SEGMENT can see it: the port type, the device's own
+    /// unique identifier, and the OUTPUT port. The UID is needed because two devices
+    /// of the same type (two headsets, two car kits) differ only by it, and a route
+    /// that leaves and returns to the same device changes neither. The output port is
+    /// needed because a USB microphone is `Isolated` only while playback is also on
+    /// USB — a USB mic whose playback is elsewhere is `Exposed`.
+    struct SelectedInput: Equatable {
+        let port: String
+        let uid: String?
+        /// Required: the one row of the route table whose answer depends on it (USB)
+        /// must never be decided by a silently-absent output.
+        let outputPort: String?
+    }
+
+    enum RouteGate {
+        /// ONE decision, not a second copy of the route table: the input and output
+        /// port types are mapped to the same typed route the listening gate's
+        /// `MicExposureClassifier` reads, and the gate answers
+        /// `classify(...) == .isolated`. An unrecognised port type maps to nil (input)
+        /// or `.unknown` (output), both of which refuse — fail-closed.
+        static func keeps(_ input: SelectedInput?) -> Bool {
+            guard let input else { return false }
+            // `Port(rawValue:)` is total here; the shared mappers answer nil (input) or
+            // `.unknown` (output) for an unrecognised or absent type — both refuse, fail-closed.
+            let typedInput = IOSAudioRouteMonitor.classifyInput(AVAudioSession.Port(rawValue: input.port))
+            let typedOutput = IOSAudioRouteMonitor.classifyOutput(portType: input.outputPort.map(AVAudioSession.Port.init(rawValue:)))
+            return MicExposureClassifier.classify(AudioRoute(output: typedOutput, input: typedInput)) == .isolated
+        }
+    }
+
+    /// The spec's KEEP CONDITIONS that a finished segment must still satisfy before
+    /// it may be written: the wake detector's decision was `detected` (wake-negative
+    /// segments are never kept, INCLUDING grace follow-ups, which route without a
+    /// detection of their own), the signal filter did not reject it as bleed (an
+    /// echo-only segment), and the retained audio is at most five seconds. A segment
+    /// that fails any of them is discarded on the phone, before anything is written,
+    /// and never truncated into shape.
+    ///
+    /// The wake rule reads the ENGINE'S OWN reports — the observed wake stage decision
+    /// and the bleed stage outcome — so it cannot disagree with the record the same
+    /// capture would produce. A capture with no wake report at all (a segment the
+    /// detector never saw, i.e. not wake-gated) has no `detected` decision and is not
+    /// kept either: fail closed, exactly like the route rule.
+    /// The facts the keep conditions are decided from. ONE set of fields so the collector's own
+    /// decision and the sink's cannot drift apart: they previously stated the same rules twice and
+    /// did drift (the wake rule lost its unconditional form, the length rule compared a capped
+    /// buffer). Anything deciding keepability builds these and calls `keepRefusal(for:)`.
+    struct KeepFacts {
+        let kind: SignalKind
+        let reportedStages: [String: VoiceSharingContributionEncoder.StageOutcome]
+        /// The segment's ORIGINAL length where known; the retained count is only a fallback, because
+        /// it is already capped at the ceiling and a capped buffer must not look short.
+        let originalSamples: Int
+        let retainedSamples: Int
+        /// True when the selected input differed at ANY point during this segment.
+        let inputChanged: Bool
+    }
+
+    /// THE keep conditions, stated once. The collector applies this at a segment's end and the sink
+    /// at its publication funnel, so a rule added here is a rule both enforce.
+    static func keepRefusal(for facts: KeepFacts) -> KeepRefusal? {
+        if facts.kind == .rejectedWake || facts.kind == .rejectedBleed { return .signalRejected }
+        // The detector's decision decides, whatever `wakeRequired` says: a grace segment routes
+        // without its own wake word, but the decision came from the detector regardless, and a
+        // segment it did not accept is not one this feature may share.
+        if facts.reportedStages["wake"]?.decision != "detected" { return .wakeNotDetected }
+        if facts.reportedStages["bleed"]?.decision == "overlap" { return .bleedOverlap }
+        if facts.inputChanged { return .inputChanged }
+        if max(facts.originalSamples, facts.retainedSamples) > maxRetainedSamples { return .tooLong }
+        return nil
+    }
+
+    private static func keepable(_ c: FrozenCapture) -> KeepRefusal? {
+        keepRefusal(for: KeepFacts(
+            kind: c.kind,
+            reportedStages: c.reportedStages,
+            originalSamples: c.original ?? 0,
+            retainedSamples: c.retained.count,
+            inputChanged: c.input != nil && c.inputChanged))
+    }
+
+    /// Why a finished segment may not be kept. Logged verbatim, with no values.
+    enum KeepRefusal: String {
+        case wakeNotDetected = "wake-not-detected"
+        case bleedOverlap = "bleed-overlap"
+        case inputChanged = "input-changed-mid-speech"
+        case tooLong = "too-long"
+        case signalRejected = "signal-rejected"
+        /// A queued record that cannot be read as one of ours: fail closed.
+        case unreadableRecord = "unreadable-record"
+    }
+
+    private let selectedInputPort: () -> SelectedInput?
+
+    /// Latches the first divergence of the selected input from the capture's
+    /// opening one. Called at every observation point of a live capture: a later
+    /// segment start, and the segment's end. Once latched it stays latched, which
+    /// is what makes A→B→A (and two same-type devices) a discard.
+    /// THE production route-change path (assembly wires AVAudioSession's
+    /// routeChangeNotification here): re-reads the selected input and, if a live
+    /// capture is open, latches the FIRST divergence from the input it was
+    /// opened on. Observing during the capture — not only at its ends — is what
+    /// makes an A→B→A route a discard even though the ends compare equal.
+    func routeDidChange() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard var live = current, !live.terminal else { return }
+        if noteInputChange(&live) { current = live }
+    }
+
+    /// Returns whether it newly latched, so a caller holding a COPY of the
+    /// capture (a local `var c`) can write the change back to the owned one.
+    private func noteInputChange(_ c: inout FrozenCapture) -> Bool {
+        guard let opened = c.input, !c.inputChanged else { return false }
+        guard selectedInputPort() != opened else { return false }
+        c.inputChanged = true
+        return true
+    }
+
+    /// Writes a latch that landed on a local copy back into the owned capture.
+    private func commitInputLatch(_ c: FrozenCapture) {
+        guard c.inputChanged, var owned = current, owned.id == c.id else { return }
+        owned.inputChanged = true
+        current = owned
     }
 
     deinit {
@@ -364,17 +529,37 @@ final class VoiceSharingCollector {
             abandonForGateMove(context: currentCaptureContext())
             return nil
         }
+        // THE route rule, applied BEFORE anything is written: the selected input
+        // must satisfy RouteGate.keeps — the arch/ios.md route table's Isolated
+        // rows, decided through MicExposureClassifier. The built-in microphone
+        // and any input that cannot be identified are discarded here.
+        let inputAtStart = selectedInputPort()
+        guard RouteGate.keeps(inputAtStart) else {
+            FileLog.shared.addMessage("[VoiceSharing] capture refused reason=input-not-external")
+            logDecisionProgress(force: true)
+            abandonForGateMove(context: currentCaptureContext())
+            return nil
+        }
         let stamp = VoiceSharingCaptureStamp(session: session, epoch: epoch, policyGeneration: 0)
-        // No capture allowance is requested before retaining audio ("Actual upload
-        // usage"): daily quota is metered from ACTUAL accepted bytes at the server, so there is
-        // nothing to acquire here and nothing that can refuse local retention. The clip and
-        // metadata ceilings are the compiled bounds, applied unconditionally.
+        // No upload allowance is requested before retaining audio: upload metering
+        // is the server's, and the DAILY KEEP LIMIT is charged by the queue at
+        // publication, not here. The clip and metadata ceilings are the compiled
+        // bounds, applied unconditionally.
         var frozen = FrozenCapture(id: UUID(), epoch: epoch, session: session,
+                                   owner: currentOwner(),
                                    retained: [], sawStart: true, original: confirmationFrameSamples)
         frozen.clipSampleCeiling = Self.maxRetainedSamples
         frozen.metadataByteCeiling = VoiceSharingContributionEncoder.maximumMetadataBytes
         frozen.wakeRequired = wakeRequired
+        frozen.graceSegment = !wakeRequired
+        frozen.input = inputAtStart
         lock.lock()
+        // A previous capture may still be live (its segment has not ended yet):
+        // the route changed if this start sees a different input than IT opened on.
+        if var previous = current, !previous.terminal, noteInputChange(&previous) {
+            current = previous
+        }
+
         guard stillPermitted(for: frozen) else {
             lock.unlock()
             return nil
@@ -407,10 +592,32 @@ final class VoiceSharingCollector {
     /// later via the frozen context and emits exactly once from the ring.
     func segmentationEnded(_ context: CaptureContext?) {
         lock.lock()
-        guard let context, let c = current, c.id == context.id, !c.terminal else {
+        guard let context, var live = current, live.id == context.id, !live.terminal else {
             lock.unlock()
             return
         }
+        // The ROUTE rule at the segment's END, on the path production takes. `speechCompleted`
+        // checks this too, but production closes a segment here and then finalizes, so a check that
+        // lived only there let a headset -> built-in -> headset segment publish. Read the selected
+        // input as it stands now: a change nobody observed mid-segment still counts, and the latch
+        // carries it to `finalizeDeferredCompletion` and on to the sink.
+        //
+        // Only the route rule is applied here. The remaining keep conditions need the segment's
+        // final kind and original length, which are not settled until the deferred completion
+        // carries the downstream stages; the sink applies all of them at publication.
+        if noteInputChange(&live) { commitInputLatch(live) }
+        if live.input != nil, live.inputChanged {
+            var discarded = live
+            discarded.terminal = true
+            current = nil
+            FileLog.shared.addMessage("[VoiceSharing] capture discarded reason=input-changed-mid-speech")
+            markTerminal(discarded, discarded: true)
+            let event = makeEvent(kind: .cancelled, from: discarded)
+            lock.unlock()
+            submit(event)
+            return
+        }
+        let c = live
         var done = c
         done.terminal = true
         // A SEGMENT that ended has downstream stages still to run.
@@ -458,10 +665,13 @@ final class VoiceSharingCollector {
         // every append would trigger a copy-on-write of the WHOLE buffer (O(n²) per segment). With `c`
         // uniquely owned, `append` writes in place. Restored before unlock.
         current = nil
-        // The per-capture ceiling is the only bound on growth here: admission is decided by the
-        // record count in the queue, not by a running total of bytes this object happens to hold.
+        // Retain what the segment produced. The five-second bound is a KEEP CONDITION
+        // decided at the segment's end (see `keepable`), not a truncation point: stopping
+        // here would silently turn an over-length segment into a keepable-looking one,
+        // which is exactly what the spec forbids. The per-capture ceiling still bounds a
+        // pathological stream, and the retained bytes themselves stay bounded by it.
         let perCaptureRoom = c.clipSampleCeiling - c.retained.count
-        let take = min(samples.count, max(perCaptureRoom, 0))
+        let take = max(min(samples.count, perCaptureRoom), 0)
         if take > 0 { c.retained.append(contentsOf: samples.prefix(take)) }
         c.original = max(c.original ?? 0, reportedTotal ?? c.retained.count)
         if take < samples.count, c.droppedFrom == nil {
@@ -596,11 +806,47 @@ final class VoiceSharingCollector {
             abandonForGateMove(context: context)
             return
         }
+        // The route rule at the segment's END: if the selected input differed at
+        // ANY point while the person was speaking, the segment is discarded.
+        // `inputChanged` is latched by `speechStarted` on each later segment
+        // start (see `noteInputChange`), so an A→B→A route — or two devices of
+        // the same type — is caught even though the ENDS compare equal. Only
+        // captures opened through the route rule carry an input; anything else
+        // never passed the start gate to begin with.
+        if noteInputChange(&c) { commitInputLatch(c) }
+        if c.input != nil, c.inputChanged {
+            var discarded = c
+            discarded.terminal = true
+            current = nil
+            FileLog.shared.addMessage("[VoiceSharing] capture discarded reason=input-changed-mid-speech")
+            markTerminal(discarded, discarded: true)
+            let event = makeEvent(kind: .cancelled, from: discarded)
+            lock.unlock()
+            submit(event)
+            return
+        }
         // FINALIZE only. Every sample of the segment was already delivered by the segmenter's deltas —
         // the confirmation prefix plus one delta per later call. Appending the utterance again would
         // duplicate (and, with an in-flight successor, reorder) the audio. `samples` is used solely to
         // state the original duration.
+        c.kind = .completed
         c.original = max(c.original ?? 0, samples.count)
+        // THE KEEP CONDITIONS at completion: a segment whose detector did not decide
+        // `detected` (which includes every grace follow-up, heard without a wake word of
+        // its own), a bleed rejection and audio over five seconds are all discarded
+        // here — on the phone, before anything is written, and without consuming one of
+        // the day's twenty keeps.
+        if let refusal = Self.keepable(c) {
+            var discarded = c
+            discarded.terminal = true
+            current = nil
+            FileLog.shared.addMessage("[VoiceSharing] capture discarded reason=\(refusal.rawValue)")
+            markTerminal(discarded, discarded: true)
+            let event = makeEvent(kind: .cancelled, from: discarded)
+            lock.unlock()
+            submit(event)
+            return
+        }
         c.terminal = true
         current = nil                       // detach A's completed audio ownership HERE, synchronously,
                                             // before any successor can start; the ring entry and the
@@ -745,6 +991,22 @@ return }
         guard stillPermitted(for: c) else {
             lock.unlock()
             abandonForGateMove(context: context)
+            return
+        }
+        c.kind = kind
+        // THE KEEP CONDITIONS at a rejection: the signal filter rejected it (bleed) or
+        // the detector found no wake — neither is a keepable segment, so it is
+        // discarded here and never reaches the sink, disk or the daily counter. The
+        // decision stays in the collector instead of being re-made downstream.
+        if Self.keepable(c) != nil {
+            var discarded = c
+            discarded.terminal = true
+            current = nil
+            FileLog.shared.addMessage("[VoiceSharing] capture discarded reason=\(Self.keepable(c)!.rawValue)")
+            markTerminal(discarded, discarded: true)
+            let event = makeEvent(kind: .cancelled, from: discarded)
+            lock.unlock()
+            submit(event)
             return
         }
         c.original = max(c.original ?? 0, samples)
@@ -968,6 +1230,9 @@ return }
         guard let c = current, c.id == context?.id, !c.terminal else { lock.unlock(); return }
         var abandoned = c
         abandoned.terminal = true
+        // A controlled abandon (permission ended while the capture was open) is a
+        // CONSENT-GATE control record: it exists to report the drop, so the keep
+        // conditions do not apply to it. Any other abandon is an ordinary discard.
         current = nil
         // Correct the transfer: the open ownership is subtracted and the ring records identity
         // only (discarded), so the move neither double-charges nor strands the partial's bytes.
@@ -1004,17 +1269,19 @@ return }
     }
 
     private func makeEvent(kind: SignalKind, from c: FrozenCapture) -> SegmentEvent {
-        let dropped: [DropSpan]
-        if let from = c.droppedFrom, let original = c.original, original > from {
-            dropped = [DropSpan(start: from, end: original)]
-        } else { dropped = [] }
         // A cancellation is a content-free DISPOSAL record in every case: a genuinely cancelled partial
         // can never become a contribution, so its record states identity + counts and carries no audio.
         let audio = kind == .cancelled ? [] : c.retained
         var event = SegmentEvent(kind: kind, captureID: c.id, enrollmentEpoch: c.epoch,
                             wakeRequired: c.wakeRequired,
-                            authorizationSession: c.session, retainedSamples: c.retained.count,
-                            truncated: !dropped.isEmpty, droppedSpans: dropped,
+                            authorizationSession: c.session,
+                            // The account that owned the store when this segment was ADMITTED, not
+                            // whoever owns it now: the sink hands the event off the collector's
+                            // thread, and only this identity lets the queue refuse a publication
+                            // whose capture belongs to a former owner.
+                            captureOwner: c.owner,
+                            inputChanged: c.input != nil && c.inputChanged,
+                            retainedSamples: c.retained.count,
                             originalSampleCount: c.original, audio: audio,
                             isGateControl: kind == .cancelled,
                             reportedStages: c.reportedStages,
@@ -1142,15 +1409,15 @@ return }
         lock.lock()
         // (4) + 43f457ab finding 3: count CONTRIBUTIONS, not events. The sink
         // ignores `.started`, so counting every non-gate-control event counted one segment twice
-        // (start then completion) before a single contribution existed. A COMPLETED segment and a
-        // REJECTED one (wake or bleed) both reach the sink as a contribution record — a rejected
-        // segment is recorded, not discarded — so both count, exactly once each. `.started` and the
-        // cancellation kinds are not contributions and are not counted.
+        // (start then completion) before a single contribution existed. Only a COMPLETED segment is
+        // a contribution: a wake-negative or bleed-rejected one fails the keep conditions and is
+        // discarded before the sink (see `keepable`), and `.started` carries no audio. So a
+        // completed segment counts exactly once, and nothing else does.
         switch event.kind {
-        case .completed, .rejectedWake, .rejectedBleed:
+        case .completed:
             capturesEmittedCount += 1
             logDecisionProgressLocked()
-        case .started, .cancelled:
+        case .rejectedWake, .rejectedBleed, .started, .cancelled:
             break
         }
         lock.unlock()

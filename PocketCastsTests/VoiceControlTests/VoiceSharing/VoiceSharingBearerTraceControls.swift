@@ -1,4 +1,5 @@
 import XCTest
+import AVFAudio
 
 @testable import PocketCastsServer
 @testable import PocketCastsUtils
@@ -165,7 +166,7 @@ final class VoiceSharingBearerTraceControls: XCTestCase {
         let event = VoiceSharingCollector.SegmentEvent(
             kind: .completed, captureID: UUID(),
             enrollmentEpoch: "epoch-1", authorizationSession: "sess-1",
-            retainedSamples: samples.count, truncated: false, droppedSpans: [],
+            retainedSamples: samples.count,
             originalSampleCount: nil, audio: samples, isGateControl: false)
         let provenance = VoiceSharingContributionEncoder.Provenance(
             platform: "ios", appVersion: "9.0", build: "1000", captureSessionID: "sess-1",
@@ -298,6 +299,7 @@ final class VoiceSharingBearerTraceControls: XCTestCase {
         let collector = VoiceSharingCollector(
             isCollectionPermitted: { store.consentAllowsCollection },
             outcomeWaitLimit: .init(milliseconds: 1_000, ceilingMilliseconds: 1_000),
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { _ in })
         // THE production handler, wired to the real queue; the collector stays alive for the whole
         // control so its callbacks run too.

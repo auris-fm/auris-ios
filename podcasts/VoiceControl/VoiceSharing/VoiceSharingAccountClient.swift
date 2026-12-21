@@ -17,8 +17,6 @@ final class VoiceSharingAccountClient {
     static let membershipPath = "/api/v1/account/voice-sharing"
     /// The read of the same resource (GET): same path, different verb.
     static let projectionPath = "/api/v1/account/voice-sharing"
-    /// True enrollment only — a separate operation with its own identity and its own confirmation.
-    static let dataPath = "/api/v1/account/voice-sharing/data"
     static let defaultTimeoutSeconds: TimeInterval = 15
 
     /// Wire field names, kept next to the code that reads them so a contract change is one edit.
@@ -34,10 +32,6 @@ final class VoiceSharingAccountClient {
         /// The desired-state member: `true` enrolls, `false` withdraws. Its absence is meaningless, so the
         /// body always carries it.
         static let enrolledDesired = "enrolled"
-        /// The precondition travels as the HTTP `If-Match` header, not as a body field: a server-side
-        /// optimistic concurrency check must be evaluable before the body is applied.
-        static let ifMatch = "If-Match"
-        static let deletionRequestId = "deletion_request_id"
         static let status = "status"
     }
 
@@ -222,57 +216,6 @@ final class VoiceSharingAccountClient {
         )
     }
 
-
-    // MARK: - DELETE accepted data (separate operation, separate request identity)
-
-    /// Account-wide deletion is one request with no body and no receipt: the server answers `204` when
-    /// it has deleted and nothing otherwise. The operation still carries the session it was begun
-    /// under, so a reply cannot be reported under an account that did not ask for it.
-    struct DeletionOperation: Equatable {
-        let originatingGeneration: SessionIdentity
-    }
-
-    func beginDeletion() -> DeletionOperation? {
-        guard let generation = sessionIdentity() else { return nil }
-        return DeletionOperation(originatingGeneration: generation)
-    }
-
-    /// Requires an explicit operation: there is no implicit "begin + send" form, because an unknown outcome
-    /// must be retried with the SAME identity and cutoff rather than re-minted here.
-    func performDeletion(_ operation: DeletionOperation) async -> VoiceSharingDeletionOutcome {
-        // Identity fence FIRST, before the credential await inside makeRequest — otherwise a transition that
-        // lands during token acquisition would go unnoticed by this path.
-        guard sessionIdentity() == operation.originatingGeneration else { return .unavailableBackend }
-        guard var request = await makeRequest(
-            path: Self.dataPath,
-            method: "DELETE",
-            body: nil
-        ) else { return .unavailableBackend }
-        request.httpBody = nil
-        guard sessionIdentity() == operation.originatingGeneration else { return .unavailableBackend }
-        do {
-            let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse else { return .unavailableBackend }
-            // One guard before every status branch (see `mutate`): a deletion receipt, refusal, or 401
-            // belonging to a superseded session must not be reported under the current one.
-            guard sessionIdentity() == operation.originatingGeneration else { return .unavailableBackend }
-            switch http.statusCode {
-            case 204:
-                // The only success: deleted, synchronously, with nothing to follow up on. There is no
-                // receipt to track, so nothing is reported as pending.
-                return .deleted
-            case 401:
-                await tokenProvider.handleUnauthorized(rejectedToken: request.value(forHTTPHeaderField: "Authorization")?
-                    .replacingOccurrences(of: "Bearer ", with: ""))
-                return .unauthorized
-            case 403: return .refused(reason: .ineligible)
-            case 422: return .refused(reason: .invalidRequest)
-            default: return .unavailableBackend
-            }
-        } catch {
-            return .unavailableBackend
-        }
-    }
 
     // MARK: - Shared mutation path
 

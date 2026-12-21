@@ -1,4 +1,5 @@
 import XCTest
+import AVFAudio
 @testable import podcasts
 
 /// EVENT-only producer controls.
@@ -37,6 +38,7 @@ final class VoiceSharingProductionPathControls: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { "epoch-1" },
             sessionIdentity: { "gen-A" },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { [weak self] event in
                 guard let self else { return }
                 self.recordLock.lock(); self.events.append(event); self.recordLock.unlock()

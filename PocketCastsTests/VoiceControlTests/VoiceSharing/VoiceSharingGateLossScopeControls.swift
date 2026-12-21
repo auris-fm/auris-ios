@@ -17,6 +17,17 @@
 import XCTest
 import PocketCastsServer
 
+/// The projection a delivered off answers with.
+private func offProjection() -> VoiceSharingMembership {
+    // .notEnrolled: an off the server accepts may legitimately read not_enrolled,
+    // and the ack path (acknowledgingOff) clears the pending flag whatever label
+    // the reply carries. Using .withdrawn here would ALSO drag the membership
+    // into consent-gone, which these controls must not do.
+    VoiceSharingMembership(plan: .pro, voiceSharingEnrolled: false,
+        enrollmentEpoch: nil, acceptedDisclosureVersion: nil, withdrawalState: .notEnrolled)
+}
+
+
 @testable import podcasts
 
 final class VoiceSharingGateLossScopeControls: XCTestCase {
@@ -336,6 +347,9 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         let racer = Thread {
             started.signal()
             while !stopRacer.isSet {
+                // Deliver any off first: the store refuses a later opt-in while an off is still
+                // to be sent (off-is-delete), so the pair below needs a clean slate each cycle.
+                self.store.apply(authoritative: offProjection(), readUnder: self.store.projectionToken()!, acknowledgingOff: true)
                 self.store.setLocalOptIn(true)
                 self.store.setLocalOptIn(false)
                 // BREATHE: without a pause the mutation rate outruns the test thread's synchronous
@@ -431,6 +445,10 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
             // Signal at the DOOR of the first mutation: reaching here proves the thread is
             // scheduled; completing despite the held lock would prove the seam left it.
             entering.signal()
+            // A delivered off first: the store refuses a later opt-in while an off is still to
+            // be sent (off-is-delete), so without this the competitor's opt-out would be the only
+            // mutation and the sequence under test would not happen.
+            self.store.apply(authoritative: offProjection(), readUnder: self.store.projectionToken()!, acknowledgingOff: true)
             self.store.setLocalOptIn(true)
             self.store.setLocalOptIn(false)
             competitorDone.signal()
@@ -767,7 +785,7 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         let event = VoiceSharingCollector.SegmentEvent(
             kind: .completed, captureID: UUID(),
             enrollmentEpoch: "epoch-1", authorizationSession: "sess-1",
-            retainedSamples: samples.count, truncated: false, droppedSpans: [],
+            retainedSamples: samples.count,
             originalSampleCount: nil, audio: samples, isGateControl: false)
         let provenance = VoiceSharingContributionEncoder.Provenance(
             platform: "ios", appVersion: "9.0", build: "1000", captureSessionID: "sess-1",
