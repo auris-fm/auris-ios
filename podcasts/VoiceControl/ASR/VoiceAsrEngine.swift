@@ -700,6 +700,12 @@ class VoiceAsrEngine {
     /// the check does not exist and nothing below runs.
     var speakerCheckController: SpeakerCheckController?
 
+    /// Same-speaker check analytics (recognition-pipeline.md "Production
+    /// wake-word analytics"): one callback per CHECKED utterance, `true` when
+    /// it was dropped as a different speaker. Not called for too-short,
+    /// error, or unchecked utterances. No score, no audio, no embeddings.
+    var onSpeakerCheck: ((_ dropped: Bool) -> Void)?
+
     /// Placeholder until the threshold is pinned from the recording set with
     /// the model's hash. Read only where the check is enabled (debug builds).
     static let speakerCheckThreshold: Float = 0.3
@@ -1663,6 +1669,9 @@ class VoiceAsrEngine {
             let speechSeconds = Double(utterance.count) / 16_000.0
             let decision = controller.checkFollowUp(
                 speechSeconds: speechSeconds, audio: utterance, threshold: Self.speakerCheckThreshold)
+            if decision == .sameSpeaker || decision == .differentSpeaker {
+                onSpeakerCheck?(decision == .differentSpeaker)
+            }
             if decision == .differentSpeaker {
                 FileLog.shared.addMessage(
                     "[VoicePipeline] speaker check → drop (different speaker)")

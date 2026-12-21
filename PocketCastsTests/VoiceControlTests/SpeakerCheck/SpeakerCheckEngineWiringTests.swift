@@ -88,6 +88,21 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         XCTAssertEqual(unroutable, 0, "the drop is SILENT: no earcon, no playback change")
     }
 
+    func test_onlyCheckedUtterances_emitAnalytics_aDropCountsBoth() async {
+        let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false)
+        let engine = makeEngine(backend: backend, controller: makeController(score: { 0.05 }))
+        var checks: [Bool] = []
+        engine.onSpeakerCheck = { checks.append($0) }
+        await engine.processUtterance(utterance()) // different speaker → checked and dropped
+        XCTAssertEqual(checks, [true])
+
+        var unchecked = makeEngine(backend: backend, controller: makeController(score: { 0.9 }))
+        var checks2: [Bool] = []
+        unchecked.onSpeakerCheck = { checks2.append($0) }
+        await unchecked.processUtterance([Float](repeating: 0.05, count: 16_000)) // 1.0 s → tooShort, NOT checked
+        XCTAssertEqual(checks2, [], "a too-short utterance is not checked and counts nothing")
+    }
+
     func test_theWearer_stillRoutes_andAnErrorStillRoutes() async {
         let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false)
         // Same speaker: proceeds as any grace-period utterance.
