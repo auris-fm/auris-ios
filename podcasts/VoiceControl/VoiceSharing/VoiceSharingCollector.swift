@@ -364,14 +364,9 @@ final class VoiceSharingCollector {
         static func keeps(_ input: SelectedInput?) -> Bool {
             guard let input else { return false }
             // `Port(rawValue:)` is total here; the shared mappers answer nil (input) or
-            // `.unknown` (output) for an unrecognised type — both refuse, fail-closed.
+            // `.unknown` (output) for an unrecognised or absent type — both refuse, fail-closed.
             let typedInput = IOSAudioRouteMonitor.classifyInput(AVAudioSession.Port(rawValue: input.port))
-            let typedOutput: AudioRouteOutput
-            if let out = input.outputPort {
-                typedOutput = IOSAudioRouteMonitor.classifyOutput(portType: AVAudioSession.Port(rawValue: out))
-            } else {
-                typedOutput = .unknown
-            }
+            let typedOutput = IOSAudioRouteMonitor.classifyOutput(portType: input.outputPort.map(AVAudioSession.Port.init(rawValue:)))
             return MicExposureClassifier.classify(AudioRoute(output: typedOutput, input: typedInput)) == .isolated
         }
     }
