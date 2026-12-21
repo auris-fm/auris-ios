@@ -350,28 +350,44 @@ final class VoiceSharingCollector {
     struct SelectedInput: Equatable {
         let port: String
         let uid: String?
-        var outputPort: String? = nil
+        /// Required: the one row of the route table whose answer depends on it (USB)
+        /// must never be decided by a silently-absent output.
+        let outputPort: String?
     }
 
     enum RouteGate {
-        /// Port types the spec's table classifies `Isolated` regardless of output.
-        static let keptPorts: Set<String> = [
-            AVAudioSession.Port.headsetMic.rawValue,
-            AVAudioSession.Port.bluetoothHFP.rawValue,
-            AVAudioSession.Port.bluetoothLE.rawValue,
-            AVAudioSession.Port.carAudio.rawValue,
-        ]
-
-        /// `Isolated` is decided by port type, plus the one row whose classification
-        /// depends on the OUTPUT: `.usbAudio` is `Isolated` only when the output is also
-        /// USB (a USB-C headset or adapter). A USB microphone whose playback is not on
-        /// USB is `Exposed` and never starts capture.
+        /// ONE decision, not a second copy of the route table: the input and output
+        /// port types are mapped to the same typed route the listening gate's
+        /// `MicExposureClassifier` reads, and the gate answers
+        /// `classify(...) == .isolated`. An unrecognised port type maps to nil (input)
+        /// or `.unknown` (output), both of which refuse — fail-closed.
         static func keeps(_ input: SelectedInput?) -> Bool {
             guard let input else { return false }
-            if input.port == AVAudioSession.Port.usbAudio.rawValue {
-                return input.outputPort == AVAudioSession.Port.usbAudio.rawValue
-            }
-            return keptPorts.contains(input.port)
+            let typedInput: AudioRouteInput? = {
+                switch input.port {
+                case AVAudioSession.Port.headsetMic.rawValue: return .headsetMic
+                case AVAudioSession.Port.bluetoothHFP.rawValue: return .bluetoothHFP
+                case AVAudioSession.Port.bluetoothLE.rawValue: return .bluetoothLE
+                case AVAudioSession.Port.usbAudio.rawValue: return .usbAudio
+                case AVAudioSession.Port.carAudio.rawValue: return .carAudio
+                case AVAudioSession.Port.builtInMic.rawValue: return .builtInMic
+                default: return nil
+                }
+            }()
+            let typedOutput: AudioRouteOutput = {
+                switch input.outputPort {
+                case AVAudioSession.Port.usbAudio.rawValue: return .usbAudio
+                case AVAudioSession.Port.headphones.rawValue: return .headphones
+                case AVAudioSession.Port.bluetoothHFP.rawValue: return .bluetoothHFP
+                case AVAudioSession.Port.bluetoothA2DP.rawValue: return .bluetoothA2DP
+                case AVAudioSession.Port.bluetoothLE.rawValue: return .bluetoothLE
+                case AVAudioSession.Port.carAudio.rawValue: return .carAudio
+                case AVAudioSession.Port.builtInSpeaker.rawValue: return .builtInSpeaker
+                case AVAudioSession.Port.airPlay.rawValue: return .airPlay
+                default: return .unknown
+                }
+            }()
+            return MicExposureClassifier.classify(AudioRoute(output: typedOutput, input: typedInput)) == .isolated
         }
     }
 

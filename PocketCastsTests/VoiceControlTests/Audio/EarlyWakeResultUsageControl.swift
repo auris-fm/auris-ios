@@ -415,7 +415,7 @@ final class EarlyWakeResultUsageControl: XCTestCase {
             },
             epochProvider: { "epoch-wake" },
             sessionIdentity: { "gen-wake" },
-            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { events.append($0) }
         )
         collector.deliversSynchronouslyForTesting = true

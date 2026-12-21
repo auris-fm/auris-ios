@@ -129,10 +129,10 @@ final class VoiceSharingCollectorTests: XCTestCase {
     }
 
     static let headset = VoiceSharingCollector.SelectedInput(
-        port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1")
+        port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil)
 
     static func input(_ port: AVAudioSession.Port, uid: String? = "device-1") -> VoiceSharingCollector.SelectedInput {
-        VoiceSharingCollector.SelectedInput(port: port.rawValue, uid: uid)
+        VoiceSharingCollector.SelectedInput(port: port.rawValue, uid: uid, outputPort: nil)
     }
 
     // MARK: - Zero retention (each with a control half)
@@ -183,7 +183,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
                      AVAudioSession.Port.bluetoothLE.rawValue,
                      AVAudioSession.Port.carAudio.rawValue] {
             let collector = makeCollector()
-            selectedInputPort = VoiceSharingCollector.SelectedInput(port: port, uid: "device-\(port)")
+            selectedInputPort = VoiceSharingCollector.SelectedInput(port: port, uid: "device-\(port)", outputPort: nil)
             clearEvents(collector)
             collector.speechStarted(confirmationFrameSamples: 320)
             XCTAssertNotNil(collector.currentCaptureContextForTesting, "\(port) is a kept input")
@@ -213,7 +213,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
         let collector = makeCollector()
         enrolledState(true)
         selectedInputPort = VoiceSharingCollector.SelectedInput(
-            port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-A")
+            port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-A", outputPort: nil)
         collector.speechStarted(confirmationFrameSamples: 320)
         XCTAssertNotNil(collector.currentCaptureContextForTesting, "premise: the capture opened on headset A")
         let samples = [Float](repeating: 0.5, count: 1_600)
@@ -221,7 +221,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
 
         // A DIFFERENT headset of the same type takes over the route.
         selectedInputPort = VoiceSharingCollector.SelectedInput(
-            port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-B")
+            port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-B", outputPort: nil)
         collector.speechCompleted(samples, context: collector.currentCaptureContextForTesting)
 
         XCTAssertFalse(snapshot().contains { $0.kind == .completed && $0.retainedSamples > 0 },
@@ -237,9 +237,9 @@ final class VoiceSharingCollectorTests: XCTestCase {
         let collector = makeCollector()
         enrolledState(true)
         let headsetA = VoiceSharingCollector.SelectedInput(
-            port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-A")
+            port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-A", outputPort: nil)
         let headsetB = VoiceSharingCollector.SelectedInput(
-            port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-B")
+            port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-B", outputPort: nil)
         selectedInputPort = headsetA
         collector.speechStarted(confirmationFrameSamples: 320)
         let context = collector.currentCaptureContextForTesting
@@ -266,13 +266,13 @@ final class VoiceSharingCollectorTests: XCTestCase {
         let collector = makeCollector()
         enrolledState(true)
         selectedInputPort = VoiceSharingCollector.SelectedInput(
-            port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-A")
+            port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-A", outputPort: nil)
         collector.speechStarted(confirmationFrameSamples: 320)
         let context = collector.currentCaptureContextForTesting
         let samples = [Float](repeating: 0.5, count: 1_600)
         collector.appendSamples(samples, reportedTotal: samples.count)
         selectedInputPort = VoiceSharingCollector.SelectedInput(
-            port: AVAudioSession.Port.headsetMic.rawValue, uid: "wired-1")
+            port: AVAudioSession.Port.headsetMic.rawValue, uid: "wired-1", outputPort: nil)
         collector.routeDidChange()
         collector.speechCompleted(samples, context: context)
         XCTAssertFalse(snapshot().contains { $0.kind == .completed && $0.retainedSamples > 0 },
@@ -464,7 +464,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { [weak self] in self?.session },
-            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { e in
                 deliverLock.lock(); delivered.append(e); deliverLock.unlock()
                 if e.kind == .started { entered.signal(); release.wait() }   // hold the worker on event #1
@@ -528,7 +528,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { "gen-A" },
-            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { e in
                 deliverLock.lock(); delivered.append(e); deliverLock.unlock()
                 if e.kind == .started { entered.signal(); hold.wait() }   // park the worker on the start event
@@ -675,7 +675,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { "gen-A" },
-            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { e in
                 deliverLock.lock(); delivered.append(e); deliverLock.unlock()
                 if e.kind == .started { entered.signal(); hold.wait() }
@@ -732,7 +732,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { "gen-A" },
-            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { e in
                 deliverLock.lock(); delivered.append(e); deliverLock.unlock()
                 if e.kind == .started { entered.signal(); hold.wait() }
@@ -1002,7 +1002,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { [weak self] in self?.session },
-            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { _ in occupied.signal(); hold.wait() }
         )
         collector.speechStarted(confirmationFrameSamples: 320)
@@ -1451,7 +1451,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { [weak self] in self?.session },
-            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { [weak self] e in self?.record(e) }
         )
         collector.deliversSynchronouslyForTesting = true

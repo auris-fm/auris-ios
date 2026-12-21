@@ -112,7 +112,7 @@ final class VoiceSharingUnauthorizedRecoveryControls: XCTestCase {
         let collector = VoiceSharingCollector(
             isCollectionPermitted: { true },
             outcomeWaitLimit: .init(milliseconds: 1_000, ceilingMilliseconds: 1_000),
-            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1") },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { _ in })
         let provider = StaticRecoveryTokenProvider()
         let trigger = VoiceControlAssembly().makeVoiceSharingUploadTrigger(

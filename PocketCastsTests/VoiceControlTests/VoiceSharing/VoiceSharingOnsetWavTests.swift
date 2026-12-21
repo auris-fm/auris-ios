@@ -101,7 +101,7 @@ final class VoiceSharingOnsetWavTests: XCTestCase {
             epochProvider: { "epoch-1" }, sessionIdentity: { "gen-A" },
             selectedInputPort: {
                 VoiceSharingCollector.SelectedInput(
-                    port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1")
+                    port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil)
             },
             currentOwner: { "account-a" },
             sink: { event in

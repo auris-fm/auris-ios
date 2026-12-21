@@ -426,7 +426,7 @@ final class VoiceSharingQueueTests: XCTestCase {
             epochProvider: { "epoch-1" }, sessionIdentity: { "gen-A" },
             selectedInputPort: {
                 VoiceSharingCollector.SelectedInput(
-                    port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1")
+                    port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil)
             },
             currentOwner: { storeAccount },
             sink: { event in
@@ -498,7 +498,7 @@ final class VoiceSharingQueueTests: XCTestCase {
             epochProvider: { "epoch-1" }, sessionIdentity: { "gen-A" },
             selectedInputPort: {
                 VoiceSharingCollector.SelectedInput(
-                    port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1")
+                    port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil)
             },
             currentOwner: { storeAccount },
             sink: { event in

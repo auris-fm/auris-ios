@@ -100,7 +100,7 @@ final class VoiceSharingKeepConditionSinkControls: XCTestCase {
             selectedInputPort: { [weak self] in
                 let current = self?.selectedPort
                     ?? (AVAudioSession.Port.headsetMic.rawValue, "headset-1")
-                return VoiceSharingCollector.SelectedInput(port: current.0, uid: current.1)
+                return VoiceSharingCollector.SelectedInput(port: current.0, uid: current.1, outputPort: nil)
             },
             sink: { [weak self] event in
                 self?.record(event)
