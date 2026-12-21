@@ -10,11 +10,10 @@ final class ClipPracticePlayer: NSObject, SetupPracticePlayer {
     private let player: AVPlayer
     private(set) var isSeeking = false
     /// Counts seeks so an earlier one finishing cannot clear the flag for a later one in flight.
-    private var seekGeneration = 0
+    private(set) var seekRequestCount = 0
 
     init(clipURL: URL) {
         player = AVPlayer(url: clipURL)
-        player.isMuted = false
         super.init()
     }
 
@@ -27,6 +26,10 @@ final class ClipPracticePlayer: NSObject, SetupPracticePlayer {
     }
 
     var isCurrentlyPlaying: Bool { player.timeControlStatus == .playing }
+
+    /// The clip has loaded and a seek would mean something. A seek asked for before this is dropped
+    /// rather than reported as one in flight.
+    var isReadyToSeek: Bool { player.currentItem?.status == .readyToPlay }
 
     var currentPosition: TimeInterval {
         Self.seconds(player.currentTime())
@@ -42,14 +45,23 @@ final class ClipPracticePlayer: NSObject, SetupPracticePlayer {
 
     /// A jump ahead lands where the clip actually lands; practice reads the position back rather
     /// than assuming the seek hit the second asked for.
+    ///
+    /// The player reports a seek it could not honour (the item was not ready, say) with
+    /// `finished == false`; that leaves the flag up, so the step keeps waiting instead of confirming
+    /// a jump that never happened. A newer seek owns the flag from the moment it is asked.
     func skip(by seconds: Int) {
         let target = CMTimeAdd(player.currentTime(), CMTime(seconds: TimeInterval(seconds), preferredTimescale: 600))
-        seekGeneration += 1
-        let generation = seekGeneration
+        seekRequestCount += 1
+        let generation = seekRequestCount
+        guard isReadyToSeek else {
+            // Nothing to seek yet: the clip is still loading, so no seek is in flight.
+            return
+        }
         isSeeking = true
         player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
             DispatchQueue.main.async {
-                guard let self, finished, generation == self.seekGeneration else { return }
+                guard let self, generation == self.seekRequestCount else { return }
+                guard finished else { return }
                 self.isSeeking = false
             }
         }

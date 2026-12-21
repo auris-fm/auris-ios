@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import podcasts
 
@@ -73,6 +74,7 @@ final class PracticeSessionTests: XCTestCase {
         }
         let player = ClipPracticePlayer(clipURL: url)
         defer { player.end() }
+        waitUntilReady(player)
 
         XCTAssertFalse(player.isSeeking)
         player.skip(by: 30)
@@ -91,6 +93,61 @@ final class PracticeSessionTests: XCTestCase {
         poll()
         wait(for: [landed], timeout: 5)
         XCTAssertFalse(player.isSeeking, "and it clears once the seek lands")
+        XCTAssertGreaterThan(player.currentPosition, 0, "the clip really moved: a landed jump, not a flag")
+    }
+
+    func testASecondSeekKeepsTheFlagUntilItLandsItself() {
+        guard let url = SetupPracticeClip.url() else {
+            return XCTFail("onboarding-practice.mp3 must ship in the app bundle")
+        }
+        let player = ClipPracticePlayer(clipURL: url)
+        defer { player.end() }
+        waitUntilReady(player)
+
+        player.skip(by: 10)
+        // The generations are observable, and that is what decides the flag: asking again while the
+        // first seek is in flight must hand ownership of the flag to the second.
+        XCTAssertEqual(player.seekRequestCount, 1, "a ready item reports its seek")
+        XCTAssertTrue(player.isSeeking)
+        player.skip(by: 10)
+        XCTAssertEqual(player.seekRequestCount, 2)
+        XCTAssertTrue(player.isSeeking, "the newer seek owns the flag")
+
+        waitUntil { !player.isSeeking }
+
+        XCTAssertFalse(player.isSeeking)
+        XCTAssertGreaterThan(player.currentPosition, 0, "the seeks moved the clip")
+    }
+
+    /// A seek only means something on a loaded item; the clip loads asynchronously from the bundle.
+    private func waitUntil(_ condition: @escaping () -> Bool) {
+        let done = expectation(description: "condition")
+        var polls = 0
+        func poll() {
+            polls += 1
+            if condition() || polls > 100 {
+                done.fulfill()
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { poll() }
+        }
+        poll()
+        wait(for: [done], timeout: 5)
+    }
+
+    private func waitUntilReady(_ player: ClipPracticePlayer) {
+        let ready = expectation(description: "the clip loaded")
+        var polls = 0
+        func poll() {
+            polls += 1
+            if player.isReadyToSeek || polls > 100 {
+                ready.fulfill()
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { poll() }
+        }
+        poll()
+        wait(for: [ready], timeout: 5)
     }
 
     private func scratch() -> UserDefaults {
@@ -122,5 +179,6 @@ private final class SessionPlayerSpy: SetupPracticePlayer {
 
     func play() { playing = true; events?.log("play") }
     func pause() { playing = false; events?.log("pause") }
+    func end() { playing = false }
     func skip(by seconds: Int) { position += TimeInterval(seconds) }
 }

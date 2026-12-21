@@ -6,63 +6,68 @@ import XCTest
 final class SetupPracticePlayerBridgeTests: XCTestCase {
     func testPauseCommandPausesTheClipAndThePauseConfirms() {
         let player = PracticePlayerSpy(playing: true, position: 8)
-        var bridge = SetupPracticePlayerBridge(model: SetupPracticeModel(downloadReady: true), player: player)
+        var bridge = SetupPracticePlayerBridge(player: player)
+        var model = SetupPracticeModel(downloadReady: true)
 
         bridge.started()
         XCTAssertTrue(player.isPlaying)
 
-        bridge.voiceCommand(.pause)
+        bridge.voiceCommand(.pause, in: &model)
         XCTAssertFalse(player.isPlaying, "the clip must actually pause")
 
-        bridge.playerStateChanged()
-        XCTAssertEqual(bridge.model.currentCommand, .play)
+        bridge.playerStateChanged(in: &model)
+        XCTAssertEqual(model.currentCommand, .play)
     }
 
     func testPlayCommandResumesAndTheStateConfirms() {
         let player = PracticePlayerSpy(playing: false, position: 10)
-        var bridge = SetupPracticePlayerBridge(model: SetupPracticeModel(downloadReady: true), player: player)
+        var bridge = SetupPracticePlayerBridge(player: player)
+        var model = SetupPracticeModel(downloadReady: true)
         bridge.started()
-        bridge.voiceCommand(.pause)
-        bridge.playerStateChanged()
+        bridge.voiceCommand(.pause, in: &model)
+        bridge.playerStateChanged(in: &model)
 
-        bridge.voiceCommand(.play)
+        bridge.voiceCommand(.play, in: &model)
         XCTAssertTrue(player.isPlaying)
 
-        bridge.playerStateChanged()
-        XCTAssertEqual(bridge.model.currentCommand, .skipAhead)
+        bridge.playerStateChanged(in: &model)
+        XCTAssertEqual(model.currentCommand, .skipAhead)
     }
 
     func testSkipIsConfirmedByThePositionMovingThirtySeconds() {
         let player = PracticePlayerSpy(playing: true, position: 14)
-        var bridge = SetupPracticePlayerBridge(model: SetupPracticeModel(downloadReady: true), player: player)
+        var bridge = SetupPracticePlayerBridge(player: player)
+        var model = SetupPracticeModel(downloadReady: true)
         bridge.started()
-        bridge.voiceCommand(.pause); bridge.playerStateChanged()
-        bridge.voiceCommand(.play); bridge.playerStateChanged()
+        bridge.voiceCommand(.pause, in: &model); bridge.playerStateChanged(in: &model)
+        bridge.voiceCommand(.play, in: &model); bridge.playerStateChanged(in: &model)
 
-        bridge.voiceCommand(.skipAhead)
+        bridge.voiceCommand(.skipAhead, in: &model)
         XCTAssertEqual(player.position, 44, accuracy: 0.5)
 
-        bridge.playerStateChanged()
-        XCTAssertEqual(bridge.model.currentCommand, .done)
+        bridge.playerStateChanged(in: &model)
+        XCTAssertEqual(model.currentCommand, .done)
     }
 
     func testAMissedSkipIsNotConfirmed() {
         // A player that applies only part of the requested skip (a clip ending, a stalled seek).
         let player = PracticePlayerSpy(playing: true, position: 14)
         player.secondsActuallySkipped = 9
-        var bridge = SetupPracticePlayerBridge(model: SetupPracticeModel(downloadReady: true), player: player)
+        var bridge = SetupPracticePlayerBridge(player: player)
+        var model = SetupPracticeModel(downloadReady: true)
         bridge.started()
-        bridge.voiceCommand(.pause); bridge.playerStateChanged()
-        bridge.voiceCommand(.play); bridge.playerStateChanged()
+        bridge.voiceCommand(.pause, in: &model); bridge.playerStateChanged(in: &model)
+        bridge.voiceCommand(.play, in: &model); bridge.playerStateChanged(in: &model)
 
-        bridge.voiceCommand(.skipAhead)
-        bridge.playerStateChanged()
-        XCTAssertEqual(bridge.model.currentCommand, .skipAhead, "a jump short of the asked 30 seconds cannot confirm it")
+        bridge.voiceCommand(.skipAhead, in: &model)
+        bridge.playerStateChanged(in: &model)
+        XCTAssertEqual(model.currentCommand, .skipAhead, "a jump short of the asked 30 seconds cannot confirm it")
     }
 
     func testStoppingThePracticePausesTheClip() {
         let player = PracticePlayerSpy(playing: true, position: 5)
-        var bridge = SetupPracticePlayerBridge(model: SetupPracticeModel(downloadReady: true), player: player)
+        var bridge = SetupPracticePlayerBridge(player: player)
+        var model = SetupPracticeModel(downloadReady: true)
         bridge.started()
         bridge.stopped()
         XCTAssertFalse(player.isPlaying)
@@ -89,6 +94,7 @@ final class PracticePlayerSpy: SetupPracticePlayer {
 
     func play() { isPlaying = true }
     func pause() { isPlaying = false }
+    func end() { isPlaying = false }
 
     func skip(by seconds: Int) {
         position += TimeInterval(secondsActuallySkipped ?? seconds)

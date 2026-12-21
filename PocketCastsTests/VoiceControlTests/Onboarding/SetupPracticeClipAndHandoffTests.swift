@@ -27,80 +27,84 @@ final class SetupPracticeClipAndHandoffTests: XCTestCase {
         let player = PlayerSpy()
         player.position = 10
         var bridge = setupBridge(player: player)
+        var model = SetupPracticeModel(downloadReady: true, defaults: scratchDefaults())
 
-        bridge.voiceCommandForTest(.pause)
+        bridge.voiceCommandForTest(.pause, in: &model)
         player.playing = false
-        bridge.playerStateChanged()
-        bridge.voiceCommandForTest(.play)
+        bridge.playerStateChanged(in: &model)
+        bridge.voiceCommandForTest(.play, in: &model)
         player.playing = true
-        bridge.playerStateChanged()
-        XCTAssertEqual(bridge.model.currentCommand, .skipAhead)
+        bridge.playerStateChanged(in: &model)
+        XCTAssertEqual(model.currentCommand, .skipAhead)
 
-        bridge.voiceCommandForTest(.skipAhead)
+        bridge.voiceCommandForTest(.skipAhead, in: &model)
         // Mid-seek the player reports the target, not where it will land. That must not confirm.
         player.seeking = true
         player.position = 40
-        bridge.playerStateChanged()
-        XCTAssertEqual(bridge.model.currentCommand, .skipAhead, "a position read mid-seek is not a landing")
+        bridge.playerStateChanged(in: &model)
+        XCTAssertEqual(model.currentCommand, .skipAhead, "a position read mid-seek is not a landing")
 
         player.seeking = false
         player.position = 39.6 // keyframe seeking lands slightly short
-        bridge.playerStateChanged()
-        XCTAssertEqual(bridge.model.currentCommand, .done)
+        bridge.playerStateChanged(in: &model)
+        XCTAssertEqual(model.currentCommand, .done)
     }
 
     func testPlaybackDriftPastAStaleBaselineDoesNotConfirmASkip() {
         let player = PlayerSpy()
         player.position = 10
         var bridge = setupBridge(player: player)
-        bridge.voiceCommandForTest(.pause)
+        var model = SetupPracticeModel(downloadReady: true, defaults: scratchDefaults())
+        bridge.voiceCommandForTest(.pause, in: &model)
         player.playing = false
-        bridge.playerStateChanged()
-        bridge.voiceCommandForTest(.play)
+        bridge.playerStateChanged(in: &model)
+        bridge.voiceCommandForTest(.play, in: &model)
         player.playing = true
-        bridge.playerStateChanged()
+        bridge.playerStateChanged(in: &model)
 
         // No skip was ever asked for; ordinary playback runs past thirty seconds, then a pause
         // arrives from somewhere else. Nothing may confirm the jump.
         player.position = 45
         player.playing = false
-        bridge.playerStateChanged()
+        bridge.playerStateChanged(in: &model)
 
-        XCTAssertEqual(bridge.model.currentCommand, .skipAhead)
+        XCTAssertEqual(model.currentCommand, .skipAhead)
     }
 
     func testAPausePracticeDidNotAskForConfirmsNothing() {
         let player = PlayerSpy()
         player.playing = true
         var bridge = setupBridge(player: player)
-        XCTAssertEqual(bridge.model.currentCommand, .pause)
+        var model = SetupPracticeModel(downloadReady: true, defaults: scratchDefaults())
+        XCTAssertEqual(model.currentCommand, .pause)
 
         // Headset out, an interruption: the player stopped, but the person did not say "pause", so
         // the step still asks for one.
         player.playing = false
-        bridge.playerStateChanged()
-        XCTAssertEqual(bridge.model.currentCommand, .pause, "only the command on screen may confirm")
+        bridge.playerStateChanged(in: &model)
+        XCTAssertEqual(model.currentCommand, .pause, "only the command on screen may confirm")
 
         // They say it, and the player really stops.
         player.playing = true
-        bridge.voiceCommandForTest(.pause)
+        bridge.voiceCommandForTest(.pause, in: &model)
         player.playing = false
-        bridge.playerStateChanged()
-        XCTAssertEqual(bridge.model.currentCommand, .play)
+        bridge.playerStateChanged(in: &model)
+        XCTAssertEqual(model.currentCommand, .play)
     }
 
     func testOnlyTheCommandOnScreenIsTaken() {
         let player = PlayerSpy()
         var bridge = setupBridge(player: player)
-        XCTAssertEqual(bridge.model.currentCommand, .pause)
+        var model = SetupPracticeModel(downloadReady: true, defaults: scratchDefaults())
+        XCTAssertEqual(model.currentCommand, .pause)
 
         var tookJump = false
-        SetupPracticeCommandRouter.voiceIntent(.seekRelative(deltaSeconds: 30, direction: .forward), into: &bridge)
-        tookJump = bridge.model.currentCommand != .pause
+        SetupPracticeCommandRouter.voiceIntent(.seekRelative(deltaSeconds: 30, direction: .forward), into: &bridge, model: &model)
+        tookJump = model.currentCommand != .pause
         XCTAssertFalse(tookJump, "a jump ahead is not the command on screen")
         XCTAssertEqual(player.skips, [], "and it must not reach the player")
 
-        SetupPracticeCommandRouter.voiceIntent(.pause, into: &bridge)
+        SetupPracticeCommandRouter.voiceIntent(.pause, into: &bridge, model: &model)
         XCTAssertEqual(player.pauseCount, 1)
     }
 
@@ -108,9 +112,10 @@ final class SetupPracticeClipAndHandoffTests: XCTestCase {
     func testTheExecutorHandsPlaybackToPracticeWhileItIsOnScreen() async {
         let player = PlayerSpy()
         var bridge = setupBridge(player: player)
+        var model = SetupPracticeModel(downloadReady: true, defaults: scratchDefaults())
         let handoff = PracticePlaybackHandoff()
         handoff.install { intent in
-            SetupPracticeCommandRouter.voiceIntent(intent, into: &bridge)
+            SetupPracticeCommandRouter.voiceIntent(intent, into: &bridge, model: &model)
         }
 
         // A pause is practice's; a jump to a position is not, and falls through to the pipeline.
@@ -127,10 +132,7 @@ final class SetupPracticeClipAndHandoffTests: XCTestCase {
     // MARK: - helpers
 
     private func setupBridge(player: PlayerSpy) -> SetupPracticePlayerBridge {
-        SetupPracticePlayerBridge(
-            model: SetupPracticeModel(downloadReady: true, defaults: scratchDefaults()),
-            player: player
-        )
+        SetupPracticePlayerBridge(player: player)
     }
 
     private func scratchDefaults() -> UserDefaults {
@@ -144,8 +146,8 @@ final class SetupPracticeClipAndHandoffTests: XCTestCase {
 private extension SetupPracticePlayerBridge {
     /// `voiceCommand` is mutating and returns whether it was taken; tests that only care about the
     /// effect call it through here.
-    mutating func voiceCommandForTest(_ command: SetupPracticeCommand) {
-        _ = voiceCommand(command)
+    mutating func voiceCommandForTest(_ command: SetupPracticeCommand, in model: inout SetupPracticeModel) {
+        _ = voiceCommand(command, in: &model)
     }
 }
 
@@ -163,6 +165,7 @@ private final class PlayerSpy: SetupPracticePlayer {
 
     func play() { playCount += 1; playing = true }
     func pause() { pauseCount += 1; playing = false }
+    func end() { playing = false }
 
     /// Moves the position the way a real seek does: instantly, unless the case is pretending the
     /// seek is still in flight.
@@ -177,16 +180,17 @@ final class SetupPracticeSeekingPlayerTests: XCTestCase {
         // A mid-seek position read is the seek's target, not where the clip landed.
         let spy = SeekingPlayerSpy(seeking: true, position: 40)
         var bridge = bridge(over: spy)
-        commandPauseAndPlay(&bridge, player: spy)
-        bridge.voiceCommand(.skipAhead)
+        var model = SetupPracticeModel(downloadReady: true)
+        commandPauseAndPlay(&bridge, player: spy, model: &model)
+        bridge.voiceCommand(.skipAhead, in: &model)
 
-        bridge.playerStateChanged()
-        XCTAssertEqual(bridge.model.currentCommand, .skipAhead)
+        bridge.playerStateChanged(in: &model)
+        XCTAssertEqual(model.currentCommand, .skipAhead)
 
         spy.seeking = false
         spy.position = 69.5
-        bridge.playerStateChanged()
-        XCTAssertEqual(bridge.model.currentCommand, .done)
+        bridge.playerStateChanged(in: &model)
+        XCTAssertEqual(model.currentCommand, .done)
     }
 
 
@@ -194,16 +198,16 @@ final class SetupPracticeSeekingPlayerTests: XCTestCase {
         let name = "SetupPracticeSeekingPlayerTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)
-        return SetupPracticePlayerBridge(model: SetupPracticeModel(downloadReady: true, defaults: defaults), player: player)
+        return SetupPracticePlayerBridge(player: player)
     }
 
-    private func commandPauseAndPlay(_ bridge: inout SetupPracticePlayerBridge, player: SeekingPlayerSpy) {
-        bridge.voiceCommand(.pause)
+    private func commandPauseAndPlay(_ bridge: inout SetupPracticePlayerBridge, player: SeekingPlayerSpy, model: inout SetupPracticeModel) {
+        bridge.voiceCommand(.pause, in: &model)
         player.playing = false
-        bridge.playerStateChanged()
-        bridge.voiceCommand(.play)
+        bridge.playerStateChanged(in: &model)
+        bridge.voiceCommand(.play, in: &model)
         player.playing = true
-        bridge.playerStateChanged()
+        bridge.playerStateChanged(in: &model)
     }
 }
 
@@ -223,5 +227,6 @@ private final class SeekingPlayerSpy: SetupPracticePlayer {
 
     func play() { playing = true }
     func pause() { playing = false }
+    func end() { playing = false }
     func skip(by seconds: Int) { if !seeking { position += TimeInterval(seconds) } }
 }

@@ -28,14 +28,14 @@ final class SetupPracticeCommandRouterTests: XCTestCase {
     }
 
     func testPracticeOnlyAcceptsTheCommandItIsWaitingFor() {
-        var bridge = SetupPracticePlayerBridge(model: SetupPracticeModel(downloadReady: true),
-                                               player: PracticePlayerSpy(playing: true, position: 8))
-        XCTAssertTrue(bridge.accepts(.pause))
-        XCTAssertFalse(bridge.accepts(.skipAhead), "practice asks for pause first")
+        var bridge = SetupPracticePlayerBridge(player: PracticePlayerSpy(playing: true, position: 8))
+        var model = SetupPracticeModel(downloadReady: true)
+        XCTAssertTrue(bridge.accepts(.pause, in: model))
+        XCTAssertFalse(bridge.accepts(.skipAhead, in: model), "practice asks for pause first")
 
-        bridge.voiceCommand(.pause)
-        bridge.playerStateChanged()
-        XCTAssertTrue(bridge.accepts(.play))
+        bridge.voiceCommand(.pause, in: &model)
+        bridge.playerStateChanged(in: &model)
+        XCTAssertTrue(bridge.accepts(.play, in: model))
     }
 }
 /// The practice screen's live line: what the player is doing right now, shown beside the command.

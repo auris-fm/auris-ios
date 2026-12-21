@@ -9,6 +9,8 @@ protocol SetupPracticePlayer: AnyObject {
     func play()
     func pause()
     func skip(by seconds: Int)
+    /// Stops and unloads the clip; the step is over.
+    func end()
     /// True while a seek is still in flight, so a position read mid-seek is not mistaken for a
     /// landed one.
     var isSeeking: Bool { get }
@@ -22,7 +24,6 @@ protocol SetupPracticePlayer: AnyObject {
 /// completes and the position has moved by the amount asked for, so ordinary playback drifting
 /// past a stale baseline can never pass for a jump.
 struct SetupPracticePlayerBridge {
-    var model: SetupPracticeModel
     private let player: SetupPracticePlayer
     /// How far the landed position may differ from the asked skip and still count (the player seeks
     /// to keyframes, so a second of slack is normal).
@@ -32,8 +33,7 @@ struct SetupPracticePlayerBridge {
     /// moment the skip is confirmed or superseded, so a later pause cannot ride on it.
     private var skipBaseline: TimeInterval?
 
-    init(model: SetupPracticeModel, player: SetupPracticePlayer, skipToleranceSeconds: Int = 1) {
-        self.model = model
+    init(player: SetupPracticePlayer, skipToleranceSeconds: Int = 1) {
         self.player = player
         self.skipToleranceSeconds = skipToleranceSeconds
     }
@@ -50,14 +50,14 @@ struct SetupPracticePlayerBridge {
 
     /// Whether practice is currently waiting for this command. The pipeline keeps working for
     /// commands practice does not ask for; only the one on screen is taken.
-    func accepts(_ command: SetupPracticeCommand) -> Bool {
+    func accepts(_ command: SetupPracticeCommand, in model: SetupPracticeModel) -> Bool {
         model.currentCommand == command
     }
 
     /// A command reached practice through the voice pipeline, taken only when it is the command on
     /// screen. Returns whether practice took it.
-    mutating func voiceCommand(_ command: SetupPracticeCommand) -> Bool {
-        guard accepts(command) else { return false }
+    mutating func voiceCommand(_ command: SetupPracticeCommand, in model: inout SetupPracticeModel) -> Bool {
+        guard accepts(command, in: model) else { return false }
         model.record(command)
 
         switch command {
@@ -76,7 +76,7 @@ struct SetupPracticePlayerBridge {
 
     /// The player reported a change: read the real state and let the model decide whether that
     /// state confirms the command practice is waiting for.
-    mutating func playerStateChanged() {
+    mutating func playerStateChanged(in model: inout SetupPracticeModel) {
         // Only the command the person actually said can be confirmed; a state the player reached on
         // its own (headset out, an interruption, the lock screen) is not the command.
         guard let commanded = model.commanded, commanded == model.currentCommand else { return }
@@ -122,9 +122,10 @@ enum SetupPracticeCommandRouter {
     /// Takes a voice intent for practice when it is the command on screen. Anything else is left to
     /// the rest of the pipeline.
     static func voiceIntent(_ intent: PlaybackIntent,
-                            into bridge: inout SetupPracticePlayerBridge) -> Bool {
+                            into bridge: inout SetupPracticePlayerBridge,
+                            model: inout SetupPracticeModel) -> Bool {
         guard let command = command(for: intent) else { return false }
-        return bridge.voiceCommand(command)
+        return bridge.voiceCommand(command, in: &model)
     }
 }
 

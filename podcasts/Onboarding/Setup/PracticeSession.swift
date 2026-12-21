@@ -87,9 +87,8 @@ final class PracticeSession: ObservableObject {
     func tick() {
         refreshLiveLine()
         guard isRunning, var bridge, player?.isSeeking == false else { return }
-        bridge.playerStateChanged()
+        bridge.playerStateChanged(in: &model)
         self.bridge = bridge
-        model = bridge.model
     }
 
     /// The step went away, or practice finished.
@@ -99,9 +98,7 @@ final class PracticeSession: ObservableObject {
         session = nil
         bridge?.stopped()
         bridge = nil
-        if let clip = player as? ClipPracticePlayer {
-            clip.end()
-        }
+        player?.end()
         player = nil
         liveLine = ""
     }
@@ -115,10 +112,9 @@ final class PracticeSession: ObservableObject {
         pauseTheirPlayback()
         self.player = player
 
-        var bridge = SetupPracticePlayerBridge(model: model, player: player)
+        let bridge = SetupPracticePlayerBridge(player: player)
         bridge.started()
         self.bridge = bridge
-        model = bridge.model
 
         handoff.install { [weak self] intent in
             self?.takeOrRefuse(intent) ?? false
@@ -131,10 +127,9 @@ final class PracticeSession: ObservableObject {
 
     private func takeOrRefuse(_ intent: PlaybackIntent) -> Bool {
         guard var bridge else { return false }
-        let took = SetupPracticeCommandRouter.voiceIntent(intent, into: &bridge)
+        let took = SetupPracticeCommandRouter.voiceIntent(intent, into: &bridge, model: &model)
         if took {
             self.bridge = bridge
-            model = bridge.model
         }
         return took
     }
