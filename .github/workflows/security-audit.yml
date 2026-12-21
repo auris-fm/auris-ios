@@ -79,14 +79,7 @@ jobs:
           # Read-only in this job, and handed to zizmor alone, which looks up the actions
           # a workflow references.
           AUDIT_GITHUB_TOKEN: ${{ github.token }}
-          # An upstream release merge brings in upstream's commits and code, which are not
-          # Auris's to answer for, but any workflow it changes will run here with this
-          # repository's secrets. The narrowing applies only to a branch in this
-          # repository: a fork can name a branch anything.
-          AUDIT_SCANNERS: >-
-            ${{ (github.event.pull_request.head.repo.full_name == github.repository &&
-            startsWith(github.head_ref, 'upstream-sync/')) && 'workflows' ||
-            'secrets code workflows' }}
+          AUDIT_SCANNERS: 'secrets code workflows'  # the upstream-sync/ narrowing died with that workflow
           # The scanners whose new high-severity findings fail the check, as a leaked secret
           # always does: a comma-separated list, or "true" for all of them. `workflows` is
           # every high-severity zizmor finding the pull request adds: an action referenced by
