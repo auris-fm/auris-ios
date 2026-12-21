@@ -8,8 +8,11 @@ import PocketCastsUtils
 /// The engine is created when grace opens (not at the first follow-up) so the
 /// one-time model load stays out of the check. Nothing it computes reaches
 /// disk: embeddings live in memory for one grace period only.
-final class SpeakerEmbeddingEngine {
+final class SpeakerEmbeddingEngine: EmbeddingPass {
     private let extractor: SherpaOnnxSpeakerEmbeddingExtractorWrapper?
+    /// The extractor and its streams are not documented as thread-safe, and the
+    /// opener's embedding and a follow-up's can overlap on different hops.
+    private let lock = NSLock()
 
     /// Non-nil only when the model loaded; a nil engine means every check is
     /// an ERROR (which proceeds — a failed check must not cost the wearer a
@@ -29,13 +32,25 @@ final class SpeakerEmbeddingEngine {
     }
 
     /// One embedding over the complete audio, in one pass.
+    func embedding(_ audio: [Float]) -> [Float]? {
+        embedding(for: audio)
+    }
+
     func embedding(for samples: [Float], sampleRate: Int = 16_000) -> [Float]? {
+        lock.lock()
+        defer { lock.unlock() }
         guard let extractor else { return nil }
         let stream = extractor.createStream()
         stream.acceptWaveform(samples: samples, sampleRate: sampleRate)
         stream.inputFinished()
         let embedding = extractor.compute(stream: stream)
         return embedding.isEmpty ? nil : embedding
+    }
+
+    /// The score the threshold applies to: cosine similarity, nil when the
+    /// embeddings are not comparable.
+    static func score(reference: [Float], utterance: [Float]) -> Float? {
+        cosineSimilarity(reference, utterance)
     }
 
     /// Cosine similarity of two embeddings — the score the threshold applies to.
@@ -53,4 +68,10 @@ final class SpeakerEmbeddingEngine {
         guard denominator > 0 else { return nil }
         return dot / denominator
     }
+}
+
+/// What the controller needs from the model: one embedding over complete audio.
+/// A protocol so the controller's rules are testable without the framework.
+protocol EmbeddingPass: AnyObject {
+    func embedding(_ audio: [Float]) -> [Float]?
 }

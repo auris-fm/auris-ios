@@ -43,7 +43,7 @@ private final class StubAsrBackend: AsrBackend {
 /// is compared with the opener BEFORE anything routes, and a different speaker
 /// is dropped silently — no routing, no unroutable earcon, no grace reset.
 final class SpeakerCheckEngineWiringTests: XCTestCase {
-    private func makeEngine(backend: StubAsrBackend, controller: SpeakerCheckController?) -> VoiceAsrEngine {
+    private func makeEngine(backend: StubAsrBackend, controller: SpeakerCheckController?, speechSeconds: Double = 2.0) -> VoiceAsrEngine {
         let grace = GracePeriodSignal()
         grace.onCommandRecognized() // open grace
         let engine = VoiceAsrEngine(
@@ -57,16 +57,22 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         )
         engine.listeningMode = .continuous
         engine.speakerCheckController = controller
+        // The ENGINE reads the segmenter's SPEECH duration (the engine's own
+        // segmenter never runs in these tests), so the tests supply it.
+        engine.speechSecondsForTesting = { speechSeconds }
         return engine
     }
 
-    private func makeController(score: @escaping () -> Float) -> SpeakerCheckController {
+    private func makeController(score: @escaping () -> Float) async -> SpeakerCheckController {
         let controller = SpeakerCheckController(
-            engineProvider: { nil },
-            score: { _, _, _ in score() },
-            embed: { _, _ in [0.1, 0.1] })
+            loadEngine: { nil },
+            embed: { _ in [0.1, 0.1] },
+            score: { _, _ in score() })
         controller.graceOpened()
         controller.openerClosed(speechSeconds: 2.0, audio: [Float](repeating: 0.1, count: 16_000 * 2))
+        // The opener's embedding lands on the controller's own queue.
+        let deadline = Date().addingTimeInterval(5)
+        while !controller.referenceIsFrozen, Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
         return controller
     }
 
@@ -77,7 +83,7 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
 
     func test_aDifferentSpeaker_isDroppedBeforeRouting_silently() async {
         let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false)
-        let engine = makeEngine(backend: backend, controller: makeController(score: { 0.05 }))
+        let engine = makeEngine(backend: backend, controller: await makeController(score: { 0.05 }))
         var routed: [String] = []
         var unroutable = 0
         engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(utteranceId: input.utteranceId); routed.append(input.routerTranscript); return true }
@@ -90,13 +96,13 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
 
     func test_onlyCheckedUtterances_emitAnalytics_aDropCountsBoth() async {
         let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false)
-        let engine = makeEngine(backend: backend, controller: makeController(score: { 0.05 }))
+        let engine = makeEngine(backend: backend, controller: await makeController(score: { 0.05 }))
         var checks: [Bool] = []
         engine.onSpeakerCheck = { checks.append($0) }
         await engine.processUtterance(utterance()) // different speaker → checked and dropped
         XCTAssertEqual(checks, [true])
 
-        var unchecked = makeEngine(backend: backend, controller: makeController(score: { 0.9 }))
+        let unchecked = makeEngine(backend: backend, controller: await makeController(score: { 0.9 }), speechSeconds: 1.0)
         var checks2: [Bool] = []
         unchecked.onSpeakerCheck = { checks2.append($0) }
         await unchecked.processUtterance([Float](repeating: 0.05, count: 16_000)) // 1.0 s → tooShort, NOT checked
@@ -106,7 +112,7 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
     func test_theWearer_stillRoutes_andAnErrorStillRoutes() async {
         let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false)
         // Same speaker: proceeds as any grace-period utterance.
-        let same = makeEngine(backend: backend, controller: makeController(score: { 0.9 }))
+        let same = makeEngine(backend: backend, controller: await makeController(score: { 0.9 }))
         var routed: [String] = []
         same.onRoutingInput = { [weak same] input in same?.recognitionRoutingReturned(utteranceId: input.utteranceId); routed.append(input.routerTranscript); return true }
         same.onUnroutable = { routed.append("<unroutable>") }
@@ -114,8 +120,8 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         XCTAssertEqual(routed, ["pause"])
 
         // A failed model load is an ERROR: the utterance proceeds.
-        var failed = makeEngine(backend: backend, controller: makeController(score: { 0.9 }))
-        failed.speakerCheckController = SpeakerCheckController(engineProvider: { nil })
+        var failed = makeEngine(backend: backend, controller: await makeController(score: { 0.9 }))
+        failed.speakerCheckController = SpeakerCheckController(loadEngine: { nil })
         failed.speakerCheckController?.graceOpened()
         var routed2: [String] = []
         failed.onRoutingInput = { [weak failed] input in failed?.recognitionRoutingReturned(utteranceId: input.utteranceId); routed2.append(input.routerTranscript); return true }
@@ -131,7 +137,7 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         // controller the wiring never consulted).
         let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false)
         let grace = GracePeriodSignal() // closed
-        let controller = makeController(score: { 0.05 })
+        let controller = await makeController(score: { 0.05 })
         let engine = VoiceAsrEngine(
             capture: NativeAudioCapture(),
             segmenter: NativeVadSegmenter(),
@@ -143,6 +149,7 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         )
         engine.listeningMode = .wakeWord
         engine.speakerCheckController = controller
+        engine.speechSecondsForTesting = { 2.0 }
         var routed = 0
         var unroutable = 0
         engine.onRoutingInput = { _ in

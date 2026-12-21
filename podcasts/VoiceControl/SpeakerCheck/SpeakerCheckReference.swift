@@ -1,7 +1,7 @@
 import Foundation
 
-/// The same-speaker check during the conversation grace period
-/// (recognition-pipeline.md "Same-speaker check during grace", core PR 382).
+/// The same-speaker check during one grace period
+/// (recognition-pipeline.md "Same-speaker check during grace").
 ///
 /// Auris acts only on speech from the person who opened grace. Each wake-negative
 /// follow-up with at least 1.2 seconds of speech is compared with the opener's
@@ -15,11 +15,11 @@ enum SpeakerCheckDecision: Equatable {
     case differentSpeaker
     /// Under 1.2 seconds of speech — not checked; proceeds.
     case tooShort
-    /// Engine failure or a check still running when ASR completed — proceeds as
+    /// Engine failure, or a check still running when ASR completed — proceeds as
     /// if the check did not exist.
     case error
 
-    /// Minimum speech for a check to be worth its errors (spec: at 1 second too
+    /// Minimum SPEECH for a check to be worth its errors (spec: at 1 second too
     /// many strangers pass).
     static let minimumSpeechSeconds: Double = 1.2
 
@@ -30,9 +30,8 @@ enum SpeakerCheckDecision: Equatable {
         }
     }
 
-    static func forScore(_ score: Float?, threshold: Float, speechSeconds: Double) -> SpeakerCheckDecision {
+    static func forScore(_ score: Float, threshold: Float, speechSeconds: Double) -> SpeakerCheckDecision {
         guard speechSeconds >= minimumSpeechSeconds else { return .tooShort }
-        guard let score else { return .error }
         return score >= threshold ? .sameSpeaker : .differentSpeaker
     }
 }
@@ -42,10 +41,10 @@ enum SpeakerCheckDecision: Equatable {
 ///
 /// Three states:
 /// - **Pending** — the opener was a bare "Auris" (under 1.2 s of speech).
-///   Follow-ups are accepted WITHOUT a check and their audio appended, until the
-///   joined audio holds 1.2 seconds of speech; the reference is then ONE
-///   embedding over the joined audio (more audio in one pass beats averaging
-///   short embeddings) and the joined audio is released.
+///   Follow-ups are accepted WITHOUT a check and their audio and speech time
+///   are appended, until the joined audio holds 1.2 seconds of speech; the
+///   reference is then ONE embedding over the joined audio (more audio in one
+///   pass beats averaging short embeddings) and the joined audio is released.
 /// - **Frozen** — one embedding; accepted follow-ups never change it, so a
 ///   stranger who passes once does not pull it toward their voice.
 /// - Empty — before an opener, or after grace ended.
@@ -57,12 +56,24 @@ struct SpeakerCheckReference {
     }
 
     private var contents: Contents = .empty
+    /// The pending opener's audio never yielded an embedding. The reference
+    /// stays unusable (every check answers `.error`, which proceeds) until a
+    /// wake-positive utterance replaces it or grace ends — it must never look
+    /// "frozen" with an embedding that came from nothing.
+    private(set) var openerEmbeddingFailed = false
 
-    /// A wake-positive utterance opened (or re-opened) grace. Enough speech
+    /// A wake-positive utterance opened (or re-opened) grace. Enough SPEECH
     /// freezes its embedding as the reference; a bare "Auris" starts pending.
-    mutating func openerOpened(speechSeconds: Double, audio: [Float], embedding: [Float]) {
+    /// `embedding` is nil when it could not be taken, which is not a reference.
+    mutating func openerOpened(speechSeconds: Double, audio: [Float], embedding: [Float]?) {
+        openerEmbeddingFailed = false
         if speechSeconds >= SpeakerCheckDecision.minimumSpeechSeconds {
-            contents = .frozen(embedding: embedding)
+            if let embedding {
+                contents = .frozen(embedding: embedding)
+            } else {
+                contents = .empty
+                openerEmbeddingFailed = true
+            }
         } else {
             contents = .pending(audio: [audio], speechSeconds: speechSeconds)
         }
@@ -70,18 +81,22 @@ struct SpeakerCheckReference {
 
     /// A wake-positive utterance during grace replaces the reference under the
     /// same rules as an opener.
-    mutating func wakePositiveDuringGrace(speechSeconds: Double, audio: [Float], embedding: [Float]) {
+    mutating func wakePositiveDuringGrace(speechSeconds: Double, audio: [Float], embedding: [Float]?) {
         openerOpened(speechSeconds: speechSeconds, audio: audio, embedding: embedding)
     }
 
     /// A follow-up arrived while the reference is pending: it is accepted
-    /// WITHOUT a check (via `onAccepted`), and its audio joins the pending
-    /// audio. Returns whether a check would have been possible (it is not:
-    /// there is no reference yet).
-    mutating func followUpAppendedWhilePending(speechSeconds: Double, audio: [Float], onAccepted: (Bool) -> Void) {
+    /// WITHOUT a check, and its audio and speech time join the pending ones.
+    mutating func followUpAppendedWhilePending(speechSeconds: Double, audio: [Float]) {
         guard case .pending(let existingAudio, let seconds) = contents else { return }
-        onAccepted(true)
         contents = .pending(audio: existingAudio + [audio], speechSeconds: seconds + speechSeconds)
+    }
+
+    /// The speech time held for the pending reference (the opener's plus every
+    /// appended follow-up's), nil when not pending. Exposed for the rules' tests.
+    var joinedSpeechSeconds: Double? {
+        guard case .pending(_, let seconds) = contents else { return nil }
+        return seconds
     }
 
     /// True when the joined pending audio holds enough speech to embed.
@@ -97,13 +112,16 @@ struct SpeakerCheckReference {
     }
 
     /// Freeze the reference from the joined audio's embedding, releasing the
-    /// audio: the pending phase is over.
-    mutating func freezeFromJoinedAudio(_ joined: [Float], embedding: [Float]) {
-        contents = .frozen(embedding: embedding)
+    /// audio: the pending phase is over. Nil (the pass failed) leaves the
+    /// reference unusable rather than frozen on nothing.
+    mutating func freezeFromJoinedAudio(embedding: [Float]?) {
+        if let embedding {
+            contents = .frozen(embedding: embedding)
+        } else {
+            contents = .empty
+            openerEmbeddingFailed = true
+        }
     }
-
-    /// An accepted follow-up arrived while frozen: nothing changes.
-    mutating func followUpAcceptedWhileFrozen() {}
 
     var isPending: Bool {
         if case .pending = contents { return true }
@@ -120,14 +138,10 @@ struct SpeakerCheckReference {
         return nil
     }
 
-    var pendingSpeechSeconds: Double? {
-        if case .pending(_, let seconds) = contents { return seconds }
-        return nil
-    }
-
     /// Grace ended (timeout, route change, backgrounding, privacy closure) —
     /// the reference is dropped and its memory released.
     mutating func graceEnded() {
         contents = .empty
+        openerEmbeddingFailed = false
     }
 }

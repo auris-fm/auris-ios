@@ -77,6 +77,9 @@ class NativeVadSegmenter {
     private let stuckActiveSamples: Int
     /// Samples of continuously-active speech since it began, used for the stuck check.
     private(set) var activeSamples = 0
+    /// SPEECH seconds in the segment most recently emitted — the pre-roll and
+    /// the trailing hangover excluded. Read at the close, for the check's rule.
+    private(set) var lastSpeechSeconds: Double = 0
     /// Capture instant of each sample in `preRoll`, parallel to it — one entry per SAMPLE, not
     /// per frame. Trimming evicts the OLDEST samples, so the instant of the first retained
     /// sample moves forward with them. Keeping a single start instant while dropping samples
@@ -570,6 +573,11 @@ class NativeVadSegmenter {
         // Read BEFORE the clears below, which drop the silence run this utterance ended on. The
         // acoustic end of speech is only recoverable from that run's opening sample count.
         let endedAt = speechEndedAt(sampleCount: utterance.count)
+        // SPEECH, not segment: the retained buffer also carries pre-roll and the trailing
+        // hangover, and the same-speaker check's 1.2 s rule is about speech
+        // (recognition-pipeline.md "Same-speaker check during grace").
+        let speechSamples = min(silenceStartSampleCount ?? utterance.count, utterance.count)
+        lastSpeechSeconds = Double(speechSamples) / Double(Self.captureSampleRate)
         // A windowed classifier carries state across frames; clearing it here keeps the next
         // utterance from being biased by the one that just closed.
         speechClassifier.reset()

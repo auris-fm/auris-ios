@@ -28,26 +28,22 @@ final class SpeakerCheckReferenceTests: XCTestCase {
 
     func test_aPendingReference_acceptsFollowUpsUnchecked_andAppendsTheirAudio() {
         var reference = SpeakerCheckReference()
-        reference.openerOpened(speechSeconds: 0.6, audio: opener, embedding: [])
-        var counted = 0
-        reference.followUpAppendedWhilePending(speechSeconds: 0.8, audio: followUp) { _ in
-            counted += 1 // still pending: accepted WITHOUT a check
-        }
-        _ = counted
-        XCTAssertEqual(counted, 1, "follow-ups are accepted without a check while pending")
-        XCTAssertTrue(reference.isPending)
-        XCTAssertEqual(reference.pendingSpeechSeconds ?? 0, 1.4, accuracy: 0.001,
+        reference.openerOpened(speechSeconds: 0.6, audio: opener, embedding: nil)
+        reference.followUpAppendedWhilePending(speechSeconds: 0.8, audio: followUp)
+        XCTAssertTrue(reference.isPending, "follow-ups are accepted without a check while pending")
+        XCTAssertEqual(reference.joinedSpeechSeconds ?? 0, 1.4, accuracy: 0.001,
                        "the joined audio holds the opener's and the follow-up's speech")
     }
 
     func test_theJoinedAudio_freezesOneEmbeddingOnceItHoldsEnoughSpeech() {
         var reference = SpeakerCheckReference()
-        reference.openerOpened(speechSeconds: 0.6, audio: opener, embedding: [])
-        reference.followUpAppendedWhilePending(speechSeconds: 0.8, audio: followUp) { _ in }
+        reference.openerOpened(speechSeconds: 0.6, audio: opener, embedding: nil)
+        reference.followUpAppendedWhilePending(speechSeconds: 0.8, audio: followUp)
         // The caller embeds the JOINED audio in ONE pass when it crosses the line.
         XCTAssertTrue(reference.isReadyForJoinedEmbedding, "the joined audio is now enough")
         let joined = reference.joinedAudioForEmbedding() ?? []
-        reference.freezeFromJoinedAudio(joined, embedding: [0.9, 0.1])
+        XCTAssertEqual(joined.count, opener.count + followUp.count)
+        reference.freezeFromJoinedAudio(embedding: [0.9, 0.1])
         XCTAssertTrue(reference.isFrozen)
         XCTAssertNil(reference.joinedAudioForEmbedding(), "the joined audio is released once embedded")
     }
@@ -57,7 +53,6 @@ final class SpeakerCheckReferenceTests: XCTestCase {
     func test_aFrozenReference_doesNotChange_whenAFollowUpIsAccepted() {
         var reference = SpeakerCheckReference()
         reference.openerOpened(speechSeconds: 2.0, audio: opener, embedding: [0.5, 0.5])
-        reference.followUpAcceptedWhileFrozen()
         XCTAssertEqual(reference.frozenEmbedding, [0.5, 0.5],
                        "a stranger who passes once must not pull the reference toward their voice")
     }
@@ -95,8 +90,7 @@ final class SpeakerCheckReferenceTests: XCTestCase {
     func test_decisions_pinTheThresholdRules() {
         XCTAssertEqual(SpeakerCheckDecision.forScore(0.5, threshold: 0.3, speechSeconds: 2.0), .sameSpeaker)
         XCTAssertEqual(SpeakerCheckDecision.forScore(0.1, threshold: 0.3, speechSeconds: 2.0), .differentSpeaker)
-        XCTAssertEqual(SpeakerCheckDecision.forScore(nil, threshold: 0.3, speechSeconds: 2.0), .error,
-                       "no score (engine failure or missed deadline) proceeds as an error")
+
         XCTAssertEqual(SpeakerCheckDecision.forScore(0.9, threshold: 0.3, speechSeconds: 1.0), .tooShort,
                        "under 1.2 s of speech is not checked")
     }
