@@ -766,6 +766,59 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         XCTAssertEqual(playback.calls.last, .resume)
     }
 
+    /// A pause the user makes WHILE the answer hold is active is the user's own:
+    /// the hold's release must not resume over it. The production observer only
+    /// reports events after the hold's own pause, so anything it reports is a
+    /// pause the turn did not cause. (pause-dont-duck, cloud-assistant PR 350.)
+    func testUserPauseDuringTheAnswerStaysPausedAtDone() async {
+        self.pendingFixture =
+            """
+            event: token
+            data: {"text":"Answer."}
+
+            event: done
+            data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+            """
+        // Arms its callback at `start`: models a user pause arriving during the answer.
+        let observer = ArmedHostPauseObserver()
+        let sink = makeSink(hostPauseObserver: observer)
+
+        _ = await sink.routeToCloud(
+            request: "summarize",
+            tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-4a")
+
+        XCTAssertEqual(observer.startCount, 1, "premise: the hold registered the pause listener")
+        XCTAssertFalse(playback.calls.contains(.resume), "the user paused mid-answer; the release must not resume")
+        XCTAssertEqual(observer.stopCount, 1, "the observation window ends with the hold")
+    }
+
+    /// Control for the case above: with no user pause during the answer, the
+    /// hold releases as before.
+    func testHoldWithoutUserPauseStillResumesAtDone() async {
+        self.pendingFixture =
+            """
+            event: token
+            data: {"text":"Answer."}
+
+            event: done
+            data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+            """
+        let observer = ArmedHostPauseObserver()
+        observer.armed = false
+        let sink = makeSink(hostPauseObserver: observer)
+
+        _ = await sink.routeToCloud(
+            request: "summarize",
+            tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-4b")
+
+        XCTAssertEqual(observer.startCount, 1)
+        XCTAssertTrue(playback.calls.contains(.resume), "no user pause: the hold releases as before")
+    }
+
     func testPlayQuoteAndStopQuoteRestorePosition() async {
         self.pendingFixture =
             """
@@ -3350,7 +3403,8 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         seekCorrectionTickCanceller: ((Any?) -> Void)? = nil,
         seekCorrectionNow: (() -> TimeInterval)? = nil,
         seekCorrectionEpisodeId: (() -> String?)? = nil,
-        audioPlayer: CloudAudioPlayer? = nil
+        audioPlayer: CloudAudioPlayer? = nil,
+        hostPauseObserver: HostPauseObserving? = nil
     ) -> CloudRouteSink {
         let cloudConfig = CloudConfig(defaults: defaults)
         return CloudRouteSink(
@@ -3375,7 +3429,8 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             seekCorrectionScheduler: seekCorrectionScheduler,
             seekCorrectionTickCanceller: seekCorrectionTickCanceller,
             seekCorrectionNow: seekCorrectionNow,
-            seekCorrectionEpisodeId: seekCorrectionEpisodeId
+            seekCorrectionEpisodeId: seekCorrectionEpisodeId,
+            hostPauseObserver: hostPauseObserver
         )
     }
 
@@ -4699,6 +4754,25 @@ private final class NotificationCaptureBox {
 /// after a read and the same assertion then saw 1 or 0 across identical runs. Everything below is
 /// behind one lock, and `awaitResume()` waits on the lock rather than polling a copied array, so a
 /// test observes the state the double actually holds.
+private final class ArmedHostPauseObserver: HostPauseObserving {
+    /// When true, `start` fires its callback once: a user pause arriving right
+    /// after the hold registered its listener.
+    var armed = true
+    private(set) var startCount = 0
+    private(set) var stopCount = 0
+
+    func start(onHostPaused: @escaping () -> Void) {
+        startCount += 1
+        if armed {
+            onHostPaused()
+        }
+    }
+
+    func stop() {
+        stopCount += 1
+    }
+}
+
 private final class RecordingPlaybackSink: VoicePlaybackSink, @unchecked Sendable {
     /// Host playing at the moment the turn reads it. `pause()` and `resume()`
     /// keep it true to playback: a constant `true` hides a lost hold, because a
