@@ -284,7 +284,8 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
     private let gracePeriodSignal: GracePeriodSignal
     private let analytics: VoiceAnalytics?
     /// Setup's practice step, while it is on screen.
-    private let practiceHandoff: PracticePlaybackHandoff
+    /// Setup's practice step, while it is on screen: given an intent, it says whether it took it.
+    private let practiceHandoff: (PlaybackIntent) async -> Bool
 
     init(
         playbackSink: VoicePlaybackSink,
@@ -300,7 +301,7 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
         playbackContextProvider: PlaybackContextProvider,
         gracePeriodSignal: GracePeriodSignal,
         analytics: VoiceAnalytics? = nil,
-        practiceHandoff: PracticePlaybackHandoff = .shared
+        practiceHandoff: @escaping (PlaybackIntent) async -> Bool = { await PracticePlaybackHandoff.shared.take($0) }
     ) {
         self.practiceHandoff = practiceHandoff
         self.playbackSink = playbackSink
@@ -333,7 +334,7 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
         var response: (response: VoiceResponse, fact: SinkActionFact?)
         var cloudOutcome: CloudRouteOutcome?
         switch intent {
-        case let p as PlaybackIntent: response = executePlayback(p)
+        case let p as PlaybackIntent: response = await executePlayback(p)
         case let e as EffectsIntent: response = (executeEffects(e), nil)
         case let v as VolumeIntent: response = (executeVolume(v), nil)
         case let s as SleepIntent: response = (executeSleep(s), nil)
@@ -522,10 +523,10 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
         response == .earcon(.error) ? "localActionFailed" : "localActionExecuted"
     }
 
-    private func executePlayback(_ intent: PlaybackIntent) -> (response: VoiceResponse, fact: SinkActionFact?) {
+    private func executePlayback(_ intent: PlaybackIntent) async -> (response: VoiceResponse, fact: SinkActionFact?) {
         // Setup's practice takes the three commands it asks for while the person is trying one; the
         // person's own episode must not move underneath them. Everything else falls through.
-        if practiceHandoff.take(intent) {
+        if await practiceHandoff(intent) {
             return (.silent, nil)
         }
 

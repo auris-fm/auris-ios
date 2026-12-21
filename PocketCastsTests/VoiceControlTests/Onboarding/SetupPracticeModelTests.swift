@@ -85,3 +85,34 @@ final class SetupPracticeModelTests: XCTestCase {
         return defaults
     }
 }
+/// A download that finishes while the person is on step 4 has to start practice there and then;
+/// otherwise the step shows "Getting voice ready" forever.
+final class SetupPracticeReadinessTests: XCTestCase {
+    func testADownloadThatFinishesOnTheStepStartsPractice() {
+        let defaults = UserDefaults(suiteName: "SetupPracticeReadinessTests-\(UUID().uuidString)")!
+        var model = SetupPracticeModel(downloadReady: false, defaults: defaults)
+        XCTAssertNil(model.currentCommand, "nothing to ask for until the models are there")
+
+        model.updateDownload(percent: 62)
+        XCTAssertEqual(model.downloadPercent, 62)
+
+        model.downloadBecameReady()
+
+        XCTAssertTrue(model.downloadReady)
+        XCTAssertEqual(model.currentCommand, .pause, "the first command appears as soon as it can run")
+        XCTAssertNil(model.downloadPercent, "and the download line goes away")
+    }
+
+    func testAReadyStepIsNotRewoundByALateReadiness() {
+        let defaults = UserDefaults(suiteName: "SetupPracticeReadinessTests-\(UUID().uuidString)")!
+        var model = SetupPracticeModel(downloadReady: true, defaults: defaults)
+        model.record(.pause)
+        model.playerDidPause() // "Auris, pause" confirmed: the step now asks for play
+        XCTAssertEqual(model.currentCommand, .play)
+
+        model.downloadBecameReady()
+
+        XCTAssertEqual(model.currentCommand, .play, "a ready step keeps the command it is on")
+        XCTAssertNil(model.downloadPercent)
+    }
+}

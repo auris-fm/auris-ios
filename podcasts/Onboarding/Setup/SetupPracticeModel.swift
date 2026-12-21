@@ -23,9 +23,10 @@ struct SetupPracticeModel {
     /// A pause from anywhere else (headset out, an interruption) leaves this unset.
     private(set) var commanded: SetupPracticeCommand?
 
-    /// Whether the models practice needs are already on disk. Until they are, the step shows the
-    /// download and "Practice later" instead of the commands.
-    let downloadReady: Bool
+    /// Whether the models practice needs are on disk. Until they are, the step shows the download
+    /// and "Practice later" instead of the commands; a download that finishes while the person is on
+    /// the step starts practice.
+    private(set) var downloadReady: Bool
     private let skipToleranceSeconds: Int
     private let defaults: UserDefaults
 
@@ -43,6 +44,14 @@ struct SetupPracticeModel {
     mutating func updateDownload(percent: Int) {
         guard !downloadReady else { return }
         downloadPercent = percent
+    }
+
+    /// The download finished while the person was on the step: practice can begin.
+    mutating func downloadBecameReady() {
+        guard !downloadReady else { return }
+        downloadReady = true
+        downloadPercent = nil
+        currentCommand = .pause
     }
 
     /// "Practice later" goes to the account step and leaves practice to the guided first try. It is

@@ -1,40 +1,37 @@
 import Foundation
 
-/// Where setup's practice step hands control of playback while the person is trying a command.
+/// Offers a playback intent to setup's practice step while it is on screen.
 ///
-/// The setup screen installs itself for the length of step 4 and the guided first try; nothing else
-/// reads it, and with nothing installed every playback intent takes the ordinary path.
 /// A singleton is safe here because only one setup screen exists at a time: the screen installs its
-/// handler when step 4 appears and clears it when it goes away. The executor is the single reader.
-final class PracticePlaybackHandoff {
+/// handler when the step appears and clears it when it goes away. Everything here is main-actor, so
+/// the handler that drives the step's state can never be read or run off main.
+@MainActor
+protocol PracticePlaybackHandingOff {
+    /// Installs the handler for the length of the step.
+    func install(_ handler: @escaping (PlaybackIntent) -> Bool)
+    func clear()
+    /// Offers an intent to practice. Returns whether practice took it, so the executor can skip its
+    /// own performance of that intent.
+    func take(_ intent: PlaybackIntent) async -> Bool
+}
+
+@MainActor
+final class PracticePlaybackHandoff: PracticePlaybackHandingOff {
     static let shared = PracticePlaybackHandoff()
 
-    /// Takes a playback intent for practice. Returns true when practice took it, so the executor
-    /// does not also perform it on the person's own episode.
-    ///
-    /// The handler drives the step's state, so it must run on main. The install and the clear happen
-    /// on the main actor (the setup screen), the store is guarded by `handlerLock`, and the executor
-    /// asks `take(_:)`, which hops to main when it is not already there.
-    var handler: ((PlaybackIntent) -> Bool)?
+    private var handler: ((PlaybackIntent) -> Bool)?
 
-    var isActive: Bool {
-        handlerLock.lock()
-        defer { handlerLock.unlock() }
-        return handler != nil
+    var isActive: Bool { handler != nil }
+
+    func install(_ handler: @escaping (PlaybackIntent) -> Bool) {
+        self.handler = handler
     }
 
-    private let handlerLock = NSLock()
+    func clear() {
+        handler = nil
+    }
 
-    /// Offers an intent to practice from whatever context the executor is on. Reading the handler is
-    /// locked; calling it happens on main, where the step's state lives. Returns whether practice
-    /// took the intent.
-    func take(_ intent: PlaybackIntent) -> Bool {
-        handlerLock.lock()
-        let handler = self.handler
-        handlerLock.unlock()
-
-        guard let handler else { return false }
-        if Thread.isMainThread { return handler(intent) }
-        return DispatchQueue.main.sync { handler(intent) }
+    func take(_ intent: PlaybackIntent) async -> Bool {
+        handler?(intent) ?? false
     }
 }

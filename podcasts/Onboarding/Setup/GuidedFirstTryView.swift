@@ -7,13 +7,12 @@ import Combine
 struct GuidedFirstTryView: View {
     let onClose: () -> Void
 
-    @State private var model = SetupPracticeModel(downloadReady: true)
-    @State private var player = PlaybackManagerPracticePlayer()
+    @StateObject private var state = PracticeStepState(model: SetupPracticeModel(downloadReady: true))
+    /// The same clip player step 4 uses: the bundled clip, never the person's episode.
+    @State private var player: ClipPracticePlayer?
+    @State private var bridge: SetupPracticePlayerBridge?
     @State private var liveLine = ""
-
-    private var bridge: SetupPracticePlayerBridge {
-        SetupPracticePlayerBridge(model: model, player: player)
-    }
+    @State private var tick: AnyCancellable?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -44,7 +43,7 @@ struct GuidedFirstTryView: View {
     }
 
     private var promptTitle: String {
-        switch model.currentCommand {
+        switch state.model.currentCommand {
         case .pause: return L10n.onboardingSetupSayPause
         case .play: return L10n.onboardingSetupSayPlay
         case .skipAhead: return L10n.onboardingSetupSaySkip
@@ -53,7 +52,7 @@ struct GuidedFirstTryView: View {
     }
 
     private var promptHint: String {
-        switch model.currentCommand {
+        switch state.model.currentCommand {
         case .pause: return L10n.onboardingSetupPauseHint
         case .play: return L10n.onboardingSetupPlayHint
         case .skipAhead: return L10n.onboardingSetupSkipHint
@@ -61,20 +60,55 @@ struct GuidedFirstTryView: View {
         }
     }
 
-    /// Start the practice over the player: the clip plays, and each command is taken only while
-    /// it is the one on screen.
+    /// Start the practice over the clip: it plays, and each command is taken only while it is the
+    /// one on screen. The person's own episode was paused where it was and is not touched.
     private func begin() {
-        var bridge = self.bridge
+        guard let player = ClipPracticePlayer() else { return }
+        self.player = player
+
+        var bridge = SetupPracticePlayerBridge(model: state.model, player: player)
         bridge.started()
+        self.bridge = bridge
+        state.model = bridge.model
+        installVoiceHandoff()
+
+        tick = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect().sink { _ in
+            refreshLiveLine()
+            playerStateChanged()
+        }
         refreshLiveLine()
     }
 
     private func stop() {
-        var bridge = self.bridge
-        bridge.stopped()
+        PracticePlaybackHandoff.shared.clear()
+        tick?.cancel()
+        tick = nil
+        bridge?.stopped()
+        player?.end()
+        player = nil
+    }
+
+    private func installVoiceHandoff() {
+        PracticePlaybackHandoff.shared.install { intent in
+            guard var bridge = bridge else { return false }
+            let took = SetupPracticeCommandRouter.voiceIntent(intent, into: &bridge)
+            if took {
+                self.bridge = bridge
+                state.model = bridge.model
+            }
+            return took
+        }
+    }
+
+    private func playerStateChanged() {
+        guard var bridge = bridge else { return }
+        bridge.playerStateChanged()
+        self.bridge = bridge
+        state.model = bridge.model
     }
 
     private func refreshLiveLine() {
+        guard let player else { return }
         liveLine = SetupPracticeLiveLine.make(playing: player.isCurrentlyPlaying, position: player.currentPosition)
     }
 }

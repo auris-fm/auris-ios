@@ -107,24 +107,23 @@ struct SetupWakeWordStepView: View {
 /// Step 4 — practice. Says which command to try next, confirms it against the player, and while
 /// the models download shows their progress with "Practice later".
 struct SetupPracticeStepView: View {
-    @Binding var model: SetupPracticeModel
+    let model: SetupPracticeModel
     var liveLine: String = ""
     let onFinish: () -> Void
+    /// "Practice later" is not a finish: it leaves practice for the guided first try.
+    let onPracticeLater: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let percent = model.downloadPercent, model.currentCommand == nil {
+            if !model.downloadReady {
                 Text(L10n.onboardingSetupHeardYou)
                     .font(.system(size: 28, weight: .semibold))
                 Text(L10n.onboardingSetupHeardConfirmation)
-                Text(L10n.onboardingGettingVoiceReady(percent))
+                Text(L10n.onboardingGettingVoiceReady(model.downloadPercent ?? 0))
                     .font(.system(size: 17, weight: .semibold))
                     .padding(.top, 24)
                 Spacer()
-                Button(L10n.onboardingSetupPracticeLater) {
-                    // Handled by the root: practice moves to the guided first try.
-                    onFinish()
-                }
+                Button(L10n.onboardingSetupPracticeLater, action: onPracticeLater)
                 .buttonStyle(.plain)
             } else {
                 Text(title)
