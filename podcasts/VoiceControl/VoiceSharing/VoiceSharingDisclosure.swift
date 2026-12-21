@@ -17,13 +17,11 @@ enum VoiceSharingDisclosure {
     static let productionVersion: String? = version
 
     /// English disclosure body (single source for the settings dialog and the
-    /// copy controls). Format slot: the plain-language retention duration. Reads
-    /// the localized table when the key exists; otherwise the fallback literal
-    /// keeps the copy truthful even before localization ships.
+    /// copy controls). Format slot: the plain-language retention duration. One
+    /// source only: the localized table, whose en value IS the spec sentence — a
+    /// second literal here could drift from it.
     static let englishBody: String? = {
-        let fallback = "Automatically share short recordings of your commands to Auris, with the recognized text and what Auris did, to train Auris' voice recognition. When Auris thinks it heard “Auris” through a wired or Bluetooth microphone, including a car mic, it may share up to 5 seconds of audio, up to 20 times a day. Mistakes can capture nearby voices or podcast audio. Before sharing, tell everyone the mic could pick up that Auris will record and upload clips to train speech recognition. Share only if everyone agrees. If anyone joins or you're unsure, keep sharing off. Recordings are kept for up to 365 days; turning sharing off deletes them."
-        let key = "voice_sharing_disclosure_body"
-        let localized = NSLocalizedString(key, comment: "Voice Sharing disclosure")
-        return localized == key || localized.isEmpty ? fallback : localized
+        let localized = NSLocalizedString("voice_sharing_disclosure_body", comment: "Voice Sharing disclosure")
+        return localized == "voice_sharing_disclosure_body" || localized.isEmpty ? nil : localized
     }()
 }

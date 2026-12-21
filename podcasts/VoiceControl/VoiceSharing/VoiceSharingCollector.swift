@@ -529,10 +529,10 @@ final class VoiceSharingCollector {
             abandonForGateMove(context: currentCaptureContext())
             return nil
         }
-        // THE route rule, applied BEFORE anything is written: only an external
-        // wired or Bluetooth microphone is kept. The built-in microphone, USB
-        // (the listening gate never starts capture on a USB route) and any
-        // input that cannot be identified are discarded here.
+        // THE route rule, applied BEFORE anything is written: the selected input
+        // must satisfy RouteGate.keeps — the arch/ios.md route table's Isolated
+        // rows, decided through MicExposureClassifier. The built-in microphone
+        // and any input that cannot be identified are discarded here.
         let inputAtStart = selectedInputPort()
         guard RouteGate.keeps(inputAtStart) else {
             FileLog.shared.addMessage("[VoiceSharing] capture refused reason=input-not-external")
