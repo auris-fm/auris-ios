@@ -213,16 +213,30 @@ final class NoQueueAsrTests: XCTestCase {
         let lock = NSLock()
         var routed: [String] = []
         var unroutable = 0
-        engine.onRoutingInput = { [weak engine] input in
-            // The production chain calls this on the router's terminal result;
-            // this fake returns immediately, so routing "returns" here — BEFORE
-            // the route is recorded, so an observed route implies the slot is
-            // already free.
-            engine?.recognitionRoutingReturned(utteranceId: input.utteranceId)
-            lock.lock(); routed.append(input.routerTranscript); lock.unlock()
+        // The routing return is HELD until this test says so. Releasing it inside the fake makes
+        // the whole case a race: the second utterance is emitted asynchronously, so the first
+        // utterance's slot can be freed before the second has even reached its check, and the
+        // second then legitimately starts recognition — a pass or a failure decided by timing.
+        // Holding the terminal keeps the premise (the follow-up really does arrive while
+        // recognition is in flight) true for the whole time the test needs it.
+        // The routing TERMINAL is held until the test releases it. `onRoutingInput` runs only
+        // after recognition completes, so releasing there — as the original fake did — frees the
+        // slot as a side effect of a callback the test cannot time, which is what made this case
+        // a race: the second utterance is emitted asynchronously and the first could finish first.
+        var heldUtteranceId: String?
+        engine.onRoutingInput = { input in
+            lock.lock()
+            routed.append(input.routerTranscript)
+            heldUtteranceId = input.utteranceId
+            lock.unlock()
             return true
         }
         engine.onUnroutable = { lock.lock(); unroutable += 1; lock.unlock() }
+
+        // Release the held terminal, exactly as the router would.
+        func releaseHeldReturn(for utteranceId: String) {
+            engine.recognitionRoutingReturned(utteranceId: utteranceId)
+        }
 
         emit([Float](repeating: 0.01, count: 1600))
         XCTAssertTrue(
@@ -230,9 +244,22 @@ final class NoQueueAsrTests: XCTestCase {
             "the first utterance must be in recognition before the second arrives"
         )
 
+        // The follow-up arrives WHILE the first utterance is still in recognition. Nothing here
+        // releases the slot, so the drop below is decided under the premise the test names.
         emit([Float](repeating: 0.02, count: 1600))
-        // Give the second utterance every chance to (wrongly) reach ASR.
+        // Let recognition finish so the first utterance reaches routing and parks on its held
+        // terminal; the slot stays claimed until this test releases it.
         backend.releaseAll()
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(2)) {
+                lock.lock(); defer { lock.unlock() }
+                return heldUtteranceId != nil
+            },
+            "the first utterance must reach routing while its terminal is held"
+        )
+        lock.lock(); let terminal = heldUtteranceId; lock.unlock()
+        // Now let the first utterance's routing return, as the router would.
+        if let terminal { engine.recognitionRoutingReturned(utteranceId: terminal) }
         XCTAssertTrue(
             waitUntil(Date().addingTimeInterval(2)) {
                 lock.lock(); defer { lock.unlock() }; return routed == ["pause"]
