@@ -226,6 +226,17 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
             return
         }
 
+        // Setup that never reached the player (killed mid-flow, or a relaunch) resumes at the step
+        // it stopped on: the flow is over only once setup marks itself done.
+        if SetupFlowModel(defaults: .standard).shouldStartAtLaunch() {
+            guard !didPresentInitialOnboardingThisLaunch else { return }
+            guard presentedViewController == nil else { return }
+            didPresentInitialOnboardingThisLaunch = true
+            NavigationManager.shared.navigateTo(NavigationManager.onboardingFlow, data: ["flow": OnboardingFlow.Flow.initialOnboarding])
+            Settings.shouldShowInitialOnboardingFlow = false
+            return
+        }
+
         // Recurring account-creation modal targets logged-out users who completed initial onboarding:
         // first eligible launch, then every 60 days.
         let hasCompletedInitialOnboarding = Settings.shouldShowInitialOnboardingFlow == false && Settings.hasSeenInitialOnboardingBefore == true

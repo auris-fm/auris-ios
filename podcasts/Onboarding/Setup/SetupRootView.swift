@@ -24,15 +24,19 @@ struct SetupRootView: View {
     /// Where step 5's sign-in choices go. In the app this is the `LoginCoordinator`, so Apple,
     /// Google and email reach the same paths the login landing screen uses.
     private let onSignIn: (SetupAccountModel.Action) -> Void
+    /// Where "no voice" is written down, so the choice outlives the process.
+    private let voiceSettings: VoiceSettings
 
     init(defaults: UserDefaults = .standard,
          externalMicrophoneConnected: Bool,
          downloadReady: Bool,
          onSignIn: @escaping (SetupAccountModel.Action) -> Void = { _ in },
+         voiceSettings: VoiceSettings = .live,
          onFinished: @escaping () -> Void) {
         self.defaults = defaults
         self.externalMicrophoneConnected = externalMicrophoneConnected
         self.onSignIn = onSignIn
+        self.voiceSettings = voiceSettings
         self.onFinished = onFinished
         let flow = SetupFlowModel(defaults: defaults)
         _flow = State(initialValue: flow)
@@ -64,7 +68,7 @@ struct SetupRootView: View {
                 onContinue: { advance() },
                 onListenWithoutVoice: {
                     headset.listenWithoutVoice(in: &flow)
-                    onFinished()
+                    voiceOffChosen()
                 }
             )
             .onAppear { headset = SetupHeadsetModel.hasExternalMicrophone(externalMicrophoneConnected) }
@@ -87,7 +91,9 @@ struct SetupRootView: View {
             SetupPracticeStepView(model: $practice, liveLine: practiceLiveLine) {
                 practiceBridge?.stopped()
                 practice.finish(in: &flow)
-                onFinished()
+                if flow.step == .account {
+                    advanceToAccount()
+                }
             }
             .onAppear { startPractice() }
             .onDisappear { practiceBridge?.stopped() }
@@ -116,6 +122,20 @@ struct SetupRootView: View {
                 }
             )
         }
+    }
+
+    /// The account step is where "no voice", a denied microphone and a finished practice all end:
+    /// the flow moves there and nothing is marked done until the player is reached.
+    private func advanceToAccount() {
+        var flow = self.flow
+        flow.jumpTo(.account)
+        self.flow = flow
+    }
+
+    /// Voice stays off until the person turns it on in Settings, so the choice is written down.
+    private func voiceOffChosen() {
+        voiceSettings.setVoiceEnabled(false)
+        advanceToAccount()
     }
 
     private func advance() {
@@ -160,7 +180,7 @@ struct SetupRootView: View {
                 microphone = SetupMicrophoneModel(permission: granted ? .granted : .denied)
                 microphone.resolve(in: &flow)
                 if flow.step == .account {
-                    onFinished()
+                    voiceOffChosen()
                 }
             }
         }

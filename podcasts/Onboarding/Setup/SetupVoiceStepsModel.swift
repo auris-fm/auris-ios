@@ -1,5 +1,24 @@
 import Foundation
 
+/// The user's voice setting, written through here so "no voice" in setup reaches the same key the
+/// settings switch and the gate read.
+struct VoiceSettings {
+    let defaults: UserDefaults
+
+    static let enabledKey = LiveConditionMonitor.userEnabledDefaultsKey
+
+    /// Off means off until the person turns it back on in Settings; the gate reads this on launch.
+    func setVoiceEnabled(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Self.enabledKey)
+    }
+
+    func isVoiceEnabled() -> Bool {
+        (defaults.object(forKey: Self.enabledKey) as? Bool) ?? true
+    }
+
+    static var live: VoiceSettings { VoiceSettings(defaults: .standard) }
+}
+
 /// Step 1 — the headset check. Setup asks for an external microphone so that the person hears
 /// themselves clearly; without one the truth is stated plainly and "Listen without voice" is the
 /// only way forward.

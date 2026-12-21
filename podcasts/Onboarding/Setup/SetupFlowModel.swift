@@ -17,7 +17,7 @@ enum SetupStep: Int, CaseIterable {
 struct SetupFlowModel {
     private static let resumeKey = "onboarding_setup_resume_step"
     private static let openingPlayedKey = "onboarding_setup_opening_played"
-    private static let doneKey = "onboarding_setup_done"
+    static let doneKey = "onboarding_setup_done"
 
     private let defaults: UserDefaults
 
@@ -40,6 +40,10 @@ struct SetupFlowModel {
     var stepCount: Int { SetupStep.allCases.count }
 
     var isDone: Bool { defaults.bool(forKey: Self.doneKey) }
+
+    /// First run is over once setup reached the player. A launch that finds setup unfinished —
+    /// killed on step 3, say — opens the setup at the step it stopped on rather than skipping it.
+    func shouldStartAtLaunch() -> Bool { !isDone }
 
     var shouldPlayOpening: Bool { !defaults.bool(forKey: Self.openingPlayedKey) }
 
