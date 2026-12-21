@@ -3,24 +3,34 @@ import PocketCastsServer
 import AutomatticRemoteLogging
 
 class CrashLoggingDataProvider: AutomatticRemoteLogging.CrashLoggingDataProvider {
-    /// The Sentry user, per feedback-and-error-triage.md: the **Auris user ID**
-    /// only (cloud-identity.md's `user_<uuid>`), and only while signed in to
-    /// Auris. No email, no name — `ServerSettings.userId` is the Pocket Casts
-    /// SYNC account ID and never reaches Sentry.
-    static func sentryUserParts(signedIn: Bool, aurisUserId: String?) -> (id: String?, email: String?, username: String?)? {
-        guard signedIn, let aurisUserId else { return nil }
-        return (aurisUserId, nil, nil)
+    /// The Sentry user's ID source, per feedback-and-error-triage.md: the
+    /// **Auris ACCOUNT ID** — the session's `account.id` (accounts.md), the
+    /// token `sub` — never the trust-on-first-use device identity
+    /// (`CloudIdentity`, which also creates an ID as a side effect) and never
+    /// the Pocket Casts sync ID (`ServerSettings.userId`).
+    ///
+    /// iOS main does not store an Auris account session yet, so the default
+    /// answers nil and reports carry NO Sentry user. When the accounts work
+    /// adds the session, wire its `account.id` here — the only acceptable
+    /// value; there is no fallback.
+    private let aurisAccountId: () -> String?
+
+    init(aurisAccountId: @escaping () -> String? = { nil }) {
+        self.aurisAccountId = aurisAccountId  // RED_PROOF: ignored below
+    }
+
+    /// The Sentry user ID, or nil when there is none. No email, no name.
+    var sentryUserId: String? {
+        aurisAccountId()
     }
 
     let sentryDSN = ApiCredentials.sentryDSN
     let userHasOptedOut = false
     let shouldEnableAutomaticSessionTracking = true
     var currentUser: AutomatticTracksModel.TracksUser? {
-        // Signed in to AURIS (an account refresh token to exchange), not to
-        // Pocket Casts sync. Signed-out reports carry no Sentry user at all.
-        let signedIn = (try? ServerSettings.refreshToken()) != nil
-        let parts = Self.sentryUserParts(signedIn: signedIn, aurisUserId: CloudIdentity.shared.userId)
-        guard let parts, let id = parts.id else { return nil }
+        // The Auris account ID, or nothing — there is deliberately no fallback
+        // to the device identity or the Pocket Casts sync ID.
+        guard let id = sentryUserId else { return nil }
         return TracksUser(userID: id, email: nil, username: nil)
     }
 
