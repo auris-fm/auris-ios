@@ -204,6 +204,8 @@ final class NoQueueAsrTests: XCTestCase {
     /// while recognition is in flight is dropped SILENTLY — nothing was asked,
     /// so no ERROR.
     func test_wakeNegativeUtterance_whileRecognitionInFlight_droppedSilently() async throws {
+        let log = LoggedLines()
+        log.attach()
         let backend = GatedAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"))
         defer { backend.releaseAll() }
         let segmenter = NativeVadSegmenter()
@@ -213,13 +215,16 @@ final class NoQueueAsrTests: XCTestCase {
         let lock = NSLock()
         var routed: [String] = []
         var unroutable = 0
-        engine.onRoutingInput = { [weak engine] input in
-            // The production chain calls this on the router's terminal result;
-            // this fake returns immediately, so routing "returns" here — BEFORE
-            // the route is recorded, so an observed route implies the slot is
-            // already free.
-            engine?.recognitionRoutingReturned(utteranceId: input.utteranceId)
-            lock.lock(); routed.append(input.routerTranscript); lock.unlock()
+        // The routing TERMINAL is held until the test releases it. `onRoutingInput` runs only
+        // after recognition completes, so releasing there — as the original fake did — frees the
+        // slot as a side effect of a callback the test cannot time, which is what made this case
+        // a race: the second utterance is emitted asynchronously and the first could finish first.
+        var heldUtteranceId: String?
+        engine.onRoutingInput = { input in
+            lock.lock()
+            routed.append(input.routerTranscript)
+            heldUtteranceId = input.utteranceId
+            lock.unlock()
             return true
         }
         engine.onUnroutable = { lock.lock(); unroutable += 1; lock.unlock() }
@@ -230,9 +235,30 @@ final class NoQueueAsrTests: XCTestCase {
             "the first utterance must be in recognition before the second arrives"
         )
 
+        // The follow-up arrives WHILE the first utterance is still in recognition. Nothing here
+        // releases the slot, so its drop below is decided under the premise the test names.
         emit([Float](repeating: 0.02, count: 1600))
-        // Give the second utterance every chance to (wrongly) reach ASR.
+        // Let recognition finish so the first utterance reaches routing and parks on its held
+        // terminal; the slot stays claimed until this test releases it.
         backend.releaseAll()
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(2)) {
+                lock.lock(); defer { lock.unlock() }
+                return heldUtteranceId != nil
+            },
+            "the first utterance must reach routing while its terminal is held"
+        )
+        // The drop's ORDER, not just its outcome, is what this control is about: the follow-up
+        // must have reached its slot check and been dropped BEFORE the first utterance's terminal
+        // frees the slot. The engine logs that drop, so the test waits for the line and the
+        // release below cannot overtake it.
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(2)) { log.contains("drop (recognition busy, no wake)") },
+            "the follow-up must be dropped while the slot is still claimed"
+        )
+        lock.lock(); let terminal = heldUtteranceId; lock.unlock()
+        // Now let the first utterance's routing return, as the router would.
+        if let terminal { engine.recognitionRoutingReturned(utteranceId: terminal) }
         XCTAssertTrue(
             waitUntil(Date().addingTimeInterval(2)) {
                 lock.lock(); defer { lock.unlock() }; return routed == ["pause"]
