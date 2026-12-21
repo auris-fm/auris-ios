@@ -171,12 +171,10 @@ private final class PlayerSpy: SetupPracticePlayer {
         if !seeking { position += TimeInterval(seconds) }
     }
 }
-/// The production player has to report the truth the tests otherwise assume: a seek in flight, and
-/// an Up Next queue the practice clip never touches.
-final class SetupPracticeProductionPlayerTests: XCTestCase {
-    func testTheSkipWaitsForTheProductionPlayersSeekToFinish() {
-        // The bridge reads `isSeeking` from whatever player it holds; the production player forwards
-        // the manager's flag, so a mid-seek read cannot confirm the jump.
+/// The bridge must not confirm a jump while the player reports a seek still in flight.
+final class SetupPracticeSeekingPlayerTests: XCTestCase {
+    func testTheSkipWaitsForTheSeekToFinish() {
+        // A mid-seek position read is the seek's target, not where the clip landed.
         let spy = SeekingPlayerSpy(seeking: true, position: 40)
         var bridge = bridge(over: spy)
         commandPauseAndPlay(&bridge, player: spy)
@@ -193,7 +191,7 @@ final class SetupPracticeProductionPlayerTests: XCTestCase {
 
 
     private func bridge(over player: SeekingPlayerSpy) -> SetupPracticePlayerBridge {
-        let name = "SetupPracticeProductionPlayerTests-\(UUID().uuidString)"
+        let name = "SetupPracticeSeekingPlayerTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)
         return SetupPracticePlayerBridge(model: SetupPracticeModel(downloadReady: true, defaults: defaults), player: player)

@@ -12,12 +12,8 @@ struct SetupRootView: View {
     @State private var headset = SetupHeadsetModel.hasExternalMicrophone(false)
     @State private var microphone = SetupMicrophoneModel(permission: .notDetermined)
     @State private var wakeWord = SetupWakeWordModel()
-    @StateObject private var practiceState: PracticeStepState
+    @StateObject private var practiceSession: PracticeSession
     /// Step 4's own player: the bundled clip, never the person's episode.
-    @State private var practicePlayer: ClipPracticePlayer?
-    @State private var practicePlayerSeeking = false
-    @State private var practiceLiveLine = ""
-    @State private var practiceBridge: SetupPracticePlayerBridge?
     @State private var downloadObserver: AnyCancellable?
 
     @State private var account = SetupAccountModel(
@@ -46,7 +42,7 @@ struct SetupRootView: View {
         let flow = SetupFlowModel(defaults: defaults)
         _flow = State(initialValue: flow)
         _showingOpening = State(initialValue: flow.shouldPlayOpening)
-        _practiceState = StateObject(wrappedValue: PracticeStepState(
+        _practiceSession = StateObject(wrappedValue: PracticeSession(
             model: SetupPracticeModel(downloadReady: downloadReady, defaults: defaults)
         ))
     }
@@ -96,34 +92,22 @@ struct SetupRootView: View {
 
         case .commands:
             SetupPracticeStepView(
-                model: practiceState.model,
-                liveLine: practiceLiveLine,
+                model: practiceSession.model,
+                liveLine: practiceSession.liveLine,
                 onFinish: {
                     stopPractice()
-                    practiceState.model.finish(in: &flow)
+                    practiceSession.finish(&flow)
                     var advance = SetupAdvance(flow: flow, settings: voiceSettings)
                     advance.practiceFinished()
                     flow = advance.flow
                 },
                 onPracticeLater: {
                     stopPractice()
-                    practiceState.model.practiceLater(in: &flow)
+                    practiceSession.practiceLater(&flow)
                 }
             )
             .onAppear { startPractice() }
             .onDisappear { stopPractice() }
-            .onReceive(
-                Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
-            ) { _ in tickPractice() }
-            .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.playbackPaused)) { _ in
-                practicePlayerStateChanged()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.playbackStarted)) { _ in
-                practicePlayerStateChanged()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.playbackSeekPerformed)) { _ in
-                practicePlayerStateChanged()
-            }
 
         case .account:
             SetupAccountStepView(
@@ -157,89 +141,26 @@ struct SetupRootView: View {
         self.flow = flow
     }
 
-    /// Step 4: the clip plays in the real player; each command is confirmed from its state.
+    /// Step 4: the session plays the clip and confirms each command from it. The download status is
+    /// the only other thing the step needs, and it feeds the same session.
     private func startPractice() {
-        // Until the models are on disk the step shows the download and offers "Practice later"; the
-        // status object is the one that knows, and it publishes progress while it downloads.
-        practiceState.model.updateDownload(percent: OnboardingDownloadStatus.shared.percent)
+        practiceSession.begin(downloadPercent: OnboardingDownloadStatus.shared.percent)
         observeDownload()
-
-        beginClipIfPossible()
-    }
-
-    /// Starts the clip once practice can actually run: immediately when the models are there, or the
-    /// moment a download finishes while the person is on the step.
-    private func beginClipIfPossible() {
-        guard practiceState.model.downloadReady, practicePlayer == nil, let player = ClipPracticePlayer() else { return }
-        practicePlayer = player
-
-        var bridge = SetupPracticePlayerBridge(model: practiceState.model, player: player)
-        bridge.started()
-        practiceBridge = bridge
-        practiceState.model = bridge.model
-        installVoiceHandoff()
-        tickPractice()
-    }
-
-    /// Voice intents reach practice while step 4 is on screen: the executor offers each playback
-    /// intent here first, and only the command being tried is taken.
-    private func installVoiceHandoff() {
-        PracticePlaybackHandoff.shared.install { intent in
-            guard var bridge = practiceBridge else { return false }
-            let took = SetupPracticeCommandRouter.voiceIntent(intent, into: &bridge)
-            if took {
-                practiceBridge = bridge
-                practiceState.model = bridge.model
-            }
-            return took
-        }
     }
 
     private func observeDownload() {
         downloadObserver = OnboardingDownloadStatus.shared.$percent
             .receive(on: RunLoop.main)
             .sink { percent in
-                // One model, one writer: the step's state owns it and both the percent and readiness
-                // land there.
-                practiceState.model.updateDownload(percent: percent)
+                practiceSession.updateDownload(percent: percent)
                 if OnboardingDownloadStatus.shared.isReadyFromDisk() {
-                    practiceState.model.downloadBecameReady()
-                    beginClipIfPossible()
+                    practiceSession.downloadBecameReady()
                 }
             }
     }
 
     private func stopPractice() {
-        PracticePlaybackHandoff.shared.clear()
-        practiceBridge?.stopped()
-        practicePlayer?.end()
-        practicePlayer = nil
-    }
-
-    private func practicePlayerStateChanged() {
-        guard let player = practicePlayer, var bridge = practiceBridge else { return }
-        bridge.playerStateChanged()
-        practiceState.model = bridge.model
-        practiceBridge = bridge
-        practiceLiveLine = SetupPracticeLiveLine.make(
-            playing: player.isCurrentlyPlaying,
-            position: player.currentPosition
-        )
-    }
-
-    /// Keeps the clock moving while the clip plays; the command confirmations arrive with the
-    /// playback notifications, not from this timer.
-    private func tickPractice() {
-        guard let player = practicePlayer else { return }
-        practiceLiveLine = SetupPracticeLiveLine.make(
-            playing: player.isCurrentlyPlaying,
-            position: player.currentPosition
-        )
-        // A seek on the clip posts no notification of its own, so the tick is what notices the jump
-        // landing.
-        if practiceBridge != nil, !player.isSeeking {
-            practicePlayerStateChanged()
-        }
+        practiceSession.end()
     }
 
     private func requestMicrophone() {

@@ -7,12 +7,8 @@ import Combine
 struct GuidedFirstTryView: View {
     let onClose: () -> Void
 
-    @StateObject private var state = PracticeStepState(model: SetupPracticeModel(downloadReady: true))
-    /// The same clip player step 4 uses: the bundled clip, never the person's episode.
-    @State private var player: ClipPracticePlayer?
-    @State private var bridge: SetupPracticePlayerBridge?
-    @State private var liveLine = ""
-    @State private var tick: AnyCancellable?
+    /// The same session step 4 runs, over the same bundled clip.
+    @StateObject private var session = PracticeSession(model: SetupPracticeModel(downloadReady: true))
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -30,8 +26,8 @@ struct GuidedFirstTryView: View {
                 .font(.system(size: 15))
                 .foregroundColor(.secondary)
 
-            if !liveLine.isEmpty {
-                Text(liveLine)
+            if !session.liveLine.isEmpty {
+                Text(session.liveLine)
                     .font(.system(size: 15, weight: .semibold))
             }
 
@@ -43,7 +39,7 @@ struct GuidedFirstTryView: View {
     }
 
     private var promptTitle: String {
-        switch state.model.currentCommand {
+        switch session.model.currentCommand {
         case .pause: return L10n.onboardingSetupSayPause
         case .play: return L10n.onboardingSetupSayPlay
         case .skipAhead: return L10n.onboardingSetupSaySkip
@@ -52,7 +48,7 @@ struct GuidedFirstTryView: View {
     }
 
     private var promptHint: String {
-        switch state.model.currentCommand {
+        switch session.model.currentCommand {
         case .pause: return L10n.onboardingSetupPauseHint
         case .play: return L10n.onboardingSetupPlayHint
         case .skipAhead: return L10n.onboardingSetupSkipHint
@@ -60,56 +56,14 @@ struct GuidedFirstTryView: View {
         }
     }
 
-    /// Start the practice over the clip: it plays, and each command is taken only while it is the
-    /// one on screen. The person's own episode was paused where it was and is not touched.
+    /// Start the practice over the clip: the session pauses the person's episode, plays the bundled
+    /// clip, and takes each command only while it is the one on screen.
     private func begin() {
-        guard let player = ClipPracticePlayer() else { return }
-        self.player = player
-
-        var bridge = SetupPracticePlayerBridge(model: state.model, player: player)
-        bridge.started()
-        self.bridge = bridge
-        state.model = bridge.model
-        installVoiceHandoff()
-
-        tick = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect().sink { _ in
-            refreshLiveLine()
-            playerStateChanged()
-        }
-        refreshLiveLine()
+        session.begin(downloadPercent: nil)
     }
 
     private func stop() {
-        PracticePlaybackHandoff.shared.clear()
-        tick?.cancel()
-        tick = nil
-        bridge?.stopped()
-        player?.end()
-        player = nil
-    }
-
-    private func installVoiceHandoff() {
-        PracticePlaybackHandoff.shared.install { intent in
-            guard var bridge = bridge else { return false }
-            let took = SetupPracticeCommandRouter.voiceIntent(intent, into: &bridge)
-            if took {
-                self.bridge = bridge
-                state.model = bridge.model
-            }
-            return took
-        }
-    }
-
-    private func playerStateChanged() {
-        guard var bridge = bridge else { return }
-        bridge.playerStateChanged()
-        self.bridge = bridge
-        state.model = bridge.model
-    }
-
-    private func refreshLiveLine() {
-        guard let player else { return }
-        liveLine = SetupPracticeLiveLine.make(playing: player.isCurrentlyPlaying, position: player.currentPosition)
+        session.end()
     }
 }
 

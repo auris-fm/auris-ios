@@ -9,6 +9,8 @@ import Foundation
 final class ClipPracticePlayer: NSObject, SetupPracticePlayer {
     private let player: AVPlayer
     private(set) var isSeeking = false
+    /// Counts seeks so an earlier one finishing cannot clear the flag for a later one in flight.
+    private var seekGeneration = 0
 
     init(clipURL: URL) {
         player = AVPlayer(url: clipURL)
@@ -42,16 +44,19 @@ final class ClipPracticePlayer: NSObject, SetupPracticePlayer {
     /// than assuming the seek hit the second asked for.
     func skip(by seconds: Int) {
         let target = CMTimeAdd(player.currentTime(), CMTime(seconds: TimeInterval(seconds), preferredTimescale: 600))
+        seekGeneration += 1
+        let generation = seekGeneration
         isSeeking = true
-        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
             DispatchQueue.main.async {
-                self?.isSeeking = false
+                guard let self, finished, generation == self.seekGeneration else { return }
+                self.isSeeking = false
             }
         }
     }
 
-    /// Ends the clip: stopped, unloaded, and its audio session given back. Called when the step
-    /// goes away and when practice finishes.
+    /// Ends the clip: stopped and unloaded, so the next step starts from silence. Called when the
+    /// step goes away and when practice finishes.
     func end() {
         player.pause()
         player.replaceCurrentItem(with: nil)

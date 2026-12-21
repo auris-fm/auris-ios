@@ -283,7 +283,6 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
     private let playbackContextProvider: PlaybackContextProvider
     private let gracePeriodSignal: GracePeriodSignal
     private let analytics: VoiceAnalytics?
-    /// Setup's practice step, while it is on screen.
     /// Setup's practice step, while it is on screen: given an intent, it says whether it took it.
     private let practiceHandoff: (PlaybackIntent) async -> Bool
 
