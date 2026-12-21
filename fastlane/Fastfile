@@ -24,8 +24,8 @@ VERSION_XCCONFIG_PATH = File.join(PROJECT_ROOT_FOLDER, 'config', 'Version.xcconf
 RESOURCES_FOLDER = File.join(PROJECT_ROOT_FOLDER, 'podcasts', 'Resources')
 RELEASE_NOTES_SOURCE_PATH = File.join(PROJECT_ROOT_FOLDER, 'CHANGELOG.md')
 EXTRACTED_RELEASE_NOTES_PATH = File.join(RESOURCES_FOLDER, 'release_notes.txt')
-SENTRY_ORG_SLUG = 'a8c'
-SENTRY_PROJECT_SLUG = 'pocket-casts-ios'
+SENTRY_ORG_SLUG = 'aurisfm'
+SENTRY_PROJECT_SLUG = 'auris-ios'
 
 ENV_FILE_NAME = 'pocket-casts-ios.env'
 USER_ENV_FILE_PATH = File.join(Dir.home, '.a8c-apps', ENV_FILE_NAME)
