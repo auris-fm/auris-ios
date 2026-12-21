@@ -19,4 +19,22 @@ final class VoiceSharingDisclosureTests: XCTestCase {
     func test_disclosureBody_isTheSpecCopy() {
         XCTAssertEqual(VoiceSharingDisclosure.englishBody, Self.specCopy)
     }
+
+    /// The consent screen refuses opt-in when the body is missing, so a shipped
+    /// table without the key could lock everyone out of sharing — but silently
+    /// showing a shorter disclosure would be worse. The key must exist in the
+    /// shipped en table.
+    func test_disclosureKey_shipsInTheEnTable() {
+        let localized = Bundle(for: IOSAudioRouteMonitor.self)
+            .localizedString(forKey: "voice_sharing_disclosure_body", value: nil, table: "Localizable")
+        XCTAssertNotEqual(localized, "voice_sharing_disclosure_body", "the key must resolve in the shipped table")
+    }
+
+    /// The disclosure is English-only by spec: `englishBody` reads the English
+    /// table EXPLICITLY, so a user with any other preferred localization still
+    /// sees the exact spec sentence rather than a missing key.
+    func test_disclosureBody_readsTheEnglishTable_regardlessOfPreferredLocalization() {
+        XCTAssertNotEqual(Locale.preferredLanguages.first, "en", "premise: this suite runs under a non-English localization")
+        XCTAssertEqual(VoiceSharingDisclosure.englishBody, Self.specCopy)
+    }
 }

@@ -18,10 +18,13 @@ enum VoiceSharingDisclosure {
 
     /// English disclosure body (single source for the settings dialog and the
     /// copy controls). Format slot: the plain-language retention duration. One
-    /// source only: the localized table, whose en value IS the spec sentence — a
-    /// second literal here could drift from it.
+    /// source only: the ENGLISH table, read explicitly — the disclosure is
+    /// English-only by spec, and reading the user's current table would return
+    /// nil for every non-English user. nil fails closed downstream.
     static let englishBody: String? = {
-        let localized = NSLocalizedString("voice_sharing_disclosure_body", comment: "Voice Sharing disclosure")
+        guard let path = Bundle.main.path(forResource: "en", ofType: "lproj"),
+              let english = Bundle(path: path) else { return nil }
+        let localized = english.localizedString(forKey: "voice_sharing_disclosure_body", value: nil, table: "Localizable")
         return localized == "voice_sharing_disclosure_body" || localized.isEmpty ? nil : localized
     }()
 }

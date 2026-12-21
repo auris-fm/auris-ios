@@ -222,7 +222,7 @@ struct VoiceSharingAccountSections: View {
                 Text(VoiceSharingDisclosure.englishBody ?? L10n.voiceSharingAccountBackgroundSpeech)
                     .font(.caption)
                     .foregroundColor(.secondary)
-                if !accountModel.enrollmentAvailable {
+                if VoiceSharingDisclosure.englishBody == nil || !accountModel.enrollmentAvailable {
                     Text(L10n.voiceSharingAccountDisclosureUnavailable).font(.caption)
                 }
             }
@@ -231,7 +231,7 @@ struct VoiceSharingAccountSections: View {
                 Toggle(isOn: sharingBinding) {
                     Text(L10n.voiceSharingAccountEnroll)
                 }
-                .disabled(!controlsAvailable || accountModel.busy || accountModel.locallyOptedIn == nil)
+                .disabled(!controlsAvailable || accountModel.busy || accountModel.locallyOptedIn == nil || VoiceSharingDisclosure.englishBody == nil)
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L10n.voiceSharingAccountSharingOptional)
@@ -261,7 +261,10 @@ struct VoiceSharingAccountSections: View {
         .confirmationDialog(L10n.voiceSharingAccountEnroll,
                             isPresented: $disclosureConfirmation,
                             titleVisibility: .visible) {
+            // FAIL CLOSED: without the full disclosure there is nothing to consent
+            // to, so the confirm is disabled rather than shown a shorter sentence.
             Button(L10n.voiceSharingAccountConfirmDisclosure) { enroll(confirmed: true) }
+                .disabled(VoiceSharingDisclosure.englishBody == nil)
             Button(L10n.cancel, role: .cancel) { enroll(confirmed: false) }
         } message: {
             Text(VoiceSharingDisclosure.englishBody ?? L10n.voiceSharingAccountBackgroundSpeech)
