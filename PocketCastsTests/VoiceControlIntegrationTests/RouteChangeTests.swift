@@ -236,6 +236,42 @@ final class RouteChangeTests: XCTestCase {
         XCTAssertEqual(MicExposureClassifier.classify(route), .exposed)
     }
 
+    // USB: main's table (arch/ios.md:101) classifies a USB microphone Isolated only
+    // when the OUTPUT is also USB (a USB-C headset or adapter); a USB mic whose
+    // playback is elsewhere is Exposed. No same-device check.
+    func test_usbMicrophoneWithUsbOutput_isIsolated() {
+        let route = AudioRoute(output: .usbAudio, input: .usbAudio)
+        XCTAssertEqual(MicExposureClassifier.classify(route), .isolated)
+    }
+
+    func test_usbMicrophoneWithSpeakerOutput_isExposed() {
+        let route = AudioRoute(output: .builtInSpeaker, input: .usbAudio)
+        XCTAssertEqual(MicExposureClassifier.classify(route), .exposed)
+    }
+
+    func test_usbMicrophoneWithUnknownOutput_isExposed() {
+        let route = AudioRoute(output: .unknown, input: .usbAudio)
+        XCTAssertEqual(MicExposureClassifier.classify(route), .exposed, "unreadable output fails closed")
+    }
+
+    // ACQUISITION: a USB headset (USB out, USB mic listed) is a listenable route —
+    // acquisition must discover the USB mic as a candidate and confirm Isolated.
+    func test_acquisition_usbHeadset_selectsUsbMicAndConfirmsIsolated() async {
+        let session = FakeAudioSessionControlling()
+        session.outputs = [port(.usbAudio, uid: "usb-out")]
+        session.inputs = []
+        session.available = []
+        session.availableAfterConfigure = [port(.usbAudio, uid: "usb-mic")]
+        session.selectionTakesEffect = true
+        let monitor = makeMonitor(session)
+
+        XCTAssertEqual(monitor.micExposure, .noMic)
+        let result = await monitor.acquireExternalInput()
+        XCTAssertEqual(result, .acquired)
+        XCTAssertEqual(session.selectedUIDs, ["usb-mic"], "the USB mic is a candidate")
+        XCTAssertEqual(monitor.micExposure, .isolated, "USB mic with USB output confirms Isolated")
+    }
+
     func test_micExposureClassifier_noInput_isNoMic() {
         let route = AudioRoute(output: .bluetoothA2DP, input: nil)
         XCTAssertEqual(MicExposureClassifier.classify(route), .noMic)
