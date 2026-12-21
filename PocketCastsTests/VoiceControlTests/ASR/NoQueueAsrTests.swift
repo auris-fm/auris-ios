@@ -215,12 +215,6 @@ final class NoQueueAsrTests: XCTestCase {
         let lock = NSLock()
         var routed: [String] = []
         var unroutable = 0
-        // The routing return is HELD until this test says so. Releasing it inside the fake makes
-        // the whole case a race: the second utterance is emitted asynchronously, so the first
-        // utterance's slot can be freed before the second has even reached its check, and the
-        // second then legitimately starts recognition — a pass or a failure decided by timing.
-        // Holding the terminal keeps the premise (the follow-up really does arrive while
-        // recognition is in flight) true for the whole time the test needs it.
         // The routing TERMINAL is held until the test releases it. `onRoutingInput` runs only
         // after recognition completes, so releasing there — as the original fake did — frees the
         // slot as a side effect of a callback the test cannot time, which is what made this case
