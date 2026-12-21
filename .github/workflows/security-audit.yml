@@ -16,8 +16,8 @@
 # This repository is a public fork of Pocket Casts, and that decides three things:
 #
 #   - **Scope.** The audit covers what Auris adds or changes, not upstream's code. A pull
-#     request run sees the pull request's own changes; for an `upstream-sync/*` branch,
-#     which merges an upstream release, that is the workflow changes only. The weekly run
+#     request run sees the pull request's own changes; for an `upstream-sync/*` branch —
+#     the weekly upstream release merge PR — that is the workflow changes only. The weekly run
 #     scans the files that differ from the upstream release last merged, and the history
 #     since it. Workflows are always scanned, upstream's included: every workflow here runs
 #     with this repository's secrets, whoever wrote it.
@@ -79,7 +79,14 @@ jobs:
           # Read-only in this job, and handed to zizmor alone, which looks up the actions
           # a workflow references.
           AUDIT_GITHUB_TOKEN: ${{ github.token }}
-          AUDIT_SCANNERS: 'secrets code workflows'  # the upstream-sync/ narrowing died with that workflow
+          # An upstream release merge brings in upstream's commits and code, which are not
+          # Auris's to answer for, but any workflow it changes will run here with this
+          # repository's secrets. The narrowing applies only to a branch in this
+          # repository: a fork can name a branch anything.
+          AUDIT_SCANNERS: >-
+            ${{ (github.event.pull_request.head.repo.full_name == github.repository &&
+            startsWith(github.head_ref, 'upstream-sync/')) && 'workflows' ||
+            'secrets code workflows' }}
           # The scanners whose new high-severity findings fail the check, as a leaked secret
           # always does: a comma-separated list, or "true" for all of them. `workflows` is
           # every high-severity zizmor finding the pull request adds: an action referenced by
