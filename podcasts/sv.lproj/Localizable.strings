@@ -1847,14 +1847,6 @@ podcasts med dig</string>
     <string>OK</string>
     <key>on</key>
     <string>Till</string>
-    <key>onboarding_quote_author</key>
-    <string>Pocket Casts-användare</string>
-    <key>onboarding_quote_best</key>
-    <string>Bästa podcast-appen som finns. Utan tvekan</string>
-    <key>onboarding_quote_customization</key>
-    <string>Mängden anpassning är vansinnig</string>
-    <key>onboarding_quote_folders</key>
-    <string>Att organisera mina podcasts i mappar är genialt</string>
     <key>onboarding_recommendations_subtitle</key>
     <string>Här är några bra shower att börja med. Tryck för att följa, söka eller importera från andra appar.</string>
     <key>onboarding_recommendations_title</key>
@@ -4503,92 +4495,6 @@ Detta innebär att du kan koppla av med vetskapen om att allt det hårda arbete 
     <key>onboarding_voice_offer_line</key>
     <string>Rösten är ännu inte tillgänglig på ditt språk. Du kan använda rösten på något av dessa språk:</string>
   
-<key>onboarding_setup_step_of</key>
-	<string>Steg %d av %d</string>
-	<key>onboarding_setup_slogan</key>
-	<string>Listen while life happens</string>
-	<key>onboarding_setup_headset_title</key>
-	<string>Connect earbuds or a headset</string>
-	<key>onboarding_setup_headset_body</key>
-	<string>Auris listens through an external microphone. Connect earbuds, a headset or another external microphone to continue.</string>
-	<key>onboarding_setup_headset_connected</key>
-	<string>External microphone connected</string>
-	<key>onboarding_setup_headset_waiting</key>
-	<string>Waiting for an external microphone…</string>
-	<key>onboarding_setup_listen_without_voice</key>
-	<string>Listen without voice</string>
-	<key>onboarding_setup_continue</key>
-	<string>Continue</string>
-	<key>onboarding_setup_microphone_title</key>
-	<string>Let Auris use the microphone</string>
-	<key>onboarding_setup_microphone_external</key>
-	<string>Auris uses your connected external microphone. It never listens through the phone's built-in microphone.</string>
-	<key>onboarding_setup_microphone_on_device</key>
-	<string>Your phone turns speech into text. Audio is processed on the device.</string>
-	<key>onboarding_setup_microphone_router</key>
-	<string>When you ask a question, a local router checks whether the phone can answer it. If it needs the cloud, Auris sends the text and what's playing.</string>
-	<key>onboarding_setup_allow_microphone</key>
-	<string>Allow microphone access</string>
-	<key>onboarding_setup_wake_title</key>
-	<string>Say “Auris”</string>
-	<key>onboarding_setup_wake_body</key>
-	<string>Just the name. Watch for the wave when Auris hears you.</string>
-	<key>onboarding_setup_wake_hint</key>
-	<string>Nothing yet? Move the microphone closer and try again.</string>
-	<key>onboarding_setup_listening</key>
-	<string>Listening…</string>
-	<key>onboarding_setup_heard_you</key>
-	<string>I heard you.</string>
-	<key>onboarding_setup_heard_confirmation</key>
-	<string>Your microphone and wake word work. Next, try controlling a practice clip.</string>
-	<key>onboarding_setup_practice_title</key>
-	<string>Try a practice clip</string>
-	<key>onboarding_setup_say_pause</key>
-	<string>Say “Auris, pause”</string>
-	<key>onboarding_setup_say_play</key>
-	<string>Say “Auris, play”</string>
-	<key>onboarding_setup_say_skip</key>
-	<string>Say “Auris, skip ahead 30 seconds”</string>
-	<key>onboarding_setup_pause_hint</key>
-	<string>Listen for the sound to stop.</string>
-	<key>onboarding_setup_play_hint</key>
-	<string>Listen for the episode to start again.</string>
-	<key>onboarding_setup_skip_hint</key>
-	<string>Watch the time change.</string>
-	<key>onboarding_setup_practice_done</key>
-	<string>You did it.</string>
-	<key>onboarding_setup_practice_done_body</key>
-	<string>Pause, play and jumping ahead all work.</string>
-	<key>onboarding_setup_finish_practice</key>
-	<string>Finish practice</string>
-	<key>onboarding_setup_practice_later</key>
-	<string>Practice later</string>
-	<key>onboarding_setup_account_title</key>
-	<string>Sign in to ask</string>
-	<key>onboarding_setup_account_body</key>
-	<string>“Auris, how long does a habit take to stick?” Questions need an account. You can still listen and use voice playback controls without one.</string>
-	<key>onboarding_setup_terms_line</key>
-	<string>By continuing you agree to the Terms of Service and Privacy Policy.</string>
-	<key>onboarding_setup_continue_apple</key>
-	<string>Continue with Apple</string>
-	<key>onboarding_setup_continue_google</key>
-	<string>Continue with Google</string>
-	<key>onboarding_setup_continue_email</key>
-	<string>Continue with email</string>
-	<key>onboarding_setup_continue_guest</key>
-	<string>Continue as guest</string>
-	<key>onboarding_setup_playing</key>
-	<string>Playing</string>
-	<key>onboarding_setup_paused</key>
-	<string>Paused</string>
-	<key>onboarding_setup_guided_title</key>
-	<string>Try your first command</string>
-	<key>onboarding_setup_guided_later</key>
-	<string>Later</string>
-	<key>onboarding_setup_terms_link</key>
-	<string>Terms of Service</string>
-	<key>onboarding_setup_privacy_link</key>
-	<string>Privacy Policy</string>
 </dict>
 </plist>
 
