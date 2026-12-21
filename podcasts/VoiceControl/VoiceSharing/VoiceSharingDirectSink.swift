@@ -31,22 +31,15 @@ final class VoiceSharingDirectSink {
     /// evaluation therefore cannot be relied on here, and this predicate must stand on its own.
     static func keepRefusal(_ event: VoiceSharingCollector.SegmentEvent)
         -> VoiceSharingCollector.KeepRefusal? {
-        if event.kind == .rejectedWake || event.kind == .rejectedBleed { return .signalRejected }
-        // The detector's decision decides, whatever `wakeRequired` says: a grace segment routes
-        // without its own wake word, but the engine still forwards what the detector observed, and
-        // a segment it did not accept is not a segment this feature may share.
-        if event.reportedStages["wake"]?.decision != "detected" { return .wakeNotDetected }
-        if event.reportedStages["bleed"]?.decision == "overlap" { return .bleedOverlap }
-        // The ORIGINAL length, not the retained buffer: `retainedSamples` and `audio.count` are both
-        // already capped at the ceiling, so comparing them can never fire and an over-long segment
-        // would upload as its first five seconds instead of being discarded.
-        if let original = event.originalSampleCount,
-           original > VoiceSharingCollector.maxRetainedSamples {
-            return .tooLong
-        }
-        if event.retainedSamples > VoiceSharingCollector.maxRetainedSamples { return .tooLong }
-        if event.audio.count > VoiceSharingCollector.maxRetainedSamples { return .tooLong }
-        return nil
+        // ONE statement of the conditions, shared with the collector's own decision so the two
+        // cannot drift. `audio.count` is the retained count: like `retainedSamples` it is already
+        // capped, which is why the length rule reads the original below.
+        return VoiceSharingCollector.keepRefusal(for: .init(
+            kind: event.kind,
+            reportedStages: event.reportedStages,
+            originalSamples: event.originalSampleCount ?? 0,
+            retainedSamples: max(event.retainedSamples, event.audio.count),
+            inputChanged: event.inputChanged))
     }
 
     /// The keep conditions for a recording ALREADY IN THE QUEUE — including a folder an older

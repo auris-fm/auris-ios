@@ -96,6 +96,10 @@ final class VoiceSharingCollector {
         /// ownership itself: the sink runs off the queue's actor, and only bytes crossing that hop
         /// would let a capture admitted under one account publish under another's ownership.
         var captureOwner: String?
+        /// True when the selected input differed at ANY point during this segment, latched at the
+        /// first divergence. Carried on the event so the sink can apply the route rule without
+        /// re-reading live session state off the queue's actor.
+        var inputChanged: Bool = false
         /// Samples actually kept by the collector — never more than `maxRetainedSamples`.
         let retainedSamples: Int
         /// Original duration when known; nil means "unknown", recorded explicitly rather than fabricated.
@@ -374,21 +378,49 @@ final class VoiceSharingCollector {
     /// capture would produce. A capture with no wake report at all (a segment the
     /// detector never saw, i.e. not wake-gated) has no `detected` decision and is not
     /// kept either: fail closed, exactly like the route rule.
-    private static func keepable(_ c: FrozenCapture) -> KeepRefusal? {
-        if c.kind == .rejectedWake || c.kind == .rejectedBleed { return .signalRejected }
-        let wake = c.reportedStages["wake"]
-        if wake?.decision != "detected" { return .wakeNotDetected }
-        if c.reportedStages["bleed"]?.decision == "overlap" { return .bleedOverlap }
-        // The segment's own length decides, not the retained buffer's: a stream that ran past
-        // the retention ceiling must not look short once the extra samples are gone.
-        if max(c.original ?? 0, c.retained.count) > maxRetainedSamples { return .tooLong }
+    /// The facts the keep conditions are decided from. ONE set of fields so the collector's own
+    /// decision and the sink's cannot drift apart: they previously stated the same rules twice and
+    /// did drift (the wake rule lost its unconditional form, the length rule compared a capped
+    /// buffer). Anything deciding keepability builds these and calls `keepRefusal(for:)`.
+    struct KeepFacts {
+        let kind: SignalKind
+        let reportedStages: [String: VoiceSharingContributionEncoder.StageOutcome]
+        /// The segment's ORIGINAL length where known; the retained count is only a fallback, because
+        /// it is already capped at the ceiling and a capped buffer must not look short.
+        let originalSamples: Int
+        let retainedSamples: Int
+        /// True when the selected input differed at ANY point during this segment.
+        let inputChanged: Bool
+    }
+
+    /// THE keep conditions, stated once. The collector applies this at a segment's end and the sink
+    /// at its publication funnel, so a rule added here is a rule both enforce.
+    static func keepRefusal(for facts: KeepFacts) -> KeepRefusal? {
+        if facts.kind == .rejectedWake || facts.kind == .rejectedBleed { return .signalRejected }
+        // The detector's decision decides, whatever `wakeRequired` says: a grace segment routes
+        // without its own wake word, but the decision came from the detector regardless, and a
+        // segment it did not accept is not one this feature may share.
+        if facts.reportedStages["wake"]?.decision != "detected" { return .wakeNotDetected }
+        if facts.reportedStages["bleed"]?.decision == "overlap" { return .bleedOverlap }
+        if facts.inputChanged { return .inputChanged }
+        if max(facts.originalSamples, facts.retainedSamples) > maxRetainedSamples { return .tooLong }
         return nil
+    }
+
+    private static func keepable(_ c: FrozenCapture) -> KeepRefusal? {
+        keepRefusal(for: KeepFacts(
+            kind: c.kind,
+            reportedStages: c.reportedStages,
+            originalSamples: c.original ?? 0,
+            retainedSamples: c.retained.count,
+            inputChanged: c.input != nil && c.inputChanged))
     }
 
     /// Why a finished segment may not be kept. Logged verbatim, with no values.
     enum KeepRefusal: String {
         case wakeNotDetected = "wake-not-detected"
         case bleedOverlap = "bleed-overlap"
+        case inputChanged = "input-changed-mid-speech"
         case tooLong = "too-long"
         case signalRejected = "signal-rejected"
         /// A queued record that cannot be read as one of ours: fail closed.
@@ -554,10 +586,32 @@ final class VoiceSharingCollector {
     /// later via the frozen context and emits exactly once from the ring.
     func segmentationEnded(_ context: CaptureContext?) {
         lock.lock()
-        guard let context, let c = current, c.id == context.id, !c.terminal else {
+        guard let context, var live = current, live.id == context.id, !live.terminal else {
             lock.unlock()
             return
         }
+        // The ROUTE rule at the segment's END, on the path production takes. `speechCompleted`
+        // checks this too, but production closes a segment here and then finalizes, so a check that
+        // lived only there let a headset -> built-in -> headset segment publish. Read the selected
+        // input as it stands now: a change nobody observed mid-segment still counts, and the latch
+        // carries it to `finalizeDeferredCompletion` and on to the sink.
+        //
+        // Only the route rule is applied here. The remaining keep conditions need the segment's
+        // final kind and original length, which are not settled until the deferred completion
+        // carries the downstream stages; the sink applies all of them at publication.
+        if noteInputChange(&live) { commitInputLatch(live) }
+        if live.input != nil, live.inputChanged {
+            var discarded = live
+            discarded.terminal = true
+            current = nil
+            FileLog.shared.addMessage("[VoiceSharing] capture discarded reason=input-changed-mid-speech")
+            markTerminal(discarded, discarded: true)
+            let event = makeEvent(kind: .cancelled, from: discarded)
+            lock.unlock()
+            submit(event)
+            return
+        }
+        let c = live
         var done = c
         done.terminal = true
         // A SEGMENT that ended has downstream stages still to run.
@@ -1220,6 +1274,7 @@ return }
                             // thread, and only this identity lets the queue refuse a publication
                             // whose capture belongs to a former owner.
                             captureOwner: c.owner,
+                            inputChanged: c.input != nil && c.inputChanged,
                             retainedSamples: c.retained.count,
                             originalSampleCount: c.original, audio: audio,
                             isGateControl: kind == .cancelled,

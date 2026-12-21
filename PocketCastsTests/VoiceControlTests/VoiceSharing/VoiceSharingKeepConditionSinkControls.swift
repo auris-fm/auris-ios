@@ -25,6 +25,8 @@ final class VoiceSharingKeepConditionSinkControls: XCTestCase {
     private var storeState = VoiceSharingEnrollmentStore.State()
     private var events: [VoiceSharingCollector.SegmentEvent] = []
     private let eventsLock = NSLock()
+    /// The selected input the collector observes; a test moves it to drive the route rule.
+    var selectedPort: (String, String) = (AVAudioSession.Port.headsetMic.rawValue, "headset-1")
     private var gateOpen = true
 
     override func setUpWithError() throws {
@@ -95,9 +97,10 @@ final class VoiceSharingKeepConditionSinkControls: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { "epoch-1" },
             sessionIdentity: { "gen-A" },
-            selectedInputPort: {
-                VoiceSharingCollector.SelectedInput(
-                    port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1")
+            selectedInputPort: { [weak self] in
+                let current = self?.selectedPort
+                    ?? (AVAudioSession.Port.headsetMic.rawValue, "headset-1")
+                return VoiceSharingCollector.SelectedInput(port: current.0, uid: current.1)
             },
             sink: { [weak self] event in
                 self?.record(event)
@@ -201,6 +204,29 @@ final class VoiceSharingKeepConditionSinkControls: XCTestCase {
 
         XCTAssertEqual(folderNames().count, 1, "a keepable segment reaches disk")
         XCTAssertEqual(charged, 1, "and consumes exactly one keep")
+    }
+
+    /// The ROUTE rule on the production path: a segment that began on a headset and ended back on
+    /// it, having passed through the built-in in between, must never be published. `speechCompleted`
+    /// checked this, but production closes a segment through `segmentationEnded`, so the check has
+    /// to hold where production decides.
+    func test_productionPath_inputChangedMidSegment_isDiscarded() throws {
+        let collector = makeChain()
+        let ctx = try XCTUnwrap(collector.speechStarted(confirmationFrameSamples: 320))
+        collector.appendSamples([Float](repeating: 0.5, count: 6_000), reportedTotal: 6_000)
+        collector.engineReported(
+            stage: "wake", outcome: .init(state: "completed", reason: nil, decision: "detected"),
+            context: ctx)
+        // The input is DIFFERENT from the one the segment opened on when the segment closes, and
+        // nothing reported the change mid-segment (no notification reached the observer). Reading
+        // the selected input at the END is the only thing that can catch this, and production
+        // closes the segment here rather than in `speechCompleted`.
+        selectedPort = (AVAudioSession.Port.builtInMic.rawValue, "builtin-1")
+        collector.segmentationEnded(ctx)
+        collector.finalizeDeferredCompletion(context: ctx)
+        waitForDrain(collector)
+
+        assertDiscardedAndFree(file: #file, line: #line)
     }
 
     // MARK: - 1. Wake
