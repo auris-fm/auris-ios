@@ -575,6 +575,10 @@ class NativeVadSegmenter {
         speechClassifier.reset()
         preRoll.removeAll()
         preRollInstants.removeAll()
+        // The tally describes the buffer just discarded. Left set, it is reported for the next
+        // utterance that opens directly with speech (which never passes the non-speech branch that
+        // re-anchors it), and the sharing path drops the front of a real clip.
+        preRollLeadingNonSpeechSamples = 0
         preRollCapturedAt = nil
         buffer.removeAll()
         speechActive = false
@@ -629,6 +633,7 @@ class NativeVadSegmenter {
         earlyConnectionTagForCurrentUtterance = nil
         preRoll.removeAll()
         preRollInstants.removeAll()
+        preRollLeadingNonSpeechSamples = 0
         preRollCapturedAt = nil
         buffer.removeAll()
         utteranceCapturedAt = nil

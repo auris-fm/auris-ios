@@ -192,6 +192,19 @@ final class VoiceSharingEnrollmentStoreTests: XCTestCase {
                        "the switch still shows the current copy from the DISCLOSURE, not the stale record")
     }
 
+    /// A migrated v1 opt-in is an OFF this device owes the server: the migration writes the
+    /// explicit opt-out, and the ordinary off path writes the durable off alongside it. Without
+    /// it, an account whose v1 enrollment the server did not withdraw keeps sharing with no
+    /// local record that this device asked to stop.
+    func test_aMigratedOlderChoice_owesTheDurableOff() throws {
+        defaults.set(true, forKey: "VoiceSharing.localOptIn.account-A")
+        defaults.set("voice-sharing-v1", forKey: "VoiceSharing.localDisclosureVersion.account-A")
+        let store = makeStore()
+        XCTAssertFalse(store.localOptInReadsAsOn, "the migrated choice reads as off")
+        XCTAssertTrue(store.hasPendingOffToSend,
+                      "the migration owes the server an off, exactly as an explicit opt-out does")
+    }
+
     func test_consentGoneForPurge_onlyTrueForExplicitConsentLoss() throws {
         let store = makeStore()
         // Fresh store: no opt-in, no projection — transient, not purge-worthy.

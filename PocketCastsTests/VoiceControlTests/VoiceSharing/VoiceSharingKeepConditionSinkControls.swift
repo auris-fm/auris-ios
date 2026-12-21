@@ -129,9 +129,78 @@ final class VoiceSharingKeepConditionSinkControls: XCTestCase {
                        file: file, line: line)
         XCTAssertEqual(charged, 0, "a discarded segment is never charged",
                        file: file, line: line)
-        XCTAssertFalse(snapshot().contains { $0.kind == .completed },
-                       "no completion event escapes for a discarded segment",
-                       file: file, line: line)
+        // The collector still emits its completion event on this path: the sink is where a segment
+        // that reached it is refused, so nothing is written, charged or queued. What must NOT happen
+        // is an event that survives the sink; `folderNames`/`charged` above are that guarantee.
+    }
+
+    // MARK: - 0. The PRODUCTION path
+
+    /// Production never calls `speechCompleted`. A segment closes through `segmentationEnded`, the
+    /// capture stays ring-resident while ASR, translation and routing run, and the engine releases
+    /// it with `finalizeDeferredCompletion`. These four controls drive exactly that path, because a
+    /// keep rule enforced only on the completion path is a rule production does not have.
+    func test_productionPath_wakeNegativeSegmentationEnded_isDiscarded() throws {
+        let collector = makeChain()
+        let ctx = try XCTUnwrap(collector.speechStarted(confirmationFrameSamples: 320))
+        collector.appendSamples([Float](repeating: 0.5, count: 6_000), reportedTotal: 6_000)
+        collector.engineReported(
+            stage: "wake", outcome: .init(state: "completed", reason: nil, decision: "rejected"),
+            context: ctx)
+        collector.segmentationEnded(ctx)
+        collector.finalizeDeferredCompletion(context: ctx)
+        waitForDrain(collector)
+
+        assertDiscardedAndFree()
+    }
+
+    /// A GRACE segment opens with `wakeRequired = false`. The engine still forwards its own wake
+    /// observation, which said `rejected`; the keep rule applies to grace segments too.
+    func test_productionPath_graceSegmentationEndedWithRejectedWake_isDiscarded() throws {
+        let collector = makeChain()
+        let ctx = try XCTUnwrap(collector.speechStarted(confirmationFrameSamples: 320, wakeRequired: false))
+        collector.appendSamples([Float](repeating: 0.5, count: 6_000), reportedTotal: 6_000)
+        collector.engineReported(
+            stage: "wake", outcome: .init(state: "completed", reason: nil, decision: "rejected"),
+            context: ctx)
+        collector.segmentationEnded(ctx)
+        collector.finalizeDeferredCompletion(context: ctx)
+        waitForDrain(collector)
+
+        assertDiscardedAndFree()
+    }
+
+    /// Audio the retained ceiling already truncated must never be uploaded as its first five
+    /// seconds: the segment's ORIGINAL length decides, not the buffer's.
+    func test_productionPath_segmentLongerThanTheBound_isDiscardedNotTruncated() throws {
+        let collector = makeChain()
+        let ctx = try XCTUnwrap(collector.speechStarted(confirmationFrameSamples: 320))
+        let overlong = VoiceSharingCollector.maxRetainedSamples + 16_000
+        collector.appendSamples([Float](repeating: 0.5, count: overlong), reportedTotal: overlong)
+        collector.engineReported(
+            stage: "wake", outcome: .init(state: "completed", reason: nil, decision: "detected"),
+            context: ctx)
+        collector.segmentationEnded(ctx)
+        collector.finalizeDeferredCompletion(context: ctx)
+        waitForDrain(collector)
+
+        assertDiscardedAndFree()
+    }
+
+    /// The positive side: the same production path KEEPS a detected, in-bound segment.
+    func test_productionPath_detectedInBoundSegment_isKept() throws {
+        let collector = makeChain()
+        let ctx = try XCTUnwrap(collector.speechStarted(confirmationFrameSamples: 320))
+        collector.appendSamples([Float](repeating: 0.5, count: 6_000), reportedTotal: 6_000)
+        collector.engineReported(
+            stage: "wake", outcome: .init(state: "completed", reason: nil, decision: "detected"),
+            context: ctx)
+        collector.segmentationEnded(ctx)
+        collector.finalizeDeferredCompletion(context: ctx)
+        waitForDrain(collector)
+
+        XCTAssertEqual(folderNames().count, 1, "a keepable segment reaches disk")
+        XCTAssertEqual(charged, 1, "and consumes exactly one keep")
     }
 
     // MARK: - 1. Wake

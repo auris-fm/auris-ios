@@ -1588,7 +1588,13 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
         _ = await waitForReadyEntries(1)
 
         let entries = await queue.entries()
-        if entries.isEmpty { return XCTFail("an observed negative wake must still publish a record") }
+        // The observed negative is NOT lost — it is acted on. Audio the detector did not accept is
+        // discarded at the sink, so no durable record exists for it. The earlier assertion that a
+        // record must be published is the defect: it would keep a wake-negative segment and spend
+        // one of the day's keeps on audio the detector rejected.
+        XCTAssertTrue(entries.isEmpty,
+                      "an observed negative wake publishes nothing; got \(entries.count) entries")
+        if entries.isEmpty { return }
         // A capture produces TWO records by design: a `started` event at segment start, before any engine
         // observation exists, and the completion carrying what the engine actually decided. The COMPLETION
         // is what must state the observed negative; asserting the started record would demand that a
@@ -2069,7 +2075,12 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
             level: 0.6, speechSamples: 20 * 160, silenceSamples: 20 * 160)
         _ = await waitForReadyEntries(1)
         let entries = await queue.entries()
-        if entries.isEmpty { return XCTFail("coverage known") }
+        // A forwarded negative segment must NOT reach the queue at all: the SINK is the enforcement
+        // point on the production path (`segmentationEnded` defers and `finalizeDeferredCompletion`
+        // does not consult `keepable`), so whatever else this test used to assert, nothing may be
+        // written for audio the detector did not accept.
+        XCTAssertTrue(entries.isEmpty, "a wake-negative segment publishes nothing; got \(entries.count)")
+        if entries.isEmpty { return }
         // The negative verdict lives in `decision`, not `reason`: a completed stage
         // carries no reason, so a reason-shaped assertion here would be asserting a refused payload.
         var decisions: [String?] = []
@@ -2439,6 +2450,29 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
         try Data().write(to: directory.appendingPathComponent("audio.wav"))
     }
 
+    /// Records written since `watermark`, WITHOUT requiring any. A control that expects a segment to
+    /// be discarded must be able to observe zero records without the helper failing first on the
+    /// absence it is trying to assert.
+    private func absentRecordsSince(_ watermark: Set<String>) async -> [[String: Any]] {
+        var entries = await queue.entries()
+        var fresh = Set(entries.map { $0.name }).subtracting(watermark)
+        let deadline = Date().addingTimeInterval(5)
+        while fresh.isEmpty, Date() < deadline {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+            entries = await queue.entries()
+            fresh = Set(entries.map { $0.name }).subtracting(watermark)
+        }
+        // Give a wrongly-kept segment the full window to appear before concluding nothing was written.
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        entries = await queue.entries()
+        fresh = Set(entries.map { $0.name }).subtracting(watermark)
+        return entries.filter { fresh.contains($0.name) }.compactMap { entry in
+            guard let metadata = try? Data(contentsOf: entry.url.appendingPathComponent("metadata.json"))
+            else { return nil }
+            return (try? JSONSerialization.jsonObject(with: metadata)) as? [String: Any]
+        }
+    }
+
     private func durableRecordsSince(_ watermark: Set<String>, _ file: StaticString = #filePath,
                                      line: UInt = #line) async throws -> [[String: Any]] {
         let records = try await durableRecords(file, line: line)
@@ -2515,7 +2549,12 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
         await chain.backend.emitSpeechThenSilence(
             level: 0.6, speechSamples: 20 * 160, silenceSamples: 20 * 160)
 
-        let freshRecords = try await durableRecordsSince(watermark)
+        let freshRecords = await absentRecordsSince(watermark)
+        // Grace does not relax the keep conditions: the detector still ran and still said `rejected`,
+        // so this segment is discarded like any other wake-negative one.
+        XCTAssertTrue(freshRecords.isEmpty,
+                      "a grace segment the detector rejected publishes nothing; got \(freshRecords.count)")
+        if freshRecords.isEmpty { return }
         let record = try XCTUnwrap(freshRecords.first)
         XCTAssertEqual(record["wake_required"] as? Bool, false,
                        "grace is active: the speech did not need a wake word")

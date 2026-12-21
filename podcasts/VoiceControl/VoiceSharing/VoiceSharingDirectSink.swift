@@ -24,12 +24,26 @@ final class VoiceSharingDirectSink {
     private let requestUploadDrain: () -> Void
 
     /// The event-level form of the keep conditions (see the collector's `keepable`).
+    ///
+    /// This is the enforcement point for a segment that closes through the PRODUCTION path:
+    /// `segmentationEnded` defers, the capture stays ring-resident, and the engine releases it via
+    /// `finalizeDeferredCompletion`, which does not consult `keepable`. The completion-path
+    /// evaluation therefore cannot be relied on here, and this predicate must stand on its own.
     static func keepRefusal(_ event: VoiceSharingCollector.SegmentEvent)
         -> VoiceSharingCollector.KeepRefusal? {
         if event.kind == .rejectedWake || event.kind == .rejectedBleed { return .signalRejected }
-        let wake = event.reportedStages["wake"]
-        if event.wakeRequired, wake?.decision != "detected" { return .wakeNotDetected }
+        // The detector's decision decides, whatever `wakeRequired` says: a grace segment routes
+        // without its own wake word, but the engine still forwards what the detector observed, and
+        // a segment it did not accept is not a segment this feature may share.
+        if event.reportedStages["wake"]?.decision != "detected" { return .wakeNotDetected }
         if event.reportedStages["bleed"]?.decision == "overlap" { return .bleedOverlap }
+        // The ORIGINAL length, not the retained buffer: `retainedSamples` and `audio.count` are both
+        // already capped at the ceiling, so comparing them can never fire and an over-long segment
+        // would upload as its first five seconds instead of being discarded.
+        if let original = event.originalSampleCount,
+           original > VoiceSharingCollector.maxRetainedSamples {
+            return .tooLong
+        }
         if event.retainedSamples > VoiceSharingCollector.maxRetainedSamples { return .tooLong }
         if event.audio.count > VoiceSharingCollector.maxRetainedSamples { return .tooLong }
         return nil

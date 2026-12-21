@@ -57,7 +57,8 @@ class VoiceAsrEngine {
     /// How many samples the segmenter held as PRE-ROLL ahead of speech for the current segment.
     /// Measured ONCE, at confirmation, and then subtracted from every cumulative total the segmenter
     /// reports — a fixed prefix, not a moving one. The sharing path keeps speech from onset, so these
-    /// frames are dropped from what the collector receives. Cleared at each new segment.
+    /// frames are dropped from what the collector receives. Rewritten before each new segment's first
+    /// delivery rather than cleared, so it always describes the segment being delivered.
     private var contributionSegmentPrefixSamples: Int?
     /// Segments that completed with NO collector attached. Zero in a healthy
     /// process; a non-zero value names the exact failure shape the incident forensics could not

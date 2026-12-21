@@ -680,6 +680,12 @@ final class VoiceSharingEnrollmentStore {
             state.explicitOptOut = true
             defaults.set(false, forKey: Key.scoped(Key.optIn, s))
             defaults.set(true, forKey: Key.scoped(Key.optOut, s))
+            // The migration IS an off, so it owes the same durable off the ordinary opt-out
+            // path writes (lines above in `setLocalOptIn`). Relying on the server having
+            // withdrawn every v1 enrollment is not enough: a missed withdrawal would leave the
+            // account sharing with no local record that this device asked to stop.
+            state.pendingOffToSend = true
+            defaults.set(true, forKey: Key.scoped(Key.pendingOff, s))
         }
         state.hasAuthoritativeProjection = false
         // Nothing persisted yet: the display state is genuinely unknown. Anything persisted at all
