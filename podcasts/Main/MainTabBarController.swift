@@ -257,10 +257,7 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
     }
 
     private func presentInitialOnboarding() {
-        // Presents the setup, so the install now counts as having started one: a kill before the
-        // first step change still resumes at the step it was on.
-        var flow = SetupFlowModel(defaults: .standard)
-        flow.recordStarted()
+        SetupLaunch.willPresent(defaults: .standard)
 
         didPresentInitialOnboardingThisLaunch = true
         NavigationManager.shared.navigateTo(NavigationManager.onboardingFlow, data: ["flow": OnboardingFlow.Flow.initialOnboarding])

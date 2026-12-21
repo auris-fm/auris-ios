@@ -12,6 +12,15 @@ enum SetupLaunch: Equatable {
     /// Nothing to do: setup is finished, or this install never started one.
     case none
 
+    /// Called when the flow is presented. One stored fact — the step it is on — records that this
+    /// install has begun setup, so a kill before the first step change resumes instead of skipping.
+    @discardableResult
+    static func willPresent(defaults: UserDefaults) -> SetupLaunch {
+        var flow = SetupFlowModel(defaults: defaults)
+        flow.recordStarted()
+        return decision(defaults: defaults, firstRunRequested: false)
+    }
+
     static func decision(defaults: UserDefaults,
                          firstRunRequested: Bool) -> SetupLaunch {
         let flow = SetupFlowModel(defaults: defaults)

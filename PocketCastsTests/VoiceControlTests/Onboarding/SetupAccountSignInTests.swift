@@ -83,8 +83,7 @@ final class SetupLaunchAndVoiceOffTests: XCTestCase {
         let defaults = scratch()
         XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: true), .firstRun)
 
-        var flow = SetupFlowModel(defaults: defaults)
-        flow.recordStarted()
+        SetupLaunch.willPresent(defaults: defaults)
 
         XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: false), .resume(.headset))
     }
