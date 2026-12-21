@@ -49,13 +49,13 @@ enum MicExposureClassifier {
         case .headsetMic, .bluetoothHFP, .bluetoothLE:
             return .isolated
         case .usbAudio:
-            // main's table: a USB microphone is Isolated only when the OUTPUT is also
+            // arch/ios.md route table: a USB microphone is Isolated only when the OUTPUT is also
             // USB (a USB-C headset or adapter, where the person hears what the mic
             // hears). A USB mic whose playback is elsewhere is Exposed. An unreadable
             // output fails closed. No same-device check.
             return route.output == .usbAudio ? .isolated : .exposed
         case .carAudio:
-            // main's table: a car head unit's microphone is Isolated when it is the
+            // arch/ios.md route table: a car head unit's microphone is Isolated when it is the
             // selected input (the person hears the car cabin the mic hears). A car
             // output without a car mic never reaches this case: the selected input is
             // then the built-in microphone, which is Exposed below.
@@ -678,7 +678,7 @@ class IOSAudioRouteMonitor: ObservableObject {
         case .airPlay: return .airPlay
         case .usbAudio: return .usbAudio
         case .carAudio: return .carAudio
-        // Every other port type — USB, car audio, hearing aids, and anything Apple adds — is
+        // Every other port type — hearing aids, and anything Apple adds — is
         // unknown rather than assumed. The previous `.builtInSpeaker` default silently enabled
         // the correlation window on routes the alignment does not hold for.
         default: return .unknown
@@ -691,7 +691,7 @@ class IOSAudioRouteMonitor: ObservableObject {
         case .bluetoothHFP: return .bluetoothHFP
         case .bluetoothLE: return .bluetoothLE
         case .usbAudio: return .usbAudio
-        case .carAudio: return .carAudio  // RED: classification below still Exposed
+        case .carAudio: return .carAudio
         case .builtInMic: return .builtInMic
         default: return nil
         }
