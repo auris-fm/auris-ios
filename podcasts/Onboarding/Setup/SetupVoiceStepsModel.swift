@@ -13,7 +13,7 @@ struct VoiceSettings {
     }
 
     func isVoiceEnabled() -> Bool {
-        (defaults.object(forKey: Self.enabledKey) as? Bool) ?? true
+        LiveConditionMonitor.storedUserEnabled(in: defaults)
     }
 
     static var live: VoiceSettings { VoiceSettings(defaults: .standard) }

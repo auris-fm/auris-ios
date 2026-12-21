@@ -65,26 +65,35 @@ private extension SetupAccountModel.Action {
 }
 /// What the app does at launch, and where "no voice" leaves the flow.
 final class SetupLaunchAndVoiceOffTests: XCTestCase {
-    func testSetupStartsAtLaunchUntilItReachesThePlayer() {
+    func testAFirstRunStartsSetup() {
         let defaults = scratch()
-        XCTAssertTrue(SetupFlowModel(defaults: defaults).shouldStartAtLaunch())
+        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: true), .firstRun)
     }
 
-    func testASetupKilledOnStep3StartsAgainAtStep3() {
+    func testAnUpgradedInstallIsNotSentIntoSetup() {
+        // What an install from before this work looks like: onboarding already seen, and no setup
+        // key of any kind. It must keep going to the account-creation branch, not into setup.
+        let defaults = scratch()
+        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: false), .none)
+    }
+
+    func testASetupKilledOnStep3ResumesAtStep3() {
         let defaults = scratch()
         var flow = SetupFlowModel(defaults: defaults)
         flow.jumpTo(.microphone)
         flow.advance() // wake word
         // gone: a new launch reads the same defaults
-        XCTAssertTrue(SetupFlowModel(defaults: defaults).shouldStartAtLaunch())
-        XCTAssertEqual(SetupFlowModel(defaults: defaults).step, .wakeWord)
+        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: false), .resume(.wakeWord))
     }
 
     func testAFinishedSetupDoesNotStartAtLaunch() {
         let defaults = scratch()
         var flow = SetupFlowModel(defaults: defaults)
+        flow.jumpTo(.microphone)
         flow.markDone()
-        XCTAssertFalse(SetupFlowModel(defaults: defaults).shouldStartAtLaunch())
+        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: false), .none)
+        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: true), .none,
+                       "a done setup is done even if the old flag is still set")
     }
 
     func testNoVoiceSendsTheFlowToTheAccountStepAndWritesVoiceOff() {
@@ -95,12 +104,16 @@ final class SetupLaunchAndVoiceOffTests: XCTestCase {
         var flow = SetupFlowModel(defaults: defaults)
         var headset = SetupHeadsetModel(hasExternalMicrophone: false)
         headset.listenWithoutVoice(in: &flow)
-        settings.setVoiceEnabled(false)
+        var advance = SetupAdvance(flow: flow, settings: settings)
+        advance.voiceTurnedOff()
+        flow = advance.flow
 
         XCTAssertEqual(flow.step, .account)
         XCTAssertFalse(flow.isDone, "reaching step 5 is not reaching the player")
         XCTAssertFalse(VoiceSettings(defaults: defaults).isVoiceEnabled(),
                        "off must survive the process, or the gate re-enables voice at next launch")
+        XCTAssertFalse(LiveConditionMonitor.storedUserEnabled(in: defaults),
+                       "the gate's own reader must see the off")
     }
 
     func testADeniedMicrophoneWritesTheSameVoiceOff() {
@@ -110,7 +123,9 @@ final class SetupLaunchAndVoiceOffTests: XCTestCase {
         var microphone = SetupMicrophoneModel(permission: .denied)
         microphone.tappedAllow()
         microphone.resolve(in: &flow)
-        VoiceSettings(defaults: defaults).setVoiceEnabled(false)
+        var advance = SetupAdvance(flow: flow, settings: VoiceSettings(defaults: defaults))
+        advance.voiceTurnedOff()
+        flow = advance.flow
 
         XCTAssertEqual(flow.step, .account)
         XCTAssertFalse(VoiceSettings(defaults: defaults).isVoiceEnabled())

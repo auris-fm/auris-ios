@@ -121,9 +121,14 @@ class LiveConditionMonitor: ObservableObject {
     /// has never expressed a preference; an explicit off is persisted and restored.
     static let userEnabledDefaultsKey = "VoiceControl.UserEnabled"
 
+    /// The stored enable choice, in the one place that reads it: anything else that needs the
+    /// answer (setup's "no voice") asks here rather than repeating the key and its default.
+    static func storedUserEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        (defaults.object(forKey: userEnabledDefaultsKey) as? Bool) ?? true
+    }
+
     @Published var setup: GateSetup = {
-        let persisted = UserDefaults.standard.object(forKey: LiveConditionMonitor.userEnabledDefaultsKey)
-        let enabled = (persisted as? Bool) ?? true
+        let enabled = LiveConditionMonitor.storedUserEnabled()
         return .init(
             enabledByUser: enabled ? .allowed : .blocked(reason: "user_disabled"),
             deviceSupported: .allowed,

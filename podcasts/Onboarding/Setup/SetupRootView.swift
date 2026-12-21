@@ -68,7 +68,7 @@ struct SetupRootView: View {
                 onContinue: { advance() },
                 onListenWithoutVoice: {
                     headset.listenWithoutVoice(in: &flow)
-                    voiceOffChosen()
+                    writeVoiceOff()
                 }
             )
             .onAppear { headset = SetupHeadsetModel.hasExternalMicrophone(externalMicrophoneConnected) }
@@ -91,9 +91,9 @@ struct SetupRootView: View {
             SetupPracticeStepView(model: $practice, liveLine: practiceLiveLine) {
                 practiceBridge?.stopped()
                 practice.finish(in: &flow)
-                if flow.step == .account {
-                    advanceToAccount()
-                }
+                var advance = SetupAdvance(flow: flow, settings: voiceSettings)
+                advance.practiceFinished()
+                flow = advance.flow
             }
             .onAppear { startPractice() }
             .onDisappear { practiceBridge?.stopped() }
@@ -124,18 +124,11 @@ struct SetupRootView: View {
         }
     }
 
-    /// The account step is where "no voice", a denied microphone and a finished practice all end:
-    /// the flow moves there and nothing is marked done until the player is reached.
-    private func advanceToAccount() {
-        var flow = self.flow
-        flow.jumpTo(.account)
-        self.flow = flow
-    }
-
     /// Voice stays off until the person turns it on in Settings, so the choice is written down.
-    private func voiceOffChosen() {
-        voiceSettings.setVoiceEnabled(false)
-        advanceToAccount()
+    private func writeVoiceOff() {
+        var advance = SetupAdvance(flow: flow, settings: voiceSettings)
+        advance.voiceTurnedOff()
+        flow = advance.flow
     }
 
     private func advance() {
@@ -180,7 +173,7 @@ struct SetupRootView: View {
                 microphone = SetupMicrophoneModel(permission: granted ? .granted : .denied)
                 microphone.resolve(in: &flow)
                 if flow.step == .account {
-                    voiceOffChosen()
+                    writeVoiceOff()
                 }
             }
         }
