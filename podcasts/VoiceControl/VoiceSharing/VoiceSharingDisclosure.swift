@@ -17,7 +17,7 @@ enum VoiceSharingDisclosure {
     static let productionVersion: String? = version
 
     /// English disclosure body (single source for the settings dialog and the
-    /// copy controls). Format slot: the plain-language retention duration. One
+    /// copy controls). One
     /// source only: the ENGLISH table, read explicitly — the disclosure is
     /// English-only by spec, and reading the user's current table would return
     /// nil for every non-English user. nil fails closed downstream.

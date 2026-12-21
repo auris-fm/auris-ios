@@ -37,4 +37,32 @@ final class VoiceSharingDisclosureTests: XCTestCase {
         XCTAssertNotEqual(Locale.preferredLanguages.first, "en", "premise: this suite runs under a non-English localization")
         XCTAssertEqual(VoiceSharingDisclosure.englishBody, Self.specCopy)
     }
+
+    /// (a) With a nil body, no view may show the one-sentence substitute: consent
+    /// to a shorter text is not the consent the spec requires.
+    func test_aNilBodyShowsNoSubstituteSentence() {
+        let paragraph = VoiceSharingAccountSections.disclosureParagraph(nil)
+        XCTAssertNil(paragraph, "a nil body must render nothing, never a shorter sentence")
+        if let paragraph {
+            XCTAssertNotEqual(paragraph, L10n.voiceSharingAccountBackgroundSpeech)
+        }
+    }
+
+    func test_aPresentBodyRendersAsTheParagraph() {
+        XCTAssertEqual(
+            VoiceSharingAccountSections.disclosureParagraph("some body"), "some body")
+    }
+
+    /// (b) With a nil body, an enrolled user must still be able to turn sharing
+    /// OFF. Only turning ON needs the disclosure.
+    func test_aNilBodyStillAllowsTurningSharingOff() {
+        XCTAssertFalse(
+            VoiceSharingAccountSections.enrollToggleDisabled(
+                controlsAvailable: true, busy: false, locallyOptedIn: true, disclosureAvailable: false),
+            "an enrolled user must be able to withdraw even without a disclosure")
+        XCTAssertTrue(
+            VoiceSharingAccountSections.enrollToggleDisabled(
+                controlsAvailable: false, busy: false, locallyOptedIn: nil, disclosureAvailable: true),
+            "the ordinary disable conditions still hold")
+    }
 }
