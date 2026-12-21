@@ -700,26 +700,6 @@ class VoiceAsrEngine {
     /// the check does not exist and nothing below runs.
     var speakerCheckController: SpeakerCheckController?
 
-    /// The SPEECH duration of the segment most recently closed, captured at the
-    /// segmenter's emission (see `wireCaptureCallbacks`) so it belongs to the
-    /// utterance it is read with. For the same-speaker check's 1.2 s rule; nil
-    /// when no segment has closed in this session.
-    private var pendingSegmentSpeechSeconds: Double?
-
-    /// TEST seam for the capture path: a test that calls `processUtterance`
-    /// directly never closes a segment, so it hands over the duration the
-    /// segmenter would have delivered — and the session those utterances belong
-    /// to, which only a running capture would otherwise set.
-    func installSpeechSecondsForTesting(_ seconds: Double) async {
-        pendingSegmentSpeechSeconds = seconds
-    }
-
-    /// TEST seam: a running capture would have registered the session these
-    /// utterances belong to; without it, the stale-session fence drops them.
-    func adoptTestCaptureSession() {
-        _ = beginNewSession()
-    }
-
     /// Same-speaker check analytics (recognition-pipeline.md "Production
     /// wake-word analytics"): one callback per CHECKED utterance, `true` when
     /// it was dropped as a different speaker. Not called for too-short,
@@ -1115,8 +1095,9 @@ class VoiceAsrEngine {
             self.contributionCollector?.segmentationEnded(frozen)
             // Read HERE, at emission: the segmenter has already moved on to the next
             // segment by the time this turn's task runs, so its "last" value is not
-            // this utterance's.
-            self.pendingSegmentSpeechSeconds = self.segmenter.lastSpeechSeconds
+            // this utterance's. It travels WITH the utterance, like the identity below,
+            // rather than through a slot the next segment could overwrite.
+            let speechSeconds = self.segmenter.lastSpeechSeconds
             // Read the identity NOW, at emission, before the task is launched: a later
             // segment's start overwrites the slot, and this utterance must carry its own
             // segment's value, not whatever is in flight when the task runs.
@@ -1139,7 +1120,8 @@ class VoiceAsrEngine {
                     // Travels WITH the utterance, captured before this task was launched: a later
                     // utterance's open cannot overwrite it, because it is not read from a slot.
                     earlyConnectionTag: earlyConnectionTag,
-                    speechEpoch: utteranceSpeechEpoch
+                    speechEpoch: utteranceSpeechEpoch,
+                    speechSeconds: speechSeconds
                 )
             }
         }
@@ -1447,7 +1429,7 @@ class VoiceAsrEngine {
     /// sites attribute their observations to. Test-visible so a control can report against the same capture.
     private(set) var lastUtteranceContextForTesting: VoiceSharingCollector.CaptureContext?
 
-    func processUtterance(_ utterance: [Float], capturedAt: MonotonicTime? = nil, frozenContext: VoiceSharingCollector.CaptureContext? = nil, earlyWakeResult: WakeWordResult? = nil, speechEndedAt: MonotonicTime? = nil, earlyConnectionTag: String? = nil, speechEpoch: UInt64 = 0) async {
+    func processUtterance(_ utterance: [Float], capturedAt: MonotonicTime? = nil, frozenContext: VoiceSharingCollector.CaptureContext? = nil, earlyWakeResult: WakeWordResult? = nil, speechEndedAt: MonotonicTime? = nil, earlyConnectionTag: String? = nil, speechEpoch: UInt64 = 0, speechSeconds: Double? = nil) async {
         // ONE identity from admission, minted FIRST: the busy check below claims the recognition
         // slot FOR it, and every release compares against it — a stale utterance's exit can never
         // free a successor's slot. Retries/duplicates that re-emit the SAME capture carry this
@@ -1663,8 +1645,11 @@ class VoiceAsrEngine {
                     // the opener and its re-opener differ only in which window the
                     // utterance belongs to, and that is a property of now.
                     let duringGrace = gracePeriodSignal.isActive
-                    let speechSeconds = segmenter.lastSpeechSeconds
+                    // The opener's own duration — the one captured with this
+                    // utterance at its emission, never the segmenter's "last".
+                    let openerSpeechSeconds = speechSeconds
                     Task {
+                        guard let speechSeconds = openerSpeechSeconds else { return }
                         if duringGrace {
                             await controller.wakePositiveDuringGraceClosed(speechSeconds: speechSeconds, audio: utterance)
                         } else {
@@ -1713,13 +1698,15 @@ class VoiceAsrEngine {
         // (same, too short, error) proceeds.
         // Started only now, past the no-queue gate: a dropped utterance runs no
         // check (its defer below cancels it on every other exit too), and the
-        // duration this reads belongs to the utterance just closed.
-        let speakerDecisionSource: SpeakerCheckKickoff? = SpeakerCheckKickoff.start(
-            enabled: !wakePositive && gracePeriodSignal.isActive && speakerCheckController != nil,
-            speechSeconds: pendingSegmentSpeechSeconds ?? segmenter.lastSpeechSeconds,
-            audio: utterance,
-            controller: speakerCheckController
-        )
+        // duration is the one captured with THIS utterance at its emission.
+        let speakerDecisionSource: SpeakerCheckKickoff? = speechSeconds.flatMap { seconds in
+            SpeakerCheckKickoff.start(
+                enabled: !wakePositive && gracePeriodSignal.isActive && speakerCheckController != nil,
+                speechSeconds: seconds,
+                audio: utterance,
+                controller: speakerCheckController
+            )
+        }
         defer {
             speakerDecisionSource?.cancel()
         }

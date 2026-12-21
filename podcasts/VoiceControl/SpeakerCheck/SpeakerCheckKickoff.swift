@@ -7,9 +7,9 @@ import PocketCastsUtils
 /// deadline is ASR's completion, and a check that has not answered by then is an
 /// ERROR — it proceeds, and the check is abandoned rather than waited for.
 final class SpeakerCheckKickoff {
-    private let task: CheckTask?
+    private let task: CheckTask
 
-    private init(task: CheckTask?) {
+    private init(task: CheckTask) {
         self.task = task
     }
 
@@ -21,8 +21,8 @@ final class SpeakerCheckKickoff {
         speechSeconds: Double,
         audio: [Float],
         controller: SpeakerCheckController?
-    ) -> SpeakerCheckKickoff {
-        guard enabled, let controller else { return SpeakerCheckKickoff(task: nil) }
+    ) -> SpeakerCheckKickoff? {
+        guard enabled, let controller else { return nil }
         return SpeakerCheckKickoff(task: controller.startCheck(
             speechSeconds: speechSeconds,
             audio: audio,
@@ -33,8 +33,7 @@ final class SpeakerCheckKickoff {
     /// The decision, IF the check has already answered. A check still running at
     /// the deadline is cancelled and answers `.error` — which proceeds. Nothing
     /// here awaits the check itself.
-    func decisionAtDeadline() -> SpeakerCheckDecision? {
-        guard let task else { return nil }
+    func decisionAtDeadline() -> SpeakerCheckDecision {
         if let decision = task.peekResult() {
             return decision
         }
@@ -45,6 +44,6 @@ final class SpeakerCheckKickoff {
 
     /// Drops the check without using its answer.
     func cancel() {
-        task?.cancel()
+        task.cancel()
     }
 }
