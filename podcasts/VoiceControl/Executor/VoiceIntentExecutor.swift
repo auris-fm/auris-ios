@@ -525,7 +525,7 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
     private func executePlayback(_ intent: PlaybackIntent) -> (response: VoiceResponse, fact: SinkActionFact?) {
         // Setup's practice takes the three commands it asks for while the person is trying one; the
         // person's own episode must not move underneath them. Everything else falls through.
-        if practiceHandoff.handler?(intent) == true {
+        if practiceHandoff.take(intent) {
             return (.silent, nil)
         }
 

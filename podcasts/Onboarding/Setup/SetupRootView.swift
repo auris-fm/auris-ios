@@ -111,6 +111,9 @@ struct SetupRootView: View {
             .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.playbackStarted)) { _ in
                 practicePlayerStateChanged()
             }
+            .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.playbackSeekPerformed)) { _ in
+                practicePlayerStateChanged()
+            }
 
         case .account:
             SetupAccountStepView(
@@ -151,15 +154,14 @@ struct SetupRootView: View {
         practice.updateDownload(percent: OnboardingDownloadStatus.shared.percent)
         observeDownload()
 
+        guard practice.downloadReady else { return }
+
         // The clip is a temporary player item; whatever was playing comes back when practice ends.
         let clip = SetupPracticeClip(host: practicePlayer)
         clip?.begin()
         practiceClip = clip
 
-        var bridge = SetupPracticePlayerBridge(
-            model: SetupPracticeModel(downloadReady: practice.downloadReady, defaults: defaults),
-            player: practicePlayer
-        )
+        var bridge = SetupPracticePlayerBridge(model: practice, player: practicePlayer)
         bridge.started()
         practiceBridge = bridge
         installVoiceHandoff()
@@ -184,9 +186,10 @@ struct SetupRootView: View {
         downloadObserver = OnboardingDownloadStatus.shared.$percent
             .receive(on: RunLoop.main)
             .sink { percent in
-                // The step's model is replaced by the next player event, so the percent is folded
-                // in here and read back by `updateDownload` on the way through.
+                // Both the bridge and the view hold the same value-typed model; the percent goes
+                // into both so the next player event does not drop it.
                 practice.updateDownload(percent: percent)
+                practiceBridge?.model.updateDownload(percent: percent)
             }
     }
 

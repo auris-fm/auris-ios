@@ -84,6 +84,8 @@ final class PracticePlayerSpy: SetupPracticePlayer {
 
     var currentPosition: TimeInterval { position }
     var isCurrentlyPlaying: Bool { isPlaying }
+    /// A spy seek is instantaneous unless a case says otherwise.
+    var isSeeking = false
 
     func play() { isPlaying = true }
     func pause() { isPlaying = false }

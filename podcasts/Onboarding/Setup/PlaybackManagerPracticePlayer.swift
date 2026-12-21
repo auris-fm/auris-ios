@@ -14,12 +14,16 @@ final class PlaybackManagerPracticePlayer: SetupPracticePlayer, SetupPracticeHos
     /// What was playing before practice, kept so it can be put back.
     private var previousEpisode: BaseEpisode?
     private var clipEpisode: UserEpisode?
+    /// The person's Up Next as it stood before practice, put back afterwards.
+    private var savedUpNext: [BaseEpisode]?
 
     /// The clip's title in the player's own UI; the practice screen has its own copy.
     static let clipTitle = "Auris practice"
 
     var isCurrentlyPlaying: Bool { manager.isPlaying }
     var currentPosition: TimeInterval { manager.currentTime }
+    /// The manager knows a seek is in flight; the protocol's default would always say it is not.
+    var isSeeking: Bool { manager.isSeeking }
 
     init(manager: PlaybackManager = .shared, filePaths: FilePathProtocol = DownloadManager.shared) {
         self.manager = manager
@@ -47,16 +51,39 @@ final class PlaybackManagerPracticePlayer: SetupPracticePlayer, SetupPracticeHos
     func load(fileURL: URL, replacingCurrentEpisode: Bool, autoPlay: Bool) {
         previousEpisode = manager.currentEpisode
 
+        // The clip is not the person's listening: it must not appear in Up Next, and nothing that
+        // was queued should be pushed aside by it. The queue is put back when practice ends.
+        savedUpNext = manager.queue.allEpisodes()
+        manager.queue.removeAllEpisodes()
+
         let episode = makeClipEpisode(from: fileURL)
         clipEpisode = episode
         manager.load(episode: episode, autoPlay: autoPlay, overrideUpNext: false, saveCurrentEpisode: false)
     }
 
     func restorePreviousEpisode(position: TimeInterval) {
-        guard let previous = previousEpisode else { return }
-        manager.load(episode: previous, autoPlay: false, overrideUpNext: false, saveCurrentEpisode: false)
-        manager.seekTo(time: position)
+        // The clip leaves the queue whether or not something was playing before it: on a fresh
+        // install nothing was, and the clip must not stay behind as the current item.
+        if let clipEpisode {
+            manager.queue.remove(uuid: clipEpisode.uuid, fireNotification: false)
+        }
+        clipEpisode = nil
+
+        if let previous = previousEpisode {
+            manager.load(episode: previous, autoPlay: false, overrideUpNext: false, saveCurrentEpisode: false)
+            manager.seekTo(time: position)
+        }
         previousEpisode = nil
+
+        restoreUpNext()
+    }
+
+    private func restoreUpNext() {
+        defer { savedUpNext = nil }
+        guard let savedUpNext else { return }
+        for episode in savedUpNext {
+            manager.queue.add(episode: episode, fireNotification: false)
+        }
     }
 
     // MARK: - the clip as a player item

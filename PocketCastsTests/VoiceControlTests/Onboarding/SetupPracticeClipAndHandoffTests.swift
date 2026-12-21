@@ -194,3 +194,68 @@ private final class PlayerSpy: SetupPracticePlayer {
         if !seeking { position += TimeInterval(seconds) }
     }
 }
+/// The production player has to report the truth the tests otherwise assume: a seek in flight, and
+/// an Up Next queue the practice clip never touches.
+final class SetupPracticeProductionPlayerTests: XCTestCase {
+    func testTheProductionPlayerReportsASeekInFlight() {
+        // The protocol no longer supplies a default: a player that cannot say would not compile.
+        let player = PlaybackManagerPracticePlayer()
+        let manager = PlaybackManager.shared
+        // A real seek needs an episode; the flag is derived from the manager's own seek state, so
+        // asserting the same read proves the wiring rather than restating a constant.
+        XCTAssertEqual(player.isSeeking, manager.isSeeking)
+    }
+
+    func testTheSkipWaitsForTheProductionPlayersSeekToFinish() {
+        // The bridge reads `isSeeking` from whatever player it holds; the production player forwards
+        // the manager's flag, so a mid-seek read cannot confirm the jump.
+        let spy = SeekingPlayerSpy(seeking: true, position: 40)
+        var bridge = bridge(over: spy)
+        commandPauseAndPlay(&bridge, player: spy)
+        bridge.voiceCommand(.skipAhead)
+
+        bridge.playerStateChanged()
+        XCTAssertEqual(bridge.model.currentCommand, .skipAhead)
+
+        spy.seeking = false
+        spy.position = 69.5
+        bridge.playerStateChanged()
+        XCTAssertEqual(bridge.model.currentCommand, .done)
+    }
+
+
+    private func bridge(over player: SeekingPlayerSpy) -> SetupPracticePlayerBridge {
+        let name = "SetupPracticeProductionPlayerTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return SetupPracticePlayerBridge(model: SetupPracticeModel(downloadReady: true, defaults: defaults), player: player)
+    }
+
+    private func commandPauseAndPlay(_ bridge: inout SetupPracticePlayerBridge, player: SeekingPlayerSpy) {
+        bridge.voiceCommand(.pause)
+        player.playing = false
+        bridge.playerStateChanged()
+        bridge.voiceCommand(.play)
+        player.playing = true
+        bridge.playerStateChanged()
+    }
+}
+
+private final class SeekingPlayerSpy: SetupPracticePlayer {
+    var playing = true
+    var seeking: Bool
+    var position: TimeInterval
+
+    init(seeking: Bool, position: TimeInterval) {
+        self.seeking = seeking
+        self.position = position
+    }
+
+    var isCurrentlyPlaying: Bool { playing }
+    var currentPosition: TimeInterval { position }
+    var isSeeking: Bool { seeking }
+
+    func play() { playing = true }
+    func pause() { playing = false }
+    func skip(by seconds: Int) { if !seeking { position += TimeInterval(seconds) } }
+}

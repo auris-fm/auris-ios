@@ -14,10 +14,6 @@ protocol SetupPracticePlayer: AnyObject {
     var isSeeking: Bool { get }
 }
 
-extension SetupPracticePlayer {
-    var isSeeking: Bool { false }
-}
-
 /// Connects step 4's practice to the player.
 ///
 /// A command is only confirmed once the player reports the state that command was supposed to
@@ -26,7 +22,7 @@ extension SetupPracticePlayer {
 /// completes and the position has moved by the amount asked for, so ordinary playback drifting
 /// past a stale baseline can never pass for a jump.
 struct SetupPracticePlayerBridge {
-    private(set) var model: SetupPracticeModel
+    var model: SetupPracticeModel
     private let player: SetupPracticePlayer
     /// How far the landed position may differ from the asked skip and still count (the player seeks
     /// to keyframes, so a second of slack is normal).
