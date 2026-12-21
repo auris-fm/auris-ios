@@ -3,11 +3,11 @@ import Combine
 import PocketCastsUtils
 
 enum AudioRouteOutput {
-    case headphones, bluetoothHFP, bluetoothA2DP, bluetoothLE, builtInSpeaker, airPlay, unknown
+    case headphones, bluetoothHFP, bluetoothA2DP, bluetoothLE, usbAudio, carAudio, builtInSpeaker, airPlay, unknown
 }
 
 enum AudioRouteInput {
-    case headsetMic, bluetoothHFP, bluetoothLE, builtInMic
+    case headsetMic, bluetoothHFP, bluetoothLE, usbAudio, carAudio, builtInMic
 }
 
 struct AudioRoute: Equatable {
@@ -47,6 +47,18 @@ enum MicExposureClassifier {
         guard let input = route.input else { return .noMic }
         switch input {
         case .headsetMic, .bluetoothHFP, .bluetoothLE:
+            return .isolated
+        case .usbAudio:
+            // arch/ios.md route table: a USB microphone is Isolated only when the OUTPUT is also
+            // USB (a USB-C headset or adapter, where the person hears what the mic
+            // hears). A USB mic whose playback is elsewhere is Exposed. An unreadable
+            // output fails closed. No same-device check.
+            return route.output == .usbAudio ? .isolated : .exposed
+        case .carAudio:
+            // arch/ios.md route table: a car head unit's microphone is Isolated when it is the
+            // selected input (the person hears the car cabin the mic hears). A car
+            // output without a car mic never reaches this case: the selected input is
+            // then the built-in microphone, which is Exposed below.
             return .isolated
         case .builtInMic:
             return .exposed
@@ -613,7 +625,7 @@ class IOSAudioRouteMonitor: ObservableObject {
 
     private func hasExternalOutputHint(_ output: AudioRouteOutput) -> Bool {
         switch output {
-        case .headphones, .bluetoothHFP, .bluetoothA2DP, .bluetoothLE, .airPlay:
+        case .headphones, .bluetoothHFP, .bluetoothA2DP, .bluetoothLE, .usbAudio, .carAudio, .airPlay:
             return true
         case .builtInSpeaker, .unknown:
             return false
@@ -622,7 +634,7 @@ class IOSAudioRouteMonitor: ObservableObject {
 
     func isExternalInput(_ portType: AVAudioSession.Port) -> Bool {
         switch portType {
-        case .headsetMic, .bluetoothHFP, .bluetoothLE:
+        case .headsetMic, .bluetoothHFP, .bluetoothLE, .usbAudio, .carAudio:
             return true
         default:
             return false
@@ -664,7 +676,9 @@ class IOSAudioRouteMonitor: ObservableObject {
         case .bluetoothLE: return .bluetoothLE
         case .builtInSpeaker: return .builtInSpeaker
         case .airPlay: return .airPlay
-        // Every other port type — USB, car audio, hearing aids, and anything Apple adds — is
+        case .usbAudio: return .usbAudio
+        case .carAudio: return .carAudio
+        // Every other port type — hearing aids, and anything Apple adds — is
         // unknown rather than assumed. The previous `.builtInSpeaker` default silently enabled
         // the correlation window on routes the alignment does not hold for.
         default: return .unknown
@@ -676,6 +690,8 @@ class IOSAudioRouteMonitor: ObservableObject {
         case .headsetMic: return .headsetMic
         case .bluetoothHFP: return .bluetoothHFP
         case .bluetoothLE: return .bluetoothLE
+        case .usbAudio: return .usbAudio
+        case .carAudio: return .carAudio
         case .builtInMic: return .builtInMic
         default: return nil
         }

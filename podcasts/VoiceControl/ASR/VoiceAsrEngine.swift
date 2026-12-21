@@ -47,7 +47,7 @@ class VoiceAsrEngine {
                 return .builtInSpeaker
             case .headphones, .bluetoothLE:
                 return .isolated
-            case .bluetoothHFP, .bluetoothA2DP, .airPlay, .unknown:
+            case .bluetoothHFP, .bluetoothA2DP, .usbAudio, .carAudio, .airPlay, .unknown:
                 return .external
             }
         }
