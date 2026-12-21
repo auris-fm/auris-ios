@@ -8,9 +8,10 @@ import Foundation
 /// episode stays paused exactly where it was.
 final class ClipPracticePlayer: NSObject, SetupPracticePlayer {
     private let player: AVPlayer
-    private(set) var isSeeking = false
-    /// Counts seeks so an earlier one finishing cannot clear the flag for a later one in flight.
-    private(set) var seekRequestCount = 0
+    /// Which seek owns the in-flight flag; an earlier completion cannot clear a later seek's.
+    private var seek = SeekOwnership()
+
+    var isSeeking: Bool { seek.isSeeking }
 
     init(clipURL: URL) {
         player = AVPlayer(url: clipURL)
@@ -46,23 +47,21 @@ final class ClipPracticePlayer: NSObject, SetupPracticePlayer {
     /// A jump ahead lands where the clip actually lands; practice reads the position back rather
     /// than assuming the seek hit the second asked for.
     ///
-    /// The player reports a seek it could not honour (the item was not ready, say) with
-    /// `finished == false`; that leaves the flag up, so the step keeps waiting instead of confirming
-    /// a jump that never happened. A newer seek owns the flag from the moment it is asked.
+    /// A newer seek owns the flag from the moment it is asked, and the latest one clears it however
+    /// its seek ended — the step reads the position after that, so a seek that did not land cannot
+    /// confirm a jump.
     func skip(by seconds: Int) {
-        let target = CMTimeAdd(player.currentTime(), CMTime(seconds: TimeInterval(seconds), preferredTimescale: 600))
-        seekRequestCount += 1
-        let generation = seekRequestCount
         guard isReadyToSeek else {
             // Nothing to seek yet: the clip is still loading, so no seek is in flight.
             return
         }
-        isSeeking = true
-        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+        let target = CMTimeAdd(player.currentTime(), CMTime(seconds: TimeInterval(seconds), preferredTimescale: 600))
+        let token = seek.begin()
+        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             DispatchQueue.main.async {
-                guard let self, generation == self.seekRequestCount else { return }
-                guard finished else { return }
-                self.isSeeking = false
+                // Cleared however this seek ended, once it is the latest: the step reads the position
+                // afterwards, so a seek that did not land cannot confirm anything.
+                self?.seek.complete(token)
             }
         }
     }
@@ -70,6 +69,7 @@ final class ClipPracticePlayer: NSObject, SetupPracticePlayer {
     /// Ends the clip: stopped and unloaded, so the next step starts from silence. Called when the
     /// step goes away and when practice finishes.
     func end() {
+        seek.reset()
         player.pause()
         player.replaceCurrentItem(with: nil)
     }

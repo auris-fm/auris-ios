@@ -68,7 +68,7 @@ final class PracticeSessionTests: XCTestCase {
 
     // MARK: - the real clip player
 
-    func testTheRealClipPlayerReportsASeekUntilItCompletes() {
+    func testTheRealClipPlayerReportsASeekAndTheClipMoves() {
         guard let url = SetupPracticeClip.url() else {
             return XCTFail("onboarding-practice.mp3 must ship in the app bundle")
         }
@@ -96,27 +96,35 @@ final class PracticeSessionTests: XCTestCase {
         XCTAssertGreaterThan(player.currentPosition, 0, "the clip really moved: a landed jump, not a flag")
     }
 
-    func testASecondSeekKeepsTheFlagUntilItLandsItself() {
-        guard let url = SetupPracticeClip.url() else {
-            return XCTFail("onboarding-practice.mp3 must ship in the app bundle")
-        }
-        let player = ClipPracticePlayer(clipURL: url)
-        defer { player.end() }
-        waitUntilReady(player)
+    func testAnEarlierSeekCompletingDoesNotEndTheLaterOne() {
+        var ownership = SeekOwnership()
+        let first = ownership.begin()
+        let second = ownership.begin()
+        XCTAssertTrue(ownership.isSeeking)
 
-        player.skip(by: 10)
-        // The generations are observable, and that is what decides the flag: asking again while the
-        // first seek is in flight must hand ownership of the flag to the second.
-        XCTAssertEqual(player.seekRequestCount, 1, "a ready item reports its seek")
-        XCTAssertTrue(player.isSeeking)
-        player.skip(by: 10)
-        XCTAssertEqual(player.seekRequestCount, 2)
-        XCTAssertTrue(player.isSeeking, "the newer seek owns the flag")
+        ownership.complete(first)
+        XCTAssertTrue(ownership.isSeeking, "the first seek finishing says nothing about the second")
 
-        waitUntil { !player.isSeeking }
+        ownership.complete(second)
+        XCTAssertFalse(ownership.isSeeking)
+    }
 
-        XCTAssertFalse(player.isSeeking)
-        XCTAssertGreaterThan(player.currentPosition, 0, "the seeks moved the clip")
+    func testTheLatestSeekClearsTheFlagHoweverItEnded() {
+        var ownership = SeekOwnership()
+        let token = ownership.begin()
+        ownership.complete(token)
+        XCTAssertFalse(ownership.isSeeking,
+                       "a seek that did not land still ends the wait: the step reads the position next")
+    }
+
+    func testEndingTheClipStopsWaiting() {
+        var ownership = SeekOwnership()
+        let token = ownership.begin()
+        ownership.reset()
+        XCTAssertFalse(ownership.isSeeking)
+
+        ownership.complete(token)
+        XCTAssertFalse(ownership.isSeeking, "a completion after the clip went away changes nothing")
     }
 
     /// A seek only means something on a loaded item; the clip loads asynchronously from the bundle.
