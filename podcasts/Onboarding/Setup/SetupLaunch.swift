@@ -22,7 +22,7 @@ enum SetupLaunch: Equatable {
         }
 
         // Upgraded installs have never written a setup key; they must not be sent into setup.
-        guard defaults.object(forKey: SetupFlowModel.resumeKey) != nil else { return .none }
+        guard flow.hasStarted else { return .none }
         return .resume(flow.step)
     }
 }

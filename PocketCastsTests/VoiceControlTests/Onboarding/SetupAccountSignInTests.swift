@@ -77,6 +77,18 @@ final class SetupLaunchAndVoiceOffTests: XCTestCase {
         XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: false), .none)
     }
 
+    func testAFirstRunKilledBeforeAnyStepChangeStillResumes() {
+        // Presenting setup is what records it as started, so a kill during the opening or on step 1
+        // — where people stop to find their earbuds — does not lose setup for good.
+        let defaults = scratch()
+        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: true), .firstRun)
+
+        var flow = SetupFlowModel(defaults: defaults)
+        flow.recordStarted()
+
+        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: false), .resume(.headset))
+    }
+
     func testASetupKilledOnStep3ResumesAtStep3() {
         let defaults = scratch()
         var flow = SetupFlowModel(defaults: defaults)

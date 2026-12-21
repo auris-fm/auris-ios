@@ -41,7 +41,14 @@ struct SetupFlowModel {
 
     var isDone: Bool { defaults.bool(forKey: Self.doneKey) }
 
+    /// Setup has begun on this install, whatever step it is on. Written when the flow is presented,
+    /// so a kill during the opening or on step 1 still resumes rather than skipping setup for good.
+    var hasStarted: Bool { defaults.object(forKey: Self.resumeKey) != nil }
 
+    /// One stored fact for "setup started": the step it is on.
+    mutating func recordStarted() {
+        defaults.set(step.rawValue, forKey: Self.resumeKey)
+    }
 
     var shouldPlayOpening: Bool { !defaults.bool(forKey: Self.openingPlayedKey) }
 
