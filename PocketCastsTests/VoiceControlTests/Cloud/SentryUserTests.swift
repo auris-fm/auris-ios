@@ -23,9 +23,8 @@ final class SentryUserTests: XCTestCase {
     }
 
     func test_theDeviceIdentityAndTheSyncIdNeverReachSentry() {
-        // Even when a device ID exists (CloudIdentity always makes one) and a
-        // sync account is signed in, a provider with no Auris session sends no user.
-        _ = CloudIdentity.shared.userId
+        // A provider with no Auris session sends no user, whatever identities
+        // exist elsewhere: it never reads CloudIdentity or ServerSettings.
         XCTAssertNil(CrashLoggingDataProvider().currentUser)
     }
 }

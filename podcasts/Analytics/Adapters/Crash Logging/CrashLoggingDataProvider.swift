@@ -1,5 +1,4 @@
 import Foundation
-import PocketCastsServer
 import AutomatticRemoteLogging
 
 class CrashLoggingDataProvider: AutomatticRemoteLogging.CrashLoggingDataProvider {
@@ -16,7 +15,7 @@ class CrashLoggingDataProvider: AutomatticRemoteLogging.CrashLoggingDataProvider
     private let aurisAccountId: () -> String?
 
     init(aurisAccountId: @escaping () -> String? = { nil }) {
-        self.aurisAccountId = aurisAccountId  // RED_PROOF: ignored below
+        self.aurisAccountId = aurisAccountId
     }
 
     /// The Sentry user ID, or nil when there is none. No email, no name.
