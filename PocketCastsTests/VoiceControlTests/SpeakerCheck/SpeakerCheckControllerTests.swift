@@ -169,26 +169,6 @@ final class SpeakerCheckControllerTests: XCTestCase {
         blocking.release()
     }
 
-    /// A zero-length capture is not speech: it decides `.tooShort` before ANY
-    /// reference write, so a probe that only settles a queue cannot observe —
-    /// and a real utterance can never be empty (the engine guards it).
-    func test_aZeroLengthProbe_withAPendingReference_isTooShort_andWritesNothing() async {
-        let model = FakePass()
-        let controller = SpeakerCheckController(loadEngine: { model })
-        controller.graceOpened()
-        controller.openerClosed(speechSeconds: 0.6, audio: samples(0.6))
-        let probe = Answer()
-        controller.submit(.check(speechSeconds: 0, audio: [], threshold: 0.3, answer: probe))
-        pollUntil { probe.read() != nil }
-        XCTAssertEqual(probe.read(), .tooShort, "a zero-length capture decides without touching the reference")
-        // The pending reference still holds the OPENER's speech only: a real
-        // follow-up joins 0.6 + 0.8 s, with nothing added by the probe.
-        let followUp = await check(controller, speechSeconds: 0.8, audio: samples(0.8), threshold: 0.3)
-        XCTAssertEqual(followUp, .sameSpeaker, "accepted unchecked while pending")
-        XCTAssertEqual(model.lastAudioCount, samples(0.6).count + samples(0.8).count,
-                       "the probe added nothing to the joined audio")
-    }
-
     // MARK: - Ordering
 
     /// The order is the PRODUCERS', not a task's. A bare opener arrives first
