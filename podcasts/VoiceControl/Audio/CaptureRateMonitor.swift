@@ -14,8 +14,9 @@ import Foundation
 /// real second, read from consecutive `AVAudioTime.hostTime` stamps, which are
 /// independent of the (possibly lying) format label. The monitor smooths that
 /// instantaneous rate over buffers and answers the rate the resampler must
-/// treat as the source. When host time is unavailable on the route, it answers
-/// the labelled rate — the pre-fix behaviour — rather than guessing.
+/// treat as the source. When a stamp is invalid (host time unavailable on the
+/// route), the monitor answers whatever it has: the labelled rate before any
+/// cadence is established, the recovered estimate after — never a fresh guess.
 final class CaptureRateMonitor {
     /// The rate the format label claims. Also the answer until the first pair
     /// of host-time stamps establishes a cadence.
@@ -25,7 +26,6 @@ final class CaptureRateMonitor {
     /// ride out single-buffer jitter without tracking a route change slowly.
     private let smoothing: Double
     private var estimate: Double
-    private var previousHostTime: UInt64?
     private var previousHostSeconds: Double?
 
     init(labeledRate: Double, smoothing: Double = 0.25) {
@@ -52,19 +52,26 @@ final class CaptureRateMonitor {
     ///     stamp (host time invalid on the route) leaves the estimate where it
     ///     is and returns it.
     func effectiveRate(frameCount: Int, labeledRate: Double, hostTime: UInt64) -> Double {
-        // RED STATE: answers the label, i.e. exactly today's behaviour. The
-        // cadence recovery lands with the fix; the red test fails against this.
-        _ = frameCount; _ = hostTime
-        return labeledRate
+        guard frameCount > 0 else { return estimate }
+        let seconds = Self.hostSeconds(hostTime)
+        guard seconds > 0 else { return estimate }
+        defer { previousHostSeconds = seconds }
+        guard let previous = previousHostSeconds, seconds > previous else {
+            // First buffer (or a non-advancing stamp): nothing measurable yet.
+            estimate = labeledRate
+            return estimate
+        }
+        let delta = seconds - previous
+        guard delta > 0.001 else { return estimate }
+        let instantaneous = Double(frameCount) / delta
+        estimate = estimate + smoothing * (instantaneous - estimate)
+        return estimate
     }
 
     /// Clears the cadence memory. Call on capture restart, so a new session's
     /// stamps are never differenced against the previous session's.
     func reset() {
-        previousHostTime = nil
         previousHostSeconds = nil
         estimate = labeledRate
     }
-
-    private var unusedRedStateMarker = 0
 }

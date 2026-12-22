@@ -93,6 +93,9 @@ class NativeAudioCapture: AudioCaptureSource {
     /// the new tap's counters on this property (log-only skew, but still a data race).
     private static let telemetryInterval: TimeInterval = 5
     private let session: CaptureAudioSession
+    /// Per-tap real-rate recovery; recreated wherever the tap is (see the
+    /// telemetry note: one monitor per installed tap, never shared).
+    private var rateMonitor = CaptureRateMonitor(labeledRate: 16_000)
     /// Live playback-ownership signal, re-read at teardown. Deactivating a
     /// session playback owns would stop the user's podcast, so only a session
     /// capture itself activated may be deactivated.
@@ -172,6 +175,9 @@ class NativeAudioCapture: AudioCaptureSource {
         // One accumulator per installed tap: queued blocks from a previous tap can never
         // interleave with this tap's counters (see the telemetry note above).
         var tapTelemetry = CaptureTelemetry()
+        // One monitor per installed tap: a restart must not difference the new
+        // session's host-time stamps against the previous session's cadence.
+        rateMonitor.reset()
         inputNode.installTap(onBus: 0, bufferSize: bufferSize, format: nil) { [weak self] buf, when in
             guard let self else { return }
             let frameLength = Int(buf.frameLength)
@@ -203,11 +209,21 @@ class NativeAudioCapture: AudioCaptureSource {
 
             processingQueue.async { [weak self] in
                 guard let self else { return }
+                // HFP RATE RECOVERY: the buffer's format label can lie (engine stamps 24 kHz
+                // while the hardware delivers 16 kHz frames per real second — measured on a
+                // Bluetooth HFP route). The monitor reads the real rate from consecutive
+                // buffers' host-time stamps and falls back to the label when host time is
+                // unavailable, so a lying label never resamples to the wrong duration again.
+                let sourceRate = self.rateMonitor.effectiveRate(
+                    frameCount: frameLength,
+                    labeledRate: nativeRate,
+                    hostTime: when.isHostTimeValid ? when.hostTime : 0
+                )
                 let converted: [Float]
-                if nativeRate == self.sampleRate {
+                if abs(sourceRate - self.sampleRate) < 1 {
                     converted = rawSamples
                 } else {
-                    converted = self.resample(rawSamples, from: nativeRate, to: self.sampleRate)
+                    converted = self.resample(rawSamples, from: sourceRate, to: self.sampleRate)
                 }
                 // Log first buffer to confirm tap is delivering audio
                 if !self.energyLogged {
@@ -239,7 +255,7 @@ class NativeAudioCapture: AudioCaptureSource {
         registerInterruptionObservers()
         engine.prepare()
         try engine.start()
-        FileLog.shared.addMessage("[VoicePipeline] Audio engine started (input: \(formatDescription) → \(sampleRate)Hz)")
+        FileLog.shared.addMessage("[VoicePipeline] Audio engine started (input: \(formatDescription) → \(sampleRate)Hz; session sampleRate \(AVAudioSession.sharedInstance().sampleRate))")
     }
 
     /// `keepSession` leaves the audio session input-capable and active: the

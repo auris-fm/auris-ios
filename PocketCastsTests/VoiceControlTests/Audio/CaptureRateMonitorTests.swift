@@ -64,17 +64,23 @@ final class CaptureRateMonitorTests: XCTestCase {
     }
 
     /// When host time is unavailable on the route (zero stamp), the monitor
-    /// must not guess: it answers the labelled rate, i.e. the pre-fix
-    /// behaviour.
+    /// must not guess: with no cadence established it answers the labelled
+    /// rate (the pre-fix behaviour); once a cadence IS established it keeps
+    /// the recovered estimate rather than regressing to the label.
     func test_effectiveRate_fallsBackToTheLabelWhenHostTimeIsUnavailable() {
         let monitor = CaptureRateMonitor(labeledRate: 24_000)
+        // No stamps yet: an invalid stamp answers the label.
+        let before = monitor.effectiveRate(frameCount: 1600, labeledRate: 24_000, hostTime: 0)
+        XCTAssertEqual(before, 24_000, accuracy: 0.5)
         var host = Self.hostTime(seconds: 4.0)
         for _ in 0..<10 {
             host += Self.hostTime(seconds: 0.1)
             _ = monitor.effectiveRate(frameCount: 1600, labeledRate: 24_000, hostTime: host)
         }
-        let invalid = monitor.effectiveRate(frameCount: 1600, labeledRate: 24_000, hostTime: 0)
-        XCTAssertEqual(invalid, 24_000, accuracy: 0.5)
+        // Cadence established: an invalid stamp keeps the recovered estimate.
+        let after = monitor.effectiveRate(frameCount: 1600, labeledRate: 24_000, hostTime: 0)
+        XCTAssertEqual(after, 16_000, accuracy: 800,
+                       "an invalid stamp must keep the recovered estimate, not regress to the label; got \(after)")
     }
 
     /// Duration is the observable that matters: a second of real speech
