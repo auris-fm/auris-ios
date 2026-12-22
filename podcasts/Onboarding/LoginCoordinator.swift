@@ -16,10 +16,6 @@ class LoginCoordinator: NSObject, OnboardingModel {
     /// running the ordinary post-login path. Cleared whenever that sign-in fails or is cancelled,
     /// so a later sign-in from anywhere else cannot finish setup by accident.
     private var signInStartedFromSetup = false
-
-    /// A step-5 sign-in is waiting for its outcome. Read-only: raising the flag is step 5's own
-    /// move, and every other path must observe it, not change it.
-    var hasASignInInFlightFromSetup: Bool { signInStartedFromSetup }
     /// Where setup's state lives.
     private let setupDefaults: UserDefaults
     /// Builds the provider sign-in.
@@ -145,10 +141,9 @@ class LoginCoordinator: NSObject, OnboardingModel {
 // MARK: - Social Buttons
 extension LoginCoordinator {
     @MainActor
-    @discardableResult
-    func signIn(with provider: SocialAuthProvider) -> Task<Void, Never> {
+    func signIn(with provider: SocialAuthProvider) {
         guard let navigationController else {
-            return Task {}
+            return
         }
 
         socialAuthProvider = provider
@@ -157,7 +152,7 @@ extension LoginCoordinator {
 
         socialLogin = makeSocialLogin(provider, navigationController)
 
-        return Task {
+        Task {
             progressAlert = SyncLoadingAlert()
             do {
                 // First get token
@@ -241,20 +236,17 @@ extension LoginCoordinator: SyncSigninDelegate, CreateAccountDelegate {
 
     /// Step 5 opened a sign-in — provider or email, either outcome. Its success finishes setup,
     /// so this is the one place the flag is raised, through the same entry the screen uses.
-    /// Returns the provider sign-in's task, so a caller that wants to follow it to its outcome
-    /// can; the screen ignores it and reacts through the normal completion paths.
-    @discardableResult @MainActor
-    func startSignInFromSetup(_ action: SetupAccountModel.Action) -> Task<Void, Never>? {
+    @MainActor
+    func startSignInFromSetup(_ action: SetupAccountModel.Action) {
         switch action {
         case .signIn(let provider):
             signInStartedFromSetup = true
-            return signIn(with: provider.socialProvider)
+            signIn(with: provider.socialProvider)
         case .email:
             signInStartedFromSetup = true
             signUpTapped()
-            return nil
         case .guest:
-            return nil
+            break
         }
     }
 

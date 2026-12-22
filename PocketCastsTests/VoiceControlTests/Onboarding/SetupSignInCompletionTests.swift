@@ -22,10 +22,26 @@ final class SetupSignInCompletionTests: XCTestCase {
     }
 
     /// The Apple sheet comes back cancelled: `getToken` throws, and the coordinator's catch clears
-    /// the step-5 claim — this drives that real failure path.
+    /// the step-5 claim — this drives that real failure path. The expectation is fulfilled when
+    /// the production task reaches the stub, so the test observes the real flow, not a clock.
+    /// Hands the expectation to the stub, which the protocol's `init(viewController:)` signature
+    /// cannot carry.
+    private final class StubHook {
+        static var reached: XCTestExpectation?
+    }
+
     private final class CancelledSocialLoginStub: SocialLogin {
-        required init(viewController: UIViewController) {}
-        func getToken() async throws { throw SocialLoginError.canceled }
+        private let reached: XCTestExpectation?
+
+        required init(viewController: UIViewController) {
+            reached = StubHook.reached
+        }
+
+        func getToken() async throws {
+            reached?.fulfill()
+            throw SocialLoginError.canceled
+        }
+
         func login() async throws -> AuthenticationResponse { throw SocialLoginError.canceled }
     }
 
@@ -49,21 +65,26 @@ final class SetupSignInCompletionTests: XCTestCase {
         XCTAssertFalse(SetupFlowModel(defaults: scratch).isDone, "a sign-in from anywhere else must not finish setup")
     }
 
+    /// Blocking wait on purpose: spinning the main run loop is what lets the sign-in task — a
+    /// main-actor job — run its failure path before the completion is driven.
     @MainActor
-    func testACancelledProviderSignInThenASignInElsewhereLeavesSetupAlone() async throws {
+    func testACancelledProviderSignInThenASignInElsewhereLeavesSetupAlone() {
+        let reached = expectation(description: "the sign-in task reached the stubbed provider")
+        StubHook.reached = reached
         let coordinator = LoginCoordinator(
             setupDefaults: scratch,
-            makeSocialLogin: { _, _ in CancelledSocialLoginStub(viewController: UIViewController()) }
+            makeSocialLogin: { _, vc in CancelledSocialLoginStub(viewController: vc) }
         )
         // Held strongly: the coordinator only keeps a weak reference, like the real flow does.
         let navigationController = UINavigationController()
         coordinator.navigationController = navigationController
 
-        let signInTask = await coordinator.startSignInFromSetup(.signIn(.apple))
-        await signInTask?.value
-        XCTAssertTrue(!coordinator.hasASignInInFlightFromSetup, "the cancelled sign-in gave up its claim on setup")
+        coordinator.startSignInFromSetup(.signIn(.apple))
+        wait(for: [reached], timeout: 2)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
 
         coordinator.signingProcessCompleted()
+        StubHook.reached = nil
 
         XCTAssertFalse(SetupFlowModel(defaults: scratch).isDone, "a later sign-in must not finish setup on the cancelled one's behalf")
     }

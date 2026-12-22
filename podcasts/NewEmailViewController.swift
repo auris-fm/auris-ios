@@ -142,9 +142,20 @@ class NewEmailViewController: PCViewController, UITextFieldDelegate {
     // MARK: - Actions
 
     @objc func backTapped() {
-        delegate?.emailFlowCancelled()
         navigationController?.popViewController(animated: true)
         Analytics.track(.createAccountDismissed)
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+
+        // Every exit off the email screen — the back button, an edge-swipe pop, the whole
+        // onboarding sheet being dismissed — passes here. Leaving without having created the
+        // account cancels that sign-in; the success path already ran by the time the screen goes
+        // away on success.
+        if isMovingFromParent || isBeingDismissed {
+            delegate?.emailFlowCancelled()
+        }
     }
 
     @IBAction func nextTapped(_ sender: Any) {
