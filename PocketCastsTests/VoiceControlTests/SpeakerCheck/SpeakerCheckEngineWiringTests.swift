@@ -86,12 +86,19 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         let controller = SpeakerCheckController(loadEngine: { FixedScoreModel(score: score) })
         controller.graceOpened()
         controller.openerClosed(speechSeconds: 2.0, audio: [Float](repeating: 0.1, count: 16_000 * 2))
+        // The reference must exist before the engine sees an utterance.
+        for _ in 0..<4_000 {
+            await Task.yield()
+            if await controller.referenceIsFrozen() { break }
+        }
         return controller
     }
 
-    /// Two seconds of speech: long enough to be CHECKED (the 1.2 s minimum).
+    /// Two seconds of speech: long enough to be CHECKED (the 1.2 s minimum), and
+    /// deliberately a different length from the opener's so the model stub can
+    /// tell a follow-up from the reference.
     private func utterance() -> [Float] {
-        [Float](repeating: 0.05, count: 16_000 * 2)
+        [Float](repeating: 0.05, count: 16_000 * 2 - 400)
     }
 
     func test_aDifferentSpeaker_isDroppedBeforeRouting_silently() async {
@@ -176,7 +183,9 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         await process(engine, utterance(), speechSeconds: 2.0)
         XCTAssertEqual(unroutable, 0, "a wake-negative drop outside grace is silent: nothing was asked")
         XCTAssertEqual(routed, 0)
-        await controller.waitForPendingWork()
+        for _ in 0..<4_000 where await controller.pendingEventCount() > 0 {
+            await Task.yield()
+        }
         let frozen = await controller.referenceIsFrozen()
         XCTAssertTrue(frozen, "the wiring never touched the reference")
     }
@@ -186,24 +195,23 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
 /// cosine of two equal-length vectors that encode the score as an angle, chosen
 /// so the controller's own scoring separates same from different.
 private final class FixedScoreModel: EmbeddingPass, @unchecked Sendable {
-    private let lock = NSLock()
-    private var reference: [Float]?
     private let score: () -> Float
 
     init(score: @escaping () -> Float) { self.score = score }
 
     func embedding(_ audio: [Float]) -> [Float]? {
-        let target = score()
-        // The opener's embedding is the x axis; the follow-up is placed at the
-        // angle whose cosine is the target.
-        let angle = Double(acos(max(-1, min(1, Double(target)))))
-        let value = [Float(cos(angle)), Float(sin(angle))]
-        lock.lock()
-        let isReference = reference == nil
-        if isReference { reference = value }
-        lock.unlock()
-        return isReference ? [1, 0] : value
+        // The reference is the x axis; a follow-up is placed at the angle whose
+        // cosine is the chosen score. The two are told apart by the audio the
+        // opener is opened with (`referenceLength`), not by call order.
+        guard audio.count == Self.referenceLength else {
+            let angle = Double(acos(max(-1, min(1, Double(score())))))
+            return [Float(cos(angle)), Float(sin(angle))]
+        }
+        return [1, 0]
     }
+
+    /// The audio the opener of these tests is opened with.
+    static let referenceLength = 16_000 * 2
 }
 
 /// A capture audio session that configures nothing: an engine started in a test

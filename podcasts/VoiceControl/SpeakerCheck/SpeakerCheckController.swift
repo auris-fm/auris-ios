@@ -50,6 +50,7 @@ actor SpeakerCheckController {
 
     private let events: AsyncStream<Event>
     private let submissions: AsyncStream<Event>.Continuation
+    private let progress = Progress()
 
     init(loadEngine: @escaping @Sendable () async -> EmbeddingPass?) {
         self.loadEngine = loadEngine
@@ -59,7 +60,6 @@ actor SpeakerCheckController {
         Task { [weak self] in
             guard let self else { return }
             for await event in events {
-                if Task.isCancelled { return }
                 await apply(event)
             }
         }
@@ -71,6 +71,7 @@ actor SpeakerCheckController {
     /// vanish (an event callback, a cancelled task) has still ordered its event
     /// against the ones around it.
     nonisolated func submit(_ event: Event) {
+        progress.didSubmit()
         submissions.yield(event)
     }
 
@@ -102,6 +103,7 @@ actor SpeakerCheckController {
     // MARK: - The consumer
 
     private func apply(_ event: Event) async {
+        defer { progress.didFinish() }
         switch event {
         case .windowOpened:
             openWindow()
@@ -224,18 +226,42 @@ actor SpeakerCheckController {
 
     // MARK: - Introspection (tests and the assembly)
 
-    /// Wait for the events already submitted, so a reader sees their effect.
-    func waitForPendingWork() async {
-        // A follow-up of ZERO seconds: it is too short to check, so it asserts
-        // nothing when it reaches its turn — it only marks the end of the queue.
-        let finished = Answer()
-        submit(.check(speechSeconds: 0, audio: [], threshold: 0, answer: finished))
-        await finished.wait()
-    }
+    /// How many events are still waiting to be applied. Nothing about the queue
+    /// blocks or waits for them; a caller that needs the work it submitted to
+    /// have taken effect re-reads this until it is zero.
+    func pendingEventCount() -> Int { progress.inFlight }
 
     func referenceIsPending() -> Bool { reference.isPending }
     func referenceIsFrozen() -> Bool { reference.isFrozen }
     func openerEmbeddingFailed() -> Bool { reference.openerEmbeddingFailed }
+}
+
+/// How far the queue has got: how many events took a place and how many have
+/// been applied. That lets a reader tell whether work is still in flight without
+/// any other synchronisation between it and the queue.
+private final class Progress: @unchecked Sendable {
+    private let lock = NSLock()
+    private var submittedCount = 0
+    private var appliedCount = 0
+
+    var inFlight: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return submittedCount - appliedCount
+    }
+
+    func didSubmit() {
+        lock.lock()
+        submittedCount += 1
+        lock.unlock()
+    }
+
+    /// Applied, or dropped where it stood: either way it is no longer work.
+    func didFinish() {
+        lock.lock()
+        appliedCount += 1
+        lock.unlock()
+    }
 }
 
 /// The (possibly still running) check for one utterance. Its result is read at
@@ -246,6 +272,9 @@ final class CheckTask: @unchecked Sendable {
 
     init(controller: SpeakerCheckController, speechSeconds: Double, audio: [Float], threshold: Float) {
         let answer = Answer()
+        // From here to `submit` there is no suspension, so the check cannot be
+        // cancelled out from under its own place in the queue.
+        answer.expect()
         self.answer = answer
         controller.submit(.check(
             speechSeconds: speechSeconds, audio: audio, threshold: threshold, answer: answer))
@@ -263,13 +292,12 @@ final class CheckTask: @unchecked Sendable {
     }
 }
 
-/// The answer one check writes once, and its reader polls without waiting. It
-/// also lets the tests wait for the work already submitted, which is why it can
-/// carry "started" as a value.
+/// The answer one check writes once, and its reader reads without waiting. It
+/// starts out discarded, so an answer that is never read is never carried: a
+/// cancelled check is decided before its turn and applies nothing.
 final class Answer: @unchecked Sendable {
     private let lock = NSLock()
-    private var state: State = .pending
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var state: State = .discarded
 
     private enum State {
         case pending
@@ -284,50 +312,38 @@ final class Answer: @unchecked Sendable {
             return
         }
         state = .answered(decision)
-        let waiters = self.waiters
-        self.waiters = []
         lock.unlock()
-        waiters.forEach { $0.resume() }
+    }
+
+    /// A check's place in the order, taken by the caller that is about to read
+    /// its answer: from here on the event may be applied.
+    func expect() {
+        lock.lock()
+        if case .discarded = state { state = .pending }
+        lock.unlock()
     }
 
     func discard() {
         lock.lock()
-        guard case .pending = state else {
-            lock.unlock()
-            return
-        }
         state = .discarded
-        let waiters = self.waiters
-        self.waiters = []
         lock.unlock()
-        waiters.forEach { $0.resume() }
     }
 
     var isDiscarded: Bool {
         lock.lock()
         defer { lock.unlock() }
-        if case .discarded = state { return true }
+        if case .discarded = state {
+            return true
+        }
         return false
     }
 
     func read() -> SpeakerCheckDecision? {
         lock.lock()
         defer { lock.unlock() }
-        if case .answered(let decision) = state { return decision }
-        return nil
-    }
-
-    /// Waits for this answer to be settled (recorded or discarded).
-    func wait() async {
-        await withCheckedContinuation { continuation in
-            lock.lock()
-            if case .pending = state {
-                waiters.append(continuation)
-                lock.unlock()
-            } else {
-                lock.unlock()
-                continuation.resume()
-            }
+        if case .answered(let decision) = state {
+            return decision
         }
+        return nil
     }
 }

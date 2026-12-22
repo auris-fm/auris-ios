@@ -34,7 +34,7 @@ final class SpeakerCheckControllerTests: XCTestCase {
         })
         controller.graceOpened()
         controller.openerClosed(speechSeconds: 2.0, audio: samples(2))
-        await controller.waitForPendingWork()
+        await settle(controller)
         let decision = await check(controller, speechSeconds: 2.0, audio: samples(2), threshold: 0.3)
         XCTAssertEqual(decision, .sameSpeaker, "with a real load order the check runs, not errors")
         let embeddings = model.calls
@@ -48,10 +48,10 @@ final class SpeakerCheckControllerTests: XCTestCase {
         let controller = SpeakerCheckController(loadEngine: { FailingPass() })
         controller.graceOpened()
         controller.openerClosed(speechSeconds: 2.0, audio: samples(2))
-        await controller.waitForPendingWork()
+        await settle(controller)
         let failed = await controller.openerEmbeddingFailed()
         XCTAssertTrue(failed)
-        await controller.waitForPendingWork()
+        await settle(controller)
         let frozen = await controller.referenceIsFrozen()
         XCTAssertFalse(frozen, "an empty embedding never becomes the reference")
         let decision = await check(controller, speechSeconds: 2.0, audio: samples(2), threshold: 0.3)
@@ -80,7 +80,7 @@ final class SpeakerCheckControllerTests: XCTestCase {
         let controller = SpeakerCheckController(loadEngine: { model })
         controller.graceOpened()
         controller.openerClosed(speechSeconds: 2.0, audio: samples(2))
-        await controller.waitForPendingWork()
+        await settle(controller)
         let twoSeconds = await check(controller, speechSeconds: 2.0, audio: samples(2), threshold: 0.3)
         XCTAssertEqual(twoSeconds, .sameSpeaker, "the same audio against itself scores 1")
         // A different norm must lower the score; the threshold decides the verdict.
@@ -96,7 +96,7 @@ final class SpeakerCheckControllerTests: XCTestCase {
         let controller = SpeakerCheckController(loadEngine: { model })
         controller.graceOpened()
         controller.openerClosed(speechSeconds: 2.0, audio: samples(2))
-        await controller.waitForPendingWork()
+        await settle(controller)
         let afterOpener = model.calls
         let decision = await check(controller, speechSeconds: 1.0, audio: samples(1.0), threshold: 0.3)
         XCTAssertEqual(decision, .tooShort)
@@ -108,12 +108,12 @@ final class SpeakerCheckControllerTests: XCTestCase {
         let controller = SpeakerCheckController(loadEngine: { model })
         controller.graceOpened()
         controller.openerClosed(speechSeconds: 0.6, audio: samples(0.6))
-        await controller.waitForPendingWork()
+        await settle(controller)
         let first = await check(controller, speechSeconds: 0.8, audio: samples(0.8), threshold: 0.3)
         XCTAssertEqual(first, .sameSpeaker, "accepted WITHOUT a check while pending")
         XCTAssertEqual(model.lastAudioCount, samples(0.6).count + samples(0.8).count,
                        "the joined audio is embedded in ONE pass")
-        await controller.waitForPendingWork()
+        await settle(controller)
         let frozen = await controller.referenceIsFrozen()
         XCTAssertTrue(frozen, "the joined audio now holds 1.4 s")
         // The reference is frozen, so the follow-up is CHECKED rather than
@@ -127,11 +127,11 @@ final class SpeakerCheckControllerTests: XCTestCase {
         let controller = SpeakerCheckController(loadEngine: { FakePass() })
         controller.graceOpened()
         controller.openerClosed(speechSeconds: 2.0, audio: samples(2))
-        await controller.waitForPendingWork()
+        await settle(controller)
         let frozen = await controller.referenceIsFrozen()
         XCTAssertTrue(frozen)
         controller.openerClosed(speechSeconds: 0.5, audio: samples(0.5))
-        await controller.waitForPendingWork()
+        await settle(controller)
         let pending = await controller.referenceIsPending()
         XCTAssertTrue(pending)
     }
@@ -141,7 +141,7 @@ final class SpeakerCheckControllerTests: XCTestCase {
         controller.graceOpened()
         controller.openerClosed(speechSeconds: 2.0, audio: samples(2))
         controller.graceEnded()
-        await controller.waitForPendingWork()
+        await settle(controller)
         let frozen = await controller.referenceIsFrozen()
         XCTAssertFalse(frozen)
         let decision = await check(controller, speechSeconds: 2.0, audio: samples(2), threshold: 0.3)
@@ -191,12 +191,14 @@ final class SpeakerCheckControllerTests: XCTestCase {
         Task {
             controller.graceOpened()
             controller.openerClosed(speechSeconds: 0.6, audio: samples(0.6))
+            let answer = Answer()
+            answer.expect()
             controller.submit(.check(
-                speechSeconds: 0.8, audio: samples(0.8), threshold: 0.3, answer: Answer()))
+                speechSeconds: 0.8, audio: samples(0.8), threshold: 0.3, answer: answer))
             submitted.signal()
         }
         await submitted.wait()
-        await controller.waitForPendingWork()
+        await settle(controller)
         // Both utterances were joined before the reference froze: had the check
         // applied first it would have frozen the 0.8 s audio alone.
         XCTAssertTrue(model.seenCounts.contains(samples(0.6).count + samples(0.8).count),
@@ -239,14 +241,15 @@ final class SpeakerCheckControllerTests: XCTestCase {
         controller.graceOpened()
         await loaded.wait()
         controller.openerClosed(speechSeconds: 2.0, audio: samples(2))
-        await controller.waitForPendingWork()
+        await settle(controller)
         let before = model.calls
         // A check that answered is a baseline; cancelled before its turn it
         // starts no embedding and leaves the reference alone.
         let answer = Answer()
+        answer.expect()
         controller.submit(.check(speechSeconds: 2.0, audio: samples(2), threshold: 0.3, answer: answer))
         answer.discard()
-        await controller.waitForPendingWork()
+        await settle(controller)
         XCTAssertEqual(model.calls, before, "a cancelled check starts no embedding")
         let frozen = await controller.referenceIsFrozen()
         XCTAssertTrue(frozen, "the opener's reference stands")
@@ -267,7 +270,7 @@ final class SpeakerCheckControllerTests: XCTestCase {
         controller.graceEnded()
         controller.graceOpened()
         gated.release()
-        await controller.waitForPendingWork()
+        await settle(controller)
         let pending = await controller.referenceIsPending()
         let frozen = await controller.referenceIsFrozen()
         XCTAssertFalse(pending || frozen, "the stale opener wrote nothing into the new window")
@@ -294,6 +297,29 @@ final class SpeakerCheckControllerTests: XCTestCase {
 
 /// A model stub that counts the embedding passes it served, and remembers the
 /// last audio it saw. A load takes a moment, like the real one.
+/// Waits until `condition` holds, without asserting anything about the
+/// controller's internals: the queue is drained when the work it applies has had
+/// its effect.
+private func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline, !condition() {
+        usleep(5_000)
+    }
+}
+
+/// Waits until the controller has applied the work submitted before this. The
+/// wait never ticks anything inside the app under test: production's own marker
+/// would need the main run loop, which a test on the main thread cannot serve.
+private func settle(_ controller: SpeakerCheckController) async {
+    // The controller reports the queue as drained when nothing is in flight,
+    // which this polls: yielding alone can outrun the consumer.
+    for _ in 0..<4_000 {
+        await Task.yield()
+        if await controller.pendingEventCount() == 0 { return }
+    }
+    XCTFail("the controller did not finish the work submitted to it")
+}
+
 /// Submits one follow-up and waits for the answer the consumer records, which is
 /// how a test reads a check without reaching into the controller.
 @discardableResult
@@ -304,9 +330,12 @@ private func check(
     threshold: Float
 ) async -> SpeakerCheckDecision {
     let answer = Answer()
+    answer.expect()
     controller.submit(.check(
         speechSeconds: speechSeconds, audio: audio, threshold: threshold, answer: answer))
-    await answer.wait()
+    // Production reads the answer without waiting, at the deadline; the test
+    // waits, which is what makes the reader's timing not matter.
+    waitUntil { answer.read() != nil }
     return answer.read() ?? .error
 }
 
