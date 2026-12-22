@@ -213,12 +213,17 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         }
         let check = SpeakerCheckKickoff.start(
             enabled: true, speechSeconds: 2.0, audio: utterance(), controller: controller)
-        var verdict: SpeakerCheckDecision = .error
-        for _ in 0..<200 {
-            try? await Task.sleep(nanoseconds: 5_000_000)
-            verdict = check?.decisionAtDeadline() ?? .error
-            if verdict != .error { break }
+        // `decisionAtDeadline()` CANCELS the check when it reads no answer, so it is
+        // called exactly once — and only after a probe queued BEHIND this check has
+        // answered: the controller is FIFO, so the probe's answer proves this check's
+        // answer is in (a busy CI host would otherwise flake on a poll).
+        let settled = Answer()
+        controller.submit(.check(speechSeconds: 0, audio: [], threshold: 0, answer: settled))
+        for _ in 0..<4_000 {
+            await Task.yield()
+            if settled.read() != nil { break }
         }
+        let verdict = check?.decisionAtDeadline() ?? .error
         XCTAssertEqual(verdict, .differentSpeaker, "the wiring never touched the reference")
         check?.cancel()
     }
