@@ -48,7 +48,11 @@ actor SpeakerCheckController {
     /// Whether a window is open and has not closed. The wake's window signal
     /// hops through the main queue, so in production it can arrive AFTER the
     /// opener it belongs to; the events, not the call sites, decide what a
-    /// window is.
+    /// window is. One narrow order is NOT covered: the grace timer firing
+    /// `windowClosed` between the opener's submit and that hop — then the
+    /// opener lands in the closing window, the close wipes it, and the hop
+    /// opens a fresh window with no reference (the check fails open, error →
+    /// proceed, so it cannot wrongly drop anyone).
     private var windowIsOpen = false
     /// The window's load. The opener waits for it; a check is queued behind it.
     private var loadTask: Task<Void, Never>?

@@ -610,21 +610,15 @@ class NativeVadSegmenter {
         // in front of its run (held at confirmation; the pre-roll tally has moved on to the next
         // utterance by now).
         let preRollLeadingNonSpeechStart = utteranceLeadingNonSpeechSamples
-        // SPEECH, not segment: the retained buffer also carries the PRE-ROLL in front of
-        // the utterance and the trailing hangover behind it, and the same-speaker
-        // check's 1.2 s rule is about speech (recognition-pipeline.md "Same-speaker
-        // check during grace"). Frames the classifier called speech count — including
-        // the confirming frame and any speech frames held inside the pre-roll; only the
-        // leading NON-SPEECH run at the front of that pre-roll and the trailing hangover
-        // are excluded.
+        // SPEECH SPAN, not segment: the retained buffer also carries the PRE-ROLL in
+        // front of the utterance and the trailing hangover behind it, and the
+        // same-speaker check's 1.2 s rule is about the speech span
+        // (recognition-pipeline.md "Same-speaker check during grace"). The span opens at
+        // the first frame the classifier called speech — after the leading NON-SPEECH run
+        // of the inserted pre-roll, or at the held speech frames of a run interrupted
+        // before it could confirm — and closes at the first trailing silence. Pauses
+        // inside the span ride along with it, bounded by the pre-roll.
         let speechEnd = min(silenceStartSampleCount ?? utterance.count, utterance.count)
-        // SPEECH, not segment. The span opens at the first frame the classifier called speech:
-        // after the leading non-speech run, or at the first held speech frame when a run was
-        // interrupted before it could confirm — its frames are speech and stay in the count.
-        // The span closes at the first silence (the trailing hangover is excluded).
-        // The utterance's first speech frame is where the classifier first said speech: after
-        // the leading non-speech run of the inserted pre-roll, or at the held speech frames of
-        // an interrupted run if that came earlier.
         let speechStart = min(preRollLeadingNonSpeechStart, utteranceFirstSpeechOffset ?? speechEnd, speechEnd)
         lastSpeechSeconds = Double(max(0, speechEnd - speechStart)) / Double(Self.captureSampleRate)
         // A windowed classifier carries state across frames; clearing it here keeps the next
