@@ -1,10 +1,10 @@
-@testable import PocketCastsServer
 import XCTest
 @testable import podcasts
+@testable import PocketCastsServer
 
 /// The coordinator's completion is the real success path for a sign-in through setup's step 5:
-/// these tests drive `signingProcessCompleted` and `handleAccountCreated` themselves, not the model
-/// factory underneath.
+/// these tests drive `startSignInFromSetup`, `signingProcessCompleted` and `handleAccountCreated`
+/// themselves, not the model factory underneath.
 final class SetupSignInCompletionTests: XCTestCase {
     private var scratch: UserDefaults!
 
@@ -21,11 +21,18 @@ final class SetupSignInCompletionTests: XCTestCase {
         super.tearDown()
     }
 
+    /// The Apple sheet comes back cancelled: `getToken` throws, and the coordinator's catch clears
+    /// the step-5 claim — this drives that real failure path.
+    private final class CancelledSocialLoginStub: SocialLogin {
+        required init(viewController: UIViewController) {}
+        func getToken() async throws { throw SocialLoginError.canceled }
+        func login() async throws -> AuthenticationResponse { throw SocialLoginError.canceled }
+    }
+
     @MainActor
     func testACompletionAfterAStepFiveSignInFinishesSetup() {
-        let coordinator = LoginCoordinator()
-        coordinator.setupDefaults = scratch
-        coordinator.signInStartedFromSetup = true
+        let coordinator = LoginCoordinator(setupDefaults: scratch)
+        coordinator.startSignInFromSetup(.signIn(.apple))
 
         coordinator.signingProcessCompleted()
 
@@ -35,37 +42,26 @@ final class SetupSignInCompletionTests: XCTestCase {
 
     @MainActor
     func testACompletionAfterASignInFromTheLoginScreenLeavesSetupAlone() {
-        let coordinator = LoginCoordinator()
-        coordinator.setupDefaults = scratch
+        let coordinator = LoginCoordinator(setupDefaults: scratch)
 
         coordinator.signingProcessCompleted()
 
         XCTAssertFalse(SetupFlowModel(defaults: scratch).isDone, "a sign-in from anywhere else must not finish setup")
     }
 
-    /// The Apple sheet comes back cancelled: `getToken` throws, and the coordinator's catch clears
-    /// the step-5 flag — this drives that real failure path.
-    private final class CancelledSocialLoginStub: SocialLogin {
-        required init(viewController: UIViewController) {}
-        func getToken() async throws { throw CancelledError() }
-        func login() async throws -> AuthenticationResponse { throw CancelledError() }
-    }
-
-    private struct CancelledError: Error {}
-
     @MainActor
-    func testACancelledSignInThenASignInElsewhereLeavesSetupAlone() {
-        let coordinator = LoginCoordinator()
-        coordinator.setupDefaults = scratch
-        coordinator.makeSocialLogin = { _, _ in CancelledSocialLoginStub(viewController: UIViewController()) }
+    func testACancelledProviderSignInThenASignInElsewhereLeavesSetupAlone() async throws {
+        let coordinator = LoginCoordinator(
+            setupDefaults: scratch,
+            makeSocialLogin: { _, _ in CancelledSocialLoginStub(viewController: UIViewController()) }
+        )
+        // Held strongly: the coordinator only keeps a weak reference, like the real flow does.
         let navigationController = UINavigationController()
         coordinator.navigationController = navigationController
 
-        coordinator.signInStartedFromSetup = true
-        coordinator.signIn(with: .apple)
-        // signIn hands off to a Task; wait for the failure path to run.
-        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-        XCTAssertFalse(coordinator.signInStartedFromSetup, "premise: the failure path cleared the step-5 flag")
+        let signInTask = await coordinator.startSignInFromSetup(.signIn(.apple))
+        await signInTask?.value
+        XCTAssertTrue(!coordinator.hasASignInInFlightFromSetup, "the cancelled sign-in gave up its claim on setup")
 
         coordinator.signingProcessCompleted()
 
@@ -73,10 +69,21 @@ final class SetupSignInCompletionTests: XCTestCase {
     }
 
     @MainActor
-    func testAnAccountCreatedOnStepFiveFinishesSetup() {
-        let coordinator = LoginCoordinator()
-        coordinator.setupDefaults = scratch
-        coordinator.signInStartedFromSetup = true
+    func testBackingOutOfTheEmailScreenThenASignInElsewhereLeavesSetupAlone() {
+        let coordinator = LoginCoordinator(setupDefaults: scratch)
+
+        coordinator.startSignInFromSetup(.email)
+        coordinator.emailFlowCancelled()
+
+        coordinator.signingProcessCompleted()
+
+        XCTAssertFalse(SetupFlowModel(defaults: scratch).isDone, "backing out of the email screen cancels its claim on setup")
+    }
+
+    @MainActor
+    func testAnEmailSignInFromStepFiveFinishesSetup() {
+        let coordinator = LoginCoordinator(setupDefaults: scratch)
+        coordinator.startSignInFromSetup(.email)
 
         coordinator.handleAccountCreated()
 
@@ -85,8 +92,7 @@ final class SetupSignInCompletionTests: XCTestCase {
 
     @MainActor
     func testAnAccountCreatedFromTheLoginScreenLeavesSetupAlone() {
-        let coordinator = LoginCoordinator()
-        coordinator.setupDefaults = scratch
+        let coordinator = LoginCoordinator(setupDefaults: scratch)
 
         coordinator.handleAccountCreated()
 

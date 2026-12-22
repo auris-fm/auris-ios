@@ -15,18 +15,25 @@ class LoginCoordinator: NSObject, OnboardingModel {
     /// The sign-in in flight started on setup's step 5, so its success finishes setup rather than
     /// running the ordinary post-login path. Cleared whenever that sign-in fails or is cancelled,
     /// so a later sign-in from anywhere else cannot finish setup by accident.
-    var signInStartedFromSetup = false
-    /// Where setup's state lives. `.standard` in the app; a test points this at its own domain.
-    var setupDefaults: UserDefaults = .standard
-    /// Builds the provider sign-in. The factory in the app; a test substitutes a stub.
-    var makeSocialLogin: (SocialAuthProvider, UIViewController) -> SocialLogin = { SocialLoginFactory.provider(for: $0, from: $1) }
+    private var signInStartedFromSetup = false
+
+    /// A step-5 sign-in is waiting for its outcome. Read-only: raising the flag is step 5's own
+    /// move, and every other path must observe it, not change it.
+    var hasASignInInFlightFromSetup: Bool { signInStartedFromSetup }
+    /// Where setup's state lives.
+    private let setupDefaults: UserDefaults
+    /// Builds the provider sign-in.
+    private let makeSocialLogin: (SocialAuthProvider, UIViewController) -> SocialLogin
 
     private var progressAlert: ShiftyLoadingAlert?
 
     /// Used to determine which screen after login to show to the user
     private var newAccountCreated = false
 
-    override init() {
+    init(setupDefaults: UserDefaults = .standard,
+         makeSocialLogin: @escaping (SocialAuthProvider, UIViewController) -> SocialLogin = { SocialLoginFactory.provider(for: $0, from: $1) }) {
+        self.setupDefaults = setupDefaults
+        self.makeSocialLogin = makeSocialLogin
         let maxCount = bundledImages.count
         let bundledImages = bundledImages
 
@@ -138,9 +145,10 @@ class LoginCoordinator: NSObject, OnboardingModel {
 // MARK: - Social Buttons
 extension LoginCoordinator {
     @MainActor
-    func signIn(with provider: SocialAuthProvider) {
+    @discardableResult
+    func signIn(with provider: SocialAuthProvider) -> Task<Void, Never> {
         guard let navigationController else {
-            return
+            return Task {}
         }
 
         socialAuthProvider = provider
@@ -149,7 +157,7 @@ extension LoginCoordinator {
 
         socialLogin = makeSocialLogin(provider, navigationController)
 
-        Task {
+        return Task {
             progressAlert = SyncLoadingAlert()
             do {
                 // First get token
@@ -229,6 +237,31 @@ extension LoginCoordinator: SyncSigninDelegate, CreateAccountDelegate {
         }
 
         goToPlus(from: .login)
+    }
+
+    /// Step 5 opened a sign-in — provider or email, either outcome. Its success finishes setup,
+    /// so this is the one place the flag is raised, through the same entry the screen uses.
+    /// Returns the provider sign-in's task, so a caller that wants to follow it to its outcome
+    /// can; the screen ignores it and reacts through the normal completion paths.
+    @discardableResult @MainActor
+    func startSignInFromSetup(_ action: SetupAccountModel.Action) -> Task<Void, Never>? {
+        switch action {
+        case .signIn(let provider):
+            signInStartedFromSetup = true
+            return signIn(with: provider.socialProvider)
+        case .email:
+            signInStartedFromSetup = true
+            signUpTapped()
+            return nil
+        case .guest:
+            return nil
+        }
+    }
+
+    /// Backing out of the email screen cancels that sign-in, exactly like a cancelled provider
+    /// sheet: the next sign-in from anywhere must not finish setup on its behalf.
+    func emailFlowCancelled() {
+        signInStartedFromSetup = false
     }
 
     func handleAccountCreated() {
@@ -319,19 +352,7 @@ extension LoginCoordinator {
                 externalMicrophoneConnected: ExternalMicrophoneProbe.isConnected,
                 downloadReady: MainActor.assumeIsolated { OnboardingDownloadStatus.shared.isReadyFromDisk() },
                 onSignIn: { [weak coordinator] action in
-                    guard let coordinator else { return }
-                    switch action {
-                    // Every action on step 5 that opens a sign-in — provider, email, either
-                    // outcome — started from setup, so its success finishes setup.
-                    case .signIn(let provider):
-                        coordinator.signInStartedFromSetup = true
-                        coordinator.signIn(with: provider.socialProvider)
-                    case .email:
-                        coordinator.signInStartedFromSetup = true
-                        coordinator.signUpTapped()
-                    case .guest:
-                        break
-                    }
+                    coordinator?.startSignInFromSetup(action)
                 }
             ) {
                 coordinator.finishSetup()

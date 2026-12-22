@@ -5,6 +5,9 @@ import UIKit
 
 protocol CreateAccountDelegate: AnyObject {
     func handleAccountCreated()
+
+    /// The person backed out of the email screen without creating an account.
+    func emailFlowCancelled()
 }
 
 class NewEmailViewController: PCViewController, UITextFieldDelegate {
@@ -139,6 +142,7 @@ class NewEmailViewController: PCViewController, UITextFieldDelegate {
     // MARK: - Actions
 
     @objc func backTapped() {
+        delegate?.emailFlowCancelled()
         navigationController?.popViewController(animated: true)
         Analytics.track(.createAccountDismissed)
     }
