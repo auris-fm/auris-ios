@@ -2,36 +2,80 @@ import Foundation
 
 /// Recovers the REAL capture sample rate when the buffer format label lies.
 ///
-/// On Bluetooth HFP routes `AVAudioEngine` can deliver buffers stamped with the
-/// node's format rate (e.g. 24 kHz) while the hardware actually yields a
-/// different number of frames per real second (e.g. 16 kHz — measured: ~10
-/// buffers/s of 1600 frames on Andrea's AirPods window). Resampling by the
-/// labelled rate then compresses every utterance (24→16 shrank real 16 kHz
-/// audio to two-thirds of its length), which the VAD passes on energy while the
-/// ASR decodes a single syllable.
+/// On a Bluetooth HFP route `AVAudioEngine` can stamp buffers with the node
+/// format's rate (24 kHz measured on an iPhone with AirPods) while the
+/// hardware actually yields a different number of frames per real second (16
+/// kHz there). Resampling by the label then compressed every utterance
+/// (24→16 shrank real 16 kHz audio to two-thirds of its length), which the VAD
+/// passed on energy while the ASR decoded a single syllable.
 ///
-/// The truth lives in the buffers' own host-time cadence: frames delivered per
-/// real second, read from consecutive `AVAudioTime.hostTime` stamps, which are
-/// independent of the (possibly lying) format label. The monitor smooths that
-/// instantaneous rate over buffers and answers the rate the resampler must
-/// treat as the source. When a stamp is invalid (host time unavailable on the
-/// route), the monitor answers whatever it has: the labelled rate before any
-/// cadence is established, the recovered estimate after — never a fresh guess.
+/// The rule is deliberately conservative, so routes whose label is correct are
+/// left bit-for-bit alone:
+///
+/// 1. Trust the label. A measured cadence that stays within 10% of the label
+///    is stamp jitter, not a mismatch: the answer is the label.
+/// 2. When the measured cadence is more than 10% off the label, snap to the
+///    nearest standard capture rate (8k, 16k, 22.05k, 24k, 32k, 44.1k, 48k).
+/// 3. Once decided, hold that answer for the rest of this tap's life.
+///
+/// The cadence is read from consecutive buffers' `AVAudioTime.hostTime` stamps
+/// (frames per real second), independent of the possibly lying label. The
+/// frames between the previous stamp and this one belong to the PREVIOUS
+/// buffer, so the instantaneous rate pairs the previous buffer's frame count
+/// with the stamp delta. The decision is taken from one stamp pair and held:
+/// waiting for more buffers would leave the start of capture — where a wake
+/// word sits — resampled at the wrong rate.
 final class CaptureRateMonitor {
-    /// The rate the format label claims. Also the answer until the first pair
-    /// of host-time stamps establishes a cadence.
-    private let labeledRate: Double
-    /// Exponential smoothing factor for the per-buffer instantaneous rate.
-    /// 0.25 keeps ~12 buffers (about a second of capture) of memory, enough to
-    /// ride out single-buffer jitter without tracking a route change slowly.
-    private let smoothing: Double
-    private var estimate: Double
-    private var previousHostSeconds: Double?
+    /// Rates the snap may land on. The measured cadence is noise around one of
+    /// these; snapping gives an exact ratio rather than an estimate.
+    static let standardRates: [Double] = [8_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000]
+    /// How far the measured cadence must be from the label before the label is
+    /// distrusted. Within this, the label wins (jitter only).
+    static let mismatchTolerance = 0.10
 
-    init(labeledRate: Double, smoothing: Double = 0.25) {
+    private let labeledRate: Double
+    private var previousStampSeconds: Double?
+    private var previousFrameCount: Int = 0
+    private var decided: Double?
+
+    init(labeledRate: Double) {
         self.labeledRate = labeledRate
-        self.smoothing = smoothing
-        self.estimate = labeledRate
+    }
+
+    /// The source rate the resampler must use for this buffer.
+    ///
+    /// - Parameters:
+    ///   - frameCount: frames delivered in THIS buffer (attributed to the
+    ///     interval that ENDS at this buffer's stamp).
+    ///   - labeledRate: the rate this buffer's format claims.
+    ///   - hostTime: the buffer's `AVAudioTime.hostTime` capture stamp; 0 when
+    ///     host time is invalid on the route.
+    func effectiveRate(frameCount: Int, labeledRate: Double, hostTime: UInt64) -> Double {
+        if let decided { return decided }
+        guard frameCount > 0, hostTime != 0 else { return labeledRate }
+        let seconds = Self.hostSeconds(hostTime)
+        guard seconds > 0 else { return labeledRate }
+        defer {
+            previousStampSeconds = seconds
+            previousFrameCount = frameCount
+        }
+        guard let previous = previousStampSeconds else {
+            // First buffer: nothing to measure against yet.
+            return labeledRate
+        }
+        let delta = seconds - previous
+        guard delta > 0.001 else { return labeledRate }
+        // The audio between the two stamps is the PREVIOUS buffer's frames.
+        let measured = Double(previousFrameCount) / delta
+        guard measured > 0 else { return labeledRate }
+        let offRatio = abs(measured - labeledRate) / labeledRate
+        if offRatio <= Self.mismatchTolerance {
+            // Jitter around a correct label: keep trusting the label.
+            return labeledRate
+        }
+        let snapped = Self.standardRates.min(by: { abs($0 - measured) < abs($1 - measured) }) ?? measured
+        decided = snapped
+        return snapped
     }
 
     /// Mach host-time stamps converted to seconds. `AVAudioTime.hostTime` is in
@@ -40,38 +84,5 @@ final class CaptureRateMonitor {
         var timebase = mach_timebase_info_data_t()
         mach_timebase_info(&timebase)
         return Double(hostTime) * Double(timebase.numer) / Double(timebase.denom) / 1_000_000_000
-    }
-
-    /// The rate the NEXT resample of a buffer with this frame count should use
-    /// as its source rate, in Hz.
-    ///
-    /// - Parameters:
-    ///   - frameCount: frames actually delivered in this buffer.
-    ///   - labeledRate: the rate the buffer's format claims.
-    ///   - hostTime: the buffer's `AVAudioTime.hostTime` capture stamp. A zero
-    ///     stamp (host time invalid on the route) leaves the estimate where it
-    ///     is and returns it.
-    func effectiveRate(frameCount: Int, labeledRate: Double, hostTime: UInt64) -> Double {
-        guard frameCount > 0 else { return estimate }
-        let seconds = Self.hostSeconds(hostTime)
-        guard seconds > 0 else { return estimate }
-        defer { previousHostSeconds = seconds }
-        guard let previous = previousHostSeconds, seconds > previous else {
-            // First buffer (or a non-advancing stamp): nothing measurable yet.
-            estimate = labeledRate
-            return estimate
-        }
-        let delta = seconds - previous
-        guard delta > 0.001 else { return estimate }
-        let instantaneous = Double(frameCount) / delta
-        estimate = estimate + smoothing * (instantaneous - estimate)
-        return estimate
-    }
-
-    /// Clears the cadence memory. Call on capture restart, so a new session's
-    /// stamps are never differenced against the previous session's.
-    func reset() {
-        previousHostSeconds = nil
-        estimate = labeledRate
     }
 }

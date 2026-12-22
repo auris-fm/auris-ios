@@ -256,6 +256,8 @@ final class FakeCaptureAudioSession: CaptureAudioSession {
     func setActive(_ active: Bool, notifyOthers: Bool) throws {
         setActiveCalls.append((active, notifyOthers))
     }
+
+    var currentSampleRate: Double = 16_000
 }
 
 extension NativeAudioCaptureTests {
