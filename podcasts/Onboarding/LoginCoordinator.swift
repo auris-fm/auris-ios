@@ -181,9 +181,10 @@ extension LoginCoordinator {
                 // Cancelled or failed: the next sign-in on this coordinator, from anywhere, must
                 // not finish setup on this one's behalf.
                 self.signInStartedFromSetup = false
-                progressAlert?.hideAlert(false) {
-                    self.showError(error)
-                }
+                // Report immediately: the loading alert was never shown when the provider itself
+                // failed, so reporting through its dismissal completion would never fire.
+                self.showError(error)
+                self.progressAlert?.hideAlert(false)
             }
         }
     }

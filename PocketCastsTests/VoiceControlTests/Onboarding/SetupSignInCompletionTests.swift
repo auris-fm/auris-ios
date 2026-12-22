@@ -30,19 +30,21 @@ final class SetupSignInCompletionTests: XCTestCase {
         static var reached: XCTestExpectation?
     }
 
-    private final class CancelledSocialLoginStub: SocialLogin {
+    private final class FailedSocialLoginStub: SocialLogin {
         private let reached: XCTestExpectation?
 
         required init(viewController: UIViewController) {
             reached = StubHook.reached
         }
 
+        private struct ProviderError: Error {}
+
         func getToken() async throws {
             reached?.fulfill()
-            throw SocialLoginError.canceled
+            throw ProviderError()
         }
 
-        func login() async throws -> AuthenticationResponse { throw SocialLoginError.canceled }
+        func login() async throws -> AuthenticationResponse { throw ProviderError() }
     }
 
     @MainActor
@@ -65,28 +67,47 @@ final class SetupSignInCompletionTests: XCTestCase {
         XCTAssertFalse(SetupFlowModel(defaults: scratch).isDone, "a sign-in from anywhere else must not finish setup")
     }
 
-    /// Blocking wait on purpose: spinning the main run loop is what lets the sign-in task — a
-    /// main-actor job — run its failure path before the completion is driven.
+    /// The failure path is waited on by what it visibly does: the catch clears the claim and then
+    /// reports the failure on the screen. Only after that report is up is the completion driven.
     @MainActor
-    func testACancelledProviderSignInThenASignInElsewhereLeavesSetupAlone() {
+    func testAFailedProviderSignInThenASignInElsewhereLeavesSetupAlone() {
         let reached = expectation(description: "the sign-in task reached the stubbed provider")
         StubHook.reached = reached
         let coordinator = LoginCoordinator(
             setupDefaults: scratch,
-            makeSocialLogin: { _, vc in CancelledSocialLoginStub(viewController: vc) }
+            makeSocialLogin: { _, vc in FailedSocialLoginStub(viewController: vc) }
         )
         // Held strongly: the coordinator only keeps a weak reference, like the real flow does.
         let navigationController = UINavigationController()
         coordinator.navigationController = navigationController
 
+        // The error report presents on the nav, so the nav must be live on screen.
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        let root = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        root.present(navigationController, animated: false)
+        spin { navigationController.view.window != nil }
+
         coordinator.startSignInFromSetup(.signIn(.apple))
         wait(for: [reached], timeout: 2)
-        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        spin { navigationController.presentedViewController != nil }
 
         coordinator.signingProcessCompleted()
         StubHook.reached = nil
 
-        XCTAssertFalse(SetupFlowModel(defaults: scratch).isDone, "a later sign-in must not finish setup on the cancelled one's behalf")
+        XCTAssertFalse(SetupFlowModel(defaults: scratch).isDone, "a later sign-in must not finish setup on the failed one's behalf")
+    }
+
+    /// Runs the run loop until the predicate holds, failing the test at the timeout rather than
+    /// after a fixed sleep that passes on a fast machine and flakes on a loaded CI agent.
+    @MainActor
+    private func spin(until predicate: () -> Bool, timeout: TimeInterval = 2, file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline, !predicate() {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        }
+        XCTAssertTrue(predicate(), "the awaited condition never held", file: file, line: line)
     }
 
     @MainActor
@@ -143,8 +164,8 @@ final class SetupSignInCompletionTests: XCTestCase {
         coordinator.startSignInFromSetup(.email)
         // The sheet goes away with the email screen on top of the nav.
         navigationController.dismiss(animated: false)
-        // viewDidDisappear fires in the dismissal's animation-completion hop; give it the run loop.
-        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        // viewDidDisappear fires in the dismissal's animation-completion hop; wait for it to land.
+        spin { navigationController.presentedViewController == nil }
 
         coordinator.signingProcessCompleted()
 
