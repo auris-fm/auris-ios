@@ -1,6 +1,40 @@
 import Combine
 import Foundation
 
+/// What the practice step needs to know about the models download: how far along it is, and whether
+/// it is done. Subscribed while the step is open and cancelled with it.
+///
+/// `updates` must deliver on the main thread: the session is `@MainActor` and every subscriber here
+/// is one, so a source that publishes elsewhere says so in its own queue rather than making every
+/// consumer hop.
+@MainActor
+protocol DownloadReadinessSource {
+    var updates: AnyPublisher<DownloadReadinessUpdate, Never> { get }
+}
+
+struct DownloadReadinessUpdate {
+    let percent: Int
+    let isReady: Bool
+}
+
+/// The app's launch download, as the practice step sees it.
+@MainActor
+final class LiveDownloadReadinessSource: DownloadReadinessSource {
+    static let shared = LiveDownloadReadinessSource()
+
+    var updates: AnyPublisher<DownloadReadinessUpdate, Never> {
+        OnboardingDownloadStatus.shared.$percent
+            .receive(on: RunLoop.main)
+            .map { percent in
+                DownloadReadinessUpdate(
+                    percent: percent,
+                    isReady: OnboardingDownloadStatus.shared.isReadyFromDisk()
+                )
+            }
+            .eraseToAnyPublisher()
+    }
+}
+
 /// One run of the practice step: the clip, the player driving it, the commands it confirms, and the
 /// voice intents it takes while it is on screen.
 ///
@@ -25,25 +59,35 @@ final class PracticeSession: ObservableObject {
     /// The guide's voice handoff is installed only while practice runs, and removed with it.
     private let handoff: PracticePlaybackHandoff
 
+    /// Where "is the download done" comes from. Production reads the shared status; the whole
+    /// subscription is started by `begin` and cancelled by `end`, so a download that finishes after
+    /// the step is gone starts nothing.
+    private let downloadSource: DownloadReadinessSource?
+    private var downloadSubscription: AnyCancellable?
+
     init(model: SetupPracticeModel,
          handoff: PracticePlaybackHandoff = .shared,
          pauseTheirPlayback: @escaping () -> Void,
-         makePlayer: @escaping () -> SetupPracticePlayer?) {
+         makePlayer: @escaping () -> SetupPracticePlayer?,
+         downloadSource: DownloadReadinessSource? = nil) {
         self.model = model
         self.handoff = handoff
         self.pauseTheirPlayback = pauseTheirPlayback
         self.makePlayer = makePlayer
+        self.downloadSource = downloadSource
     }
 
     /// A session over the bundled clip, which is what both screens play.
     convenience init(model: SetupPracticeModel,
                      handoff: PracticePlaybackHandoff = .shared,
-                     pauser: PlaybackManagerPracticePauser = LivePlaybackManagerPauser.live) {
+                     pauser: PlaybackManagerPracticePauser = LivePlaybackManagerPauser.live,
+                     downloadSource: DownloadReadinessSource = LiveDownloadReadinessSource.shared) {
         self.init(
             model: model,
             handoff: handoff,
             pauseTheirPlayback: { pauser.pause() },
-            makePlayer: { ClipPracticePlayer() }
+            makePlayer: { ClipPracticePlayer() },
+            downloadSource: downloadSource
         )
     }
 
@@ -69,6 +113,7 @@ final class PracticeSession: ObservableObject {
         if let downloadPercent {
             model.updateDownload(percent: downloadPercent)
         }
+        observeDownload()
         startClipIfPossible()
     }
 
@@ -91,8 +136,23 @@ final class PracticeSession: ObservableObject {
         self.bridge = bridge
     }
 
+    /// Follows the download while the step is on screen. Cancelled with the session.
+    private func observeDownload() {
+        guard downloadSubscription == nil, let downloadSource else { return }
+        downloadSubscription = downloadSource.updates
+            .sink { [weak self] update in
+                guard let self else { return }
+                self.model.updateDownload(percent: update.percent)
+                if update.isReady {
+                    self.downloadBecameReady()
+                }
+            }
+    }
+
     /// The step went away, or practice finished.
     func end() {
+        downloadSubscription?.cancel()
+        downloadSubscription = nil
         handoff.clear()
         session?.cancel()
         session = nil

@@ -100,20 +100,6 @@ struct SetupAccountModel {
         lastAction = .guest
         flow.markDone()
     }
-
-    /// Apple or Google: the sign-in is handed off, and the flow is finished the moment the person
-    /// leaves step 5 this way. Signing in later is not required to finish setup, so setup is done
-    /// either way — otherwise a later sign-out would drop them back on step 5.
-    mutating func providerChosen(_ provider: SetupSignInProvider, in flow: inout SetupFlowModel) {
-        lastAction = .signIn(provider)
-        flow.markDone()
-    }
-
-    /// The email path, same rule.
-    mutating func emailChosen(in flow: inout SetupFlowModel) {
-        lastAction = .email
-        flow.markDone()
-    }
 }
 
 /// What the guided first try is allowed to offer, and what it needs to know to decide.

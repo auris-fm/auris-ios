@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import podcasts
 
@@ -85,6 +86,7 @@ final class SetupPracticeModelTests: XCTestCase {
         return defaults
     }
 }
+
 /// A download that finishes while the person is on step 4 has to start practice there and then;
 /// otherwise the step shows "Getting voice ready" forever.
 final class SetupPracticeReadinessTests: XCTestCase {
@@ -117,32 +119,34 @@ final class SetupPracticeReadinessTests: XCTestCase {
     }
 
     /// "Practice later" then the download finishing must not start the clip over step 5, pause the
-    /// person's episode there, or install the handoff on the account screen.
+    /// person's episode there, or install the handoff. The session owns the subscription, so this
+    /// is the production wiring: `begin` subscribes, `end` cancels.
     @MainActor
     func testTheDownloadFinishingAfterPracticeLaterStartsNothing() {
-        let defaults = scratchDefaults()
-        var model = SetupPracticeModel(downloadReady: false, defaults: defaults)
-        var flow = SetupFlowModel(defaults: defaults)
+        let source = DownloadReadinessSourceStub()
         var pauses = 0
+        var madePlayers = 0
         let session = PracticeSession(
-            model: model,
+            model: SetupPracticeModel(downloadReady: false),
             handoff: PracticePlaybackHandoff(),
             pauseTheirPlayback: { pauses += 1 },
-            makePlayer: { nil }
+            makePlayer: { madePlayers += 1; return nil },
+            downloadSource: source
         )
-        session.begin(downloadPercent: 40)
-        XCTAssertEqual(pauses, 0, "premise: the clip has not started, the models are not down")
 
+        session.begin(downloadPercent: 0)
+        source.send(percent: 40, isReady: false)
+        XCTAssertEqual(pauses, 0, "premise: nothing has started, the models are not down")
+        XCTAssertEqual(madePlayers, 0)
+
+        var flow = SetupFlowModel(defaults: scratchDefaults())
         session.practiceLater(&flow)
         session.end()
 
-        // The step is gone; the download finishing must not reach it.
-        session.downloadBecameReady()
-        session.updateDownload(percent: 100)
-        session.tick()
+        source.send(percent: 100, isReady: true)
 
         XCTAssertEqual(flow.step, .account, "practice later leaves for step 5")
-        XCTAssertEqual(pauses, 0, "and nothing starts the clip afterwards")
+        XCTAssertEqual(pauses, 0, "and the download finishing starts no clip")
         XCTAssertNil(session.player)
     }
 
@@ -152,4 +156,93 @@ final class SetupPracticeReadinessTests: XCTestCase {
         defaults.removePersistentDomain(forName: name)
         return defaults
     }
+}
+/// The session owns the download subscription: it starts with the step and ends with it. This is
+/// the production wiring — nothing here reaches into a view.
+final class SetupPracticeDownloadTests: XCTestCase {
+    /// "Practice later" then the download finishing must not start the clip over step 5, pause the
+    /// person's episode there, or install the handoff on the account screen.
+    @MainActor
+    func testTheDownloadFinishingAfterPracticeLaterStartsNothing() {
+        let source = DownloadReadinessSourceStub()
+        var pauses = 0
+        var madePlayers = 0
+        let session = PracticeSession(
+            model: SetupPracticeModel(downloadReady: false),
+            handoff: PracticePlaybackHandoff(),
+            pauseTheirPlayback: { pauses += 1 },
+            makePlayer: { madePlayers += 1; return nil },
+            downloadSource: source
+        )
+
+        session.begin(downloadPercent: 0)
+        source.send(percent: 40, isReady: false)
+        XCTAssertEqual(pauses, 0, "premise: nothing starts while the models are not down")
+        XCTAssertEqual(madePlayers, 0)
+
+        var flow = SetupFlowModel(defaults: scratchDefaults())
+        session.practiceLater(&flow)
+        session.end()
+
+        source.send(percent: 100, isReady: true)
+
+        XCTAssertEqual(flow.step, .account, "practice later leaves for step 5")
+        XCTAssertEqual(pauses, 0, "and the download finishing starts no clip there")
+        XCTAssertEqual(madePlayers, 0, "no player is even built")
+        XCTAssertNil(session.player)
+    }
+
+    /// While the step is still open the same session does start when the models arrive.
+    @MainActor
+    func testTheDownloadFinishingOnTheStepStartsThePractice() {
+        let source = DownloadReadinessSourceStub()
+        var pauses = 0
+        let session = PracticeSession(
+            model: SetupPracticeModel(downloadReady: false),
+            handoff: PracticePlaybackHandoff(),
+            pauseTheirPlayback: { pauses += 1 },
+            makePlayer: { PracticePlayerStub() },
+            downloadSource: source
+        )
+
+        session.begin(downloadPercent: 10)
+        XCTAssertEqual(pauses, 0, "premise: nothing to play yet")
+
+        source.send(percent: 100, isReady: true)
+
+        XCTAssertEqual(pauses, 1, "their episode stops for the clip, on the step they are on")
+        session.end()
+    }
+
+    private func scratchDefaults() -> UserDefaults {
+        let name = "SetupPracticeDownloadTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+}
+
+/// A download the test drives by hand.
+@MainActor
+private final class DownloadReadinessSourceStub: DownloadReadinessSource {
+    private let subject = PassthroughSubject<DownloadReadinessUpdate, Never>()
+
+    var updates: AnyPublisher<DownloadReadinessUpdate, Never> { subject.eraseToAnyPublisher() }
+
+    func send(percent: Int, isReady: Bool) {
+        subject.send(DownloadReadinessUpdate(percent: percent, isReady: isReady))
+    }
+}
+
+/// The smallest player the session can drive.
+private final class PracticePlayerStub: SetupPracticePlayer {
+    private var playing = false
+    var isCurrentlyPlaying: Bool { playing }
+    var currentPosition: TimeInterval { 0 }
+    var isSeeking: Bool { false }
+
+    func play() { playing = true }
+    func pause() { playing = false }
+    func skip(by seconds: Int) {}
+    func end() { playing = false }
 }
