@@ -1178,10 +1178,16 @@ extension MainTabBarController {
     /// `GuidedFirstTryModel`; this only gathers the facts and presents.
     func showGuidedFirstTry() {
         guard presentedViewController == nil else { return }
+        Task { await showGuidedFirstTryIfOffered() }
+    }
 
+    /// The translation check is async (Apple's availability query), so the facts are gathered off
+    /// the presentation path.
+    private func showGuidedFirstTryIfOffered() async {
         let defaults = UserDefaults.standard
-        guard let state = GuidedFirstTryOffer.state(defaults: defaults),
+        guard let state = await GuidedFirstTryOffer.state(defaults: defaults),
               GuidedFirstTryModel(state: state).isOffered else { return }
+        guard presentedViewController == nil else { return }
 
         defaults.set(true, forKey: GuidedFirstTryPresenter.offeredKey)
         let sheet = GuidedFirstTryView { [weak self] in

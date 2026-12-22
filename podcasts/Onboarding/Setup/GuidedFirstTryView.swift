@@ -1,17 +1,8 @@
 import SwiftUI
 
-/// Step 4 as a sheet over the player, offered once when setup ended without practice. It uses the
-/// same practice models as setup, restores whatever was playing when it closes, and can be
-/// dismissed at any point.
-/// The two facts the sheet keeps for itself: whether it has been offered here, and whether the
-/// person practised (in setup or in the sheet).
-@MainActor
-enum GuidedFirstTryPresenter {
-    static let offeredKey = "onboarding_guided_first_try_offered"
-    /// Set when the person practised, in setup or in the guided first try.
-    static let practiceDoneKey = "onboarding_guided_first_try_practised"
-}
-
+/// Step 4 as a sheet, offered once when setup ended without practice. It uses the same practice
+/// session and the same bundled clip as setup, so it never touches the person's queue: their
+/// episode stays loaded where it was, paused, and they can dismiss the sheet at any point.
 struct GuidedFirstTryView: View {
     let onClose: () -> Void
 
@@ -73,4 +64,13 @@ struct GuidedFirstTryView: View {
     private func stop() {
         session.end()
     }
+}
+
+/// The two facts the sheet keeps for itself: whether it has been offered here, and whether the
+/// person practised (in setup or in the sheet).
+@MainActor
+enum GuidedFirstTryPresenter {
+    static let offeredKey = "onboarding_guided_first_try_offered"
+    /// Set when the person practised, in setup or in the guided first try.
+    static let practiceDoneKey = "onboarding_guided_first_try_practised"
 }
