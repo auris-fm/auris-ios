@@ -45,6 +45,11 @@ actor SpeakerCheckController {
     /// Bumped whenever the window opens or closes; work that finishes under an
     /// older value belongs to a window that no longer exists.
     private var windowGeneration = 0
+    /// Whether a window is open and has not closed. The wake's window signal
+    /// hops through the main queue, so in production it can arrive AFTER the
+    /// opener it belongs to; the events, not the call sites, decide what a
+    /// window is.
+    private var windowIsOpen = false
     /// The window's load. The opener waits for it; a check is queued behind it.
     private var loadTask: Task<Void, Never>?
 
@@ -103,10 +108,16 @@ actor SpeakerCheckController {
     private func apply(_ event: Event) async {
         switch event {
         case .windowOpened:
-            openWindow()
+            // The opener can arrive first (the window signal hops through the
+            // main queue): an opener with no window open opens the window
+            // itself, and a windowOpened for a window that is open and has had
+            // no close since is the SAME window arriving late — a no-op, so it
+            // cannot wipe the reference the opener just recorded.
+            if !windowIsOpen { openWindow() }
         case .windowClosed:
             closeWindow()
         case .openerClosed(let speechSeconds, let audio):
+            if !windowIsOpen { openWindow() }
             await recordOpener(speechSeconds: speechSeconds, audio: audio)
         case .check(let speechSeconds, let audio, let threshold, let answer):
             // A cancelled check answers nothing: it is dropped where it stands,
@@ -124,6 +135,7 @@ actor SpeakerCheckController {
     /// the new window's load follows the event it was opened by.
     private func openWindow() {
         windowGeneration += 1
+        windowIsOpen = true
         let generation = windowGeneration
         reference.graceEnded() // a new window never sees the previous reference
         engine = nil
@@ -132,6 +144,7 @@ actor SpeakerCheckController {
 
     private func closeWindow() {
         windowGeneration += 1
+        windowIsOpen = false
         reference.graceEnded()
         engine = nil
         loadTask = nil

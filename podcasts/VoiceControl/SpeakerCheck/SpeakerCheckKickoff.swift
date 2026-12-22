@@ -8,6 +8,10 @@ import PocketCastsUtils
 /// ERROR — it proceeds, and the check is abandoned rather than waited for.
 final class SpeakerCheckKickoff {
     private let task: CheckTask
+    /// Whether the decision read at the deadline was a different-speaker drop.
+    /// False for a check abandoned by an early exit: it was started, counted
+    /// once, and cancelled without a verdict.
+    private var dropped = false
 
     private init(task: CheckTask) {
         self.task = task
@@ -35,12 +39,17 @@ final class SpeakerCheckKickoff {
     /// here awaits the check itself.
     func decisionAtDeadline() -> SpeakerCheckDecision {
         if let decision = task.peekResult() {
+            dropped = decision == .differentSpeaker
             return decision
         }
         task.cancel()
         FileLog.shared.addMessage("[VoicePipeline] speaker check → error (still running at ASR completion)")
         return .error
     }
+
+    /// Whether this check's one count reports a drop: true only when the
+    /// decision read at the deadline said different speaker.
+    func concludedDrop() -> Bool { dropped }
 
     /// Drops the check without using its answer.
     func cancel() {

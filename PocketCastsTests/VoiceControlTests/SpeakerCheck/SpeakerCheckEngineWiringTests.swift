@@ -131,7 +131,20 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         var checks2: [Bool] = []
         unchecked.onSpeakerCheck = { checks2.append($0) }
         await process(unchecked, [Float](repeating: 0.05, count: 16_000), speechSeconds: 1.0)
-        XCTAssertEqual(checks2, [], "a too-short utterance is not checked and counts nothing")
+        XCTAssertEqual(checks2, [false],
+                       "a too-short utterance still counts its check — once, without a drop")
+    }
+
+    /// A check STARTED for an utterance whose turn exits before ASR (an empty
+    /// utterance here) is counted at that exit, not lost: every started check
+    /// counts exactly once.
+    func test_aCheckAbandonedByAnEarlyExit_stillCountsOnce() async {
+        let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false)
+        let engine = makeEngine(backend: backend, controller: await makeController(score: { 0.9 }))
+        var checks: [Bool] = []
+        engine.onSpeakerCheck = { checks.append($0) }
+        await process(engine, [], speechSeconds: 2.0) // the empty-utterance guard returns
+        XCTAssertEqual(checks, [false], "the check was started, so the early exit counts it once")
     }
 
     func test_theWearer_stillRoutes() async {

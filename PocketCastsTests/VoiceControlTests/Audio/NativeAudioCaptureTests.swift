@@ -264,6 +264,50 @@ extension NativeAudioCaptureTests {
     /// unconditionally called `setActive(false, ...)`, so stopping listening
     /// could stop the user's podcast. With playback owning the session, teardown
     /// must restore the category but must not deactivate.
+    /// SPEECH seconds, not segment: the leading NON-SPEECH run at the front of
+    /// the retained buffer is excluded, the trailing hangover is excluded, and
+    /// every frame the classifier called speech counts — including frames held
+    /// unconfirmed in the pre-roll.
+    func test_leadingSilence_isNotCountedAsSpeech() {
+        let segmenter = NativeVadSegmenter(silenceTimeoutMs: -1)
+        var utterances: [[Float]] = []
+        segmenter.onUtterance = { utterance, _, _, _, _ in utterances.append(utterance) }
+
+        segmenter.process([Float](repeating: 0, count: 3 * 320))
+        for _ in 0..<5 { segmenter.process([Float](repeating: 1.0, count: 320)) }
+        segmenter.process([Float](repeating: 0, count: 320))
+
+        XCTAssertEqual(utterances.count, 1)
+        XCTAssertEqual(
+            segmenter.lastSpeechSeconds, 5.0 * 320.0 / 16000.0, accuracy: 0.001,
+            "the 0.96 s of leading silence is pre-roll, not speech; got \(segmenter.lastSpeechSeconds)"
+        )
+    }
+
+    /// An unconfirmed run interrupted before confirmation keeps its SPEECH
+    /// frames in the count: the interrupting silence caps the leading
+    /// non-speech run where speech began, and the interrupted run's frames
+    /// still count, so the 1.2 s threshold calibrates on real speech.
+    func test_anInterruptedRun_keepsItsSpeechFramesInTheCount() {
+        let segmenter = NativeVadSegmenter(silenceTimeoutMs: -1)
+        var utterances: [[Float]] = []
+        segmenter.onUtterance = { utterance, _, _, _, _ in utterances.append(utterance) }
+
+        segmenter.process([Float](repeating: 0, count: 3 * 320))
+        for _ in 0..<4 { segmenter.process([Float](repeating: 1.0, count: 320)) }
+        segmenter.process([Float](repeating: 0, count: 320))
+        for _ in 0..<5 { segmenter.process([Float](repeating: 1.0, count: 320)) }
+        segmenter.process([Float](repeating: 0, count: 320))
+
+        XCTAssertEqual(utterances.count, 1)
+        // 9 speech frames plus the one interrupting silence inside the span:
+        // 4480 - 960 leading - 320 trailing = 3200.
+        XCTAssertEqual(
+            segmenter.lastSpeechSeconds, 3200.0 / 16000.0, accuracy: 0.001,
+            "the interrupted run's speech frames count; got \(segmenter.lastSpeechSeconds)"
+        )
+    }
+
     func test_stop_whenPlaybackOwnsSession_restoresCategoryButDoesNotDeactivate() {
         let session = FakeCaptureAudioSession()
         let capture = NativeAudioCapture(session: session, isPlaybackActive: { true })

@@ -29,8 +29,10 @@ class VoiceAnalytics {
 
 
     /// Same-speaker check counts (recognition-pipeline.md "Production
-    /// wake-word analytics"): `speaker_check_count` per checked utterance,
-    /// `speaker_drop_count` additionally for a different-speaker drop.
+    /// wake-word analytics"): `speaker_check_count` once per STARTED check —
+    /// every utterance whose check ran to a verdict or was abandoned by an
+    /// early exit — `speaker_drop_count` additionally for a different-speaker
+    /// drop.
     /// Counts only — never a score, audio, or embedding.
     func recordSpeakerCheck(dropped: Bool) {
         analytics.track("speaker_check_count", properties: ["source": "voice_commands"])

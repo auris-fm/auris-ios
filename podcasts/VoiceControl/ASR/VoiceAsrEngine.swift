@@ -1703,6 +1703,14 @@ class VoiceAsrEngine {
         }
         defer {
             speakerDecisionSource?.cancel()
+            // ONE COUNT per started check, at the exit every path passes: the
+            // deadline read above, or an early return (backend not ready, empty
+            // or non-content transcript, translation failure) that abandons a
+            // started check. `dropped` is true only when a consumed decision
+            // said different speaker.
+            if let source = speakerDecisionSource {
+                onSpeakerCheck?(source.concludedDrop())
+            }
         }
         // This function's exit is NOT routing's return — it only enqueues into
         // the service's routing chain. On acceptance the release is handed to the
@@ -1773,9 +1781,6 @@ class VoiceAsrEngine {
         // The check's deadline is ASR's completion: whatever has not answered by
         // now is an error, recorded once, and never consulted again.
         if let decision = speakerDecisionSource?.decisionAtDeadline() {
-            if decision == .sameSpeaker || decision == .differentSpeaker {
-                onSpeakerCheck?(decision == .differentSpeaker)
-            }
             if decision == .differentSpeaker {
                 // PRIVACY: the utterance dies here — nothing routes, and the
                 // sharing path consumes its capture instead of finalizing it, so

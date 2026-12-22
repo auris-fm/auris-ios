@@ -12,6 +12,39 @@ final class SpeakerCheckControllerTests: XCTestCase {
 
     // MARK: - Model lifecycle
 
+    // MARK: - Window and opener ordering
+
+    /// PRODUCTION ORDER: the wake-positive utterance closes first, and the
+    /// window signal hops through the main queue, so `windowOpened` arrives
+    /// AFTER the opener it belongs to. The opener must keep its reference: a
+    /// window that opens over an open, unclosed window is the same window.
+    func test_aWindowOpeningAfterItsOpener_keepsTheOpenerReference() async {
+        let model = CosineModel()
+        let controller = SpeakerCheckController(loadEngine: { model })
+        controller.openerClosed(speechSeconds: 2.0, audio: samples(2))
+        controller.graceOpened()
+        await settle(controller)
+        let decision = await check(controller, speechSeconds: 2.0, audio: samples(2), threshold: 0.3)
+        XCTAssertEqual(decision, .sameSpeaker, "the window opening after its opener did not wipe the reference")
+        XCTAssertEqual(model.scoredAgainst?.count, 2, "the reference is the opener's own embedding")
+    }
+
+    /// A windowOpened with no close between is the same window, however it is
+    /// delivered: the reference survives and the load is not started twice.
+    func test_aDuplicateWindowOpen_midWindow_isANoOp() async {
+        var loads = 0
+        let model = FakePass()
+        let controller = SpeakerCheckController(loadEngine: { loads += 1; return model })
+        controller.graceOpened()
+        controller.openerClosed(speechSeconds: 2.0, audio: samples(2))
+        await settle(controller)
+        controller.graceOpened()
+        await settle(controller)
+        let decision = await check(controller, speechSeconds: 2.0, audio: samples(2), threshold: 0.3)
+        XCTAssertEqual(decision, .sameSpeaker, "a windowOpened with no close between did not wipe the reference")
+        XCTAssertEqual(loads, 1, "the same window loads the model once")
+    }
+
     func test_withNoModel_everyFollowUpIsAnError_andProceeds() async {
         // A failed model load is an ERROR: the utterance proceeds — a failed
         // check must not cost the wearer a command.
