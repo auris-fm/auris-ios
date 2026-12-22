@@ -36,14 +36,23 @@ final class SetupAccountSignInTests: XCTestCase {
     /// Sign-in succeeding finishes setup, so a later sign-out does not drop them back on step 5 —
     /// and guest does the same, which is the other way to leave step 5.
     func testSigningInOrChoosingGuestFinishesSetup() {
-        var model = SetupAccountModel(providers: [.apple])
-        var flow = accountFlow()
-        model.signInSucceeded(in: &flow)
-        XCTAssertTrue(flow.isDone, "a successful sign-in")
+        let defaults = scratchDefaults()
+        SetupAccountModel.markSetupDone(defaults: defaults)
+        XCTAssertTrue(SetupFlowModel(defaults: defaults).isDone, "a successful sign-in")
 
+        var model = SetupAccountModel(providers: [.apple])
         var guestFlow = accountFlow()
         model.continueAsGuest(in: &guestFlow)
         XCTAssertTrue(guestFlow.isDone, "guest")
+    }
+
+    /// The one factory for "setup finished by a successful sign-in": the coordinator's success
+    /// callback and the model agree, so a test of the factory is a test of the path.
+    func testMarkSetupDoneIsIdempotent() {
+        let defaults = scratchDefaults()
+        SetupAccountModel.markSetupDone(defaults: defaults)
+        SetupAccountModel.markSetupDone(defaults: defaults)
+        XCTAssertTrue(SetupFlowModel(defaults: defaults).isDone)
     }
 
     func testGoogleIsNotOfferedWithoutAClientId() {

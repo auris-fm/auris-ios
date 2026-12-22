@@ -80,9 +80,10 @@ struct SetupAccountModel {
         return action
     }
 
-    /// A sign-in through step 5 came back: the flow is finished, whatever the person does later
-    /// with their account.
-    mutating func signInSucceeded(in flow: inout SetupFlowModel) {
+    /// A sign-in through step 5 came back: setup is finished, whatever the person does later with
+    /// their account. One path for both the screen and the coordinator's success callback.
+    static func markSetupDone(defaults: UserDefaults = .standard) {
+        var flow = SetupFlowModel(defaults: defaults)
         flow.markDone()
     }
 

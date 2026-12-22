@@ -12,6 +12,9 @@ class LoginCoordinator: NSObject, OnboardingModel {
 
     private var socialLogin: SocialLogin?
     private var socialAuthProvider: SocialAuthProvider?
+    /// The sign-in in flight started on setup's step 5, so its success finishes setup rather than
+    /// running the ordinary post-login path.
+    fileprivate var signInStartedFromSetup = false
 
     private var progressAlert: ShiftyLoadingAlert?
 
@@ -202,6 +205,14 @@ extension LoginCoordinator: SyncSigninDelegate, CreateAccountDelegate {
             return
         }
 
+        // A sign-in through setup's step 5 finishes setup; one started anywhere else in the app
+        // must leave setup's state alone and follow the normal post-login path.
+        if signInStartedFromSetup {
+            signInStartedFromSetup = false
+            finishSetupAfterSignIn()
+            return
+        }
+
         let shouldDismiss = OnboardingFlow.shared.currentFlow.shouldDismiss || (SubscriptionHelper.hasActiveSubscription() && continuePurchasing == nil)
 
         if shouldDismiss {
@@ -213,6 +224,13 @@ extension LoginCoordinator: SyncSigninDelegate, CreateAccountDelegate {
     }
 
     func handleAccountCreated() {
+        // An account created on step 5 is a successful sign-in through setup the same way.
+        if signInStartedFromSetup {
+            signInStartedFromSetup = false
+            finishSetupAfterSignIn()
+            return
+        }
+
         var properties: [String: Any] = ["source": socialAuthProvider ?? "password", "flow": OnboardingFlow.shared.currentFlow]
         if let originSource = OnboardingFlow.shared.originSource {
             properties["flow_source"] = originSource.rawValue
@@ -234,11 +252,11 @@ extension LoginCoordinator: SyncSigninDelegate, CreateAccountDelegate {
         navigationController?.dismiss(animated: true)
     }
 
-    /// Step 5's sign-in succeeded. Setup is finished; the sync that follows is the normal signed-in
-    /// path, not part of setup.
-    func onSignInSucceeded() {
-        var flow = SetupFlowModel(defaults: .standard)
-        flow.markDone()
+    /// Step 5's sign-in succeeded. Setup is finished through the same model the screen uses, then
+    /// onboarding is left. Reached from the real sign-in success callback, and only for a sign-in
+    /// that started on step 5.
+    func finishSetupAfterSignIn() {
+        SetupAccountModel.markSetupDone(defaults: .standard)
         finishSetup()
     }
 
@@ -296,6 +314,7 @@ extension LoginCoordinator {
                     guard let coordinator else { return }
                     switch action {
                     case .signIn(let provider):
+                        coordinator.signInStartedFromSetup = true
                         coordinator.signIn(with: provider.socialProvider)
                     case .email:
                         coordinator.signUpTapped()

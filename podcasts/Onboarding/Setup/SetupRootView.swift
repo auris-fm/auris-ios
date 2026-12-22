@@ -13,8 +13,6 @@ struct SetupRootView: View {
     @State private var microphone = SetupMicrophoneModel(permission: .notDetermined)
     @State private var wakeWord = SetupWakeWordModel()
     @StateObject private var practiceSession: PracticeSession
-    /// Step 4's own player: the bundled clip, never the person's episode.
-
     @State private var account = SetupAccountModel(
         providers: SetupAccountModel.configuredProviders(googleClientId: SetupAccountModel.googleClientId)
     )
