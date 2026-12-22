@@ -65,21 +65,25 @@ struct SetupAccountModel {
     /// Google's client ID, from the one source the login screen uses.
     static var googleClientId: String { ApiCredentials.googleSignInSecret }
 
-    /// A provider tap hands the sign-in off and finishes setup: signing in is optional, so leaving
-    /// step 5 this way must not leave setup resumable.
-    mutating func providerTapped(_ provider: SetupSignInProvider, in flow: inout SetupFlowModel) -> Action {
+    /// A provider tap only hands the sign-in off. Setup is finished when the sign-in actually
+    /// succeeds: a sheet the person cancels must leave them on step 5, not past it.
+    mutating func providerTapped(_ provider: SetupSignInProvider) -> Action {
         let action = Action.signIn(provider)
         lastAction = action
-        flow.markDone()
         return action
     }
 
     /// The email path, same rule.
-    mutating func emailTapped(in flow: inout SetupFlowModel) -> Action {
+    mutating func emailTapped() -> Action {
         let action = Action.email
         lastAction = action
-        flow.markDone()
         return action
+    }
+
+    /// A sign-in through step 5 came back: the flow is finished, whatever the person does later
+    /// with their account.
+    mutating func signInSucceeded(in flow: inout SetupFlowModel) {
+        flow.markDone()
     }
 
     var sectionOrder: [SetupAccountSection] { SetupAccountSection.allCases }

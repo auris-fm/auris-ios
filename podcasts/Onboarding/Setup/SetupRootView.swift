@@ -113,10 +113,10 @@ struct SetupRootView: View {
             SetupAccountStepView(
                 model: account,
                 onProvider: { provider in
-                    onSignIn(account.providerTapped(provider, in: &flow))
+                    onSignIn(account.providerTapped(provider))
                 },
                 onEmail: {
-                    onSignIn(account.emailTapped(in: &flow))
+                    onSignIn(account.emailTapped())
                 },
                 onGuest: {
                     account.continueAsGuest(in: &flow)

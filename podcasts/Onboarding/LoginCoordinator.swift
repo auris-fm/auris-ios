@@ -234,6 +234,14 @@ extension LoginCoordinator: SyncSigninDelegate, CreateAccountDelegate {
         navigationController?.dismiss(animated: true)
     }
 
+    /// Step 5's sign-in succeeded. Setup is finished; the sync that follows is the normal signed-in
+    /// path, not part of setup.
+    func onSignInSucceeded() {
+        var flow = SetupFlowModel(defaults: .standard)
+        flow.markDone()
+        finishSetup()
+    }
+
     private func handleDismiss() {
         if OnboardingFlow.shared.currentFlow == .promoCode {
             navigationController?.popToRootViewController(animated: true)

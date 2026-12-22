@@ -6,33 +6,40 @@ import XCTest
 final class SetupAccountSignInTests: XCTestCase {
     func testAppleReachesAppleSignIn() {
         var model = SetupAccountModel(providers: [.apple])
-        var flow = accountFlow()
-        XCTAssertEqual(model.providerTapped(.apple, in: &flow), .signIn(.apple))
-        XCTAssertEqual(model.providerTapped(.apple, in: &flow).providerArgument?.socialProvider, .apple)
+        XCTAssertEqual(model.providerTapped(.apple), .signIn(.apple))
+        XCTAssertEqual(model.providerTapped(.apple).providerArgument?.socialProvider, .apple)
     }
 
     func testGoogleReachesGoogleSignInWhenABuildHasAClientId() {
         var model = SetupAccountModel(providers: SetupAccountModel.configuredProviders(googleClientId: "a-client-id"))
-        var flow = accountFlow()
-        XCTAssertEqual(model.providerTapped(.google, in: &flow), .signIn(.google))
-        XCTAssertEqual(model.providerTapped(.google, in: &flow).providerArgument?.socialProvider, .google)
+        XCTAssertEqual(model.providerTapped(.google), .signIn(.google))
+        XCTAssertEqual(model.providerTapped(.google).providerArgument?.socialProvider, .google)
     }
 
-    /// Every way out of step 5 finishes setup. Leaving it resumable would drop a person who signs
-    /// out later straight back onto step 5.
-    func testEveryWayOutOfStepFiveMarksSetupDone() {
-        var appleFlow = accountFlow()
+    /// Tapping a provider only starts the sign-in: the sheet can be cancelled, and a person who
+    /// backs out must still be looking at step 5.
+    func testACancelledSignInLeavesSetupNotDone() {
         var model = SetupAccountModel(providers: [.apple, .google])
-        _ = model.providerTapped(.apple, in: &appleFlow)
-        XCTAssertTrue(appleFlow.isDone, "Apple")
+        var flow = accountFlow()
+        _ = model.providerTapped(.apple)
+        XCTAssertFalse(flow.isDone, "the Apple sheet can still be cancelled")
 
         var googleFlow = accountFlow()
-        _ = model.providerTapped(.google, in: &googleFlow)
-        XCTAssertTrue(googleFlow.isDone, "Google")
+        _ = model.providerTapped(.google)
+        XCTAssertFalse(googleFlow.isDone)
 
         var emailFlow = accountFlow()
-        _ = model.emailTapped(in: &emailFlow)
-        XCTAssertTrue(emailFlow.isDone, "email")
+        _ = model.emailTapped()
+        XCTAssertFalse(emailFlow.isDone, "and so can the email form")
+    }
+
+    /// Sign-in succeeding finishes setup, so a later sign-out does not drop them back on step 5 —
+    /// and guest does the same, which is the other way to leave step 5.
+    func testSigningInOrChoosingGuestFinishesSetup() {
+        var model = SetupAccountModel(providers: [.apple])
+        var flow = accountFlow()
+        model.signInSucceeded(in: &flow)
+        XCTAssertTrue(flow.isDone, "a successful sign-in")
 
         var guestFlow = accountFlow()
         model.continueAsGuest(in: &guestFlow)
@@ -52,8 +59,7 @@ final class SetupAccountSignInTests: XCTestCase {
 
     func testEmailReachesTheEmailPath() {
         var model = SetupAccountModel(providers: [.apple])
-        var flow = accountFlow()
-        XCTAssertEqual(model.emailTapped(in: &flow), .email)
+        XCTAssertEqual(model.emailTapped(), .email)
     }
 
     /// A flow that is on step 5, as setup records it when presented.
