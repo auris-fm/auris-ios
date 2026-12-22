@@ -146,12 +146,6 @@ final class PracticeSession: ObservableObject {
 /// The person's own playback, stopped before the clip starts.
 protocol PlaybackManagerPracticePauser {
     func pause()
-    func resume()
-}
-
-extension PlaybackManagerPracticePauser {
-    /// Resuming is not part of the practice: the sheet leaves the episode paused where it was.
-    func resume() {}
 }
 
 struct LivePlaybackManagerPauser: PlaybackManagerPracticePauser {

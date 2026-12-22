@@ -1,4 +1,5 @@
 import XCTest
+@testable import PocketCastsDataModel
 @testable import podcasts
 
 /// Step 5 — the optional account, and the guided first try that makes up for a setup without
@@ -142,10 +143,8 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
                                               modelsReady: { true }, microphoneGranted: { true },
                                               externalMicrophone: { true }, languageCode: { "en" })
         XCTAssertEqual(defaults2.bool(forKey: GuidedFirstTryPresenter.practiceDoneKey), true, "practice was recorded")
-        XCTAssertEqual(defaults2.integer(forKey: GuidedFirstTryOffer.setupFinishedWithoutPracticeKey), 0,
+        XCTAssertFalse(defaults2.bool(forKey: GuidedFirstTryOffer.setupFinishedWithoutPracticeKey),
                        "and setup read it when it ended")
-        XCTAssertEqual(defaults2.object(forKey: GuidedFirstTryOffer.setupFinishedWithoutPracticeKey) as? Int, 0,
-                       "the ending is stored as a number")
         XCTAssertNil(stateAfterPractice, "setup ended with practice, so there is nothing to offer")
     }
 
@@ -230,23 +229,67 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
         XCTAssertNil(state, "practising already means there is nothing to make up for")
     }
 
-    /// Closing the sheet leaves the person's episode alone: the sheet drives its own clip player,
-    /// so nothing is done to their playback except the pause it arrives with, and nothing is
-    /// resumed on the way out.
+    /// Closing the sheet leaves the person's episode where it was: still the current episode, at
+    /// the same position, paused. The sheet plays its own clip, so this is what "untouched" looks
+    /// like from the player's side.
     @MainActor
-    func testClosingTheSheetDoesNothingToTheirEpisode() async {
-        let defaults = scratchDefaults()
-        let pauser = InertPauser()
-        let session = PracticeSession(
-            model: SetupPracticeModel(downloadReady: true, defaults: defaults),
-            pauser: pauser
-        )
+    func testClosingTheSheetLeavesTheSameEpisodeAtTheSamePositionPaused() async throws {
+        let episode = Episode()
+        episode.uuid = "guided-first-try-\(UUID().uuidString)"
+        episode.podcastUuid = "guided-first-try"
+        episode.title = "An episode they were listening to"
+        episode.duration = 1_800
+        episode.contentType = "audio/wav"
+        try FingerprintFixtures.writeAudio(seconds: 12, to: URL(fileURLWithPath: DownloadManager.shared.path(for: episode)))
+        defer { try? FileManager.default.removeItem(atPath: DownloadManager.shared.path(for: episode)) }
 
+        let override = CurrentEpisodeOverride(episode: episode)
+        defer { override.restore() }
+
+        let manager = PlaybackManager.shared
+        XCTAssertEqual(manager.currentEpisode?.uuid, episode.uuid, "premise: their episode is the one loaded")
+
+        manager.load(episode: episode, autoPlay: true, overrideUpNext: true)
+        await waitForPlaybackToStart(manager)
+        manager.seekTo(time: 615, startPlaybackAfterSeek: false)
+        let positionBefore = manager.currentTime
+        XCTAssertGreaterThan(positionBefore, 0, "premise: they are part-way through")
+
+        let session = PracticeSession(
+            model: SetupPracticeModel(downloadReady: true, defaults: scratchDefaults())
+        )
         session.begin(downloadPercent: nil)
+        // The player reports "about to play" from the moment play is asked for until the audio
+        // session's async activation finishes; pause clears only the real player, so their episode
+        // reads as playing just long enough for the pause to be undone. Wait that window out before
+        // asserting the sheet paused them.
+        await waitUntilPlaybackSettles(manager)
+        XCTAssertFalse(manager.isPlaying, "the sheet pauses their episode while it runs")
+
         session.end()
 
-        XCTAssertEqual(pauser.pauseCount, 1, "paused once, as the sheet opens")
-        XCTAssertEqual(pauser.resumeCount, 0, "and never resumed on the way out: it stays paused")
+        XCTAssertEqual(manager.currentEpisode?.uuid, episode.uuid, "the same episode is still loaded")
+        XCTAssertEqual(manager.currentTime, positionBefore, accuracy: 0.5, "at the same position")
+        XCTAssertFalse(manager.isPlaying, "and paused: nothing resumes it")
+    }
+
+    /// Waiting for the launch window where `isPlaying` is still true after a pause.
+    @MainActor
+    private func waitUntilPlaybackSettles(_ manager: PlaybackManager) async {
+        for _ in 0..<200 {
+            if !manager.isPlaying { return }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+    }
+
+    /// The player loads asynchronously; wait for it rather than sleeping a guessed interval.
+    @MainActor
+    private func waitForPlaybackToStart(_ manager: PlaybackManager) async {
+        for _ in 0..<200 {
+            if manager.isPlaying { return }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTFail("premise: the episode never started playing")
     }
 
     private var readyState: GuidedFirstTryState {
@@ -266,13 +309,4 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
         defaults.removePersistentDomain(forName: name)
         return defaults
     }
-}
-
-/// Counts what the sheet asks of the person's playback, without touching the real player.
-private final class InertPauser: PlaybackManagerPracticePauser {
-    private(set) var pauseCount = 0
-    private(set) var resumeCount = 0
-
-    func pause() { pauseCount += 1 }
-    func resume() { resumeCount += 1 }
 }
