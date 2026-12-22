@@ -87,8 +87,9 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         controller.graceOpened()
         controller.openerClosed(speechSeconds: 2.0, audio: [Float](repeating: 0.1, count: 16_000 * 2))
         // The reference must exist before the engine sees an utterance: a probe
-        // too short to touch it is queued behind the opener, and its answer is
-        // read the way production reads answers.
+        // check is queued behind the opener, and its answer is read the way
+        // production reads answers (on a pending reference it appends an empty
+        // chunk and zero seconds, changing nothing a later check reads).
         let probe = Answer()
         controller.submit(.check(speechSeconds: 0, audio: [], threshold: 0, answer: probe))
         for _ in 0..<4_000 {

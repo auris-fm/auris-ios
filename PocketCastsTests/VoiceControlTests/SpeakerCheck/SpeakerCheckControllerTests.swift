@@ -320,9 +320,10 @@ private func pollUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) {
 }
 
 /// Waits until the controller has applied the work submitted before this. A
-/// probe check — too short to touch the reference or the model — is queued
-/// behind that work, and its answer is read the way production reads answers:
-/// through `Answer.read()`, never through queue introspection.
+/// probe check is queued behind that work, and its answer is read the way
+/// production reads answers: through `Answer.read()`, never through queue
+/// introspection. On a pending reference the probe appends an empty chunk and
+/// zero seconds, which changes nothing a later check reads.
 private func settle(_ controller: SpeakerCheckController) async {
     let probe = Answer()
     controller.submit(.check(speechSeconds: 0, audio: [], threshold: 0, answer: probe))

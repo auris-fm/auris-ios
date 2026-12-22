@@ -220,7 +220,6 @@ actor SpeakerCheckController {
         return engine.embedding(audio)
     }
 
-    // MARK: - Introspection (the assembly)
 }
 
 /// The (possibly still running) check for one utterance. Its result is read at
