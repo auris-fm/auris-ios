@@ -238,9 +238,11 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
         episode.uuid = "guided-first-try-\(UUID().uuidString)"
         episode.podcastUuid = "guided-first-try"
         episode.title = "An episode they were listening to"
-        episode.duration = 1_800
+        episode.duration = 30
         episode.contentType = "audio/wav"
-        try FingerprintFixtures.writeAudio(seconds: 12, to: URL(fileURLWithPath: DownloadManager.shared.path(for: episode)))
+        // Longer than the seek below, so the position is a real place inside the episode rather
+        // than an end-of-file clamp both readings would agree on.
+        try FingerprintFixtures.writeAudio(seconds: 30, to: URL(fileURLWithPath: DownloadManager.shared.path(for: episode)))
         defer { try? FileManager.default.removeItem(atPath: DownloadManager.shared.path(for: episode)) }
 
         let override = CurrentEpisodeOverride(episode: episode)
@@ -251,9 +253,10 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
 
         manager.load(episode: episode, autoPlay: true, overrideUpNext: true)
         await waitForPlaybackToStart(manager)
-        manager.seekTo(time: 615, startPlaybackAfterSeek: false)
+        manager.seekTo(time: 15, startPlaybackAfterSeek: false)
         let positionBefore = manager.currentTime
         XCTAssertGreaterThan(positionBefore, 0, "premise: they are part-way through")
+        XCTAssertLessThan(positionBefore, episode.duration, "premise: and not at the end of the episode")
 
         let session = PracticeSession(
             model: SetupPracticeModel(downloadReady: true, defaults: scratchDefaults())
