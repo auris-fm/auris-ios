@@ -230,6 +230,23 @@ class VoiceControlAssembly {
             wakeThreshold: deployment.threshold,
             translationStage: AppleTranslationTranslator()
         )
+        // Same-speaker check (recognition-pipeline.md "Same-speaker check during grace").
+        // Built ONLY where the check is enabled: the flag is off in release
+        // builds until a threshold is pinned from the recording set. The model
+        // loads when grace opens and the reference is dropped when it closes,
+        // so nothing outlives the window; where the flag is off, no model is
+        // downloaded and the engine never runs a check.
+        if FeatureFlag.speakerCheck.enabled {
+            // The model is downloaded under "ASR Model Hosting" with the ASR model;
+            // until that copy exists the loader answers nil, every check is an error,
+            // and an error proceeds. Nothing here runs where the flag is off.
+            let speakerCheckController = SpeakerCheckController(loadEngine: { await SpeakerCheckModel.load() })
+            asrEngine.speakerCheckController = speakerCheckController
+            // Submitted on the signal's own thread: the window order is the order
+            // the signal saw, not the order its tasks got scheduled.
+            gracePeriodSignal.onWindowOpened = { speakerCheckController.graceOpened() }
+            gracePeriodSignal.onWindowClosed = { speakerCheckController.graceEnded() }
+        }
         // Voice-sharing composition (production). The collector observes the engine with production
         // defaults for membership/epoch/session; consent loss on the coordinator's gate — membership
         // withdrawal, sign-out, refresh observing the switch off, and the SCHEDULED lease-EXPIRY
@@ -457,6 +474,9 @@ class VoiceControlAssembly {
 
         let analyticsService = DefaultAnalyticsService()
         let voiceAnalytics = VoiceAnalytics(analytics: analyticsService)
+        asrEngine.onSpeakerCheck = { [weak voiceAnalytics] dropped in
+            voiceAnalytics?.recordSpeakerCheck(dropped: dropped)
+        }
         let cloudPlaybackContextState = CloudPlaybackContextState()
         let playbackContextProvider = DefaultPlaybackContextProvider(
             playbackState: playbackManager,
@@ -785,6 +805,13 @@ private class DefaultAnalyticsService: AnalyticsService {
 /// Holds the account model for the upload trigger's pending-off resend. The trigger is built
 /// before the model (the model needs the queue the trigger was made for), so the resend reads
 /// this box at WAKE time instead of capturing a model that does not exist yet.
+/// TEMPORARY SEAM: the CAM++ model is not hosted yet (recognition-pipeline.md
+/// "ASR Model Hosting" — the one-time R2 copy lands with the download slice).
+/// Returning nil makes every check an error, which proceeds.
+enum SpeakerCheckModel {
+    static func load() async -> EmbeddingPass? { nil }
+}
+
 final class VoiceSharingAccountModelBox {
     var model: VoiceSharingAccountModel?
 }
