@@ -219,7 +219,6 @@ actor SpeakerCheckController {
         guard generation == windowGeneration, let engine else { return nil }
         return engine.embedding(audio)
     }
-
 }
 
 /// The (possibly still running) check for one utterance. Its result is read at
