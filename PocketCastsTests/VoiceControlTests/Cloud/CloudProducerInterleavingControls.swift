@@ -158,7 +158,8 @@ final class CloudProducerInterleavingControls: XCTestCase {
             playbackSink: SilentPlaybackSink(),
             fingerprintMapper: EmptyFingerprintMapper(),
             playbackPositionMs: { 0 },
-            cloudPlaybackContextState: CloudPlaybackContextState()
+            cloudPlaybackContextState: CloudPlaybackContextState(),
+            hostPauseObserver: NoHostPauseObserving()
         )
 
         let engine = AVAudioEngine()

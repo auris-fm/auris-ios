@@ -558,7 +558,10 @@ class VoiceControlAssembly {
                 // not at the claim: a claimed-but-refused turn must stay fenced as stale work,
                 // while a dispatched turn must never be discarded by a later wake.
                 dispatchAdmissionBoundary: { gracePeriodSignal.markTurnDispatched(utteranceId: $0) },
-                speechEpochOfSpeechInFlight: injectedSpeechEpochOfSpeechInFlight ?? { asrEngine.speechEpochOfSpeechInFlight }
+                speechEpochOfSpeechInFlight: injectedSpeechEpochOfSpeechInFlight ?? { asrEngine.speechEpochOfSpeechInFlight },
+                // A pause the user makes while the answer hold is active must survive the
+                // hold's release (cloud-assistant.md → playback hold).
+                hostPauseObserver: HostPauseNotificationObserver()
             ),
             playbackContextProvider: playbackContextProvider,
             gracePeriodSignal: gracePeriodSignal,

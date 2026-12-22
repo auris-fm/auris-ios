@@ -119,7 +119,8 @@ final class NewerWakeStaleOriginTests: XCTestCase {
             playbackPositionMs: { 0 },
             cloudPlaybackContextState: CloudPlaybackContextState(),
             conversationManager: manager,
-            admittedWorkAuthority: { signal.admittedWorkAuthority }
+            admittedWorkAuthority: { signal.admittedWorkAuthority },
+            hostPauseObserver: NoHostPauseObserving()
         )
 
         signal.onWakeWordDetected()
@@ -1234,7 +1235,8 @@ final class NewerWakeStaleOriginTests: XCTestCase {
             cloudPlaybackContextState: CloudPlaybackContextState(),
             conversationManager: manager,
             admittedWorkAuthority: { signal.admittedWorkAuthority },
-            dispatchAdmissionBoundary: { signal.markTurnDispatched(utteranceId: $0) }
+            dispatchAdmissionBoundary: { signal.markTurnDispatched(utteranceId: $0) },
+            hostPauseObserver: NoHostPauseObserving()
         )
 
         signal.onWakeWordDetected()
@@ -1531,7 +1533,8 @@ private final class Fixture {
                 holdJournal.end(token)
             } : nil,
             admittedWorkAuthority: { [signal] in signal.admittedWorkAuthority },
-            dispatchAdmissionBoundary: { [signal] in signal.markTurnDispatched(utteranceId: $0) }
+            dispatchAdmissionBoundary: { [signal] in signal.markTurnDispatched(utteranceId: $0) },
+            hostPauseObserver: NoHostPauseObserving()
         )
         fixtureProviderBox.owner = self
     }

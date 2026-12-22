@@ -247,7 +247,8 @@ final class CloudCompatibilityMatrixTests: XCTestCase {
             playbackPositionMs: { self.playback.positionMs },
             cloudPlaybackContextState: CloudPlaybackContextState(),
             analytics: VoiceAnalytics(analytics: analytics),
-            conversationManager: testConversationManager()
+            conversationManager: testConversationManager(),
+            hostPauseObserver: NoHostPauseObserving()
         )
     }
 

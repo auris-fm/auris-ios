@@ -53,7 +53,8 @@ final class EarlyConnectionLifecycleControl: XCTestCase {
             fingerprintMapper: NoFingerprintMap(),
             playbackPositionMs: { 0 },
             cloudPlaybackContextState: CloudPlaybackContextState(),
-            conversationManager: CloudConversationManager()
+            conversationManager: CloudConversationManager(),
+            hostPauseObserver: NoHostPauseObserving()
         )
     }
 

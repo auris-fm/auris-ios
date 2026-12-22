@@ -766,6 +766,173 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         XCTAssertEqual(playback.calls.last, .resume)
     }
 
+    /// A pause the user makes WHILE the answer hold is active is the user's own:
+    /// the hold's release must not resume over it. The production observer only
+    /// reports events after the hold's own pause, so anything it reports is a
+    /// pause the turn did not cause. (pause-dont-duck, cloud-assistant PR 350.)
+    func testUserPauseDuringTheAnswerStaysPausedAtDone() async {
+        self.pendingFixture =
+            """
+            event: token
+            data: {"text":"Answer."}
+
+            event: done
+            data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+            """
+        // Arms its callback at `start`: models a user pause arriving during the answer.
+        let observer = ArmedHostPauseObserver()
+        let sink = makeSink(hostPauseObserver: observer)
+
+        _ = await sink.routeToCloud(
+            request: "summarize",
+            tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-4a")
+
+        XCTAssertEqual(observer.startCount, 1, "premise: the hold registered the pause listener")
+        XCTAssertFalse(playback.calls.contains(.resume), "the user paused mid-answer; the release must not resume")
+        XCTAssertEqual(observer.stopCount, 1, "the observation window ends with the hold")
+    }
+
+    /// Control for the case above: with no user pause during the answer, the
+    /// hold releases as before.
+    func testHoldWithoutUserPauseStillResumesAtDone() async {
+        self.pendingFixture =
+            """
+            event: token
+            data: {"text":"Answer."}
+
+            event: done
+            data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+            """
+        let observer = ArmedHostPauseObserver()
+        observer.armed = false
+        let sink = makeSink(hostPauseObserver: observer)
+
+        _ = await sink.routeToCloud(
+            request: "summarize",
+            tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-4b")
+
+        XCTAssertEqual(observer.startCount, 1)
+        XCTAssertTrue(playback.calls.contains(.resume), "no user pause: the hold releases as before")
+    }
+
+    /// THE ORDERING the gate relies on, pinned with the REAL observer: PlaybackManager posts
+    /// `playbackPaused` synchronously from inside its own pause, so the hold's own pause posts
+    /// BEFORE the sink registers the observer. If that ever moved later (an async post, KVO),
+    /// every answer would stop resuming — this test fails the day that happens.
+    func testTheHoldPauseItselfIsNeverCountedAsAUserPause() async {
+        self.pendingFixture =
+            """
+            event: token
+            data: {"text":"Answer."}
+
+            event: done
+            data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+            """
+        playback.postsPlaybackPausedNotificationOn = [.pause]
+        let sink = makeSink(hostPauseObserver: HostPauseNotificationObserver())
+
+        _ = await sink.routeToCloud(
+            request: "summarize",
+            tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-4c")
+
+        XCTAssertTrue(playback.calls.contains(.resume), "the hold's own pause posted before the observer registered; the release must resume")
+    }
+
+    /// The same real observer, a pause that genuinely lands mid-answer: a synchronous
+    /// `playbackPaused` post from inside the turn (here, from the seek call, the way a
+    /// remote/headset pause arrives mid-stream) must survive the release.
+    func testUserPauseWithTheRealNotificationObserverStaysPaused() async {
+        self.pendingFixture =
+            """
+            event: action
+            data: {"tool":"playback","action":"seek_to","params":{"position_seconds":95}}
+
+            event: token
+            data: {"text":"Answer."}
+
+            event: done
+            data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+            """
+        playback.postsPlaybackPausedNotificationOn = [.seekTo(95)]
+        let sink = makeSink(hostPauseObserver: HostPauseNotificationObserver())
+
+        _ = await sink.routeToCloud(
+            request: "skip ahead",
+            tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-4d")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(95)), "premise: the mid-answer call ran")
+        XCTAssertFalse(playback.calls.contains(.resume), "a user pause mid-answer must survive the release; calls=\(playback.calls)")
+    }
+
+    /// Rule 3, lost connection: a stream that dies before `done` releases the hold at once —
+    /// by the time `routeToCloud` returns, playback is restored.
+    func testLostConnectionReleasesTheHoldAtOnce() async {
+        self.pendingFixture =
+            """
+            event: token
+            data: {"text":"partial"}
+
+            """
+        let result = await makeSink().routeToCloud(
+            request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-4e")
+
+        XCTAssertNotEqual(result.outcome, .completed, "premise: the turn did not complete")
+        XCTAssertTrue(playback.calls.contains(.resume), "a lost connection releases the pause at once")
+        XCTAssertEqual(playback.calls.last, .resume)
+    }
+
+    /// Rule 3, server refusal: an `error` terminal is a real refusal, not a stale drop.
+    /// Playing, hold taken, the server answers `error` — the hold releases at once.
+    func testServerErrorReleasesTheHoldAtOnce() async {
+        self.pendingFixture =
+            """
+            event: token
+            data: {"text":"partial"}
+
+            event: error
+            data: {"code":"provider_error","message":"upstream failed"}
+
+            """
+        let result = await makeSink().routeToCloud(
+            request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-4g")
+
+        XCTAssertNotEqual(result.outcome, .completed, "premise: the turn failed")
+        XCTAssertEqual(playback.calls.first, .pause, "premise: the turn held (paused) before the error")
+        XCTAssertTrue(playback.calls.contains(.resume), "a server refusal releases the pause at once")
+        XCTAssertEqual(playback.calls.last, .resume)
+    }
+
+    /// Rule 3, refusal after the hold: a turn dropped for supersession AFTER it took its
+    /// pause releases that pause through the settler, at once.
+    func testRefusalAfterTheHoldReleasesThePauseAtOnce() async {
+        self.pendingFixture =
+            """
+            event: token
+            data: {"text":"Answer."}
+
+            event: done
+            data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+            """
+        let result = await makeSink(staleBySupersession: true).routeToCloud(
+            request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-4f")
+
+        // The auth-boundary refusal is classified as an early close (the stream never
+        // committed); the rule is about the PAUSE, which must be released.
+        XCTAssertNotEqual(result.outcome, .completed, "premise: the turn did not complete")
+        XCTAssertEqual(playback.calls.first, .pause, "premise: the turn held (paused) before its refusal")
+        XCTAssertTrue(playback.calls.contains(.resume), "a refusal releases the pause at once")
+        XCTAssertEqual(playback.calls.last, .resume)
+    }
+
     func testPlayQuoteAndStopQuoteRestorePosition() async {
         self.pendingFixture =
             """
@@ -2489,7 +2656,8 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             seekCorrectionTickCanceller: seekCorrectionTickCanceller,
             seekCorrectionNow: seekCorrectionNow,
             seekCorrectionEpisodeId: seekCorrectionEpisodeId,
-            speechEpochOfSpeechInFlight: speechEpochOfSpeechInFlight
+            speechEpochOfSpeechInFlight: speechEpochOfSpeechInFlight,
+            hostPauseObserver: NoHostPauseObserving()
         )
     }
 
@@ -3350,9 +3518,19 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         seekCorrectionTickCanceller: ((Any?) -> Void)? = nil,
         seekCorrectionNow: (() -> TimeInterval)? = nil,
         seekCorrectionEpisodeId: (() -> String?)? = nil,
-        audioPlayer: CloudAudioPlayer? = nil
+        audioPlayer: CloudAudioPlayer? = nil,
+        hostPauseObserver: HostPauseObserving? = nil,
+        staleBySupersession: Bool = false
     ) -> CloudRouteSink {
         let cloudConfig = CloudConfig(defaults: defaults)
+        // When `staleBySupersession` is set, the authority turns stale exactly when the
+        // turn's hold pause is recorded — so the refusal lands AFTER the hold, at the send
+        // boundary, not at the pre-hold checks.
+        let staleAuthority = GracePeriodSignal.AdmittedWorkAuthority(
+            isAdmittedWork: { _, _ in true },
+            hasAdmittedWork: { _ in true },
+            isStaleBySupersession: { _, _ in staleBySupersession && self.playback.calls.contains(.pause) }
+        )
         return CloudRouteSink(
             clientFactory: {
                 let built = CloudRouteClient.stubbed(
@@ -3375,7 +3553,9 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             seekCorrectionScheduler: seekCorrectionScheduler,
             seekCorrectionTickCanceller: seekCorrectionTickCanceller,
             seekCorrectionNow: seekCorrectionNow,
-            seekCorrectionEpisodeId: seekCorrectionEpisodeId
+            seekCorrectionEpisodeId: seekCorrectionEpisodeId,
+            admittedWorkAuthority: staleBySupersession ? { staleAuthority } : nil,
+            hostPauseObserver: hostPauseObserver ?? NoHostPauseObserving()
         )
     }
 
@@ -3479,7 +3659,8 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             analytics: voiceAnalytics,
             rendersStructuredResults: false,
             routeHintProvider: { nil },
-            conversationManager: testConversationManager()
+            conversationManager: testConversationManager(),
+            hostPauseObserver: NoHostPauseObserving()
         )
         let result = await sink.routeToCloud(
             request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-42")
@@ -4699,6 +4880,25 @@ private final class NotificationCaptureBox {
 /// after a read and the same assertion then saw 1 or 0 across identical runs. Everything below is
 /// behind one lock, and `awaitResume()` waits on the lock rather than polling a copied array, so a
 /// test observes the state the double actually holds.
+private final class ArmedHostPauseObserver: HostPauseObserving {
+    /// When true, `start` fires its callback once: a user pause arriving right
+    /// after the hold registered its listener.
+    var armed = true
+    private(set) var startCount = 0
+    private(set) var stopCount = 0
+
+    func start(onHostPaused: @escaping () -> Void) {
+        startCount += 1
+        if armed {
+            onHostPaused()
+        }
+    }
+
+    func stop() {
+        stopCount += 1
+    }
+}
+
 private final class RecordingPlaybackSink: VoicePlaybackSink, @unchecked Sendable {
     /// Host playing at the moment the turn reads it. `pause()` and `resume()`
     /// keep it true to playback: a constant `true` hides a lost hold, because a
@@ -4750,6 +4950,16 @@ private final class RecordingPlaybackSink: VoicePlaybackSink, @unchecked Sendabl
     /// With `postsSeekEventOnSeekTo`, posts THIS target instead of the seek destination —
     /// a user seek landing in the same instant as the sink's own seek.
     var seekEventOverrideTarget: Int?
+    /// When set, the sink records the notification PlaybackManager posts for a real pause
+    /// (`playbackPaused`, synchronously, the way the production path does) at each call in
+    /// this list. With `.pause` it pins the ordering property the gate relies on: the hold's
+    /// own pause posts BEFORE the observer registers, so it must not count as a user pause.
+    var postsPlaybackPausedNotificationOn: [Call] = []
+
+    private func notePostedNotification(for call: Call) {
+        guard postsPlaybackPausedNotificationOn.contains(call) else { return }
+        NotificationCenter.postOnMainThread(notification: Constants.Notifications.playbackPaused)
+    }
 
     func clearCalls() {
         lock.lock(); storedCalls = []; lock.unlock()
@@ -4775,6 +4985,7 @@ private final class RecordingPlaybackSink: VoicePlaybackSink, @unchecked Sendabl
         storedCalls.append(.pause)
         storedIsPlaying = false
         lock.unlock()
+        notePostedNotification(for: .pause)
         return .earcon(.success)
     }
 
@@ -4798,6 +5009,7 @@ private final class RecordingPlaybackSink: VoicePlaybackSink, @unchecked Sendabl
 
     func seekTo(positionSeconds: Int) -> VoiceResponse {
         record(.seekTo(positionSeconds))
+        notePostedNotification(for: .seekTo(positionSeconds))
         return .silent
     }
 
@@ -4806,6 +5018,7 @@ private final class RecordingPlaybackSink: VoicePlaybackSink, @unchecked Sendabl
     /// caller handed one over — exactly what the correction clamps must never do.
     func seekTo(positionSeconds: Int, episodeDurationSeconds: Int) -> VoiceResponse {
         record(.seekTo(positionSeconds))
+        notePostedNotification(for: .seekTo(positionSeconds))
         // Models the REAL path: PlaybackManagerSink's seek lands in
         // PlaybackManager.seekTo, which posts the seek event from inside the call.
         if postsSeekEventOnSeekTo {
@@ -7919,7 +8132,8 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             onGracePlaybackHoldEnd: withHoldCounters ? { token in
                 self.holdCounters?.end.bump()
                 if let token { self.holdLedger?.end(token) }
-            } : nil
+            } : nil,
+            hostPauseObserver: NoHostPauseObserving()
         )
         return built
     }
@@ -9553,7 +9767,8 @@ final class CloudRouteSinkErrorLocalizationTests: SocketCapturingTestCase {
             fingerprintMapper: RecordingFingerprintMapper(),
             playbackPositionMs: { 0 },
             cloudPlaybackContextState: CloudPlaybackContextState(),
-            conversationManager: testConversationManager()
+            conversationManager: testConversationManager(),
+            hostPauseObserver: NoHostPauseObserving()
         )
     }
 
@@ -9600,7 +9815,8 @@ final class CloudRouteSinkLocaleRuleTests: SocketCapturingTestCase {
             playbackPositionMs: { 0 },
             cloudPlaybackContextState: CloudPlaybackContextState(),
             spokenTemplates: SpokenTemplateResolver(localeBundle: localeBundle),
-            conversationManager: testConversationManager()
+            conversationManager: testConversationManager(),
+            hostPauseObserver: NoHostPauseObserving()
         )
     }
 
@@ -9689,7 +9905,8 @@ final class CloudRouteSinkLimitExceededFeedbackTests: SocketCapturingTestCase {
             playbackPositionMs: { 0 },
             cloudPlaybackContextState: CloudPlaybackContextState(),
             spokenTemplates: SpokenTemplateResolver(localeBundle: enBundle),
-            conversationManager: testConversationManager()
+            conversationManager: testConversationManager(),
+            hostPauseObserver: NoHostPauseObserving()
         )
     }
 
@@ -10037,7 +10254,8 @@ final class CloudRequiredErrorGapRecordingTests: SocketCapturingTestCase {
             playbackPositionMs: { 0 },
             cloudPlaybackContextState: CloudPlaybackContextState(),
             spokenTemplates: SpokenTemplateResolver(localeBundle: localeBundle),
-            conversationManager: testConversationManager()
+            conversationManager: testConversationManager(),
+            hostPauseObserver: NoHostPauseObserving()
         )
     }
 
@@ -10397,7 +10615,8 @@ final class CloudRouteSinkWhitespaceMessageTests: SocketCapturingTestCase {
             fingerprintMapper: RecordingFingerprintMapper(),
             playbackPositionMs: { 0 },
             cloudPlaybackContextState: CloudPlaybackContextState(),
-            conversationManager: testConversationManager()
+            conversationManager: testConversationManager(),
+            hostPauseObserver: NoHostPauseObserving()
         )
         let context = PlaybackContext(episodeId: "ep", podcastId: "pod", referencePositionMs: 1_000, clientPositionMs: 1_100, recentReferencePositions: [], previousReferencePositionMs: nil)
 
@@ -11451,7 +11670,8 @@ final class CloudRouteExpiredConversationTests: SocketCapturingTestCase {
             cloudPlaybackContextState: CloudPlaybackContextState(),
             analytics: VoiceAnalytics(analytics: analytics),
             conversationManager: manager,
-            admittedWorkAuthority: admittedWorkAuthority
+            admittedWorkAuthority: admittedWorkAuthority,
+            hostPauseObserver: NoHostPauseObserving()
         )
     }
 
