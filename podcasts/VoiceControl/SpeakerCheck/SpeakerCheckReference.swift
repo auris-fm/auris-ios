@@ -56,23 +56,19 @@ struct SpeakerCheckReference {
     }
 
     private var contents: Contents = .empty
-    /// The pending opener's audio never yielded an embedding. The reference
-    /// stays unusable (every check answers `.error`, which proceeds) until a
-    /// wake-positive utterance replaces it or grace ends — it must never look
-    /// "frozen" with an embedding that came from nothing.
-    private(set) var openerEmbeddingFailed = false
 
     /// A wake-positive utterance opened (or re-opened) grace. Enough SPEECH
     /// freezes its embedding as the reference; a bare "Auris" starts pending.
     /// `embedding` is nil when it could not be taken, which is not a reference.
     mutating func openerOpened(speechSeconds: Double, audio: [Float], embedding: [Float]?) {
-        openerEmbeddingFailed = false
         if speechSeconds >= SpeakerCheckDecision.minimumSpeechSeconds {
             if let embedding {
                 contents = .frozen(embedding: embedding)
             } else {
+                // No embedding means no reference: this stays empty, so every
+                // check answers `.error` (which proceeds) — never "frozen" on
+                // an embedding that came from nothing.
                 contents = .empty
-                openerEmbeddingFailed = true
             }
         } else {
             contents = .pending(audio: [audio], speechSeconds: speechSeconds)
@@ -118,8 +114,9 @@ struct SpeakerCheckReference {
         if let embedding {
             contents = .frozen(embedding: embedding)
         } else {
+            // No embedding means no reference: empty, and every check answers
+            // `.error` (which proceeds) rather than frozen on nothing.
             contents = .empty
-            openerEmbeddingFailed = true
         }
     }
 
@@ -142,6 +139,5 @@ struct SpeakerCheckReference {
     /// the reference is dropped and its memory released.
     mutating func graceEnded() {
         contents = .empty
-        openerEmbeddingFailed = false
     }
 }
