@@ -29,6 +29,8 @@ final class SetupSignInCompletionTests: XCTestCase {
     private final class StubHook {
         static var reached: XCTestExpectation?
         static var shape: FailureShape?
+        /// Set by the stub as `getToken` throws: the sheet-closed signal the cancel test waits on.
+        static var tokenThrown = false
     }
 
     /// Where the sign-in goes wrong. `.sheet` is the Apple sheet failing without a token, so
@@ -58,21 +60,22 @@ final class SetupSignInCompletionTests: XCTestCase {
             case .sheet:
                 // The sheet closed without a token: the provider itself failed.
                 throw ProviderError()
-            case .sheetCanceled, .login:
+            case .sheetCanceled:
+                // The person closed the sheet — the common cancel. The signal goes up as the
+                // error is already in flight, so the wait is on the throw having happened.
+                defer { StubHook.tokenThrown = true }
+                throw SocialLoginError.canceled
+            case .login:
                 return
             }
         }
 
         func login() async throws -> AuthenticationResponse {
             switch shape {
-            case .sheet:
+            case .sheet, .login:
                 throw ProviderError()
             case .sheetCanceled:
-                // The person backed out after the sheet had already given the token: the sign-in
-                // in flight is cancelled, with the loading alert on screen.
                 throw SocialLoginError.canceled
-            case .login:
-                throw ProviderError()
             }
         }
     }
@@ -183,12 +186,12 @@ final class SetupSignInCompletionTests: XCTestCase {
         XCTAssertFalse(SetupFlowModel(defaults: scratch).isDone, "a later sign-in must not finish setup on the failed one's behalf")
     }
 
-    /// A cancelled sign-in also gives up its claim. On this shape the token had arrived, so the
-    /// loading alert is up when the cancel surfaces: the alert coming down is the visible mark
-    /// that the catch has run — nothing else appears, and a later sign-in elsewhere leaves setup
-    /// untouched.
+    /// The common cancel: the Apple sheet closes and `getToken` throws before any loading alert
+    /// appears. Nothing may show, and a later sign-in elsewhere leaves setup untouched. The test
+    /// waits on the stub signalling that `getToken` threw, then gives the run loop, bounded, to
+    /// the catch that clears the claim before completing.
     @MainActor
-    func testACancelledSignInThenASignInElsewhereLeavesSetupAlone() {
+    func testACancelledSheetThenASignInElsewhereLeavesSetupAlone() {
         let reached = expectation(description: "the sign-in task reached the stubbed provider")
         let coordinator = LoginCoordinator(
             setupDefaults: scratch,
@@ -200,13 +203,14 @@ final class SetupSignInCompletionTests: XCTestCase {
 
         coordinator.startSignInFromSetup(.signIn(.apple))
         wait(for: [reached], timeout: 2)
-        spin { navigationController.presentedViewController != nil }
-        spin { navigationController.presentedViewController == nil }
+        spin { StubHook.tokenThrown }
 
         coordinator.signingProcessCompleted()
         StubHook.reached = nil
+        StubHook.tokenThrown = false
 
         XCTAssertFalse(SetupFlowModel(defaults: scratch).isDone, "a later sign-in must not finish setup on the cancelled one's behalf")
+        XCTAssertNil(navigationController.presentedViewController, "a cancelled sheet shows nothing")
     }
 
     /// Runs the run loop until the predicate holds, failing the test at the timeout rather than
