@@ -86,10 +86,14 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         let controller = SpeakerCheckController(loadEngine: { FixedScoreModel(score: score) })
         controller.graceOpened()
         controller.openerClosed(speechSeconds: 2.0, audio: [Float](repeating: 0.1, count: 16_000 * 2))
-        // The reference must exist before the engine sees an utterance.
+        // The reference must exist before the engine sees an utterance: a probe
+        // too short to touch it is queued behind the opener, and its answer is
+        // read the way production reads answers.
+        let probe = Answer()
+        controller.submit(.check(speechSeconds: 0, audio: [], threshold: 0, answer: probe))
         for _ in 0..<4_000 {
             await Task.yield()
-            if await controller.referenceIsFrozen() { break }
+            if probe.read() != nil { break }
         }
         return controller
     }
@@ -183,11 +187,26 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         await process(engine, utterance(), speechSeconds: 2.0)
         XCTAssertEqual(unroutable, 0, "a wake-negative drop outside grace is silent: nothing was asked")
         XCTAssertEqual(routed, 0)
-        for _ in 0..<4_000 where await controller.pendingEventCount() > 0 {
+        // The reference is untouched, and the proof is what the next check
+        // ANSWERS: an intact frozen reference scores the stranger 0.05 — a
+        // different speaker — while a reference the wiring had reset or dropped
+        // would accept the same utterance unchecked.
+        let probe = Answer()
+        controller.submit(.check(speechSeconds: 0, audio: [], threshold: 0, answer: probe))
+        for _ in 0..<4_000 {
             await Task.yield()
+            if probe.read() != nil { break }
         }
-        let frozen = await controller.referenceIsFrozen()
-        XCTAssertTrue(frozen, "the wiring never touched the reference")
+        let check = SpeakerCheckKickoff.start(
+            enabled: true, speechSeconds: 2.0, audio: utterance(), controller: controller)
+        var verdict: SpeakerCheckDecision = .error
+        for _ in 0..<200 {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+            verdict = check?.decisionAtDeadline() ?? .error
+            if verdict != .error { break }
+        }
+        XCTAssertEqual(verdict, .differentSpeaker, "the wiring never touched the reference")
+        check?.cancel()
     }
 }
 

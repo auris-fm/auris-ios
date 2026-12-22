@@ -44,16 +44,12 @@ final class SpeakerCheckControllerTests: XCTestCase {
     func test_anOpenerWhoseEmbeddingFails_isNotFrozenOnNothing() async {
         // A nil embedding is an error state, never a reference: a frozen
         // reference made of nothing would silently turn every check into a
-        // cosine-length mismatch.
+        // cosine-length mismatch. The proof is the next check: an unusable
+        // reference answers .error, so the wearer's command still proceeds.
         let controller = SpeakerCheckController(loadEngine: { FailingPass() })
         controller.graceOpened()
         controller.openerClosed(speechSeconds: 2.0, audio: samples(2))
         await settle(controller)
-        let failed = await controller.openerEmbeddingFailed()
-        XCTAssertTrue(failed)
-        await settle(controller)
-        let frozen = await controller.referenceIsFrozen()
-        XCTAssertFalse(frozen, "an empty embedding never becomes the reference")
         let decision = await check(controller, speechSeconds: 2.0, audio: samples(2), threshold: 0.3)
         XCTAssertEqual(decision, .error, "unusable reference → error → proceeds")
     }
@@ -114,26 +110,30 @@ final class SpeakerCheckControllerTests: XCTestCase {
         XCTAssertEqual(model.lastAudioCount, samples(0.6).count + samples(0.8).count,
                        "the joined audio is embedded in ONE pass")
         await settle(controller)
-        let frozen = await controller.referenceIsFrozen()
-        XCTAssertTrue(frozen, "the joined audio now holds 1.4 s")
         // The reference is frozen, so the follow-up is CHECKED rather than
-        // taken unchecked: its verdict comes from the model (identical-length
-        // embeddings score 1 and it proceeds).
+        // taken unchecked: its own audio is embedded ALONE (a pending reference
+        // would join it into the reference instead).
         let next = await check(controller, speechSeconds: 2.0, audio: samples(2), threshold: 0.3)
+        XCTAssertEqual(model.lastAudioCount, samples(2).count,
+                       "the joined audio now holds 1.4 s, so the follow-up is checked alone")
         XCTAssertNotEqual(next, .tooShort, "the reference is frozen, so the follow-up IS checked")
     }
 
     func test_aBareWakePositiveDuringGrace_makesTheReferencePendingAgain() async {
-        let controller = SpeakerCheckController(loadEngine: { FakePass() })
+        let model = FakePass()
+        let controller = SpeakerCheckController(loadEngine: { model })
         controller.graceOpened()
         controller.openerClosed(speechSeconds: 2.0, audio: samples(2))
         await settle(controller)
-        let frozen = await controller.referenceIsFrozen()
-        XCTAssertTrue(frozen)
+        // A bare opener shorter than the minimum cannot be the frozen 2 s
+        // reference joined again: the reference must be PENDING. The proof is
+        // the next follow-up, which is JOINED into it (one pass over 0.5 + 1.0 s)
+        // instead of scored alone.
         controller.openerClosed(speechSeconds: 0.5, audio: samples(0.5))
         await settle(controller)
-        let pending = await controller.referenceIsPending()
-        XCTAssertTrue(pending)
+        _ = await check(controller, speechSeconds: 1.0, audio: samples(1.0), threshold: 0.3)
+        XCTAssertEqual(model.lastAudioCount, samples(0.5).count + samples(1.0).count,
+                       "the follow-up was joined, so the bare opener made the reference pending again")
     }
 
     func test_graceEnded_dropsEverything_andLaterChecksAreErrors() async {
@@ -142,8 +142,6 @@ final class SpeakerCheckControllerTests: XCTestCase {
         controller.openerClosed(speechSeconds: 2.0, audio: samples(2))
         controller.graceEnded()
         await settle(controller)
-        let frozen = await controller.referenceIsFrozen()
-        XCTAssertFalse(frozen)
         let decision = await check(controller, speechSeconds: 2.0, audio: samples(2), threshold: 0.3)
         XCTAssertEqual(decision, .error, "no reference — the check cannot run, so it is an error (proceeds)")
     }
@@ -192,7 +190,6 @@ final class SpeakerCheckControllerTests: XCTestCase {
             controller.graceOpened()
             controller.openerClosed(speechSeconds: 0.6, audio: samples(0.6))
             let answer = Answer()
-            answer.expect()
             controller.submit(.check(
                 speechSeconds: 0.8, audio: samples(0.8), threshold: 0.3, answer: answer))
             submitted.signal()
@@ -228,31 +225,32 @@ final class SpeakerCheckControllerTests: XCTestCase {
 
     /// A check that could not answer before its caller's deadline is cancelled:
     /// it applies nothing and embeds nothing, so the reference is untouched.
+    /// The consumer is held INSIDE the first follow-up's embedding while the
+    /// second is cancelled, so the second has genuinely not taken its turn.
     func test_aCheckCancelledBeforeItsTurn_appliesNothing() async {
-        let model = FakePass()
         let entering = Started()
         let gated = GatedPass(entering: entering)
-        let loaded = Started()
-        let controller = SpeakerCheckController(loadEngine: {
-            await gated.load()
-            loaded.signal()
-            return model
-        })
+        let controller = SpeakerCheckController(loadEngine: { gated })
         controller.graceOpened()
-        await loaded.wait()
         controller.openerClosed(speechSeconds: 2.0, audio: samples(2))
         await settle(controller)
-        let before = model.calls
-        // A check that answered is a baseline; cancelled before its turn it
-        // starts no embedding and leaves the reference alone.
+        let holding = Answer()
+        controller.submit(.check(speechSeconds: 2.0, audio: samples(2), threshold: 0.3, answer: holding))
+        // The consumer is now INSIDE the holding check's embedding (the pass
+        // blocks every embedding after the opener's), so the next check has not
+        // taken its turn.
+        pollUntil { gated.embeddingCalls == 2 }
+        let before = gated.embeddingCalls
+        // Cancelled before its turn: discarded, so it never starts an
+        // embedding. An answer already given would stand.
         let answer = Answer()
-        answer.expect()
         controller.submit(.check(speechSeconds: 2.0, audio: samples(2), threshold: 0.3, answer: answer))
         answer.discard()
+        gated.release()
         await settle(controller)
-        XCTAssertEqual(model.calls, before, "a cancelled check starts no embedding")
-        let frozen = await controller.referenceIsFrozen()
-        XCTAssertTrue(frozen, "the opener's reference stands")
+        XCTAssertEqual(gated.embeddingCalls, before, "a cancelled check starts no embedding")
+        XCTAssertNil(answer.read(), "a cancelled check gives no answer: its reader answers the error")
+        XCTAssertEqual(holding.read(), .sameSpeaker, "the check ahead of it was never touched")
     }
 
     /// A window that ENDS while the opener's embedding runs must not get that
@@ -271,9 +269,10 @@ final class SpeakerCheckControllerTests: XCTestCase {
         controller.graceOpened()
         gated.release()
         await settle(controller)
-        let pending = await controller.referenceIsPending()
-        let frozen = await controller.referenceIsFrozen()
-        XCTAssertFalse(pending || frozen, "the stale opener wrote nothing into the new window")
+        // A reference would CHECK the follow-up; an empty one cannot run a
+        // check at all.
+        let decision = await check(controller, speechSeconds: 2.0, audio: samples(2), threshold: 0.3)
+        XCTAssertEqual(decision, .error, "the stale opener wrote nothing into the new window")
     }
 
     /// A load that finishes after its window ended is discarded: the model
@@ -291,33 +290,44 @@ final class SpeakerCheckControllerTests: XCTestCase {
         let decision = await check(controller, speechSeconds: 2.0, audio: samples(2), threshold: 0.3)
         XCTAssertEqual(decision, .error, "the model belonged to the window that loaded it")
     }
+
+    /// The queue holds its controller only while there is work: an owner that
+    /// drops the controller is not kept alive by its own consumer.
+    func test_aControllerReleasedByItsOwner_deinitialises() async {
+        weak var released: SpeakerCheckController?
+        var controller: SpeakerCheckController? = SpeakerCheckController(loadEngine: { nil })
+        released = controller
+        controller?.graceOpened()
+        controller = nil
+        for _ in 0..<4_000 {
+            await Task.yield()
+            if released == nil { break }
+        }
+        XCTAssertNil(released, "the consumer holds its controller only while events remain")
+    }
 }
 
 // MARK: - Fakes
 
-/// A model stub that counts the embedding passes it served, and remembers the
-/// last audio it saw. A load takes a moment, like the real one.
 /// Waits until `condition` holds, without asserting anything about the
 /// controller's internals: the queue is drained when the work it applies has had
 /// its effect.
-private func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) {
+private func pollUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) {
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline, !condition() {
         usleep(5_000)
     }
 }
 
-/// Waits until the controller has applied the work submitted before this. The
-/// wait never ticks anything inside the app under test: production's own marker
-/// would need the main run loop, which a test on the main thread cannot serve.
+/// Waits until the controller has applied the work submitted before this. A
+/// probe check — too short to touch the reference or the model — is queued
+/// behind that work, and its answer is read the way production reads answers:
+/// through `Answer.read()`, never through queue introspection.
 private func settle(_ controller: SpeakerCheckController) async {
-    // The controller reports the queue as drained when nothing is in flight,
-    // which this polls: yielding alone can outrun the consumer.
-    for _ in 0..<4_000 {
-        await Task.yield()
-        if await controller.pendingEventCount() == 0 { return }
-    }
-    XCTFail("the controller did not finish the work submitted to it")
+    let probe = Answer()
+    controller.submit(.check(speechSeconds: 0, audio: [], threshold: 0, answer: probe))
+    pollUntil { probe.read() != nil }
+    XCTAssertNotNil(probe.read(), "the controller did not finish the work submitted to it")
 }
 
 /// Submits one follow-up and waits for the answer the consumer records, which is
@@ -330,12 +340,11 @@ private func check(
     threshold: Float
 ) async -> SpeakerCheckDecision {
     let answer = Answer()
-    answer.expect()
     controller.submit(.check(
         speechSeconds: speechSeconds, audio: audio, threshold: threshold, answer: answer))
     // Production reads the answer without waiting, at the deadline; the test
     // waits, which is what makes the reader's timing not matter.
-    waitUntil { answer.read() != nil }
+    pollUntil { answer.read() != nil }
     return answer.read() ?? .error
 }
 
@@ -476,6 +485,12 @@ private final class GatedPass: EmbeddingPass, @unchecked Sendable {
     private let lock = NSLock()
     private var entered = false
     private var released = false
+    private var served = 0
+
+    var embeddingCalls: Int {
+        lock.lock(); defer { lock.unlock() }
+        return served
+    }
 
     init(entering: Started) { self.entering = entering }
 
@@ -494,6 +509,7 @@ private final class GatedPass: EmbeddingPass, @unchecked Sendable {
     /// The pass blocks from the SECOND call on (the follow-up), never the opener's.
     func embedding(_ audio: [Float]) -> [Float]? {
         lock.lock()
+        served += 1
         let isBlocked = entered && !released
         let first = !entered
         entered = true

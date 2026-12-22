@@ -48,19 +48,18 @@ actor SpeakerCheckController {
     /// The window's load. The opener waits for it; a check is queued behind it.
     private var loadTask: Task<Void, Never>?
 
-    private let events: AsyncStream<Event>
     private let submissions: AsyncStream<Event>.Continuation
-    private let progress = Progress()
 
     init(loadEngine: @escaping @Sendable () async -> EmbeddingPass?) {
         self.loadEngine = loadEngine
         let (stream, continuation) = AsyncStream.makeStream(of: Event.self)
-        events = stream
         submissions = continuation
+        // The consumer holds the controller only for the event it is applying:
+        // an owner that drops the controller is not kept alive by its own queue.
         Task { [weak self] in
-            guard let self else { return }
-            for await event in events {
-                await apply(event)
+            for await event in stream {
+                guard let self else { return }
+                await self.apply(event)
             }
         }
     }
@@ -71,7 +70,6 @@ actor SpeakerCheckController {
     /// vanish (an event callback, a cancelled task) has still ordered its event
     /// against the ones around it.
     nonisolated func submit(_ event: Event) {
-        progress.didSubmit()
         submissions.yield(event)
     }
 
@@ -103,7 +101,6 @@ actor SpeakerCheckController {
     // MARK: - The consumer
 
     private func apply(_ event: Event) async {
-        defer { progress.didFinish() }
         switch event {
         case .windowOpened:
             openWindow()
@@ -115,7 +112,6 @@ actor SpeakerCheckController {
             // A cancelled check answers nothing: it is dropped where it stands,
             // so the reference and the model see none of it.
             if answer.isDiscarded {
-                answer.record(.error)
                 return
             }
             answer.record(await decide(speechSeconds: speechSeconds, audio: audio, threshold: threshold))
@@ -224,44 +220,7 @@ actor SpeakerCheckController {
         return engine.embedding(audio)
     }
 
-    // MARK: - Introspection (tests and the assembly)
-
-    /// How many events are still waiting to be applied. Nothing about the queue
-    /// blocks or waits for them; a caller that needs the work it submitted to
-    /// have taken effect re-reads this until it is zero.
-    func pendingEventCount() -> Int { progress.inFlight }
-
-    func referenceIsPending() -> Bool { reference.isPending }
-    func referenceIsFrozen() -> Bool { reference.isFrozen }
-    func openerEmbeddingFailed() -> Bool { reference.openerEmbeddingFailed }
-}
-
-/// How far the queue has got: how many events took a place and how many have
-/// been applied. That lets a reader tell whether work is still in flight without
-/// any other synchronisation between it and the queue.
-private final class Progress: @unchecked Sendable {
-    private let lock = NSLock()
-    private var submittedCount = 0
-    private var appliedCount = 0
-
-    var inFlight: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return submittedCount - appliedCount
-    }
-
-    func didSubmit() {
-        lock.lock()
-        submittedCount += 1
-        lock.unlock()
-    }
-
-    /// Applied, or dropped where it stood: either way it is no longer work.
-    func didFinish() {
-        lock.lock()
-        appliedCount += 1
-        lock.unlock()
-    }
+    // MARK: - Introspection (the assembly)
 }
 
 /// The (possibly still running) check for one utterance. Its result is read at
@@ -272,9 +231,6 @@ final class CheckTask: @unchecked Sendable {
 
     init(controller: SpeakerCheckController, speechSeconds: Double, audio: [Float], threshold: Float) {
         let answer = Answer()
-        // From here to `submit` there is no suspension, so the check cannot be
-        // cancelled out from under its own place in the queue.
-        answer.expect()
         self.answer = answer
         controller.submit(.check(
             speechSeconds: speechSeconds, audio: audio, threshold: threshold, answer: answer))
@@ -292,12 +248,12 @@ final class CheckTask: @unchecked Sendable {
     }
 }
 
-/// The answer one check writes once, and its reader reads without waiting. It
-/// starts out discarded, so an answer that is never read is never carried: a
-/// cancelled check is decided before its turn and applies nothing.
+/// The answer one check writes once, and its reader reads without waiting. A
+/// cancelled check's answer is discarded, so it applies nothing when its turn
+/// comes; a check that already answered keeps its answer.
 final class Answer: @unchecked Sendable {
     private let lock = NSLock()
-    private var state: State = .discarded
+    private var state: State = .pending
 
     private enum State {
         case pending
@@ -315,17 +271,12 @@ final class Answer: @unchecked Sendable {
         lock.unlock()
     }
 
-    /// A check's place in the order, taken by the caller that is about to read
-    /// its answer: from here on the event may be applied.
-    func expect() {
-        lock.lock()
-        if case .discarded = state { state = .pending }
-        lock.unlock()
-    }
-
+    /// Drops a still-unfinished answer: the consumer discards the event when it
+    /// reaches it, so a cancelled check that has not started applies nothing.
+    /// An answer already given stands.
     func discard() {
         lock.lock()
-        state = .discarded
+        if case .pending = state { state = .discarded }
         lock.unlock()
     }
 
