@@ -20,12 +20,15 @@ final class CaptureRateMonitorTests: XCTestCase {
     /// the label says. After the first stamp pair the monitor answers exactly
     /// 16 kHz (the snapped standard rate), not an estimate.
     func test_effectiveRate_snapsToTheStandardRateWhenTheLabelLies() {
-        let monitor = CaptureRateMonitor(labeledRate: 24_000)
+        let monitor = CaptureRateMonitor()
         var host = Self.hostTime(seconds: 1.0)
         var rate = 24_000.0
-        for _ in 0..<2 {
+        // Buffer 1 only establishes the first stamp; the decision needs 3
+        // agreeing pairs, so buffers 2-3 stay on the label and buffer 4 snaps.
+        for i in 0..<4 {
             host += Self.hostTime(seconds: 0.1)
             rate = monitor.effectiveRate(frameCount: 1600, labeledRate: 24_000, hostTime: host)
+            if i < 3 { XCTAssertEqual(rate, 24_000, "label until the third agreeing pair; buffer \(i)") }
         }
         XCTAssertEqual(rate, 16_000, "1600 frames per 0.1 s is 16 kHz; got \(rate)")
     }
@@ -33,9 +36,9 @@ final class CaptureRateMonitorTests: XCTestCase {
     /// Once decided, the answer holds even if later stamps are noisy or
     /// invalid — no oscillation after the snap.
     func test_effectiveRate_holdsTheDecisionOnceMade() {
-        let monitor = CaptureRateMonitor(labeledRate: 24_000)
+        let monitor = CaptureRateMonitor()
         var host = Self.hostTime(seconds: 2.0)
-        for _ in 0..<2 {
+        for _ in 0..<4 {
             host += Self.hostTime(seconds: 0.1)
             _ = monitor.effectiveRate(frameCount: 1600, labeledRate: 24_000, hostTime: host)
         }
@@ -49,7 +52,7 @@ final class CaptureRateMonitorTests: XCTestCase {
     /// A correctly labelled stream with realistic stamp jitter never snaps: the
     /// label wins, so the working routes are untouched.
     func test_effectiveRate_keepsTheLabelUnderRealisticJitter() {
-        let monitor = CaptureRateMonitor(labeledRate: 48_000)
+        let monitor = CaptureRateMonitor()
         let jitter: [Double] = [0.1004, 0.0992, 0.1008, 0.0997, 0.1001, 0.0994, 0.1006, 0.0999]
         var host = Self.hostTime(seconds: 3.0)
         for i in 0..<40 {
@@ -63,7 +66,7 @@ final class CaptureRateMonitorTests: XCTestCase {
     /// With no cadence yet (first buffer) or an invalid stamp, the label is
     /// the answer — the pre-fix behaviour.
     func test_effectiveRate_answersTheLabelUntilACadenceExists() {
-        let monitor = CaptureRateMonitor(labeledRate: 24_000)
+        let monitor = CaptureRateMonitor()
         let first = monitor.effectiveRate(frameCount: 1600, labeledRate: 24_000, hostTime: Self.hostTime(seconds: 4.0))
         XCTAssertEqual(first, 24_000)
         let invalid = monitor.effectiveRate(frameCount: 1600, labeledRate: 24_000, hostTime: 0)
@@ -74,24 +77,33 @@ final class CaptureRateMonitorTests: XCTestCase {
     /// varying buffer sizes the rate pairs the previous frame count with the
     /// stamp delta.
     func test_effectiveRate_attributesTheIntervalToThePreviousBuffersFrames() {
-        let monitor = CaptureRateMonitor(labeledRate: 24_000)
+        let monitor = CaptureRateMonitor()
         let t0 = Self.hostTime(seconds: 5.0)
         // Buffer 1: 1600 frames at t0 (establishes the stamp).
         _ = monitor.effectiveRate(frameCount: 1600, labeledRate: 24_000, hostTime: t0)
-        // Buffer 2: 3200 frames, 0.1 s after t0 → its 0.1 s interval carries
-        // buffer 1's 1600 frames = 16 kHz (label 24k is >10% off → snap).
-        let rate = monitor.effectiveRate(frameCount: 3200, labeledRate: 24_000, hostTime: t0 + Self.hostTime(seconds: 0.1))
-        XCTAssertEqual(rate, 16_000, "the interval belongs to the previous buffer's 1600 frames")
+        // Buffers 2-4: 1600 frames each at a stable 0.1 s spacing. The interval
+        // ending at each carries the PREVIOUS buffer's frames: 1600 over 0.1 s
+        // = 16 kHz. Pairing each buffer's own (1600) frames with its own delta
+        // would give the same here, so buffer 2 is a 3200-frame burst-follow:
+        // its 0.1 s interval carries buffer 1's 1600 frames = 16 kHz, not its
+        // own 3200 (= 32 kHz).
+        _ = monitor.effectiveRate(frameCount: 3200, labeledRate: 24_000, hostTime: t0 + Self.hostTime(seconds: 0.1))
+        let step = Self.hostTime(seconds: 0.1) - t0 // 0.1 s in host ticks
+        var rate = 24_000.0
+        for i in 2..<4 {
+            rate = monitor.effectiveRate(frameCount: 1600, labeledRate: 24_000, hostTime: t0 + step * UInt64(i))
+        }
+        XCTAssertEqual(rate, 16_000, "the interval belongs to the previous buffer's frames (1600 frames/0.1 s)")
     }
 
     // MARK: - Conversion through the production step
 
     /// A 24 kHz label with a 16 kHz cadence: the decision is taken from the
-    /// first stamp pair, so the first second is at most one buffer short — not
-    /// a compressed second of ramp.
+    /// third agreeing pair, so at most 2-3 buffers of the first second are
+    /// resampled at the wrong ratio — never a whole compressed second.
     func test_convertBuffer_labelLies_thenEveryBufferKeepsItsDurationIncludingTheFirstSecond() {
         let capture = NativeAudioCapture()
-        let monitor = CaptureRateMonitor(labeledRate: 24_000)
+        let monitor = CaptureRateMonitor()
         let frames = 1600 // 0.1 s at the real 16 kHz
         var host = Self.hostTime(seconds: 10.0)
         var total = 0
@@ -103,24 +115,26 @@ final class CaptureRateMonitorTests: XCTestCase {
                 hostTime: host,
                 monitor: monitor
             )
-            // On the snap buffer the label still governs this one conversion
-            // (the decision is made FROM its stamp); from then on 16 kHz output.
-            if i > 0 {
+            // The first three buffers are still resampled at the label (the
+            // decision needs 3 agreeing pairs); from buffer 4 on the output is
+            // at 16 kHz and needs no resample.
+            if i >= 3 {
                 XCTAssertEqual(out.count, frames, "buffer \(i) already at 16 kHz: no resample")
+            } else {
+                XCTAssertEqual(out.count, Int(Double(frames) * 16.0 / 24.0), "buffer \(i) still at the label rate")
             }
             total += out.count
         }
-        // The first buffer is resampled at the wrong (label) rate at worst; the
-        // remaining nine are exact. So the loss is bounded by one buffer, not a
-        // compressed first second.
-        XCTAssertEqual(Double(total), Double(10 * frames), accuracy: Double(frames))
+        // The loss is bounded by the three pre-decision buffers, never a
+        // compressed second.
+        XCTAssertEqual(Double(total), Double(10 * frames), accuracy: Double(3 * frames))
     }
 
     /// A correctly labelled 48 kHz stream with jitter: every buffer resamples
     /// at exactly 48000→16000, so the output length is exactly frames/3.
     func test_convertBuffer_correctlyLabelled48k_resamplesAtExactlyTheLabel() {
         let capture = NativeAudioCapture()
-        let monitor = CaptureRateMonitor(labeledRate: 48_000)
+        let monitor = CaptureRateMonitor()
         let frames = 4800 // 0.1 s at 48 kHz
         let jitter: [Double] = [0.1003, 0.0996, 0.1007, 0.0994]
         var host = Self.hostTime(seconds: 20.0)
@@ -140,7 +154,7 @@ final class CaptureRateMonitorTests: XCTestCase {
     /// identical to the input.
     func test_convertBuffer_correctlyLabelled16k_passesThroughIdentical() {
         let capture = NativeAudioCapture()
-        let monitor = CaptureRateMonitor(labeledRate: 16_000)
+        let monitor = CaptureRateMonitor()
         var host = Self.hostTime(seconds: 30.0)
         let input: [Float] = (0..<1600).map { Float($0) / 1600 }
         host += Self.hostTime(seconds: 0.1)
@@ -156,20 +170,124 @@ final class CaptureRateMonitorTests: XCTestCase {
     func test_freshMonitorPerInstall_secondTapsFirstBuffersNeverSeeTheFirstTapsStamps() {
         let capture = NativeAudioCapture()
         // First install: a mislabelled HFP stream decides 16 kHz.
-        let firstMonitor = CaptureRateMonitor(labeledRate: 24_000)
+        let firstMonitor = CaptureRateMonitor()
         var host = Self.hostTime(seconds: 40.0)
-        for _ in 0..<5 {
+        for _ in 0..<6 {
             host += Self.hostTime(seconds: 0.1)
             _ = capture.convertBuffer([Float](repeating: 0.25, count: 1600), labeledRate: 24_000, hostTime: host, monitor: firstMonitor)
         }
         // Second install gets its OWN monitor, as `start()` creates one per tap.
-        let secondMonitor = CaptureRateMonitor(labeledRate: 24_000)
+        let secondMonitor = CaptureRateMonitor()
         // Its first buffer is 3200 frames labelled 24 kHz, stamped 0.1 s after
         // the previous (first-install) stamp: if the old stamp leaked in, this
         // would measure 1600/0.1 = 16 kHz and snap. A fresh monitor has no
         // previous stamp, so it answers the label.
         let leakedStamp = host + Self.hostTime(seconds: 0.1)
         XCTAssertEqual(secondMonitor.effectiveRate(frameCount: 3200, labeledRate: 24_000, hostTime: leakedStamp), 24_000)
+    }
+
+    // MARK: - Round 2: K agreeing pairs, implausible pairs skipped, label resets
+
+    /// One burst pair (buffers delivered back to back, ~3 ms delta) on a
+    /// correctly labelled stream must not decide anything: a 1600-frame
+    /// buffer over 3 ms measures ~533 kHz, which would snap a correct route
+    /// to 48 kHz and hold it. The label keeps winning on every buffer.
+    func test_burstPairOnACorrectRoute_doesNotSnap() {
+        let capture = NativeAudioCapture()
+        let monitor = CaptureRateMonitor()
+        var host = Self.hostTime(seconds: 11.0)
+        // Steady correct cadence first.
+        for _ in 0..<5 {
+            host += Self.hostTime(seconds: 0.1)
+            _ = capture.convertBuffer([Float](repeating: 0.25, count: 4800), labeledRate: 48_000, hostTime: host, monitor: monitor)
+        }
+        // The burst: next buffer only 3 ms later.
+        host += Self.hostTime(seconds: 0.003)
+        let afterBurst = capture.convertBuffer([Float](repeating: 0.25, count: 4800), labeledRate: 48_000, hostTime: host, monitor: monitor)
+        XCTAssertEqual(afterBurst.count, 1600, "burst pair must not snap a correct 48 kHz route; got \(afterBurst.count) (1600 expected)")
+        // Back to steady: still the label, still exact.
+        host += Self.hostTime(seconds: 0.1)
+        let after = capture.convertBuffer([Float](repeating: 0.25, count: 4800), labeledRate: 48_000, hostTime: host, monitor: monitor)
+        XCTAssertEqual(after.count, 1600)
+    }
+
+    /// One gap pair (an IO stall, ~0.5 s delta) on a correctly labelled 16 kHz
+    /// stream must not snap it to 8 kHz.
+    func test_gapPairOnACorrectRoute_doesNotSnap() {
+        let capture = NativeAudioCapture()
+        let monitor = CaptureRateMonitor()
+        var host = Self.hostTime(seconds: 12.0)
+        for _ in 0..<5 {
+            host += Self.hostTime(seconds: 0.1)
+            _ = capture.convertBuffer([Float](repeating: 0.25, count: 1600), labeledRate: 16_000, hostTime: host, monitor: monitor)
+        }
+        host += Self.hostTime(seconds: 0.5) // the stall
+        let during = capture.convertBuffer([Float](repeating: 0.25, count: 1600), labeledRate: 16_000, hostTime: host, monitor: monitor)
+        XCTAssertEqual(during, [Float](repeating: 0.25, count: 1600), "gap pair must keep the correct 16 kHz label")
+        host += Self.hostTime(seconds: 0.1)
+        let after = capture.convertBuffer([Float](repeating: 0.25, count: 1600), labeledRate: 16_000, hostTime: host, monitor: monitor)
+        XCTAssertEqual(after, [Float](repeating: 0.25, count: 1600))
+    }
+
+    /// A mislabelled stream needs K=3 AGREEING pairs (all >10% off and
+    /// snapping to the same standard rate) before the snap holds. One stray
+    /// pair — or pairs that disagree — does not decide.
+    func test_mislabelledStream_needsThreeAgreeingPairs_beforeTheSnapHolds() {
+        let monitor = CaptureRateMonitor()
+        var host = Self.hostTime(seconds: 13.0)
+        // Pair 1: mismatching (16 kHz cadence).
+        host += Self.hostTime(seconds: 0.1)
+        var rate = monitor.effectiveRate(frameCount: 1600, labeledRate: 24_000, hostTime: host)
+        XCTAssertEqual(rate, 24_000, "one pair must not decide")
+        // Pair 2: a stray burst (implausible delta) — must be skipped, and it
+        // must reset the streak.
+        host += Self.hostTime(seconds: 0.003)
+        rate = monitor.effectiveRate(frameCount: 1600, labeledRate: 24_000, hostTime: host)
+        XCTAssertEqual(rate, 24_000, "an implausible pair must not count toward the decision")
+        // Pairs 2-4: three consecutive agreeing mismatches — the third decides.
+        for i in 0..<3 {
+            host += Self.hostTime(seconds: 0.1)
+            rate = monitor.effectiveRate(frameCount: 1600, labeledRate: 24_000, hostTime: host)
+            if i < 2 {
+                XCTAssertEqual(rate, 24_000, "only the third agreeing pair decides; buffer \(i)")
+            } else {
+                XCTAssertEqual(rate, 16_000, "three agreeing pairs decide the snap")
+            }
+        }
+    }
+
+    /// Three consecutive pairs within tolerance hold the LABEL, so measuring
+    /// stops on correct routes.
+    func test_threeAgreeingLabelPairs_holdTheLabel() {
+        let monitor = CaptureRateMonitor()
+        var host = Self.hostTime(seconds: 14.0)
+        for _ in 0..<3 {
+            host += Self.hostTime(seconds: 0.1)
+            let rate = monitor.effectiveRate(frameCount: 1600, labeledRate: 16_000, hostTime: host)
+            XCTAssertEqual(rate, 16_000)
+        }
+        // Held: even a later wild stamp cannot move a held decision.
+        host += Self.hostTime(seconds: 0.003)
+        XCTAssertEqual(monitor.effectiveRate(frameCount: 1600, labeledRate: 16_000, hostTime: host), 16_000)
+    }
+
+    /// A decision belongs to the label it was made for: a later buffer with a
+    /// DIFFERENT label starts the monitor over rather than applying a ratio
+    /// decided for another label.
+    func test_labelChange_startsOver() {
+        let monitor = CaptureRateMonitor()
+        var host = Self.hostTime(seconds: 15.0)
+        for _ in 0..<3 {
+            host += Self.hostTime(seconds: 0.1)
+            _ = monitor.effectiveRate(frameCount: 1600, labeledRate: 24_000, hostTime: host)
+        }
+        // Decided (16 kHz, for the 24 kHz label). Now the format changes to a
+        // correct 48 kHz label with a real 48 kHz cadence.
+        for i in 0..<4 {
+            host += Self.hostTime(seconds: 0.1)
+            let rate = monitor.effectiveRate(frameCount: 4800, labeledRate: 48_000, hostTime: host)
+            XCTAssertEqual(rate, 48_000, "the old 16 kHz decision must not govern a 48 kHz label (buffer \(i))")
+        }
     }
 
     private static func hostTime(seconds: Double) -> UInt64 {

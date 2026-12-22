@@ -182,7 +182,7 @@ class NativeAudioCapture: AudioCaptureSource {
         // ownership as `tapTelemetry`. A fresh monitor per install holds by
         // construction: a queued block from an older tap can only ever feed the
         // older tap's monitor, never this one's cadence.
-        let tapRateMonitor = CaptureRateMonitor(labeledRate: 16_000)
+        let tapRateMonitor = CaptureRateMonitor()
         inputNode.installTap(onBus: 0, bufferSize: bufferSize, format: nil) { [weak self] buf, when in
             guard let self else { return }
             let frameLength = Int(buf.frameLength)

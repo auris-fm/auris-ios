@@ -12,19 +12,26 @@ import Foundation
 /// The rule is deliberately conservative, so routes whose label is correct are
 /// left bit-for-bit alone:
 ///
-/// 1. Trust the label. A measured cadence that stays within 10% of the label
-///    is stamp jitter, not a mismatch: the answer is the label.
-/// 2. When the measured cadence is more than 10% off the label, snap to the
-///    nearest standard capture rate (8k, 16k, 22.05k, 24k, 32k, 44.1k, 48k).
-/// 3. Once decided, hold that answer for the rest of this tap's life.
+/// 1. Trust the label. Pairs whose measured cadence stays within 10% of the
+///    label are stamp jitter; three agreeing pairs hold the LABEL for good and
+///    measuring stops.
+/// 2. A pair whose delta is implausible for a buffer this size (a burst after
+///    a hitch, a long gap after an IO stall) is skipped and breaks any streak —
+///    it never decides.
+/// 3. Three consecutive pairs that all sit >10% off the label and snap to the
+///    same standard capture rate (8k, 16k, 22.05k, 24k, 32k, 44.1k, 48k)
+///    decide: snap to it and hold it for the rest of this tap's life.
+/// 4. A decision belongs to the label it was made for. A later buffer with a
+///    different label starts the monitor over instead of applying a ratio
+///    decided for another label.
 ///
 /// The cadence is read from consecutive buffers' `AVAudioTime.hostTime` stamps
 /// (frames per real second), independent of the possibly lying label. The
 /// frames between the previous stamp and this one belong to the PREVIOUS
 /// buffer, so the instantaneous rate pairs the previous buffer's frame count
-/// with the stamp delta. The decision is taken from one stamp pair and held:
-/// waiting for more buffers would leave the start of capture — where a wake
-/// word sits — resampled at the wrong rate.
+/// with the stamp delta. The delay is deliberate: 3 × 0.1 s bounds the error
+/// to a few buffers' worth of wrong ratio, whereas a single stray pair
+/// deciding for the tap's whole life would corrupt a healthy route.
 final class CaptureRateMonitor {
     /// Rates the snap may land on. The measured cadence is noise around one of
     /// these; snapping gives an exact ratio rather than an estimate.
@@ -32,15 +39,20 @@ final class CaptureRateMonitor {
     /// How far the measured cadence must be from the label before the label is
     /// distrusted. Within this, the label wins (jitter only).
     static let mismatchTolerance = 0.10
+    /// Consecutive agreeing pairs needed to fix a decision (either the label
+    /// or a snapped rate).
+    static let requiredAgreeingPairs = 3
 
-    private let labeledRate: Double
     private var previousStampSeconds: Double?
     private var previousFrameCount: Int = 0
-    private var decided: Double?
-
-    init(labeledRate: Double) {
-        self.labeledRate = labeledRate
-    }
+    /// The label the current streak is evidence for; a label change resets
+    /// the monitor so a decision never outlives its label.
+    private var streakLabel: Double?
+    /// Candidate rate this streak agrees on: the buffer's label for
+    /// within-tolerance pairs, or the snapped standard rate for mismatches.
+    private var streakDecision: Double?
+    private var streakCount: Int = 0
+    private var decided: (rate: Double, label: Double)?
 
     /// The source rate the resampler must use for this buffer.
     ///
@@ -51,7 +63,10 @@ final class CaptureRateMonitor {
     ///   - hostTime: the buffer's `AVAudioTime.hostTime` capture stamp; 0 when
     ///     host time is invalid on the route.
     func effectiveRate(frameCount: Int, labeledRate: Double, hostTime: UInt64) -> Double {
-        if let decided { return decided }
+        if let decided {
+            if decided.label == labeledRate { return decided.rate }
+            resetForLabelChange()
+        }
         guard frameCount > 0, hostTime != 0 else { return labeledRate }
         let seconds = Self.hostSeconds(hostTime)
         guard seconds > 0 else { return labeledRate }
@@ -64,25 +79,68 @@ final class CaptureRateMonitor {
             return labeledRate
         }
         let delta = seconds - previous
-        guard delta > 0.001 else { return labeledRate }
         // The audio between the two stamps is the PREVIOUS buffer's frames.
         let measured = Double(previousFrameCount) / delta
-        guard measured > 0 else { return labeledRate }
-        let offRatio = abs(measured - labeledRate) / labeledRate
-        if offRatio <= Self.mismatchTolerance {
-            // Jitter around a correct label: keep trusting the label.
+        guard delta > 0, measured > 0, isPlausible(measured: measured, labeledRate: labeledRate) else {
+            // A burst or a stall: no evidence either way, and it breaks the
+            // streak so a single wild pair never accumulates toward a snap.
+            streakCount = 0
+            streakDecision = nil
+            streakLabel = labeledRate
             return labeledRate
         }
-        let snapped = Self.standardRates.min(by: { abs($0 - measured) < abs($1 - measured) }) ?? measured
-        decided = snapped
-        return snapped
+        let offRatio = abs(measured - labeledRate) / labeledRate
+        let candidate: Double
+        if offRatio <= Self.mismatchTolerance {
+            candidate = labeledRate
+        } else {
+            candidate = Self.standardRates.min(by: { abs($0 - measured) < abs($1 - measured) }) ?? measured
+        }
+        if streakDecision == candidate, streakLabel == labeledRate {
+            streakCount += 1
+        } else {
+            streakDecision = candidate
+            streakLabel = labeledRate
+            streakCount = 1
+        }
+        if streakCount >= Self.requiredAgreeingPairs {
+            decided = (rate: candidate, label: labeledRate)
+            return candidate
+        }
+        return labeledRate
+    }
+
+    /// Is this measured cadence a believable rate for a buffer delivered at
+    /// `labeledRate`? A buffered burst can put two stamps milliseconds apart
+    /// (measured in the hundreds of kHz) and an interrupted IO cycle can put
+    /// them half a second apart (measured far below any capture rate). Such a
+    /// pair says nothing about the route's rate label: the true rate can
+    /// differ from the label by a factor of a few at most (24k label / 16k
+    /// real is 1.5×), so anything outside a 2× band around the label is noise.
+    private func isPlausible(measured: Double, labeledRate: Double) -> Bool {
+        measured >= labeledRate * 0.5 && measured <= labeledRate * 2.0
+    }
+
+    private func resetForLabelChange() {
+        previousStampSeconds = nil
+        previousFrameCount = 0
+        streakLabel = nil
+        streakDecision = nil
+        streakCount = 0
+        decided = nil
     }
 
     /// Mach host-time stamps converted to seconds. `AVAudioTime.hostTime` is in
-    /// `mach_absolute_time` units, whose tick length comes from the timebase.
-    static func hostSeconds(_ hostTime: UInt64) -> Double {
+    /// `mach_absolute_time` units, whose tick length comes from the timebase,
+    /// read once (it is a constant of the boot, and this runs per buffer on
+    /// the audio thread).
+    private static let secondsPerTick: Double = {
         var timebase = mach_timebase_info_data_t()
         mach_timebase_info(&timebase)
-        return Double(hostTime) * Double(timebase.numer) / Double(timebase.denom) / 1_000_000_000
+        return Double(timebase.numer) / Double(timebase.denom) / 1_000_000_000
+    }()
+
+    static func hostSeconds(_ hostTime: UInt64) -> Double {
+        Double(hostTime) * secondsPerTick
     }
 }
