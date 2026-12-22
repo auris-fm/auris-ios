@@ -54,6 +54,11 @@ final class SetupSignInCompletionTests: XCTestCase {
             reached = StubHook.reached
         }
 
+        /// Main-actor on purpose: the coordinator's sign-in task is main-actor too, so the throw
+        /// and the catch that clears the claim run in one main-actor job. `tokenThrown`, set in the
+        /// defer, then becomes visible to the main-actor spin only after that job — catch
+        /// included — has finished, which is what makes the spin a real condition.
+        @MainActor
         func getToken() async throws {
             reached?.fulfill()
             switch shape {
