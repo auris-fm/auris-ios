@@ -67,9 +67,19 @@ final class CaptureRateMonitor {
             if decided.label == labeledRate { return decided.rate }
             resetForLabelChange()
         }
-        guard frameCount > 0, hostTime != 0 else { return labeledRate }
+        guard frameCount > 0, hostTime != 0 else {
+            // An invalid stamp (or an empty buffer) gives us nothing to measure
+            // from; it must also break the chain, or the next valid pair would
+            // span two buffers while counting only one buffer's frames and
+            // measure about half the real rate.
+            breakChain()
+            return labeledRate
+        }
         let seconds = Self.hostSeconds(hostTime)
-        guard seconds > 0 else { return labeledRate }
+        guard seconds > 0 else {
+            breakChain()
+            return labeledRate
+        }
         defer {
             previousStampSeconds = seconds
             previousFrameCount = frameCount
@@ -118,7 +128,16 @@ final class CaptureRateMonitor {
     /// differ from the label by a factor of a few at most (24k label / 16k
     /// real is 1.5×), so anything outside a 2× band around the label is noise.
     private func isPlausible(measured: Double, labeledRate: Double) -> Bool {
-        measured >= labeledRate * 0.5 && measured <= labeledRate * 2.0
+        measured > labeledRate * 0.5 && measured < labeledRate * 2.0
+    }
+
+    /// Drop the previous stamp and any partial streak: the next buffer starts
+    /// a fresh pair (its decision, if any, is measured from scratch).
+    private func breakChain() {
+        previousStampSeconds = nil
+        previousFrameCount = 0
+        streakCount = 0
+        streakDecision = nil
     }
 
     private func resetForLabelChange() {

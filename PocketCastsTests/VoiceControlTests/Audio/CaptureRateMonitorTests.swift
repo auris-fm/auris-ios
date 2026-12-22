@@ -290,6 +290,22 @@ final class CaptureRateMonitorTests: XCTestCase {
         }
     }
 
+    /// An invalid stamp breaks the chain: with every other stamp invalid, the
+    /// next valid pair spans two buffers but carries one buffer's frames, which
+    /// measures half the real rate — 0.5x the label, just inside the old
+    /// non-strict band. A correct 48 kHz stream must keep 48k throughout.
+    func test_alternatingInvalidStampsOnACorrectRoute_keepTheLabel() {
+        let monitor = CaptureRateMonitor()
+        var host = Self.hostTime(seconds: 16.0)
+        var rate = 48_000.0
+        for i in 0..<12 {
+            host += Self.hostTime(seconds: 0.1)
+            let stamp: UInt64 = i % 2 == 1 ? 0 : host
+            rate = monitor.effectiveRate(frameCount: 4800, labeledRate: 48_000, hostTime: stamp)
+            XCTAssertEqual(rate, 48_000, "alternating invalid stamps must keep the label (buffer \(i)); got \(rate)")
+        }
+    }
+
     private static func hostTime(seconds: Double) -> UInt64 {
         var timebase = mach_timebase_info_data_t()
         mach_timebase_info(&timebase)
