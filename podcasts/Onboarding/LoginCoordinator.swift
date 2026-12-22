@@ -13,8 +13,13 @@ class LoginCoordinator: NSObject, OnboardingModel {
     private var socialLogin: SocialLogin?
     private var socialAuthProvider: SocialAuthProvider?
     /// The sign-in in flight started on setup's step 5, so its success finishes setup rather than
-    /// running the ordinary post-login path.
-    fileprivate var signInStartedFromSetup = false
+    /// running the ordinary post-login path. Cleared whenever that sign-in fails or is cancelled,
+    /// so a later sign-in from anywhere else cannot finish setup by accident.
+    var signInStartedFromSetup = false
+    /// Where setup's state lives. `.standard` in the app; a test points this at its own domain.
+    var setupDefaults: UserDefaults = .standard
+    /// Builds the provider sign-in. The factory in the app; a test substitutes a stub.
+    var makeSocialLogin: (SocialAuthProvider, UIViewController) -> SocialLogin = { SocialLoginFactory.provider(for: $0, from: $1) }
 
     private var progressAlert: ShiftyLoadingAlert?
 
@@ -142,7 +147,7 @@ extension LoginCoordinator {
 
         Analytics.track(.ssoStarted, properties: ["source": provider])
 
-        socialLogin = SocialLoginFactory.provider(for: provider, from: navigationController)
+        socialLogin = makeSocialLogin(provider, navigationController)
 
         Task {
             progressAlert = SyncLoadingAlert()
@@ -170,6 +175,9 @@ extension LoginCoordinator {
 
                 listenToSync()
             } catch {
+                // Cancelled or failed: the next sign-in on this coordinator, from anywhere, must
+                // not finish setup on this one's behalf.
+                self.signInStartedFromSetup = false
                 progressAlert?.hideAlert(false) {
                     self.showError(error)
                 }
@@ -256,7 +264,7 @@ extension LoginCoordinator: SyncSigninDelegate, CreateAccountDelegate {
     /// onboarding is left. Reached from the real sign-in success callback, and only for a sign-in
     /// that started on step 5.
     func finishSetupAfterSignIn() {
-        SetupAccountModel.markSetupDone(defaults: .standard)
+        SetupAccountModel.markSetupDone(defaults: setupDefaults)
         finishSetup()
     }
 
@@ -313,10 +321,13 @@ extension LoginCoordinator {
                 onSignIn: { [weak coordinator] action in
                     guard let coordinator else { return }
                     switch action {
+                    // Every action on step 5 that opens a sign-in — provider, email, either
+                    // outcome — started from setup, so its success finishes setup.
                     case .signIn(let provider):
                         coordinator.signInStartedFromSetup = true
                         coordinator.signIn(with: provider.socialProvider)
                     case .email:
+                        coordinator.signInStartedFromSetup = true
                         coordinator.signUpTapped()
                     case .guest:
                         break
