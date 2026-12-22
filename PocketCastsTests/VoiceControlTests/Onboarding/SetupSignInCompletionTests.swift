@@ -28,23 +28,77 @@ final class SetupSignInCompletionTests: XCTestCase {
     /// cannot carry.
     private final class StubHook {
         static var reached: XCTestExpectation?
+        static var shape: FailureShape?
     }
 
-    private final class FailedSocialLoginStub: SocialLogin {
+    /// Where the sign-in goes wrong. `.sheet` is the Apple sheet failing without a token, so
+    /// `getToken` throws and the loading alert was never shown; `.sheetCanceled` is the person
+    /// backing out after the token arrived, with the loading alert on screen; `.login` is a
+    /// server-side failure, same screen state.
+    private enum FailureShape {
+        case sheet
+        case sheetCanceled
+        case login
+    }
+
+    private final class FailingSocialLoginStub: SocialLogin {
+        private struct ProviderError: Error {}
+
+        private let shape: FailureShape
         private let reached: XCTestExpectation?
 
         required init(viewController: UIViewController) {
+            shape = StubHook.shape ?? .sheet
             reached = StubHook.reached
         }
 
-        private struct ProviderError: Error {}
-
         func getToken() async throws {
             reached?.fulfill()
-            throw ProviderError()
+            switch shape {
+            case .sheet:
+                // The sheet closed without a token: the provider itself failed.
+                throw ProviderError()
+            case .sheetCanceled, .login:
+                return
+            }
         }
 
-        func login() async throws -> AuthenticationResponse { throw ProviderError() }
+        func login() async throws -> AuthenticationResponse {
+            switch shape {
+            case .sheet:
+                throw ProviderError()
+            case .sheetCanceled:
+                // The person backed out after the sheet had already given the token: the sign-in
+                // in flight is cancelled, with the loading alert on screen.
+                throw SocialLoginError.canceled
+            case .login:
+                throw ProviderError()
+            }
+        }
+    }
+
+    /// The failure report the catch shows once the loading alert is out of the way.
+    private var errorAlertTitle: String { L10n.accountSsoFailed }
+
+    /// Puts the nav on screen and marks it when the stub is reached. Returns (window, root) for
+    /// the caller to hold — the coordinator only keeps the nav weakly.
+    @MainActor
+    @discardableResult
+    private func present(_ navigationController: UINavigationController, reached: XCTestExpectation, shape: FailureShape) -> (UIWindow, UIViewController) {
+        StubHook.reached = reached
+        StubHook.shape = shape
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        let root = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        root.present(navigationController, animated: false)
+        spin { navigationController.view.window != nil }
+        return (window, root)
+    }
+
+    @MainActor
+    private func spinForErrorAlert(on navigationController: UINavigationController) {
+        spin { (navigationController.presentedViewController as? UIAlertController)?.title == errorAlertTitle }
     }
 
     @MainActor
@@ -67,36 +121,92 @@ final class SetupSignInCompletionTests: XCTestCase {
         XCTAssertFalse(SetupFlowModel(defaults: scratch).isDone, "a sign-in from anywhere else must not finish setup")
     }
 
-    /// The failure path is waited on by what it visibly does: the catch clears the claim and then
-    /// reports the failure on the screen. Only after that report is up is the completion driven.
+    /// Puts the nav on screen and marks it when the stub is reached. Returns (window, root) —
+    /// held by the caller, since the coordinator only keeps the nav weakly.
     @MainActor
-    func testAFailedProviderSignInThenASignInElsewhereLeavesSetupAlone() {
-        let reached = expectation(description: "the sign-in task reached the stubbed provider")
+    @discardableResult
+    private func present(_ coordinator: LoginCoordinator, on navigationController: UINavigationController, reached: XCTestExpectation, shape: FailureShape) -> (UIWindow, UIViewController) {
         StubHook.reached = reached
-        let coordinator = LoginCoordinator(
-            setupDefaults: scratch,
-            makeSocialLogin: { _, vc in FailedSocialLoginStub(viewController: vc) }
-        )
-        // Held strongly: the coordinator only keeps a weak reference, like the real flow does.
-        let navigationController = UINavigationController()
-        coordinator.navigationController = navigationController
-
-        // The error report presents on the nav, so the nav must be live on screen.
+        StubHook.shape = shape
         let window = UIWindow(frame: UIScreen.main.bounds)
         let root = UIViewController()
         window.rootViewController = root
         window.makeKeyAndVisible()
         root.present(navigationController, animated: false)
         spin { navigationController.view.window != nil }
+        return (window, root)
+    }
+
+    /// A provider failure — the sheet closed without a token — clears the step-5 claim, reports on
+    /// screen, and a later sign-in elsewhere must not finish setup on its behalf.
+    @MainActor
+    func testAFailedProviderSignInThenASignInElsewhereLeavesSetupAlone() {
+        let reached = expectation(description: "the sign-in task reached the stubbed provider")
+        let coordinator = LoginCoordinator(
+            setupDefaults: scratch,
+            makeSocialLogin: { _, vc in FailingSocialLoginStub(viewController: vc) }
+        )
+        let navigationController = UINavigationController()
+        coordinator.navigationController = navigationController
+        present(navigationController, reached: reached, shape: .sheet)
+
+        coordinator.startSignInFromSetup(.signIn(.apple))
+        wait(for: [reached], timeout: 2)
+        spinForErrorAlert(on: navigationController)
+        StubHook.reached = nil
+
+        coordinator.signingProcessCompleted()
+
+        XCTAssertFalse(SetupFlowModel(defaults: scratch).isDone, "a later sign-in must not finish setup on the failed one's behalf")
+    }
+
+    /// The same failure after the loading alert is up: the loading alert goes first, then the
+    /// report. The test waits for the report, not for the hop in between.
+    @MainActor
+    func testAFailedLoginAfterTheLoadingAlertShowsItsError() {
+        let reached = expectation(description: "the sign-in task reached the stubbed provider")
+        let coordinator = LoginCoordinator(
+            setupDefaults: scratch,
+            makeSocialLogin: { _, vc in FailingSocialLoginStub(viewController: vc) }
+        )
+        let navigationController = UINavigationController()
+        coordinator.navigationController = navigationController
+        present(navigationController, reached: reached, shape: .login)
+
+        coordinator.startSignInFromSetup(.signIn(.apple))
+        wait(for: [reached], timeout: 2)
+        spinForErrorAlert(on: navigationController)
+        StubHook.reached = nil
+
+        coordinator.signingProcessCompleted()
+
+        XCTAssertFalse(SetupFlowModel(defaults: scratch).isDone, "a later sign-in must not finish setup on the failed one's behalf")
+    }
+
+    /// A cancelled sign-in also gives up its claim. On this shape the token had arrived, so the
+    /// loading alert is up when the cancel surfaces: the alert coming down is the visible mark
+    /// that the catch has run — nothing else appears, and a later sign-in elsewhere leaves setup
+    /// untouched.
+    @MainActor
+    func testACancelledSignInThenASignInElsewhereLeavesSetupAlone() {
+        let reached = expectation(description: "the sign-in task reached the stubbed provider")
+        let coordinator = LoginCoordinator(
+            setupDefaults: scratch,
+            makeSocialLogin: { _, vc in FailingSocialLoginStub(viewController: vc) }
+        )
+        let navigationController = UINavigationController()
+        coordinator.navigationController = navigationController
+        present(navigationController, reached: reached, shape: .sheetCanceled)
 
         coordinator.startSignInFromSetup(.signIn(.apple))
         wait(for: [reached], timeout: 2)
         spin { navigationController.presentedViewController != nil }
+        spin { navigationController.presentedViewController == nil }
 
         coordinator.signingProcessCompleted()
         StubHook.reached = nil
 
-        XCTAssertFalse(SetupFlowModel(defaults: scratch).isDone, "a later sign-in must not finish setup on the failed one's behalf")
+        XCTAssertFalse(SetupFlowModel(defaults: scratch).isDone, "a later sign-in must not finish setup on the cancelled one's behalf")
     }
 
     /// Runs the run loop until the predicate holds, failing the test at the timeout rather than

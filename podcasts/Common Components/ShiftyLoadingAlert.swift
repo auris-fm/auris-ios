@@ -22,6 +22,9 @@ class ShiftyLoadingAlert {
 
     private var progressIndicator: AngularProgressIndicator?
     private var alertController: UIAlertController?
+    /// Whether `showAlert` has presented the alert. A failure before it was ever shown must still
+    /// run `hideAlert`'s completion, or whatever waits on it never fires.
+    private var hasBeenPresented = false
 
     init(title: String) {
         titleToSet = title
@@ -29,6 +32,7 @@ class ShiftyLoadingAlert {
     }
 
     func showAlert(_ presentingController: UIViewController, hasProgress: Bool, completion: (() -> Void)?) {
+        hasBeenPresented = true
         title = titleToSet
         if hasProgress {
             progressIndicator = AngularProgressIndicator(size: CGSize(width: indicatorSize, height: indicatorSize), lineWidth: 2.0)
@@ -61,6 +65,12 @@ class ShiftyLoadingAlert {
     }
 
     func hideAlert(_ animated: Bool, completion: (() -> Void)? = nil) {
+        // Dismissing an alert that was never presented is a UIKit no-op that skips the completion,
+        // so deliver it here instead of losing the failure report that waits on it.
+        guard hasBeenPresented else {
+            completion?()
+            return
+        }
         alertController!.dismiss(animated: animated, completion: completion)
     }
 }
