@@ -352,3 +352,12 @@ class NativeAudioCapture: AudioCaptureSource {
         return result
     }
 }
+
+extension NativeAudioCapture {
+    /// Test seam over the production resampler: `CaptureRateMonitorTests` drives
+    /// the exact conversion the tap runs, with a recovered source rate, to pin
+    /// utterance duration through the conversion.
+    func resampleForTesting(_ samples: [Float], from: Double, to: Double) -> [Float] {
+        resample(samples, from: from, to: to)
+    }
+}
