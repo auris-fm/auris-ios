@@ -188,6 +188,10 @@ actor SpeakerCheckController {
     /// once the joined audio holds enough.
     private func decide(speechSeconds: Double, audio: [Float], threshold: Float) async -> SpeakerCheckDecision {
         let generation = windowGeneration
+        // A zero-length capture is not speech: it decides without touching the
+        // reference, so a probe can never observe, and no append path can be
+        // driven by nothing.
+        guard !audio.isEmpty else { return .tooShort }
         if reference.isPending {
             reference.followUpAppendedWhilePending(speechSeconds: speechSeconds, audio: audio)
             guard reference.isReadyForJoinedEmbedding, let joined = reference.joinedAudioForEmbedding() else {
