@@ -29,8 +29,9 @@ struct SetupPracticePlayerBridge {
     /// to keyframes, so a second of slack is normal).
     private let skipToleranceSeconds: Int
 
-    /// Where the position stood when the skip was asked for, and how far it had to move. Cleared the
-    /// moment the skip is confirmed or superseded, so a later pause cannot ride on it.
+    /// Where the position stood when the skip was asked for. The skip is judged once, on the first
+    /// look at the player after its seek has finished, and the baseline is dropped either way: a
+    /// jump that did not land must not be confirmed later by ordinary playback drifting 30 seconds.
     private var skipBaseline: TimeInterval?
 
     init(player: SetupPracticePlayer, skipToleranceSeconds: Int = 1) {
@@ -90,11 +91,11 @@ struct SetupPracticePlayerBridge {
             // A position read mid-seek is the seek's target, not where the player landed: wait for
             // the seek to finish before deciding.
             guard let baseline = skipBaseline, !player.isSeeking else { return }
+            skipBaseline = nil
             let moved = player.currentPosition - baseline
             model.playerDidSkip(by: Int(moved.rounded()))
-            if model.currentCommand != .skipAhead {
-                skipBaseline = nil
-            }
+            // A jump that did not land leaves the step asking for one: the player really is still
+            // where it was, so saying it again asks for a new baseline and a new seek.
         default:
             break
         }

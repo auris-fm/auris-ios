@@ -64,6 +64,47 @@ final class SetupPracticePlayerBridgeTests: XCTestCase {
         XCTAssertEqual(model.currentCommand, .skipAhead, "a jump short of the asked 30 seconds cannot confirm it")
     }
 
+    func testAMissedSkipCannotBeConfirmedLaterByOrdinaryPlayback() {
+        // The seek completes without landing: the clip is still where it was. Ordinary playback
+        // then drifts past where a real jump would have put it. That drift is not the command.
+        let player = PracticePlayerSpy(playing: true, position: 14)
+        player.secondsActuallySkipped = 0
+        var bridge = SetupPracticePlayerBridge(player: player)
+        var model = SetupPracticeModel(downloadReady: true)
+        bridge.started()
+        bridge.voiceCommand(.pause, in: &model); bridge.playerStateChanged(in: &model)
+        bridge.voiceCommand(.play, in: &model); bridge.playerStateChanged(in: &model)
+
+        bridge.voiceCommand(.skipAhead, in: &model)
+        bridge.playerStateChanged(in: &model)
+        XCTAssertEqual(model.currentCommand, .skipAhead, "the jump did not land")
+
+        player.playForward(by: 30)
+        bridge.playerStateChanged(in: &model)
+        XCTAssertEqual(model.currentCommand, .skipAhead,
+                       "drift after the failed jump must not confirm a jump that never happened")
+    }
+
+    func testSayingTheSkipAgainAfterAFailedOneStartsAFresh() {
+        let player = PracticePlayerSpy(playing: true, position: 14)
+        player.secondsActuallySkipped = 0
+        var bridge = SetupPracticePlayerBridge(player: player)
+        var model = SetupPracticeModel(downloadReady: true)
+        bridge.started()
+        bridge.voiceCommand(.pause, in: &model); bridge.playerStateChanged(in: &model)
+        bridge.voiceCommand(.play, in: &model); bridge.playerStateChanged(in: &model)
+
+        bridge.voiceCommand(.skipAhead, in: &model)
+        bridge.playerStateChanged(in: &model)
+        XCTAssertEqual(model.currentCommand, .skipAhead)
+
+        // They say it again, and this time the clip really moves.
+        player.secondsActuallySkipped = 30
+        bridge.voiceCommand(.skipAhead, in: &model)
+        bridge.playerStateChanged(in: &model)
+        XCTAssertEqual(model.currentCommand, .done)
+    }
+
     func testStoppingThePracticePausesTheClip() {
         let player = PracticePlayerSpy(playing: true, position: 5)
         var bridge = SetupPracticePlayerBridge(player: player)
@@ -98,5 +139,10 @@ final class PracticePlayerSpy: SetupPracticePlayer {
 
     func skip(by seconds: Int) {
         position += TimeInterval(secondsActuallySkipped ?? seconds)
+    }
+
+    /// Playback running on its own, which is not a command.
+    func playForward(by seconds: TimeInterval) {
+        position += seconds
     }
 }

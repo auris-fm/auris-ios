@@ -115,4 +115,41 @@ final class SetupPracticeReadinessTests: XCTestCase {
         XCTAssertEqual(model.currentCommand, .play, "a ready step keeps the command it is on")
         XCTAssertNil(model.downloadPercent)
     }
+
+    /// "Practice later" then the download finishing must not start the clip over step 5, pause the
+    /// person's episode there, or install the handoff on the account screen.
+    @MainActor
+    func testTheDownloadFinishingAfterPracticeLaterStartsNothing() {
+        let defaults = scratchDefaults()
+        var model = SetupPracticeModel(downloadReady: false, defaults: defaults)
+        var flow = SetupFlowModel(defaults: defaults)
+        var pauses = 0
+        let session = PracticeSession(
+            model: model,
+            handoff: PracticePlaybackHandoff(),
+            pauseTheirPlayback: { pauses += 1 },
+            makePlayer: { nil }
+        )
+        session.begin(downloadPercent: 40)
+        XCTAssertEqual(pauses, 0, "premise: the clip has not started, the models are not down")
+
+        session.practiceLater(&flow)
+        session.end()
+
+        // The step is gone; the download finishing must not reach it.
+        session.downloadBecameReady()
+        session.updateDownload(percent: 100)
+        session.tick()
+
+        XCTAssertEqual(flow.step, .account, "practice later leaves for step 5")
+        XCTAssertEqual(pauses, 0, "and nothing starts the clip afterwards")
+        XCTAssertNil(session.player)
+    }
+
+    private func scratchDefaults() -> UserDefaults {
+        let name = "SetupPracticeModelTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
 }

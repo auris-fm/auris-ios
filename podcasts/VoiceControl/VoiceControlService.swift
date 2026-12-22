@@ -1040,7 +1040,12 @@ class VoiceControlService: ObservableObject {
         }
         asrEngine.onWakeWordDetected = { [weak self] in
             self?.gracePeriodSignal.onWakeWordDetected()
-            Task { @MainActor in self?.audioRenderer.playEarcon(.wakeWord) }
+            Task { @MainActor in
+                self?.audioRenderer.playEarcon(.wakeWord)
+                // Setup's step 3 listens for the name so the step can confirm it and move on;
+                // nothing past the wake word runs during setup.
+                NotificationCenter.postOnMainThread(notification: .onboardingWakeWordHeard)
+            }
         }
         // Trailing silence on an addressed utterance is when the connection should open: the user
         // appears to have finished, the endpoint has not fired, so the handshake overlaps the

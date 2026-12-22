@@ -65,15 +65,20 @@ struct SetupAccountModel {
     /// Google's client ID, from the one source the login screen uses.
     static var googleClientId: String { ApiCredentials.googleSignInSecret }
 
-    mutating func providerTapped(_ provider: SetupSignInProvider) -> Action {
+    /// A provider tap hands the sign-in off and finishes setup: signing in is optional, so leaving
+    /// step 5 this way must not leave setup resumable.
+    mutating func providerTapped(_ provider: SetupSignInProvider, in flow: inout SetupFlowModel) -> Action {
         let action = Action.signIn(provider)
         lastAction = action
+        flow.markDone()
         return action
     }
 
-    mutating func emailTapped() -> Action {
+    /// The email path, same rule.
+    mutating func emailTapped(in flow: inout SetupFlowModel) -> Action {
         let action = Action.email
         lastAction = action
+        flow.markDone()
         return action
     }
 
@@ -85,10 +90,24 @@ struct SetupAccountModel {
         flow.jumpTo(.account)
     }
 
-    /// "Continue as guest" opens the player signed out; reaching the player marks setup done.
+    /// "Continue as guest" opens the player signed out.
     mutating func continueAsGuest(in flow: inout SetupFlowModel) {
         signedOut = true
         lastAction = .guest
+        flow.markDone()
+    }
+
+    /// Apple or Google: the sign-in is handed off, and the flow is finished the moment the person
+    /// leaves step 5 this way. Signing in later is not required to finish setup, so setup is done
+    /// either way — otherwise a later sign-out would drop them back on step 5.
+    mutating func providerChosen(_ provider: SetupSignInProvider, in flow: inout SetupFlowModel) {
+        lastAction = .signIn(provider)
+        flow.markDone()
+    }
+
+    /// The email path, same rule.
+    mutating func emailChosen(in flow: inout SetupFlowModel) {
+        lastAction = .email
         flow.markDone()
     }
 }

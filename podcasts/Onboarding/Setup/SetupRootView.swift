@@ -113,10 +113,10 @@ struct SetupRootView: View {
             SetupAccountStepView(
                 model: account,
                 onProvider: { provider in
-                    onSignIn(account.providerTapped(provider))
+                    onSignIn(account.providerTapped(provider, in: &flow))
                 },
                 onEmail: {
-                    onSignIn(account.emailTapped())
+                    onSignIn(account.emailTapped(in: &flow))
                 },
                 onGuest: {
                     account.continueAsGuest(in: &flow)
@@ -159,8 +159,20 @@ struct SetupRootView: View {
             }
     }
 
+    /// The download finished while the practice step was open: start the practice, which can now
+    /// run. Cancelled with the practice itself, so a download that finishes after "Practice later"
+    /// or after finishing starts nothing on the screen that follows.
+    func downloadBecameReadyWhileOnPractice() {
+        guard downloadObserver != nil else { return }
+        practiceSession.downloadBecameReady()
+    }
+
     private func stopPractice() {
         practiceSession.end()
+        // The download can still finish after "Practice later", and nothing may start the clip
+        // again on the screen that follows.
+        downloadObserver?.cancel()
+        downloadObserver = nil
     }
 
     private func requestMicrophone() {

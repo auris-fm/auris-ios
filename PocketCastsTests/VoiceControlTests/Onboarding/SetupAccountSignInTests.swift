@@ -6,14 +6,37 @@ import XCTest
 final class SetupAccountSignInTests: XCTestCase {
     func testAppleReachesAppleSignIn() {
         var model = SetupAccountModel(providers: [.apple])
-        XCTAssertEqual(model.providerTapped(.apple), .signIn(.apple))
-        XCTAssertEqual(model.providerTapped(.apple).providerArgument?.socialProvider, .apple)
+        var flow = accountFlow()
+        XCTAssertEqual(model.providerTapped(.apple, in: &flow), .signIn(.apple))
+        XCTAssertEqual(model.providerTapped(.apple, in: &flow).providerArgument?.socialProvider, .apple)
     }
 
     func testGoogleReachesGoogleSignInWhenABuildHasAClientId() {
         var model = SetupAccountModel(providers: SetupAccountModel.configuredProviders(googleClientId: "a-client-id"))
-        XCTAssertEqual(model.providerTapped(.google), .signIn(.google))
-        XCTAssertEqual(model.providerTapped(.google).providerArgument?.socialProvider, .google)
+        var flow = accountFlow()
+        XCTAssertEqual(model.providerTapped(.google, in: &flow), .signIn(.google))
+        XCTAssertEqual(model.providerTapped(.google, in: &flow).providerArgument?.socialProvider, .google)
+    }
+
+    /// Every way out of step 5 finishes setup. Leaving it resumable would drop a person who signs
+    /// out later straight back onto step 5.
+    func testEveryWayOutOfStepFiveMarksSetupDone() {
+        var appleFlow = accountFlow()
+        var model = SetupAccountModel(providers: [.apple, .google])
+        _ = model.providerTapped(.apple, in: &appleFlow)
+        XCTAssertTrue(appleFlow.isDone, "Apple")
+
+        var googleFlow = accountFlow()
+        _ = model.providerTapped(.google, in: &googleFlow)
+        XCTAssertTrue(googleFlow.isDone, "Google")
+
+        var emailFlow = accountFlow()
+        _ = model.emailTapped(in: &emailFlow)
+        XCTAssertTrue(emailFlow.isDone, "email")
+
+        var guestFlow = accountFlow()
+        model.continueAsGuest(in: &guestFlow)
+        XCTAssertTrue(guestFlow.isDone, "guest")
     }
 
     func testGoogleIsNotOfferedWithoutAClientId() {
@@ -29,7 +52,15 @@ final class SetupAccountSignInTests: XCTestCase {
 
     func testEmailReachesTheEmailPath() {
         var model = SetupAccountModel(providers: [.apple])
-        XCTAssertEqual(model.emailTapped(), .email)
+        var flow = accountFlow()
+        XCTAssertEqual(model.emailTapped(in: &flow), .email)
+    }
+
+    /// A flow that is on step 5, as setup records it when presented.
+    private func accountFlow() -> SetupFlowModel {
+        let defaults = scratchDefaults()
+        defaults.set(SetupStep.account.rawValue, forKey: SetupFlowModel.resumeKey)
+        return SetupFlowModel(defaults: defaults)
     }
 
     func testGuestIsRecordedAndDoesNotSignIn() {

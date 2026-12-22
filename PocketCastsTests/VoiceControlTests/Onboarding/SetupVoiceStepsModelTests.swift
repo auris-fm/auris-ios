@@ -95,4 +95,30 @@ final class SetupVoiceStepsModelTests: XCTestCase {
         defaults.removePersistentDomain(forName: name)
         return defaults
     }
+
+    /// The pipeline posts `.onboardingWakeWordHeard` when it hears the name, and step 3 is its only
+    /// reader: the post is what has to move the flow on, not a direct call.
+    @MainActor
+    func testHearingTheWakeWordAdvancesStepThree() async {
+        let defaults = UserDefaults(suiteName: "SetupVoiceStepsModelTests-\(UUID().uuidString)")!
+        defaults.set(SetupStep.wakeWord.rawValue, forKey: SetupFlowModel.resumeKey)
+        var flow = SetupFlowModel(defaults: defaults)
+        XCTAssertEqual(flow.step, .wakeWord)
+
+        let heard = expectation(description: "step 3 heard the wake word")
+        var model = SetupWakeWordModel()
+        let observer = NotificationCenter.default.addObserver(
+            forName: .onboardingWakeWordHeard, object: nil, queue: .main
+        ) { _ in
+            model.heardWakeWord(in: &flow)
+            heard.fulfill()
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        NotificationCenter.default.post(name: .onboardingWakeWordHeard, object: nil)
+        await fulfillment(of: [heard], timeout: 2)
+
+        XCTAssertEqual(flow.step, .commands, "hearing the name moves step 3 on")
+        XCTAssertTrue(model.didHearYou)
+    }
 }
