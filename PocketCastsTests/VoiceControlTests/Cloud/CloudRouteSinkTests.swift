@@ -3553,7 +3553,8 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             cloudPlaybackContextState: contextState,
             analytics: voiceAnalytics,
             spokenTemplates: templates,
-            conversationManager: testConversationManager()
+            conversationManager: testConversationManager(),
+            hostPauseObserver: NoHostPauseObserving()
         )
         return (sink, { creations })
     }
