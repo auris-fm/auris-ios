@@ -110,7 +110,7 @@ final class SetupOpeningPlayerUIView: UIView {
             stop()
             return
         }
-        guard player == nil else { return }
+        guard !hasEnded, player == nil else { return }
         guard let url = Bundle.main.url(forResource: SetupOpeningPlayer.resourceName, withExtension: "mp4") else {
             end()
             return
@@ -143,6 +143,9 @@ final class SetupOpeningPlayerUIView: UIView {
         onEnded?()
     }
 
+    /// Drops the player along with the observer and the fallback, so a view that comes back
+    /// into a window before the opening ended starts clean instead of showing a paused frame
+    /// with nothing watching it.
     private func stop() {
         fallback?.cancel()
         fallback = nil
@@ -151,5 +154,7 @@ final class SetupOpeningPlayerUIView: UIView {
             self.endObserver = nil
         }
         player?.pause()
+        player = nil
+        playerLayer.player = nil
     }
 }

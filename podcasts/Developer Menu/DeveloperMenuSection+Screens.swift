@@ -3,7 +3,7 @@ import PocketCastsServer
 
 extension DeveloperMenuSection {
     /// Where the Setup preview keeps its state: a scratch suite, never `.standard`.
-    private static let setupPreviewDefaults: UserDefaults = UserDefaults(suiteName: "DeveloperMenuSetup") ?? .standard
+    private static let setupPreviewDefaults: UserDefaults = UserDefaults(suiteName: "DeveloperMenuSetup")!
 
     static var screens: DeveloperMenuSection {
         DeveloperMenuSection(title: "Screens", items: [

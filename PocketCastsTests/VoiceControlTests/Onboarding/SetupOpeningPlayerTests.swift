@@ -80,6 +80,19 @@ final class SetupOpeningPlayerTests: XCTestCase {
         XCTAssertFalse(ended)
     }
 
+    func testReEnteringTheWindowStartsCleanAndStillEnds() {
+        let view = SetupOpeningPlayerUIView(fallbackDelay: 0.05)
+        var ended = false
+        view.onEnded = { ended = true }
+        window.addSubview(view)
+        view.removeFromSuperview()
+
+        window.addSubview(view)
+
+        XCTAssertNotNil(playerItem(in: view), "a view back in the window plays the clip again")
+        spin { ended }
+    }
+
     private func playerItem(in view: UIView) -> AVPlayerItem? {
         let playerLayer = view.layer.sublayers?.compactMap { $0 as? AVPlayerLayer }.first
         return playerLayer?.player?.currentItem

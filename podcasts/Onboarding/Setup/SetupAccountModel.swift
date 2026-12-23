@@ -56,12 +56,12 @@ struct SetupAccountModel {
 
     /// A provider tap only hands the sign-in off. Setup is finished when the sign-in actually
     /// succeeds: a sheet the person cancels must leave them on step 5, not past it.
-    mutating func providerTapped(_ provider: SetupSignInProvider) -> Action {
+    func providerTapped(_ provider: SetupSignInProvider) -> Action {
         Action.signIn(provider)
     }
 
     /// The email path, same rule.
-    mutating func emailTapped() -> Action {
+    func emailTapped() -> Action {
         .email
     }
 
@@ -73,7 +73,7 @@ struct SetupAccountModel {
     }
 
     /// "Continue as guest" opens the player signed out.
-    mutating func continueAsGuest(in flow: inout SetupFlowModel) {
+    func continueAsGuest(in flow: inout SetupFlowModel) {
         flow.markDone()
     }
 }
