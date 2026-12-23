@@ -4486,34 +4486,6 @@ Pocket Casts は間違いなく、ポッドキャストを聴くための最高�
     <string>おすすめ</string>
 
 
-	<key>onboarding_card_label_you</key>
-	<string>あなた:</string>
-	<key>onboarding_card_label_auris</key>
-	<string>Auris:</string>
-	<key>onboarding_card_ask_request</key>
-	<string>「Auris、 習慣が身につくまでどのくらい？」</string>
-	<key>onboarding_card_ask_reply</key>
-	<string>2か月ほどだそうです。21日ではないそうです。</string>
-	<key>onboarding_card_jump_request</key>
-	<string>「Auris、 朝の話のところに戻って。」</string>
-	<key>onboarding_card_jump_reply</key>
-	<string>朝の話はここからです。</string>
-	<key>onboarding_card_find_request</key>
-	<string>「Auris、 古代ローマの何かを再生して。」</string>
-	<key>onboarding_card_find_reply</key>
-	<string>ローマ街道のエピソードがあります。</string>
-	<key>onboarding_card_tab_ask</key>
-	<string>聞く</string>
-	<key>onboarding_card_tab_jump</key>
-	<string>飛ぶ</string>
-	<key>onboarding_card_tab_find</key>
-	<string>探す</string>
-	<key>onboarding_card_tabs_label</key>
-	<string>聞けること</string>
-	<key>onboarding_card_find_episode</key>
-	<string>ローマ街道</string>
-	<key>onboarding_card_player_at</key>
-	<string>エピソードの %@</string>
 	<key>onboarding_getting_voice_ready</key>
 	<string>音声を準備しています · %d%%</string>
 	<key>onboarding_needs_free_space</key>

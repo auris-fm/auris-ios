@@ -33,7 +33,7 @@ struct VoiceControlSettingsView: View {
             Section {
                 onboardingStatusRows()
                 if case .blocked(let reason) = service.gatePosture.setup.modelsReady,
-                   reason == "translation_not_installed" {
+                   reason == TranslationModel.notInstalledReason {
                     translationRow()
                 }
                 statusRow(label: "Wake Word Model", value: readinessText(service.gatePosture.setup.modelsReady))
@@ -60,7 +60,7 @@ struct VoiceControlSettingsView: View {
         .navigationTitle("Voice Control")
         .background {
             if #available(iOS 18.0, *), let request = translationRequest {
-                TranslationModelSheetHost(languageCode: TranslationModel.voiceLanguage(), request: request) {
+                TranslationModelSheetHost(languageCode: VoiceLanguages.current(), request: request) {
                     translationRequest = nil
                     service.translationModelChanged()
                 }
@@ -73,7 +73,7 @@ struct VoiceControlSettingsView: View {
     private func translationRow() -> some View {
         HStack {
             Text(L10n.onboardingNeedsTranslation(
-                TranslationModel.displayName(for: TranslationModel.voiceLanguage())
+                TranslationModel.displayName(for: VoiceLanguages.current())
             ))
             Spacer()
             Button(L10n.onboardingRetry) { translationRequest = UUID() }

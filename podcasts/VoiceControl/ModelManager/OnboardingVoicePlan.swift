@@ -71,9 +71,9 @@ enum OnboardingVoicePlanProvider {
         return ModelDownloadPlan(files: all)
     }
 
-    /// The eight voice languages, mirrored from `AsrBackendSelector.select`.
+    /// The voice languages this phone can run, mirrored from `AsrBackendSelector.select`.
     static func isVoiceLanguage(_ code: String) -> Bool {
-        ["en", "zh", "ja", "ko", "yue", "de", "es", "fr"].contains(code)
+        VoiceLanguages.isSupported(code)
     }
 }
 

@@ -7,7 +7,9 @@ import SwiftUI
 /// `OnboardingVoiceLanguageStore.choose(_:)`.
 @MainActor
 final class VoiceLanguageOfferModel: ObservableObject {
-    static let offerLanguages = OnboardingConversationLanguageResolver.voiceSupportedLanguages
+    /// The languages this phone can run voice in (all eight on iOS 26+; below it, without the
+    /// translating four).
+    static var offerLanguages: [String] { VoiceLanguages.supported }
 
     /// Native language names for the buttons ("English", "中文"…), so the offer
     /// reads in the language being offered, whatever the phone's own language.

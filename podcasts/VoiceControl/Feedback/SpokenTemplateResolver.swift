@@ -89,7 +89,7 @@ class SpokenTemplateResolver {
         // read (and its bundle built) when a line is resolved: a language chosen
         // after launch changes the very next line.
         if let chosen = chosenVoiceLanguageProvider() {
-            let name = OnboardingConversationStrings.lprojName(for: chosen)
+            let name = VoiceLanguages.lprojName(for: chosen)
             if let path = mainBundle.path(forResource: name, ofType: "lproj"),
                let bundle = Bundle(path: path) {
                 resolvedLocalization = name

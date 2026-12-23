@@ -20,7 +20,7 @@ class AsrBackendSelector {
     /// closed at activation time.
     static func supports(locale: Locale) -> Bool {
         guard let languageCode = locale.language.languageCode?.identifier else { return false }
-        return matrix[languageCode] != nil
+        return matrix[languageCode] != nil && VoiceLanguages.isSupported(languageCode)
     }
 
     /// Selects the ASR backend by the device's OS locale, per the spec's matrix
@@ -31,7 +31,8 @@ class AsrBackendSelector {
     /// locale matrix is always live.
     func select(locale: Locale) -> AsrBackend? {
         guard let lang = locale.language.languageCode?.identifier,
-              let kind = Self.matrix[lang] else {
+              let kind = Self.matrix[lang],
+              VoiceLanguages.isSupported(lang) else {
             return nil
         }
         let modelsRoot = modelsRootURL.path

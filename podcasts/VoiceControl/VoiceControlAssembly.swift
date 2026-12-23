@@ -129,11 +129,7 @@ class VoiceControlAssembly {
         translationReady: @escaping @Sendable (String) async -> Bool = { language in
             await AppleTranslationTranslator().isReady(sourceLanguage: language)
         },
-        voiceLanguage: @escaping () -> String = {
-            OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage
-                ?? Locale.current.language.languageCode?.identifier
-                ?? "en"
-        }
+        voiceLanguage: @escaping () -> String = { VoiceLanguages.current() }
     ) -> VoiceControlService? {
         // THE PAIR RULE first, before any wiring: `inference` and `modelManager` are one
         // coherence pair. The mixed branch below used to fill a missing half with a production
@@ -748,7 +744,7 @@ class VoiceControlAssembly {
         // the locale wouldn't.
         let effective: Locale
         if let chosen = chosenLanguageProvider(),
-           OnboardingConversationLanguageResolver.voiceSupportedLanguages.contains(chosen) {
+           VoiceLanguages.isSupported(chosen) {
             effective = Locale(identifier: chosen)
         } else {
             effective = locale

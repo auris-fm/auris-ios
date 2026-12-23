@@ -119,10 +119,8 @@ struct GuidedFirstTryModel {
 /// translate (Chinese, Japanese, Korean, Cantonese) needs the translation model too, because
 /// without it the session has nothing to translate through.
 enum SetupVoiceReadiness {
-    static let translatingLanguages: Set<String> = ["zh", "ja", "ko", "yue"]
-
     static func needsTranslationModel(languageCode: String) -> Bool {
-        translatingLanguages.contains(languageCode)
+        TranslationModel.isNeeded(languageCode: languageCode)
     }
 
     /// `translationInstalled` is only consulted where it is needed, so a phone that never

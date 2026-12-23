@@ -257,6 +257,29 @@ final class OnboardingDownloadStatusTests: XCTestCase {
                        "an unsupported language must not end in .failed — the Retry would never succeed")
     }
 
+    /// Below iOS 26 a translating language (zh/ja/ko/yue) is not supported on the phone at all:
+    /// nothing downloads at launch, the same as any other unsupported language (spec ruling).
+    @MainActor
+    func test_begin_translatingLanguageOnAPlatformThatCannotTranslate_staysIdle() async throws {
+        VoiceLanguages.canTranslate = false
+        defer { VoiceLanguages.canTranslate = VoiceLanguages.platformCanTranslate }
+        let json = """
+        {"version":"v9","quant":"q8","assets":{
+          "model.gguf":{"url":"https://download.auris.fm/function-call/v9/model.gguf","bytes":10,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
+          "classifier.bin":{"url":"https://download.auris.fm/function-call/v9/classifier.bin","bytes":5,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
+          "label_map.json":{"url":"https://download.auris.fm/function-call/v9/label_map.json","bytes":5,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}},
+         "router_input_format":"english_v1"}
+        """
+        let status = OnboardingDownloadStatus(
+            modelsRoot: root,
+            manifestData: { _ in Data(json.utf8) },
+            languageOverride: "zh"
+        )
+        await status.retryAndWait()
+        XCTAssertEqual(status.state, .idle,
+                       "a zh phone below iOS 26 is not supported by voice: no plan, no download, no failure")
+    }
+
     /// A stale failure must not survive a language switch to an unsupported code:
     /// the guard clears the state explicitly, so "Download failed" and its dead
     /// Retry leave the screen when the begin lands on a language with no plan.

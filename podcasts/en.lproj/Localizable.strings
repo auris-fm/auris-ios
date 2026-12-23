@@ -6869,18 +6869,3 @@
 "onboarding_needs_translation" = "Needs %@ translation";
 "onboarding_download_failed" = "Download failed";
 "onboarding_retry" = "Retry";
-// Onboarding conversation card (step 2) — wording from the website i18n.
-"onboarding_card_label_you" = "You:";
-"onboarding_card_label_auris" = "Auris:";
-"onboarding_card_ask_request" = "“Auris, how long does a habit take to stick?”";
-"onboarding_card_ask_reply" = "About two months, she says. Not 21 days.";
-"onboarding_card_jump_request" = "“Auris, go back to the part about mornings.”";
-"onboarding_card_jump_reply" = "Here’s where she gets to mornings.";
-"onboarding_card_find_request" = "“Auris, play something on ancient Rome.”";
-"onboarding_card_find_reply" = "Here’s one on Roman roads.";
-"onboarding_card_tab_ask" = "Ask";
-"onboarding_card_tab_jump" = "Jump";
-"onboarding_card_tab_find" = "Find";
-"onboarding_card_tabs_label" = "What you can ask";
-"onboarding_card_find_episode" = "Roman roads";
-"onboarding_card_player_at" = "Episode at %@";

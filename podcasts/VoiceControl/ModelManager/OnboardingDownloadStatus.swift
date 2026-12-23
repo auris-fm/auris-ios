@@ -168,7 +168,7 @@ final class OnboardingDownloadStatus: ObservableObject {
     /// phone's own language. Read once the manifest has settled so a choice made mid-fetch
     /// shapes this launch's plan, and read the same way for the on-disk lookup below.
     private var currentLanguage: String {
-        languageOverride ?? chosenLanguageProvider() ?? Locale.current.language.languageCode?.identifier ?? ""
+        languageOverride ?? VoiceLanguages.current(chosenVoiceLanguage: chosenLanguageProvider())
     }
 
     private func beginOnce() async {

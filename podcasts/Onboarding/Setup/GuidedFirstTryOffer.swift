@@ -29,11 +29,7 @@ enum GuidedFirstTryOffer {
                       modelsReady: @MainActor () -> Bool = { OnboardingDownloadStatus.shared.isReadyFromDisk() },
                       microphoneGranted: () -> Bool = { AVAudioSession.sharedInstance().recordPermission == .granted },
                       externalMicrophone: () -> Bool = { ExternalMicrophoneProbe.isConnected },
-                      languageCode: () -> String = {
-                          OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage
-                              ?? Locale.current.language.languageCode?.identifier
-                              ?? "en"
-                      },
+                      languageCode: () -> String = { VoiceLanguages.current() },
                       translationReady: @MainActor (String) async -> Bool = {
                           await AppleTranslationTranslator().isReady(sourceLanguage: $0)
                       }) async -> GuidedFirstTryState? {

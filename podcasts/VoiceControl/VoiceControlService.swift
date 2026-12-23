@@ -410,11 +410,7 @@ class VoiceControlService: ObservableObject {
             await AppleTranslationTranslator().isReady(sourceLanguage: language)
         },
         /// The voice language: the offer's choice, else the phone's own.
-        voiceLanguage: @escaping () -> String = {
-            OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage
-                ?? Locale.current.language.languageCode?.identifier
-                ?? "en"
-        }
+        voiceLanguage: @escaping () -> String = { VoiceLanguages.current() }
     ) {
         self.conditionMonitor = conditionMonitor
         self.routeMonitor = routeMonitor
@@ -1232,7 +1228,7 @@ class VoiceControlService: ObservableObject {
         let language = voiceLanguage()
         if TranslationModel.blocksVoice(languageCode: language, installed: await translationReady(language)) {
             FileLog.shared.addMessage("[VoicePipeline] Translation model missing for \(language) — voice blocked")
-            conditionMonitor.updateModelsReady(.blocked(reason: "translation_not_installed"))
+            conditionMonitor.updateModelsReady(.blocked(reason: TranslationModel.notInstalledReason))
             return
         }
         conditionMonitor.updateModelsReady(.allowed)
@@ -1245,7 +1241,7 @@ class VoiceControlService: ObservableObject {
     @MainActor
     func translationModelChanged() {
         guard case .blocked(let reason) = conditionMonitor.setup.modelsReady,
-              reason == "translation_not_installed" else { return }
+              reason == TranslationModel.notInstalledReason else { return }
         checkIntentRouterReady()
     }
 

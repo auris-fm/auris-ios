@@ -4484,34 +4484,6 @@ Pocket Casts Plus</string>
     <string>每年</string>
     <key>you_might_like</key>
     <string>你可能喜歡</string>
-      <key>onboarding_card_label_you</key>
-    <string>你:</string>
-    <key>onboarding_card_label_auris</key>
-    <string>Auris:</string>
-    <key>onboarding_card_ask_request</key>
-    <string>「Auris，一個習慣要多久才能養成？」</string>
-    <key>onboarding_card_ask_reply</key>
-    <string>她說大約兩個月，不是 21 天。</string>
-    <key>onboarding_card_jump_request</key>
-    <string>「Auris，回到講早上的那段。」</string>
-    <key>onboarding_card_jump_reply</key>
-    <string>到這裡她開始講早上了。</string>
-    <key>onboarding_card_find_request</key>
-    <string>「Auris，來點古羅馬的節目。」</string>
-    <key>onboarding_card_find_reply</key>
-    <string>這裡有一集關於羅馬道路的節目。</string>
-    <key>onboarding_card_tab_ask</key>
-    <string>提問</string>
-    <key>onboarding_card_tab_jump</key>
-    <string>跳轉</string>
-    <key>onboarding_card_tab_find</key>
-    <string>尋找</string>
-    <key>onboarding_card_tabs_label</key>
-    <string>可以問什麼</string>
-    <key>onboarding_card_find_episode</key>
-    <string>羅馬道路</string>
-    <key>onboarding_card_player_at</key>
-    <string>節目 %@ 處</string>
     <key>onboarding_voice_offer_line</key>
     <string>你的語言尚未支援語音。你可以使用以下其中一種語言的語音：</string>
     <key>onboarding_getting_voice_ready</key>

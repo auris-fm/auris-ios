@@ -74,7 +74,7 @@ struct SetupRootView: View {
         .background {
             if #available(iOS 18.0, *), let request = translationRequest {
                 TranslationModelSheetHost(
-                    languageCode: TranslationModel.voiceLanguage(defaults: defaults),
+                    languageCode: voiceLanguage,
                     request: request
                 ) {
                     translationRequest = nil
@@ -149,6 +149,11 @@ struct SetupRootView: View {
         }
     }
 
+    /// The language voice is in on this setup: the offer's choice, else the phone's own.
+    private var voiceLanguage: String {
+        VoiceLanguages.current(chosenVoiceLanguage: OnboardingVoiceLanguageStore(defaults: defaults).chosenVoiceLanguage)
+    }
+
     /// Voice stays off until the person turns it on in Settings, so the choice is written down.
     private func writeVoiceOff() {
         var advance = SetupAdvance(flow: flow, settings: voiceSettings)
@@ -184,7 +189,8 @@ struct SetupRootView: View {
                 if flow.step == .account {
                     writeVoiceOff()
                 }
-                if granted, TranslationModel.isNeeded(languageCode: TranslationModel.voiceLanguage(defaults: defaults)) {
+                if granted, VoiceLanguages.canTranslate,
+                   TranslationModel.isNeeded(languageCode: voiceLanguage) {
                     translationRequest = UUID()
                 }
             }
