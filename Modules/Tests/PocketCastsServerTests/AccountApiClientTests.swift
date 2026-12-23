@@ -134,3 +134,108 @@ final class AccountApiClientTests: XCTestCase {
         XCTAssertThrowsError(try JSONDecoder().decode(AccountSession.self, from: XCTUnwrap(json.data(using: .utf8))))
     }
 }
+
+// MARK: - Terms (accounts.md "Terms acceptance")
+
+final class AccountApiClientTermsTests: XCTestCase {
+    private final class TermsStubConnector: AccountAPIConnecting {
+        var lastRequest: URLRequest?
+        var respond: (URLRequest) -> (Data?, HTTPURLResponse) = { _ in
+            (nil, HTTPURLResponse(url: URL(string: "https://test")!, statusCode: 500, httpVersion: nil, headerFields: nil)!)
+        }
+        func send(request: URLRequest) async throws -> (Data?, HTTPURLResponse) {
+            lastRequest = request
+            return respond(request)
+        }
+    }
+
+    private func client(_ connector: TermsStubConnector) -> AccountApiClient {
+        AccountApiClient(baseURLProvider: { "https://api-staging.auris.fm/" }, connector: connector)
+    }
+
+    private func body(_ json: String) -> Data? { json.data(using: .utf8) }
+
+    private func httpResponse(_ status: Int) -> HTTPURLResponse {
+        HTTPURLResponse(url: URL(string: "https://api-staging.auris.fm")!, statusCode: status, httpVersion: nil, headerFields: nil)!
+    }
+
+    private let sessionWithTermsJSON = """
+    {"access_token":"at","refresh_token":"rt","expires_in":900,"account":{"id":"uuid-1","email":"a@b.c","terms_current":false}}
+    """
+
+    /// Every sign-in route carries `terms_version`: the dated version the app
+    /// showed. A missing or older version answers `409 terms_outdated`.
+    func test_signInRoutes_carryTermsVersion() async throws {
+        let connector = TermsStubConnector()
+        connector.respond = { _ in (self.body(self.sessionWithTermsJSON), self.httpResponse(200)) }
+        let api = client(connector)
+
+        _ = try await api.signIn(email: "a@b.c", code: "123456")
+        let emailJSON = try XCTUnwrap(try JSONSerialization.jsonObject(with: XCTUnwrap(connector.lastRequest?.httpBody)) as? [String: String])
+        XCTAssertEqual(emailJSON["terms_version"], TermsOfService.currentVersion)
+
+        _ = try await api.signInGoogle(idToken: "gtok")
+        let googleJSON = try XCTUnwrap(try JSONSerialization.jsonObject(with: XCTUnwrap(connector.lastRequest?.httpBody)) as? [String: String])
+        XCTAssertEqual(googleJSON["terms_version"], TermsOfService.currentVersion)
+
+        _ = try await api.signInApple(identityToken: "itok", authorizationCode: "acode")
+        let appleJSON = try XCTUnwrap(try JSONSerialization.jsonObject(with: XCTUnwrap(connector.lastRequest?.httpBody)) as? [String: String])
+        XCTAssertEqual(appleJSON["terms_version"], TermsOfService.currentVersion)
+    }
+
+    /// The session's `account.terms_current` decodes: false after signing in to
+    /// an account that has not accepted the current version.
+    func test_session_decodesTermsCurrent() async throws {
+        let connector = TermsStubConnector()
+        connector.respond = { _ in (self.body(self.sessionWithTermsJSON), self.httpResponse(200)) }
+        let session = try await client(connector).signIn(email: "a@b.c", code: "123456")
+        XCTAssertFalse(session.accountTermsCurrent)
+    }
+
+    func test_session_defaultsTermsCurrentToTrue_whenAbsent() async throws {
+        let plainSessionJSON = """
+        {"access_token":"at","refresh_token":"rt","expires_in":900,"account":{"id":"uuid-1","email":"a@b.c"}}
+        """
+        let connector = TermsStubConnector()
+        connector.respond = { _ in (self.body(plainSessionJSON), self.httpResponse(200)) }
+        let session = try await client(connector).signIn(email: "a@b.c", code: "123456")
+        XCTAssertTrue(session.accountTermsCurrent)
+    }
+
+    /// `POST /api/v1/account/terms` carries the version and expects `204`.
+    func test_acceptTerms_postsVersion_andExpects204() async throws {
+        let connector = TermsStubConnector()
+        connector.respond = { _ in (nil, self.httpResponse(204)) }
+        try await client(connector).acceptTerms()
+        let request = try XCTUnwrap(connector.lastRequest)
+        XCTAssertEqual(request.url?.absoluteString, "https://api-staging.auris.fm/api/v1/account/terms")
+        let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String])
+        XCTAssertEqual(json["terms_version"], TermsOfService.currentVersion)
+    }
+
+    /// A 409 from the acceptance route surfaces with the server's code.
+    func test_acceptTerms_olderVersion_throwsTermsOutdated() async throws {
+        let connector = TermsStubConnector()
+        connector.respond = { _ in (self.body(#"{"error":"terms_outdated"}"#), self.httpResponse(409)) }
+        do {
+            try await client(connector).acceptTerms()
+            XCTFail("expected terms_outdated")
+        } catch let AccountAPIError.api(status, code) {
+            XCTAssertEqual(status, 409)
+            XCTAssertEqual(code, "terms_outdated")
+        }
+    }
+
+    /// A sign-in refused for outdated terms throws the typed error too.
+    func test_signIn_termsOutdated_throwsTypedError() async throws {
+        let connector = TermsStubConnector()
+        connector.respond = { _ in (self.body(#"{"error":"terms_outdated"}"#), self.httpResponse(409)) }
+        do {
+            _ = try await client(connector).signIn(email: "a@b.c", code: "123456")
+            XCTFail("expected terms_outdated")
+        } catch let AccountAPIError.api(status, code) {
+            XCTAssertEqual(status, 409)
+            XCTAssertEqual(code, "terms_outdated")
+        }
+    }
+}

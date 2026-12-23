@@ -14,6 +14,10 @@ public struct AccountSession: Equatable, Codable {
     public let expiresInBackground: Int
     public let accountId: String
     public let accountEmail: String?
+    /// Whether the account has accepted the CURRENT terms version
+    /// (accounts.md "Terms acceptance"). Defaults to true: the server's
+    /// session always carries it, but an absent field must not lock the app.
+    public let accountTermsCurrent: Bool
 
     enum RootKeys: String, CodingKey {
         case accessToken = "access_token"
@@ -24,14 +28,16 @@ public struct AccountSession: Equatable, Codable {
     enum AccountKeys: String, CodingKey {
         case id
         case email
+        case termsCurrent = "terms_current"
     }
 
-    public init(accessToken: String, refreshToken: String, expiresInBackground: Int, accountId: String, accountEmail: String?) {
+    public init(accessToken: String, refreshToken: String, expiresInBackground: Int, accountId: String, accountEmail: String?, accountTermsCurrent: Bool = true) {
         self.accessToken = accessToken
         self.refreshToken = refreshToken
         self.expiresInBackground = expiresInBackground
         self.accountId = accountId
         self.accountEmail = accountEmail
+        self.accountTermsCurrent = accountTermsCurrent
     }
 
     public init(from decoder: Decoder) throws {
@@ -48,6 +54,7 @@ public struct AccountSession: Equatable, Codable {
         let account = try root.nestedContainer(keyedBy: AccountKeys.self, forKey: .account)
         accountId = try account.decode(String.self, forKey: .id)
         accountEmail = try? account.decode(String.self, forKey: .email)
+        accountTermsCurrent = (try? account.decode(Bool.self, forKey: .termsCurrent)) ?? true
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -58,6 +65,7 @@ public struct AccountSession: Equatable, Codable {
         var account = root.nestedContainer(keyedBy: AccountKeys.self, forKey: .account)
         try account.encode(accountId, forKey: .id)
         try account.encode(accountEmail, forKey: .email)
+        try account.encode(accountTermsCurrent, forKey: .termsCurrent)
     }
 }
 
@@ -91,6 +99,7 @@ public struct AccountApiClient {
     public static let emailPath = "api/v1/account/email"
     public static let googlePath = "api/v1/account/google"
     public static let applePath = "api/v1/account/apple"
+    public static let termsPath = "api/v1/account/terms"
     public static let refreshPath = "api/v1/account/refresh"
     public static let deletePath = "api/v1/account"
 
@@ -112,19 +121,25 @@ public struct AccountApiClient {
 
     /// `POST /api/v1/account/email` — sign in with `email` and `code`.
     public func signIn(email: String, code: String) async throws -> AccountSession {
-        try await session(for: post(path: Self.emailPath, body: ["email": email, "code": code], expect: 200))
+        try await session(for: post(path: Self.emailPath, body: ["email": email, "code": code, "terms_version": TermsOfService.currentVersion], expect: 200))
     }
 
     /// `POST /api/v1/account/google` — sign in with a Google `id_token`.
     public func signInGoogle(idToken: String) async throws -> AccountSession {
-        try await session(for: post(path: Self.googlePath, body: ["id_token": idToken], expect: 200))
+        try await session(for: post(path: Self.googlePath, body: ["id_token": idToken, "terms_version": TermsOfService.currentVersion], expect: 200))
     }
 
     /// `POST /api/v1/account/apple` — sign in with the Apple identity token and
     /// authorization code (iOS sends both; the server exchanges the code and
     /// later revokes the stored refresh token on deletion).
     public func signInApple(identityToken: String, authorizationCode: String) async throws -> AccountSession {
-        try await session(for: post(path: Self.applePath, body: ["identity_token": identityToken, "authorization_code": authorizationCode], expect: 200))
+        try await session(for: post(path: Self.applePath, body: ["identity_token": identityToken, "authorization_code": authorizationCode, "terms_version": TermsOfService.currentVersion], expect: 200))
+    }
+
+    /// `POST /api/v1/account/terms` — accept the current terms (`204`; an
+    /// older version answers `409 terms_outdated`).
+    public func acceptTerms() async throws {
+        _ = try await post(path: Self.termsPath, body: ["terms_version": TermsOfService.currentVersion], expect: 204)
     }
 
     /// `POST /api/v1/account/refresh` — rotate the session.
