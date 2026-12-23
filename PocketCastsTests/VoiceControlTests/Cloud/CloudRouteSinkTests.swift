@@ -13,9 +13,11 @@ private func testConversationManager() -> CloudConversationManager {
 import XCTest
 import AVFoundation
 import PocketCastsUtils
+import PocketCastsServer
 @testable import podcasts
 
 final class CloudRouteSinkTests: SocketCapturingTestCase {
+    private var previousTermsFact: Any?
     private var playback: RecordingPlaybackSink!
     private var mapper: RecordingFingerprintMapper!
     private var contextState: CloudPlaybackContextState!
@@ -34,11 +36,21 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         suiteName = "cloud_route_sink_\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)!
         defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
+        // The terms hold reads the stored fact (`.standard`), which a sim that ran the app
+        // signed in to a held session can still carry: start each case from the neutral
+        // "current" state and put the previous value back afterwards.
+        previousTermsFact = UserDefaults.standard.object(forKey: ServerConstants.UserDefaults.accountTermsCurrent)
+        ServerSettings.clearAccountTermsCurrent()
     }
 
     override func tearDown() {
         CloudRouteTestURLProtocol.reset()
         defaults.removePersistentDomain(forName: suiteName)
+        if let previousTermsFact {
+            UserDefaults.standard.set(previousTermsFact, forKey: ServerConstants.UserDefaults.accountTermsCurrent)
+        } else {
+            ServerSettings.clearAccountTermsCurrent()
+        }
         super.tearDown()
     }
 
@@ -3510,6 +3522,83 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
                       + "\(seeks). Effects must close where every interrupt goes through")
     }
 
+
+    // MARK: - Terms-not-current questions (accounts.md "Updated terms")
+
+    private func makeTermsHoldSink(onTermsNotCurrent: @escaping () -> Void) -> (sink: CloudRouteSink, creations: () -> Int) {
+        let cloudConfig = CloudConfig(defaults: defaults)
+        var creations = 0
+        let sink = CloudRouteSink(
+            clientFactory: {
+                creations += 1
+                let built = CloudRouteClient.stubbed(
+                    baseURL: cloudConfig.baseUrl,
+                    fixture: Self.injectOperationIdentity(self.nextFixture())
+                )
+                self.capturedTask = built.task
+                return built.client
+            },
+            isConfigured: { !cloudConfig.baseUrl.isEmpty },
+            onTermsNotCurrent: onTermsNotCurrent,
+            audioPlayer: nil,
+            playbackSink: playback,
+            fingerprintMapper: mapper,
+            playbackPositionMs: { self.playback.positionMs },
+            cloudPlaybackContextState: contextState,
+            analytics: voiceAnalytics,
+            conversationManager: testConversationManager(),
+            hostPauseObserver: NoHostPauseObserving()
+        )
+        return (sink, { creations })
+    }
+
+    /// While `terms_current` is false a cloud question is HELD on the phone (accounts.md
+    /// "Updated terms"): no client is created and no socket dials, the interim cloud-error
+    /// line is spoken in the user's locale, the notice hook fires once, and the turn is refused.
+    func test_termsNotCurrentQuestion_isHeldLocally_speaksTheLine_callsTheNoticeHook_andNeverDials() async {
+        ServerSettings.accountTermsCurrent = false
+        defer { ServerSettings.clearAccountTermsCurrent() }
+        var hookCount = 0
+        let (sink, creations) = makeTermsHoldSink(onTermsNotCurrent: { hookCount += 1 })
+
+        let result = await sink.routeToCloud(
+            request: "how long does a habit take to stick", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-terms-1")
+
+        let interim = SpokenTemplateResolver().resolveForUserLocale("cloud_error_internal_error")
+        let expected: VoiceResponse = interim.isEmpty ? .earcon(.error) : .spoken(interim)
+        XCTAssertEqual(result.response, expected, "the interim cloud-error line is spoken")
+        XCTAssertEqual(result.outcome, .refused)
+        XCTAssertEqual(hookCount, 1, "the notice opens again, once per held question")
+        XCTAssertEqual(creations(), 0, "a held question must not create a client or touch the wire")
+    }
+
+    /// Trailing silence opens the early connection without an utterance id: the hold must live
+    /// there too, or a held question opens a socket the question-time refusal never sends on.
+    func test_termsNotCurrent_opensNoEarlyConnection() async {
+        ServerSettings.accountTermsCurrent = false
+        defer { ServerSettings.clearAccountTermsCurrent() }
+        let (sink, creations) = makeTermsHoldSink(onTermsNotCurrent: {})
+
+        let tag = await sink.beginEarlyConnection(tag: CloudRouteSink.mintEarlyConnectionTag())
+
+        XCTAssertNil(tag, "held, trailing silence must not open an early connection")
+        XCTAssertEqual(creations(), 0, "held, no client may be created for an early connection")
+    }
+
+    /// A question while the terms are current dispatches normally: no hook, the wire is used.
+    func test_termsCurrentQuestion_dispatchesNormally() async {
+        var hookCount = 0
+        let (sink, creations) = makeTermsHoldSink(onTermsNotCurrent: { hookCount += 1 })
+
+        let result = await sink.routeToCloud(
+            request: "how long does a habit take to stick", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-terms-2")
+
+        XCTAssertNotEqual(result.outcome, .refused, "a question with current terms must not be held")
+        XCTAssertEqual(hookCount, 0)
+        XCTAssertGreaterThan(creations(), 0, "the question must reach the wire")
+    }
 
     private func makeSink(
         rendersStructuredResults: Bool = false,

@@ -511,6 +511,10 @@ class VoiceControlAssembly {
                 // Grace contract: expiry holds while the answer is actually draining/playing and
                 // resumes exactly once at the real stop — identity-bound to the turn's window.
                 isConfigured: { !(injectedCloudConfig ?? CloudConfig.shared).baseUrl.isEmpty },
+                // accounts.md "Updated terms": a cloud question while the terms are not
+                // current re-opens the updated-terms notice (the sink has already refused it
+                // locally and spoken the interim line).
+                onTermsNotCurrent: { @MainActor in TermsNoticePresenter.presentFromKeyWindow() },
                 audioPlayer: cloudAudioPlayer,
                 playbackManager: playbackManager,
                 playbackSink: playbackSink,
