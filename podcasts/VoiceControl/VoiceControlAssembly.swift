@@ -124,6 +124,10 @@ class VoiceControlAssembly {
         // must supply audio the real model happens to classify as speech, which makes the test
         // depend on an external recording that a clean checkout does not have.
         injectedSpeechClassifier: SpeechFrameClassifier? = nil,
+        // Test-only injection: a control that must hear the wake word through the real gate and
+        // engine supplies a detector that detects; nil in production — the bundled detector is
+        // built unchanged.
+        injectedWakeWordDetector: WakeWordDetectorProtocol? = nil,
         // Constructor injection only: a control replaces Apple's translation-model answer so
         // the gate's translation condition can be exercised without a system model installed.
         translationReady: @escaping @Sendable (String) async -> Bool = { language in
@@ -175,7 +179,11 @@ class VoiceControlAssembly {
             // (episode loaded/cleared) or playback ending re-samples the ACTUAL provider rather
             // than assuming a direction.
             playbackContextPublisher: PlaybackContextConditionSource
-                .production(provider: playbackContextAvailable).publisher
+                .production(provider: playbackContextAvailable).publisher,
+            // What first-run setup allows right now: the gate listens only on steps 3 and 4, and
+            // step 3 runs the bundled wake-word stage before the models (voice-control-core.md:
+            // SetupAllowsListening, the step-3 ModelsReady exception).
+            setupListening: SetupListening.current()
         )
         let interruptionHandler = self.interruptionHandler
 
@@ -200,7 +208,7 @@ class VoiceControlAssembly {
             return nil
         }
 
-        let wakeWordDetector = WakeWordDetector(
+        let wakeWordDetector: WakeWordDetectorProtocol = injectedWakeWordDetector ?? WakeWordDetector(
             melModel: bundleURL("melspectrogram.ort"),
             embedModel: bundleURL("embedding_model.ort"),
             classifierModel: bundleURL("auris.ort"),

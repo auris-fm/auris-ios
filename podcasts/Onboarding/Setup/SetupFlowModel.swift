@@ -48,6 +48,7 @@ struct SetupFlowModel {
     /// One stored fact for "setup started": the step it is on.
     mutating func recordStarted() {
         defaults.set(step.rawValue, forKey: Self.resumeKey)
+        NotificationCenter.default.post(name: .onboardingSetupChanged, object: nil)
     }
 
     var shouldPlayOpening: Bool { !defaults.bool(forKey: Self.openingPlayedKey) }
@@ -62,6 +63,7 @@ struct SetupFlowModel {
     mutating func jumpTo(_ target: SetupStep) {
         step = target
         defaults.set(target.rawValue, forKey: Self.resumeKey)
+        NotificationCenter.default.post(name: .onboardingSetupChanged, object: nil)
     }
 
     /// The player opened: the flow is complete and its resume point is wiped.
@@ -74,6 +76,7 @@ struct SetupFlowModel {
             practised: defaults.bool(forKey: GuidedFirstTryPresenter.practiceDoneKey),
             defaults: defaults
         )
+        NotificationCenter.default.post(name: .onboardingSetupChanged, object: nil)
     }
 
     /// The opening finished (or reduce-motion showed the still lockup): never play it again.

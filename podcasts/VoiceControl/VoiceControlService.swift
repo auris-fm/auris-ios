@@ -554,6 +554,18 @@ class VoiceControlService: ObservableObject {
         }
         .store(in: &cancellables)
 
+        // Onboarding step 3 runs only the bundled wake-word stage: the models may not be
+        // downloaded yet, and a detection goes to the setup screen — nothing to recognition,
+        // routing or the cloud (voice-control-core.md: the step-3 ModelsReady exception).
+        asrEngine.wakeWordStageOnly = conditionMonitor.setupListening.runsWakeWordStageOnly
+        conditionMonitor.$setupListening
+            .map { $0.runsWakeWordStageOnly }
+            .removeDuplicates()
+            .sink { [weak self] stageOnly in
+                self?.asrEngine.wakeWordStageOnly = stageOnly
+            }
+            .store(in: &cancellables)
+
         // The ASR/router callbacks, including the serial capture path a dialog `new_command`
         // re-processes through (spec 0443b70) — armed at FIRST ARM, exactly as before the
         // extraction: same lifecycle, only the function boundary moved.
@@ -2486,6 +2498,7 @@ final class MicLifecycleLogger {
         if !posture.setup.enabledByUser.isAllowed { reasons.append("EnabledByUser") }
         if !posture.setup.deviceSupported.isAllowed { reasons.append("DeviceSupported") }
         if !posture.setup.modelsReady.isAllowed { reasons.append("ModelsReady") }
+        if !posture.setup.setupAllowsListening.isAllowed { reasons.append("SetupAllowsListening") }
         if !posture.conflicts.notOnCall.isAllowed { reasons.append("NotOnCall") }
         if !posture.conflicts.notCasting.isAllowed { reasons.append("NotCasting") }
         if !posture.conflicts.batteryOk.isAllowed { reasons.append("BatteryOk") }

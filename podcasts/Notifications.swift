@@ -14,6 +14,9 @@ extension NSNotification.Name {
     static let onboardingVoiceLanguageChosen = NSNotification.Name("Onboarding.voiceLanguageChosen")
     /// Posted when the bundled wake-word model detects the name during setup step 3.
     static let onboardingWakeWordHeard = NSNotification.Name("Onboarding.wakeWordHeard")
+    /// Posted when the stored setup flow moves: a step change, or setup finishing. The gate
+    /// re-reads `SetupAllowsListening` and the step-3 wake-word exception on this event.
+    static let onboardingSetupChanged = NSNotification.Name("Onboarding.setupChanged")
     /// Posted when the launch model download reaches Ready. The voice pipeline re-runs its
     /// model check on this event: the check is a one-shot disk read, so a download that
     /// finishes after the first check must make voice work in the same process.
