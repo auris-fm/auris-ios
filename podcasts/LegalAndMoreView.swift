@@ -1,3 +1,4 @@
+import PocketCastsServer
 import SwiftUI
 
 struct LegalAndMoreView: View {
@@ -37,8 +38,9 @@ struct LegalAndMoreView: View {
     }
 
     enum Constants {
-        static let termsOfUseURL = URL(string: "https://support.pocketcasts.com/article/terms-of-use-overview/")!
-        static let privacyPolicyURL = URL(string: "https://support.pocketcasts.com/article/privacy-policy/")!
+        // The Auris pages (ServerConstants.Urls): no screen keeps its own URL.
+        static let termsOfUseURL = URL(string: ServerConstants.Urls.termsOfUse)!
+        static let privacyPolicyURL = URL(string: ServerConstants.Urls.privacyPolicy)!
         static let acknowledgementsURL = Bundle.main.url(forResource: "acknowledgements", withExtension: "html")!
     }
 }

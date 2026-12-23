@@ -61,8 +61,12 @@ public enum ServerConstants {
 
         public static let support = "https://support.pocketcasts.com/ios/"
         public static let cancelSubscription = "https://support.pocketcasts.com/knowledge-base/how-to-cancel-a-subscription/"
-        public static let termsOfUse = "https://support.pocketcasts.com/article/terms-of-use/"
-        public static let privacyPolicy = "https://support.pocketcasts.com/article/privacy-policy/"
+        /// Auris' own legal pages (accounts.md "Legal links"): the single source
+        /// every screen reads. Until auris.fm publishes the pages, the site
+        /// serves its homepage for these paths (as accepted for Android, PR 219),
+        /// so nothing changes here when they ship.
+        public static let termsOfUse = "https://auris.fm/terms"
+        public static let privacyPolicy = "https://auris.fm/privacy"
         public static let plusInfo = "https://pocketcasts.com/plus/"
         public static let pocketcastsDotCom = "https://pocketcasts.com/"
         public static let automatticDotCom = "https://automattic.com/"
