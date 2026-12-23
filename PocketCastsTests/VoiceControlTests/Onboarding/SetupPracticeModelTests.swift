@@ -53,7 +53,6 @@ final class SetupPracticeModelTests: XCTestCase {
 
         model.practiceLater(in: &flow)
         XCTAssertEqual(flow.step, .account)
-        XCTAssertTrue(model.movedPracticeToGuidedFirstTry)
     }
 
     func testPracticingLaterIsNotPossibleOnceTheModelsAreReady() {
@@ -61,7 +60,7 @@ final class SetupPracticeModelTests: XCTestCase {
         flow.jumpTo(.commands)
         var model = SetupPracticeModel(downloadReady: true)
         model.practiceLater(in: &flow)
-        XCTAssertFalse(model.movedPracticeToGuidedFirstTry)
+        XCTAssertEqual(flow.step, .commands, "practice later is only offered while the download is unfinished")
     }
 
     func testFinishPracticeGoesToTheAccountStep() {

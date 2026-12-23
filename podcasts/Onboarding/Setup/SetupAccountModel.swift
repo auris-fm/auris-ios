@@ -26,17 +26,8 @@ enum SetupSignInProvider: String, CaseIterable {
     }
 }
 
-/// The vertical order of step 5's choices; the terms line sits above all of them.
-enum SetupAccountSection: CaseIterable {
-    case providers
-    case email
-    case guest
-}
-
 struct SetupAccountModel {
     let providers: [SetupSignInProvider]
-    private(set) var signedOut = false
-    private(set) var stoppedPracticeClip = false
 
     /// What a provider tap asked for. The screen turns it into the same sign-in call the login
     /// landing screen makes, so every provider completes a real sign-in.
@@ -87,17 +78,8 @@ struct SetupAccountModel {
         flow.markDone()
     }
 
-    var sectionOrder: [SetupAccountSection] { SetupAccountSection.allCases }
-
-    /// Arriving on step 5 stops the practice clip before the screen is shown.
-    mutating func arrive(in flow: inout SetupFlowModel) {
-        stoppedPracticeClip = true
-        flow.jumpTo(.account)
-    }
-
     /// "Continue as guest" opens the player signed out.
     mutating func continueAsGuest(in flow: inout SetupFlowModel) {
-        signedOut = true
         lastAction = .guest
         flow.markDone()
     }

@@ -47,7 +47,7 @@ struct SetupRootView: View {
     var body: some View {
         if showingOpening {
             SetupOpeningView(model: SetupOpeningModel(defaults: defaults, reduceMotion: UIAccessibility.isReduceMotionEnabled)) {
-                guard var flow = Optional(self.flow) else { return }
+                var flow = self.flow
                 flow.markOpeningPlayed()
                 self.flow = flow
                 showingOpening = false

@@ -18,7 +18,6 @@ enum SetupPracticeCommand: CaseIterable {
 struct SetupPracticeModel {
     private(set) var currentCommand: SetupPracticeCommand?
     private(set) var downloadPercent: Int?
-    private(set) var movedPracticeToGuidedFirstTry = false
     /// The command the person actually said, which is the only thing a player state may confirm.
     /// A pause from anywhere else (headset out, an interruption) leaves this unset.
     private(set) var commanded: SetupPracticeCommand?
@@ -58,7 +57,6 @@ struct SetupPracticeModel {
     /// not a finish: reaching the player later is what offers the practice again.
     mutating func practiceLater(in flow: inout SetupFlowModel) {
         guard !downloadReady else { return }
-        movedPracticeToGuidedFirstTry = true
         flow.jumpTo(.account)
     }
 

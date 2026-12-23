@@ -18,14 +18,4 @@ struct SetupOpeningModel {
         flow.shouldPlayOpening && !reduceMotion
     }
 
-    /// The still lockup shows when reduce motion is on but the opening hasn't played yet.
-    var shouldShowStillLockup: Bool {
-        flow.shouldPlayOpening && reduceMotion
-    }
-
-    /// The opening ended (video finished or the still lockup was shown): mark it played
-    /// and move on to step 1.
-    mutating func finish() {
-        flow.markOpeningPlayed()
-    }
 }

@@ -1,8 +1,8 @@
 import XCTest
 @testable import podcasts
 
-/// The opening's decision logic: plays once, honours reduce motion, and advances to step 1
-/// when it ends. The player itself is a thin shell over this model.
+/// The opening's decision logic before it starts: plays once, honours reduce motion, and
+/// ships its bundled clip.
 final class SetupOpeningModelTests: XCTestCase {
     private var defaults: UserDefaults!
 
@@ -26,24 +26,6 @@ final class SetupOpeningModelTests: XCTestCase {
     func testWithReduceMotionOnTheStillLockupShowsInsteadOfTheVideo() {
         let model = SetupOpeningModel(defaults: defaults, reduceMotion: true)
         XCTAssertFalse(model.shouldPlayVideo)
-    }
-
-    func testFinishingTheOpeningNeverPlaysItAgainAndAdvancesToStepOne() {
-        var model = SetupOpeningModel(defaults: defaults, reduceMotion: false)
-        model.finish()
-
-        XCTAssertFalse(model.shouldPlayVideo)
-        XCTAssertTrue(model.flow.shouldPlayOpening == false)
-
-        let reloaded = SetupOpeningModel(defaults: defaults, reduceMotion: false)
-        XCTAssertFalse(reloaded.shouldPlayVideo)
-    }
-
-    func testFinishingTheStillLockupAlsoCountsAsPlayed() {
-        var model = SetupOpeningModel(defaults: defaults, reduceMotion: true)
-        model.finish()
-        let reloaded = SetupOpeningModel(defaults: defaults, reduceMotion: true)
-        XCTAssertFalse(reloaded.shouldPlayVideo)
     }
 
     func testTheOpeningBundlesItsVideoAsset() {

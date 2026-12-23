@@ -7,33 +7,22 @@ import XCTest
 final class SetupAccountAndFirstTryTests: XCTestCase {
     // Step 5
 
-    func testStepFiveOffersProvidersBeforeEmail() {
+    func testStepFiveOffersTheConfiguredProviders() {
         let model = SetupAccountModel(providers: [.apple, .google])
         XCTAssertEqual(model.providers, [.apple, .google])
-        XCTAssertEqual(model.sectionOrder, [.providers, .email, .guest])
     }
 
     func testGoogleIsHiddenWhenNoClientIdIsConfigured() {
         XCTAssertEqual(SetupAccountModel(providers: [.apple]).providers, [.apple])
     }
 
-    func testContinueAsGuestOpensThePlayerSignedOut() {
+    func testContinueAsGuestFinishesSetup() {
         var flow = SetupFlowModel(defaults: scratchDefaults())
         flow.jumpTo(.account)
         var model = SetupAccountModel(providers: [.apple])
 
         model.continueAsGuest(in: &flow)
-        XCTAssertTrue(model.signedOut)
         XCTAssertTrue(flow.isDone, "reaching the player marks setup done")
-    }
-
-    func testThePracticeClipStopsBeforeTheAccountScreen() {
-        var flow = SetupFlowModel(defaults: scratchDefaults())
-        flow.jumpTo(.commands)
-        var model = SetupAccountModel(providers: [.apple])
-        model.arrive(in: &flow)
-        XCTAssertTrue(model.stoppedPracticeClip)
-        XCTAssertEqual(flow.step, .account)
     }
 
     // Guided first try
