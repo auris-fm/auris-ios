@@ -121,8 +121,12 @@ final class VoiceReadyLineController {
         place()
     }
 
-    /// The line's distance from the container's bottom edge: the chrome's height plus the gap.
-    private func place() {
-        bottomPin?.constant = -((bottomInset?() ?? 0) + Self.gap)
+    /// Moves the line to sit just above the bottom chrome: its height plus the gap. Called
+    /// where the mini player or the tab bar moves, and from the container's layout pass — it
+    /// only changes a constraint constant, never the view hierarchy, so it is safe in layout.
+    func place() {
+        let constant = -((bottomInset?() ?? 0) + Self.gap)
+        guard let bottomPin, bottomPin.constant != constant else { return }
+        bottomPin.constant = constant
     }
 }

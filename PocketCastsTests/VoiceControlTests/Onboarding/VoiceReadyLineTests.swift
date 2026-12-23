@@ -158,15 +158,14 @@ final class VoiceReadyLineTests: XCTestCase {
         spin { lineHasLabel(in: container) }
     }
 
-    func testTheLineMovesWhenTheMiniPlayerComesAndGoes() {
+    func testTheLineMovesWhenTheMiniPlayerComesAndGoes() async throws {
         let container = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        let line = VoiceReadyLineController()
+        let line = VoiceReadyLineController(status: try await downloadingStatus())
         var inset: CGFloat = 83
         line.start(in: container) { inset }
-        // Let the status subscription deliver its current value (`.idle` here) before the line is
-        // placed by hand: that delivery would otherwise remove the label mid-test.
-        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-        line.update(state: .downloading, percent: 12, chosenVoiceLanguage: "en")
+        // The status is already `.downloading`, so its first delivery is what puts the line up
+        // and keeps it there — no hand-placed line and no fixed wait.
+        spin { lineHasLabel(in: container) }
 
         let pin = { container.constraints.first { $0.firstAttribute == .bottom } }
         XCTAssertEqual(pin()?.constant, -(83 + VoiceReadyLineController.gap))
@@ -188,6 +187,41 @@ final class VoiceReadyLineTests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.02))
         }
         XCTAssertTrue(predicate(), "the awaited condition never held", file: file, line: line)
+    }
+
+    /// A status whose download is in flight and never finishes: its state is `.downloading`.
+    private func downloadingStatus() async throws -> OnboardingDownloadStatus {
+        let json = """
+        {"version":"v9","quant":"q8","assets":{
+          "model.gguf":{"url":"https://download.auris.fm/function-call/v9/model.gguf","bytes":10,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
+          "classifier.bin":{"url":"https://download.auris.fm/function-call/v9/classifier.bin","bytes":5,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
+          "label_map.json":{"url":"https://download.auris.fm/function-call/v9/label_map.json","bytes":5,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}},
+         "router_input_format":"english_v1"}
+        """
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("VoiceReadyLineTests-\(UUID().uuidString)", isDirectory: true)
+        let status = OnboardingDownloadStatus(
+            modelsRoot: root,
+            manifestData: { _ in Data(json.utf8) },
+            transportOverride: SuspendingTransport(),
+            languageOverride: "zh"
+        )
+        status.retry()
+        for _ in 0..<500 {
+            if case .downloading = status.state { break }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        guard case .downloading = status.state else {
+            throw NSError(domain: "VoiceReadyLineTests", code: 1, userInfo: [NSLocalizedDescriptionKey: "status never reached .downloading"])
+        }
+        return status
+    }
+
+    /// A fetch that stays suspended for the length of a test: the plan is in flight.
+    private final class SuspendingTransport: ModelFileTransport {
+        func fetchToTemporary(url: URL) async throws -> URL {
+            try await Task.sleep(nanoseconds: 60_000_000_000)
+            throw URLError(.timedOut)
+        }
     }
 
     private func lineHasLabel(in container: UIView) -> Bool {

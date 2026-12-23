@@ -348,7 +348,7 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         anchorMiniPlayerToBottom()
-        voiceReadyLine.refresh()
+        voiceReadyLine.place()
     }
 
     // MARK: - UITabBarDelegate
