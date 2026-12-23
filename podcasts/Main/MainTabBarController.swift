@@ -75,6 +75,7 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
 
     private var miniPlayerBottomConstraint: NSLayoutConstraint?
     private var isMiniPlayerAnchoredToTabBar = false
+    private let voiceReadyLine = VoiceReadyLineController()
 
     private var isShowingErrorToast = false
     private var dismissErrorWorkItem: DispatchWorkItem?
@@ -122,6 +123,7 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
 
         NavigationManager.shared.mainViewControllerDidLoad(controller: self)
         setupMiniPlayer()
+        setupVoiceReadyLine()
         updateTabBarColor()
         setupKeyboardShortcuts()
 
@@ -270,6 +272,13 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
         updateTabBarColor()
         setNeedsStatusBarAppearanceUpdate()
         refreshUpNextTabBadge()
+        voiceReadyLine.themeDidChange()
+    }
+
+    /// The "Getting voice ready · N%" line the spec puts in the app after setup, pinned above
+    /// the mini player (or the tab bar without one). Hidden on its own once the models are ready.
+    private func setupVoiceReadyLine() {
+        voiceReadyLine.start(in: view, above: NavigationManager.shared.miniPlayer?.view ?? tabBar)
     }
 
     private func setupMiniPlayer() {
