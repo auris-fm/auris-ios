@@ -199,10 +199,10 @@ actor SpeakerCheckController {
     // MARK: - The check
 
     /// Applies one follow-up, in its place in the order. Under 1.2 s of SPEECH
-    /// the utterance is not checked and costs no embedding. A reference that is
-    /// pending (bare opener, or an opener whose embedding failed) takes the
-    /// utterance's audio and speech time unchecked and freezes ONE embedding
-    /// once the joined audio holds enough.
+    /// the utterance is not checked and costs no embedding. A reference that
+    /// is pending (a bare opener, under 1.2 s of speech) takes the utterance's
+    /// audio and speech time unchecked and freezes ONE embedding once the
+    /// joined audio holds enough.
     private func decide(speechSeconds: Double, audio: [Float], threshold: Float) async -> SpeakerCheckDecision {
         let generation = windowGeneration
         if reference.isPending {
