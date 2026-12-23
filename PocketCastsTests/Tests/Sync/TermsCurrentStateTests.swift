@@ -6,7 +6,7 @@ import XCTest
 /// stored fact about the session, defaulting to current so a session that
 /// never reported the field is never locked out.
 final class TermsCurrentStateTests: XCTestCase {
-    private let key = "AurisAccountTermsCurrent"
+    private let key = ServerConstants.UserDefaults.accountTermsCurrent
     private var previous: Any?
 
     override func setUp() {
@@ -29,14 +29,14 @@ final class TermsCurrentStateTests: XCTestCase {
     }
 
     func test_signingIn_recordsTheSessionsTermsFact() {
-        ServerSettings.setAccountTermsCurrent(false)
+        ServerSettings.accountTermsCurrent = false
         XCTAssertFalse(ServerSettings.accountTermsCurrent, "terms_current=false is remembered")
-        ServerSettings.setAccountTermsCurrent(true)
+        ServerSettings.accountTermsCurrent = true
         XCTAssertTrue(ServerSettings.accountTermsCurrent)
     }
 
     func test_aSessionThatIsNoLongerAurisForgotsTheHold() {
-        ServerSettings.setAccountTermsCurrent(false)
+        ServerSettings.accountTermsCurrent = false
         ServerSettings.clearAccountTermsCurrent()
         XCTAssertTrue(ServerSettings.accountTermsCurrent, "a fresh/legacy session is not held by a previous session's terms fact")
     }
@@ -51,15 +51,15 @@ final class TermsCurrentCommitTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        previous = UserDefaults.standard.object(forKey: "AurisAccountTermsCurrent")
-        UserDefaults.standard.removeObject(forKey: "AurisAccountTermsCurrent")
+        previous = UserDefaults.standard.object(forKey: ServerConstants.UserDefaults.accountTermsCurrent)
+        UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.accountTermsCurrent)
     }
 
     override func tearDown() {
         if let previous {
-            UserDefaults.standard.set(previous, forKey: "AurisAccountTermsCurrent")
+            UserDefaults.standard.set(previous, forKey: ServerConstants.UserDefaults.accountTermsCurrent)
         } else {
-            UserDefaults.standard.removeObject(forKey: "AurisAccountTermsCurrent")
+            UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.accountTermsCurrent)
         }
         super.tearDown()
     }
@@ -79,13 +79,13 @@ final class TermsCurrentCommitTests: XCTestCase {
     }
 
     func test_commit_recordsTermsCurrent() {
-        ServerSettings.setAccountTermsCurrent(false)
+        ServerSettings.accountTermsCurrent = false
         XCTAssertTrue(commit(termsCurrent: true))
         XCTAssertTrue(ServerSettings.accountTermsCurrent, "acceptance through the session lifts the hold")
     }
 
     func test_commit_withoutATermsFact_doesNotLock() {
-        ServerSettings.setAccountTermsCurrent(false)
+        ServerSettings.accountTermsCurrent = false
         XCTAssertTrue(commit(termsCurrent: nil))
         XCTAssertFalse(ServerSettings.accountTermsCurrent,
                        "a legacy response carries no fact and does not invent one")

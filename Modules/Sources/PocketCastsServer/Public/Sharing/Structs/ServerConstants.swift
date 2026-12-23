@@ -169,6 +169,9 @@ public enum ServerConstants {
         public static let disableAiChaptersKey = "SJDisableAiChapters"
         static let disableAiChaptersNeedsSyncKey = "SJDisableAiChaptersNeedsSync"
         static let showWhatsNewDotKey = "SJShowWhatsNewDot"
+        /// Whether the signed-in session accepted the current terms
+        /// (`ServerSettings.accountTermsCurrent`).
+        public static let accountTermsCurrent = "AurisAccountTermsCurrent"
         static let showWhatsNewDotNeedsSyncKey = "SJShowWhatsNewDotNeedsSync"
         static let subscriptionGiftAcknowledgementNeedsSyncKey = "SJGiftAcknowledgementNeedsSync"
         static let filesLastModifiedKey = "UserFilesLastModified"

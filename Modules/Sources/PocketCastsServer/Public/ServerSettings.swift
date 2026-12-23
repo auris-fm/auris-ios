@@ -406,23 +406,18 @@ public extension ServerSettings {
     }
 
     /// Whether the signed-in session has accepted the CURRENT terms
-    /// (accounts.md "Terms acceptance"). One stored fact, written from the
-    /// session's `terms_current` and cleared when acceptance succeeds. It
-    /// defaults to true: a session that never reported the field, or one
+    /// (accounts.md "Terms acceptance"). The one stored fact the upload gate
+    /// reads: written from the session's `terms_current` on commit and cleared
+    /// when a session ends, so it cannot outlive the account it described.
+    /// Defaults to true: a session that never reported the field, or one
     /// predating the terms flow, is never locked out.
     class var accountTermsCurrent: Bool {
-        get { UserDefaults.standard.object(forKey: "AurisAccountTermsCurrent") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "AurisAccountTermsCurrent") }
-    }
-
-    /// A session's terms fact is replaced on sign-in and dropped when a
-    /// session ends, so it cannot outlive the account it described.
-    class func setAccountTermsCurrent(_ current: Bool) {
-        accountTermsCurrent = current
+        get { UserDefaults.standard.object(forKey: ServerConstants.UserDefaults.accountTermsCurrent) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: ServerConstants.UserDefaults.accountTermsCurrent) }
     }
 
     class func clearAccountTermsCurrent() {
-        UserDefaults.standard.removeObject(forKey: "AurisAccountTermsCurrent")
+        UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.accountTermsCurrent)
     }
 
     class var syncingV2Token: String? {
@@ -584,7 +579,7 @@ public extension ServerSettings {
                 }
             }
             if let termsCurrent = response.accountTermsCurrent {
-                defaults.set(termsCurrent, forKey: "AurisAccountTermsCurrent")
+                accountTermsCurrent = termsCurrent
             }
             if attempt.explicit {
                 defaults.set(uuid, forKey: ServerConstants.UserDefaults.userId)
@@ -747,7 +742,7 @@ public extension ServerSettings {
                 if !remove(key) { cleared = false }
             }
             if cleared { defaults.set(false, forKey: incompleteCredentialWriteKey) }
-            defaults.removeObject(forKey: "AurisAccountTermsCurrent")
+            clearAccountTermsCurrent()
         }
     }
 

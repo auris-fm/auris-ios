@@ -192,6 +192,16 @@ final class AccountApiClientTermsTests: XCTestCase {
         XCTAssertFalse(session.accountTermsCurrent)
     }
 
+    func test_session_malformedTermsCurrent_doesNotReadAsAccepted() async throws {
+        let malformed = """
+        {"access_token":"at","refresh_token":"rt","expires_in":900,"account":{"id":"uuid-1","email":"a@b.c","terms_current":"yes"}}
+        """
+        let connector = TermsStubConnector()
+        connector.respond = { _ in (self.body(malformed), self.httpResponse(200)) }
+        let session = try await client(connector).signIn(email: "a@b.c", code: "123456")
+        XCTAssertFalse(session.accountTermsCurrent, "a malformed terms_current must not open the upload gate")
+    }
+
     func test_session_defaultsTermsCurrentToTrue_whenAbsent() async throws {
         let plainSessionJSON = """
         {"access_token":"at","refresh_token":"rt","expires_in":900,"account":{"id":"uuid-1","email":"a@b.c"}}

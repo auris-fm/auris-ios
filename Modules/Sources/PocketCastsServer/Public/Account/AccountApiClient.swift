@@ -54,7 +54,13 @@ public struct AccountSession: Equatable, Codable {
         let account = try root.nestedContainer(keyedBy: AccountKeys.self, forKey: .account)
         accountId = try account.decode(String.self, forKey: .id)
         accountEmail = try? account.decode(String.self, forKey: .email)
-        accountTermsCurrent = (try? account.decode(Bool.self, forKey: .termsCurrent)) ?? true
+        // Absent means accepted (a session that never reported the field is
+        // not locked out); a malformed value must not read as accepted.
+        do {
+            accountTermsCurrent = try account.decodeIfPresent(Bool.self, forKey: .termsCurrent) ?? true
+        } catch {
+            accountTermsCurrent = false
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
