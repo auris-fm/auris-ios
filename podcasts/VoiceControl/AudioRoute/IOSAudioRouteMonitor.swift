@@ -3,11 +3,11 @@ import Combine
 import PocketCastsUtils
 
 enum AudioRouteOutput {
-    case headphones, bluetoothHFP, bluetoothA2DP, bluetoothLE, builtInSpeaker, airPlay, unknown
+    case headphones, bluetoothHFP, bluetoothA2DP, bluetoothLE, usbAudio, carAudio, builtInSpeaker, airPlay, unknown
 }
 
 enum AudioRouteInput {
-    case headsetMic, bluetoothHFP, bluetoothLE, builtInMic
+    case headsetMic, bluetoothHFP, bluetoothLE, usbAudio, carAudio, builtInMic
 }
 
 struct AudioRoute: Equatable {
@@ -47,6 +47,18 @@ enum MicExposureClassifier {
         guard let input = route.input else { return .noMic }
         switch input {
         case .headsetMic, .bluetoothHFP, .bluetoothLE:
+            return .isolated
+        case .usbAudio:
+            // arch/ios.md route table: a USB microphone is Isolated only when the OUTPUT is also
+            // USB (a USB-C headset or adapter, where the person hears what the mic
+            // hears). A USB mic whose playback is elsewhere is Exposed. An unreadable
+            // output fails closed. No same-device check.
+            return route.output == .usbAudio ? .isolated : .exposed
+        case .carAudio:
+            // arch/ios.md route table: a car head unit's microphone is Isolated when it is the
+            // selected input (the person hears the car cabin the mic hears). A car
+            // output without a car mic never reaches this case: the selected input is
+            // then the built-in microphone, which is Exposed below.
             return .isolated
         case .builtInMic:
             return .exposed
@@ -341,7 +353,7 @@ class IOSAudioRouteMonitor: ObservableObject {
     /// must never be treated as the selected microphone.
     func refreshRoute() {
         let output = classifyOutput(audioSession.currentOutputs.first)
-        let input = audioSession.currentInputs.first.flatMap { classifyInput($0.portType) }
+        let input = audioSession.currentInputs.first.flatMap { Self.classifyInput($0.portType) }
         let previousExposure = micExposure
         currentRoute = AudioRoute(output: output, input: input)
         micExposure = MicExposureClassifier.classify(currentRoute)
@@ -613,7 +625,7 @@ class IOSAudioRouteMonitor: ObservableObject {
 
     private func hasExternalOutputHint(_ output: AudioRouteOutput) -> Bool {
         switch output {
-        case .headphones, .bluetoothHFP, .bluetoothA2DP, .bluetoothLE, .airPlay:
+        case .headphones, .bluetoothHFP, .bluetoothA2DP, .bluetoothLE, .usbAudio, .carAudio, .airPlay:
             return true
         case .builtInSpeaker, .unknown:
             return false
@@ -622,7 +634,7 @@ class IOSAudioRouteMonitor: ObservableObject {
 
     func isExternalInput(_ portType: AVAudioSession.Port) -> Bool {
         switch portType {
-        case .headsetMic, .bluetoothHFP, .bluetoothLE:
+        case .headsetMic, .bluetoothHFP, .bluetoothLE, .usbAudio, .carAudio:
             return true
         default:
             return false
@@ -646,16 +658,17 @@ class IOSAudioRouteMonitor: ObservableObject {
     /// monitor's own callers classify through this. It dispatches on the port TYPE only, so it shares
     /// the classification with the AVAudioSession overload rather than duplicating it.
     func classifyOutput(_ port: AudioPort?) -> AudioRouteOutput {
-        classifyOutput(portType: port?.portType)
+        Self.classifyOutput(portType: port?.portType)
     }
 
     private func classifyOutput(_ port: AVAudioSessionPortDescription?) -> AudioRouteOutput {
-        classifyOutput(portType: port?.portType)
+        Self.classifyOutput(portType: port?.portType)
     }
 
     /// Shared classification: dispatches on the port TYPE raw value, so both overloads agree on every
-    /// route. A missing port and an unrecognised type both map to `unknown`.
-    private func classifyOutput(portType: AVAudioSession.Port?) -> AudioRouteOutput {
+    /// route. A missing port and an unrecognised type both map to `unknown`. Static so the
+    /// sharing gate (RouteGate) reads the SAME mapping rather than a copy of it.
+    static func classifyOutput(portType: AVAudioSession.Port?) -> AudioRouteOutput {
         guard let portType else { return .unknown }
         switch portType {
         case .headphones: return .headphones
@@ -664,18 +677,24 @@ class IOSAudioRouteMonitor: ObservableObject {
         case .bluetoothLE: return .bluetoothLE
         case .builtInSpeaker: return .builtInSpeaker
         case .airPlay: return .airPlay
-        // Every other port type — USB, car audio, hearing aids, and anything Apple adds — is
+        case .usbAudio: return .usbAudio
+        case .carAudio: return .carAudio
+        // Every other port type — hearing aids, and anything Apple adds — is
         // unknown rather than assumed. The previous `.builtInSpeaker` default silently enabled
         // the correlation window on routes the alignment does not hold for.
         default: return .unknown
         }
     }
 
-    private func classifyInput(_ portType: AVAudioSession.Port) -> AudioRouteInput? {
+    /// Static for the same reason as `classifyOutput(portType:)`: the sharing gate must read
+    /// this mapping, not a copy of it.
+    static func classifyInput(_ portType: AVAudioSession.Port) -> AudioRouteInput? {
         switch portType {
         case .headsetMic: return .headsetMic
         case .bluetoothHFP: return .bluetoothHFP
         case .bluetoothLE: return .bluetoothLE
+        case .usbAudio: return .usbAudio
+        case .carAudio: return .carAudio
         case .builtInMic: return .builtInMic
         default: return nil
         }

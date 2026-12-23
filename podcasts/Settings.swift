@@ -403,6 +403,12 @@ class Settings: NSObject {
 #endif
     }
 
+    /// The commit this build came from, for a staging build's log batches. The archive step writes
+    /// it into the bundle's `AurisSourceCommit`, so it survives reinstall on a shared device.
+    class func sourceCommit() -> String {
+        (Bundle.main.infoDictionary?["AurisSourceCommit"] as? String) ?? "unknown"
+    }
+
     class func buildNumber() -> String {
         guard let infoDictionary = Bundle.main.infoDictionary, let buildNumber = infoDictionary[kCFBundleVersionKey as String] as? String else {
             return "1" // this should never fail, but it's a nicer API to not return nil

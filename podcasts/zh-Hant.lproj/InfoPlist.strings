@@ -10,7 +10,7 @@
     <key>NSLocalNetworkUsageDescription</key>
     <string>Auris 藉此在你的網路上尋找 Google Cast 裝置。若你不想使用此功能，可以放心拒絕。</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Auris 需要存取你的麥克風，才能偵測附近的 Google Cast 裝置。</string>
+    <string>Auris 會在 App 開啟或已載入單集時透過你的耳機聆聽你的語音請求。語音在你的裝置上辨識；只有開啟「Share voice recordings」後，錄音才會被分享。</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
     <string>Auris 需要權限才能將此圖片儲存至你的圖庫。</string>
     <key>NSPhotoLibraryUsageDescription</key>

@@ -256,9 +256,55 @@ final class FakeCaptureAudioSession: CaptureAudioSession {
     func setActive(_ active: Bool, notifyOthers: Bool) throws {
         setActiveCalls.append((active, notifyOthers))
     }
+
+    var currentSampleRate: Double = 16_000
 }
 
 extension NativeAudioCaptureTests {
+
+    /// SPEECH SPAN, not segment: `lastSpeechSeconds` is the span from the
+    /// utterance's first speech frame to its first trailing silence — the
+    /// leading NON-SPEECH run and the trailing hangover are excluded, and
+    /// pauses inside the span ride along with it (bounded by the pre-roll).
+    func test_leadingSilence_isNotCountedAsSpeech() {
+        let segmenter = NativeVadSegmenter(silenceTimeoutMs: -1)
+        var utterances: [[Float]] = []
+        segmenter.onUtterance = { utterance, _, _, _, _ in utterances.append(utterance) }
+
+        segmenter.process([Float](repeating: 0, count: 3 * 320))
+        for _ in 0..<5 { segmenter.process([Float](repeating: 1.0, count: 320)) }
+        segmenter.process([Float](repeating: 0, count: 320))
+
+        XCTAssertEqual(utterances.count, 1)
+        XCTAssertEqual(
+            segmenter.lastSpeechSeconds, 5.0 * 320.0 / 16000.0, accuracy: 0.001,
+            "the 0.96 s of leading silence is pre-roll, not speech; got \(segmenter.lastSpeechSeconds)"
+        )
+    }
+
+    /// An unconfirmed run interrupted before confirmation starts the speech
+    /// span where the classifier first said speech: the interrupting silence
+    /// frame rides along inside the span (as pauses after confirmation do), so
+    /// the 1.2 s threshold calibrates on the real span.
+    func test_anInterruptedRun_keepsItsPlaceInTheSpeechSpan() {
+        let segmenter = NativeVadSegmenter(silenceTimeoutMs: -1)
+        var utterances: [[Float]] = []
+        segmenter.onUtterance = { utterance, _, _, _, _ in utterances.append(utterance) }
+
+        segmenter.process([Float](repeating: 0, count: 3 * 320))
+        for _ in 0..<4 { segmenter.process([Float](repeating: 1.0, count: 320)) }
+        segmenter.process([Float](repeating: 0, count: 320))
+        for _ in 0..<5 { segmenter.process([Float](repeating: 1.0, count: 320)) }
+        segmenter.process([Float](repeating: 0, count: 320))
+
+        XCTAssertEqual(utterances.count, 1)
+        // 9 speech frames plus the one interrupting silence inside the span:
+        // 4480 - 960 leading - 320 trailing = 3200.
+        XCTAssertEqual(
+            segmenter.lastSpeechSeconds, 3200.0 / 16000.0, accuracy: 0.001,
+            "the span opens at the interrupted run's first speech frame; got \(segmenter.lastSpeechSeconds)"
+        )
+    }
 
     /// Critical: stopping capture reached the real shared `AVAudioSession` and
     /// unconditionally called `setActive(false, ...)`, so stopping listening
@@ -268,7 +314,7 @@ extension NativeAudioCaptureTests {
         let session = FakeCaptureAudioSession()
         let capture = NativeAudioCapture(session: session, isPlaybackActive: { true })
 
-        capture.stop()
+        capture.stop(keepSession: false)
 
         XCTAssertEqual(session.restorePlaybackCategoryCount, 1,
                        "capture still restores the playback-friendly category")
@@ -276,12 +322,30 @@ extension NativeAudioCaptureTests {
                        "a playback-owned session must never be deactivated (that stops the podcast)")
     }
 
+    /// `stop(keepSession: true)` is the device-change restart path: the owner keeps
+    /// the session acquisition it made, because tearing it down here would strip the
+    /// input route the restart still needs. Capture must therefore leave the session
+    /// EXACTLY as it is — no category restore, no deactivation. `stop(keepSession:
+    /// false)` is the control that proves the same real class does tear down when
+    /// asked. Fails if the keep branch tears the session down.
+    func test_stop_keepSession_leavesTheSessionExactlyAsItIs() {
+        let session = FakeCaptureAudioSession()
+        let capture = NativeAudioCapture(session: session, isPlaybackActive: { false })
+
+        capture.stop(keepSession: true)
+
+        XCTAssertEqual(session.restorePlaybackCategoryCount, 0,
+                       "keepSession must not touch the category — the restart still needs the route")
+        XCTAssertTrue(session.setActiveCalls.isEmpty,
+                      "keepSession must not deactivate (or activate) — the session stays as the owner left it")
+    }
+
     /// Control: with playback inactive, capture owns the session and may release it.
     func test_stop_whenPlaybackInactive_deactivatesCaptureOwnedSession() {
         let session = FakeCaptureAudioSession()
         let capture = NativeAudioCapture(session: session, isPlaybackActive: { false })
 
-        capture.stop()
+        capture.stop(keepSession: false)
 
         XCTAssertEqual(session.restorePlaybackCategoryCount, 1)
         XCTAssertTrue(session.setActiveCalls.contains { !$0.active && $0.notifyOthers },
@@ -297,7 +361,7 @@ extension NativeAudioCaptureTests {
 
         // Playback starts after the capture object was built.
         playbackActive = true
-        capture.stop()
+        capture.stop(keepSession: false)
 
         XCTAssertFalse(session.setActiveCalls.contains { !$0.active },
                        "playback began during capture; teardown must observe it and leave the session active")

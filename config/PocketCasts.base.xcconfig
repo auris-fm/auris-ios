@@ -9,6 +9,8 @@ CURRENT_PROJECT_VERSION = $(VERSION_LONG)
 
 // Define a root bundle identifier so that extensions can append to it
 PRODUCT_BUNDLE_IDENTIFIER_ROOT = fm.auris
+// One app group per variant, derived from the bundle id (arch/ios.md, build variants).
+APP_GROUP_ID = group.$(PRODUCT_BUNDLE_IDENTIFIER_ROOT)
 
 // The name the launcher shows. The Debug config overrides this so a debug and a
 // release install are distinguishable.

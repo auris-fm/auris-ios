@@ -66,6 +66,11 @@ public enum FeatureFlag: String, CaseIterable {
     /// Flip it when clients are pointed at the edge.
     case cloudEdgeTokens
 
+    /// Same-speaker check during the follow-up window (recognition-pipeline.md
+    /// "Same-speaker check during grace"). OFF in release builds until a
+    /// threshold is pinned from the recording set and the legal review lands.
+    case speakerCheck
+
     /// Encourage Account Creation
     case encourageAccountCreation
 
@@ -363,6 +368,14 @@ public enum FeatureFlag: String, CaseIterable {
             // Simulator-gated debug bypass (task58, owner 04dd0df2): Debug
             // simulator builds may exercise the assistant without flipping the
             // default for device or release builds.
+            true
+            #else
+            false
+            #endif
+        case .speakerCheck:
+            #if DEBUG
+            // Debug builds exercise the check's rules; there is still no
+            // pinned threshold, so release stays off.
             true
             #else
             false

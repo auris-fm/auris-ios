@@ -9,7 +9,7 @@ private func containsPocketCasts(_ value: String) -> Bool {
     value.range(of: "Pocket[\\s\u{00A0}\u{202F}]Casts", options: [.regularExpression, .caseInsensitive]) != nil
 }
 
-/// Guard for the in-app "Pocket Casts" → "Auris" rename (task #core:#153).
+/// Guard for the in-app "Pocket Casts" → "Auris" rename.
 /// Every key in the rename list must no longer say "Pocket Casts" in ANY
 /// locale's value. Keys on spec's hold list (Pocket Casts Plus/Patron/paywall/
 /// referrals/winback/Champion, the two testimonials) are excluded here on
@@ -172,6 +172,96 @@ final class AppNameRenameTests: XCTestCase {
         }
         XCTAssertTrue(failures.isEmpty,
                       "interface files and plists still say \"Pocket Casts\" (only \"Pocket Casts Plus\" is held):\n" + failures.joined(separator: "\n"))
+    }
+
+    /// The microphone prompt must never claim recordings are "never recorded
+    /// or shared": that claim is false once Share voice recordings is on.
+    /// Checks the plist and every localized InfoPlist copy.
+    func test_noMicPromptClaimsRecordingsAreNeverShared() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // .../Tests/Rename
+            .deletingLastPathComponent() // .../Tests
+            .deletingLastPathComponent() // PocketCastsTests
+            .deletingLastPathComponent() // repo root
+        var failures: [String] = []
+        let forbidden = ["never recorded or shared", "processed entirely on-device"]
+        // The prompt quotes the Share-voice-recordings switch; quote and switch
+        // must be the app's own label so the two can't drift apart. Each locale
+        // is checked against its own label value, falling back to English where
+        // the switch is not localized yet — translating the switch later forces
+        // the prompt copy to change with it.
+        let fallbackLabel = try XCTUnwrap(
+            Self.localizableString(root: root, locale: "en", key: "voice_sharing_account_enroll"),
+            "the Share voice recordings label is missing from en.lproj")
+        for file in [root.appendingPathComponent("podcasts/podcasts-Info.plist")]
+            + FileManager.default.enumerator(at: root.appendingPathComponent("podcasts"), includingPropertiesForKeys: nil)!
+                .allObjects
+                .compactMap({ $0 as? URL })
+                .filter({ $0.lastPathComponent == "InfoPlist.strings" }) {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for phrase in forbidden where text.lowercased().contains(phrase) {
+                failures.append("\(file.lastPathComponent): \(phrase)")
+            }
+            if Self.hasMicEntry(text) {
+                let locale = file.deletingLastPathComponent().lastPathComponent.replacingOccurrences(of: ".lproj", with: "")
+                let expected = Self.localizableString(root: root, locale: locale == "podcasts" ? "en" : locale, key: "voice_sharing_account_enroll") ?? fallbackLabel
+                guard let value = Self.micValue(in: text) else {
+                    failures.append("\(locale): no mic value found")
+                    continue
+                }
+                // The switch name must be the label itself: it either sits inside
+                // the locale's quotation marks or, unquoted (English), follows
+                // the verb that turns the switch on.
+                let openings = ["\"", "\u{201C}", "\u{201E}", "\u{00AB}", "\u{300C}", "\u{300E}"]
+                let spaces = ["", "\u{00A0}", "\u{202F}", " "]
+                let quotedOK = openings.contains { opening in
+                    spaces.contains { space in
+                        value.range(of: opening + space + expected) != nil
+                    }
+                }
+                let bareOK = value.contains("turn on " + expected)
+                if !quotedOK && !bareOK {
+                    failures.append("\(locale): mic prompt does not quote the switch label \(expected)")
+                }
+            }
+        }
+        XCTAssertTrue(failures.isEmpty,
+                      "the mic prompt still claims audio is never recorded or shared or does not quote the switch label:\n" + failures.joined(separator: "\n"))
+    }
+
+    private static func hasMicEntry(_ text: String) -> Bool {
+        text.contains("NSMicrophoneUsageDescription")
+    }
+
+    /// The microphone-prompt value from an InfoPlist.strings text, in either
+    /// the old-style `NSMicrophoneUsageDescription = "value";` format or the
+    /// plist `<key>…</key><string>value</string>` format.
+    private static func micValue(in text: String) -> String? {
+        let lines = text.split(separator: "\n").map(String.init)
+        for line in lines where line.hasPrefix("NSMicrophoneUsageDescription = ") {
+            return String(line.dropFirst("NSMicrophoneUsageDescription = ".count).dropLast(2))
+        }
+        for (index, line) in lines.enumerated() where line.trimmingCharacters(in: .whitespaces) == "<key>NSMicrophoneUsageDescription</key>" {
+            guard index + 1 < lines.count else { return nil }
+            var value = lines[index + 1].trimmingCharacters(in: .whitespaces)
+            if value.hasPrefix("<string>") { value.removeFirst("<string>".count) }
+            if value.hasSuffix("</string>") { value.removeLast("</string>".count) }
+            return value
+        }
+        return nil
+    }
+
+    /// Reads one key from a locale's Localizable.strings (old-style `key = "value";`).
+    /// Locale may also be "podcasts" (the plist path); that reads English.
+    private static func localizableString(root: URL, locale: String, key: String) -> String? {
+        let url = root.appendingPathComponent("podcasts/\(locale == "podcasts" ? "en" : locale).lproj/Localizable.strings")
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        for line in text.split(separator: "\n") {
+            guard line.hasPrefix("\"\(key)\" = ") else { continue }
+            let value = line.dropFirst(key.count + 6).dropLast(2)
+            return String(value)
+        }
+        return nil
     }
 
     /// Every user-visible string-table value that says "Pocket Casts" must sit

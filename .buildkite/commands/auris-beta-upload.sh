@@ -15,7 +15,12 @@
 # agent fails in seconds instead of burning an archive.
 
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+# The repo root resolved from the script's own location, not the cwd: the release
+# gate below is invoked by absolute path, so a sandboxed or relocated checkout
+# cannot miss it (BK 769: a self-test checkout without .buildkite/lib failed with
+# "No such file or directory" after the build succeeded).
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$ROOT"
 
 # Same toolchain reasoning as the sibling build-and-test step: the agent's
 # service PATH is Homebrew plus system directories, so `ruby` would resolve to
@@ -238,7 +243,29 @@ prepare_inputs() {
   # the bundle at a persistent directory the agent sets (AURIS_BUNDLE_PATH
   # in the environment hook); the default keeps local runs inside the repo.
   # Without --quiet a slow install shows its progress in the step log.
-  export BUNDLE_PATH="${AURIS_BUNDLE_PATH:-vendor/bundle}"
+  # The repo's checked-out `.bundle/config` sets `BUNDLE_PATH` to a folder
+  # inside the checkout, and a repo-local config beats the `BUNDLE_PATH` env
+  # var — so pointing the env var at a persistent directory alone left
+  # Bundler installing into `vendor/bundle` and wiping it with the checkout
+  # (exactly what BK 676/688 lost an hour to). When a persistent path is
+  # configured, `BUNDLE_APP_CONFIG` repoints Bundler's config at a directory
+  # derived FROM the repo's file so CI keeps running exactly what developers
+  # run: copy it verbatim and replace only the `BUNDLE_PATH` line. The config
+  # dir is a SIBLING of the gem root (`${AURIS_BUNDLE_PATH}-config`), so
+  # wiping the gems cannot take the config with it. The repo dev setup (no
+  # AURIS_BUNDLE_PATH) is unchanged.
+  if [[ -n "${AURIS_BUNDLE_PATH:-}" ]]; then
+    local bundle_config_dir="${AURIS_BUNDLE_PATH}-config"
+    mkdir -p "$bundle_config_dir"
+    if [[ -f .bundle/config ]]; then
+      sed "s|^BUNDLE_PATH:.*|BUNDLE_PATH: \"$AURIS_BUNDLE_PATH\"|" .bundle/config > "$bundle_config_dir/config"
+    else
+      printf -- '---\nBUNDLE_PATH: "%s"\n' "$AURIS_BUNDLE_PATH" > "$bundle_config_dir/config"
+    fi
+    export BUNDLE_APP_CONFIG="$bundle_config_dir"
+  else
+    export BUNDLE_PATH="vendor/bundle"
+  fi
   bundle check >/dev/null 2>&1 || bundle install
 }
 
@@ -318,6 +345,11 @@ prepare_inputs
 preflight
 
 bundle exec fastlane auris_beta_build build_number:"$BUILDKITE_BUILD_NUMBER"
+
+# The archived Release artifact is what ships: assert exactly what it is and
+# that it carries no debug-log uploader (arch/ios.md build variants,
+# debug-log-upload.md), before anything leaves for TestFlight.
+bash "$ROOT/.buildkite/lib/release-artifact-check.sh" artifacts/auris.xcarchive
 
 # Publishing to TestFlight follows the archive on the same run: a green
 # main build reaches testers, and the build number keeps successive

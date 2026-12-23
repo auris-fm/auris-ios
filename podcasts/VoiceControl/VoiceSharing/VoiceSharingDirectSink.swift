@@ -11,6 +11,11 @@ final class VoiceSharingDirectSink {
 
     private let queue: VoiceSharingQueue
     private let isEnabled: () -> Bool
+    /// THE KEEP CONDITIONS, expressed on the EVENT: the collector discards an
+    /// ineligible segment before it reaches here, and this second check is the
+    /// funnel's guarantee that no path — including a late or legacy one — writes a
+    /// wake-negative, bleed-rejected or over-length recording.
+    private let keepConditions: (VoiceSharingCollector.SegmentEvent) -> VoiceSharingCollector.KeepRefusal?
     private let encoderProvenance: () -> VoiceSharingContributionEncoder.Provenance
     /// Caller-supplied stage claims. The event's own engine-produced stages override these, so a
     /// caller can cover a stage the engine did not report but can never overwrite a real observation.
@@ -18,13 +23,42 @@ final class VoiceSharingDirectSink {
     private let observations: () -> [String: VoiceSharingContributionEncoder.StageOutcome]
     private let requestUploadDrain: () -> Void
 
+    /// The event-level form of the keep conditions (see the collector's `keepable`).
+    ///
+    /// This is the enforcement point for a segment that closes through the PRODUCTION path:
+    /// `segmentationEnded` defers, the capture stays ring-resident, and the engine releases it via
+    /// `finalizeDeferredCompletion`, which does not consult `keepable`. The completion-path
+    /// evaluation therefore cannot be relied on here, and this predicate must stand on its own.
+    static func keepRefusal(_ event: VoiceSharingCollector.SegmentEvent)
+        -> VoiceSharingCollector.KeepRefusal? {
+        // ONE statement of the conditions, shared with the collector's own decision so the two
+        // cannot drift. `audio.count` is the retained count: like `retainedSamples` it is already
+        // capped, which is why the length rule reads the original below.
+        return VoiceSharingCollector.keepRefusal(for: .init(
+            kind: event.kind,
+            reportedStages: event.reportedStages,
+            originalSamples: event.originalSampleCount ?? 0,
+            retainedSamples: max(event.retainedSamples, event.audio.count),
+            inputChanged: event.inputChanged))
+    }
+
+    /// The keep conditions for a recording ALREADY IN THE QUEUE — including a folder an older
+    /// build wrote before these rules existed. ONE predicate with the encoder, so the judgement a
+    /// segment gets at collection and the judgement its bytes get at drain time cannot diverge.
+    static func keepsQueuedAudio(_ wav: Data, metadata: Data) -> Bool {
+        VoiceSharingContributionEncoder.keepRefusal(ofEncodedMetadata: metadata, wav: wav) == nil
+    }
+
     init(queue: VoiceSharingQueue,
          isEnabled: @escaping () -> Bool,
          encoderProvenance: @escaping () -> VoiceSharingContributionEncoder.Provenance,
          observations: @escaping () -> [String: VoiceSharingContributionEncoder.StageOutcome] = { [:] },
+         keepConditions: @escaping (VoiceSharingCollector.SegmentEvent)
+             -> VoiceSharingCollector.KeepRefusal? = VoiceSharingDirectSink.keepRefusal,
          requestUploadDrain: @escaping () -> Void) {
         self.queue = queue
         self.isEnabled = isEnabled
+        self.keepConditions = keepConditions
         self.encoderProvenance = encoderProvenance
         self.observations = observations
         self.requestUploadDrain = requestUploadDrain
@@ -39,9 +73,18 @@ final class VoiceSharingDirectSink {
         // fallback claims and competed with the real record for the same capture; a cancelled one is a
         // content-free disposal notice, and publishing it would upload an empty WAV.
         switch event.kind {
-        case .completed, .rejectedBleed, .rejectedWake:
+        case .completed:
             break
-        case .started, .cancelled:
+        case .rejectedBleed, .rejectedWake, .started, .cancelled:
+            // A rejection is not a keepable segment (the collector already discards
+            // it); a started event carries no audio; a cancelled one is a
+            // content-free disposal notice. None of them may be published.
+            return
+        }
+        // The keep conditions, at the funnel every publication passes through.
+        if let refusal = keepConditions(event) {
+            FileLog.shared.addMessage(
+                "[VoiceSharing] segment not published reason=\(refusal.rawValue) capture=\(event.captureID)")
             return
         }
         do {
@@ -53,7 +96,12 @@ final class VoiceSharingDirectSink {
                 event: event, provenance: encoderProvenance(), observations: claims)
             // The drain is requested only once the recording is actually on disk: asking first
             // would have the uploader look at a queue that does not yet contain this segment.
-            guard await queue.publish(audio: encoded.wav, metadata: encoded.metadata) != nil else {
+            // The capture's OWNERSHIP crosses the hop with its bytes: the sink runs off the queue's
+            // actor, so an event admitted under one account can arrive when another owns the store.
+            // The queue validates this identity itself, inside `publish`.
+            guard await queue.publish(
+                audio: encoded.wav, metadata: encoded.metadata,
+                captureOwner: event.captureOwner) != nil else {
                 return // the queue logs its own drop reason
             }
             requestUploadDrain()

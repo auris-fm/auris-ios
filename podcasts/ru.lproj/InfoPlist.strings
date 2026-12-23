@@ -10,7 +10,7 @@
     <key>NSLocalNetworkUsageDescription</key>
     <string>Auris использует эти данные для поиска устройств Google Cast в вашей сети. Если вы не пользуетесь этой функцией, можно отказаться.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Auris требуется доступ к микрофону для обнаружения ближайших устройств Google Cast.</string>
+    <string>Auris слушает ваши голосовые запросы через наушники, пока приложение открыто или загружен эпизод. Распознавание речи выполняется на вашем устройстве; записи передаются, только если включена функция "Share voice recordings".</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
     <string>Auris требуется разрешение на сохранение этого изображения в библиотеке фотографий.</string>
     <key>NSPhotoLibraryUsageDescription</key>

@@ -72,7 +72,7 @@ final class BackendReadyRetryTests: XCTestCase {
         // spawn happens.
         let retryDeadline = Date().addingTimeInterval(5)
         while backend.ensureReadyCalls < 2 && Date() < retryDeadline {
-            engine.stop()
+            engine.stop(keepSession: false)
             engine.start()
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
@@ -98,7 +98,7 @@ final class BackendReadyRetryTests: XCTestCase {
         await self.waitUntil { backend.ensureReadyCalls >= 1 }
         let retryDeadline = Date().addingTimeInterval(5)
         while backend.ensureReadyCalls < 2 && Date() < retryDeadline {
-            engine.stop()
+            engine.stop(keepSession: false)
             engine.start()
             try? await Task.sleep(nanoseconds: 20_000_000)
         }

@@ -2,7 +2,17 @@ import Foundation
 
 enum SharedConstants {
     enum GroupUserDefaults {
-        public static let groupContainerId = "group.fm.auris"
+        /// The app group of whichever variant this build is: one lookup, from the build
+        /// setting baked into each bundle's Info.plist (arch/ios.md, build variants).
+        public static var groupContainerId: String {
+            // Every bundle that links SharedConstants must carry the key, so a missing one is a
+            // build mistake that must not ship quietly: it would cut the bundle off from the app
+            // group (and, with a silent fallback, from everything shared through it).
+            guard let group = Bundle.main.object(forInfoDictionaryKey: "AurisAppGroup") as? String, !group.isEmpty else {
+                preconditionFailure("AurisAppGroup missing from this bundle's Info.plist")
+            }
+            return group
+        }
         public static let upNextItems = "upNextItems"
         public static let upNextItemsCount = "upNextItemsCount"
         public static let siriSearchItems = "siriSearchItems"

@@ -20,13 +20,20 @@ final class VoiceSharingUploadTrigger {
     private var retryWake: Task<Void, Never>?
     /// Cancels whatever the transport has in flight, so `stop()` reaches the transfer itself.
     private let cancelInFlight: () -> Void
+    /// The off still to be sent, if any. Runs on the SAME wakes as the upload pass
+    /// (launch, foreground, sign-in, network restored, retry boundary), because it is
+    /// the same kind of work: a request the app owes the server and retries until it
+    /// is answered. `nil` when there is nothing to send.
+    private let resendPendingOff: (() async -> Void)?
 
     init(uploader: VoiceSharingUploader,
          isAuthorized: @escaping () -> Bool,
-         cancelInFlight: @escaping () -> Void = {}) {
+         cancelInFlight: @escaping () -> Void = {},
+         resendPendingOff: (() async -> Void)? = nil) {
         self.uploader = uploader
         self.isAuthorized = isAuthorized
         self.cancelInFlight = cancelInFlight
+        self.resendPendingOff = resendPendingOff
     }
 
     /// Asks for a pass. Returns immediately; the pass runs on its own task.
@@ -34,6 +41,11 @@ final class VoiceSharingUploadTrigger {
     /// There is no permanent latch: `stop()` halts the current work, and the next permission —
     /// sharing turned back on, a new recording, the app foregrounded — resumes it via this same call.
     func trigger() {
+        // BEFORE the pass, and independently of its authorization guard: an off is owed
+        // precisely while sharing is OFF, which is exactly when the pass is refused.
+        if let resendPendingOff {
+            Task { await resendPendingOff() }
+        }
         lock.lock()
         if stopped {
             // A pass is only refused while sharing is actually off. Re-reading the live

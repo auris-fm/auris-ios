@@ -15,13 +15,6 @@ struct VoiceSharingRecord: Encodable, Equatable {
         var retainedSamples: Int
         var originalFormat: String
         var conversionVersion: String
-        var truncated: Bool
-        var droppedSpans: [DroppedSpan]
-
-        struct DroppedSpan: Encodable, Equatable {
-            var startSample: Int
-            var endSample: Int
-        }
 
         enum CodingKeys: String, CodingKey {
             case byteCount = "byte_count"
@@ -32,7 +25,6 @@ struct VoiceSharingRecord: Encodable, Equatable {
             case originalFormat = "original_format"
             case conversionVersion = "conversion_version"
             case truncated
-            case droppedSpans = "dropped_spans"
         }
 
         func encode(to encoder: Encoder) throws {
@@ -44,8 +36,6 @@ struct VoiceSharingRecord: Encodable, Equatable {
             try c.encode(retainedSamples, forKey: .retainedSamples)
             try c.encode(originalFormat, forKey: .originalFormat)
             try c.encode(conversionVersion, forKey: .conversionVersion)
-            try c.encode(truncated, forKey: .truncated)
-            try c.encode(droppedSpans, forKey: .droppedSpans)
         }
     }
 

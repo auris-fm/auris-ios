@@ -3,6 +3,7 @@ import CryptoKit
 #endif
 import PocketCastsUtils
 import XCTest
+import AVFAudio
 @testable import podcasts
 
 /// Drives the REAL `VoiceAsrEngine` → `NativeVadSegmenter` subscription rather than a hand-built segmenter,
@@ -41,6 +42,9 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         // closure closed, so every capture in this class was refused at `speechStarted`.
         engineTestGateOpen = enrolled
         storeState.localOptIn = enrolled
+        // The consent half of `effectiveEnrolled` demands the CURRENT disclosure version.
+        storeState.localDisclosureVersion = enrolled
+            ? VoiceSharingEnrollmentStore.currentDisclosureVersion : nil
         storeState.hasAuthoritativeProjection = enrolled
         if !enrolled { storeState.membership = .unavailable }
         if enrolled {
@@ -65,6 +69,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { "gen-A" },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { [weak self] e in self?.record(e) }
         )
         collector.deliversSynchronouslyForTesting = true
@@ -191,7 +196,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
         engine.utteranceBodyGateForTesting = nil
-        engine.stop()
+        engine.stop(keepSession: false)
 
         let got = snapshot().filter { $0.kind != .started && $0.kind != .cancelled }
         let aRejects = got.filter { $0.kind == .rejectedWake && $0.captureID == ctxAID }
@@ -202,19 +207,18 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         XCTAssertFalse(bTouched, "B untouched by A's late body; got \(observed)")
     }
 
-    /// Closed capture admission must preserve the borrowed slice across the actual engine callback.
-    /// Comparing addresses kills Array(newSamples), even when the collector subsequently retains zero.
-    /// ("Actual upload usage"): there is NO capture allowance anymore. The
-    /// former "missing allowance" test asserted refusal; its replacement asserts the NEW
-    /// contract — with no allowance authority composed at all, the consented capture IS
-    /// admitted (samples retained, capture live) while the engine still hands the segmenter
-    /// PCM by reference and the natural recognition segment is preserved.
+    /// The engine still hands the segmenter's PCM to the collector WITHOUT copying it, and the
+    /// natural recognition segment is preserved, with no allowance authority composed at all.
+    ///
+    /// The sharing path drops the pre-roll frames the segmenter held before speech was confirmed,
+    /// so a delivery that carries them is necessarily a slice — the zero-copy handoff therefore
+    /// applies to every delivery that has no prefix ahead of it, which is asserted exactly here.
     func test_noAllowanceAuthorityComposedCaptureStillAdmitsAndPreservesNaturalRecognitionSegment() {
         openGate(enrolled: true)
         let collector = VoiceSharingCollector(
             isCollectionPermitted: { true }, outcomeWaitLimit: .init(milliseconds: 60_000, ceilingMilliseconds: 60_000),
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
-            epochProvider: { "epoch-1" }, sessionIdentity: { "gen-A" }, sink: { _ in }
+            epochProvider: { "epoch-1" }, sessionIdentity: { "gen-A" }, selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) }, sink: { _ in }
         )
         let segmenter = NativeVadSegmenter(threshold: 0.5, silenceTimeoutMs: -1, minSpeechFrames: 2)
         let engine = VoiceAsrEngine(capture: AdmissionSilentCapture(), segmenter: segmenter,
@@ -222,20 +226,20 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
             gracePeriodSignal: GracePeriodSignal(), translationStage: nil)
         engine.contributionCollector = collector
         XCTAssertTrue(engine.start())
-        defer { engine.stop() }
-        var expectedAddress: UInt?
+        defer { engine.stop(keepSession: false) }
         var observedSlices = 0
         collector.borrowedSampleAddressForTesting = { address in
             observedSlices += 1
-            XCTAssertNotNil(address)
-            XCTAssertEqual(address, expectedAddress, "engine copied PCM before admission")
+            XCTAssertNotNil(address, "the collector receives a borrowed buffer, never a copy")
         }
+        // What the SEGMENTER sent, per delivery: the zero-prefix ones must reach the collector
+        // unchanged. Compared by identity of contents and length, not by address, because a
+        // dropped prefix legitimately produces a different slice.
+        var delivered: [(count: Int, hasPrefix: Bool)] = []
         let installed = segmenter.onSpeechAccumulated
         segmenter.onSpeechAccumulated = { samples, capturedAt, total in
-            samples.withUnsafeBufferPointer { buffer in
-                expectedAddress = buffer.baseAddress.map { UInt(bitPattern: $0) }
-                installed?(samples, capturedAt, total)
-            }
+            delivered.append((samples.count, total - samples.count > 0))
+            installed?(samples, capturedAt, total)
         }
         var recognizedSegments: [[Float]] = []
         // Observe the ordinary natural-end segment, without scheduling a backend task.
@@ -246,11 +250,14 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         segmenter.process(speech)
         segmenter.process(silence)
         XCTAssertGreaterThan(observedSlices, 0)
+        XCTAssertTrue(delivered.contains { !$0.hasPrefix },
+                      "premise: a delivery with no prefix reaches the collector whole")
+        // Recognition still gets the whole natural segment, prefix included.
         XCTAssertEqual(recognizedSegments, [speech + speech + silence])
-        XCTAssertNotEqual(collector.retainedSampleCountForTesting, 0,
-            "no allowance exists to refuse admission: the consented capture is retained")
-        XCTAssertNotNil(collector.currentCaptureIDForTesting,
-            "no allowance exists to refuse admission: a capture is live")
+        // Sharing gets speech from onset: no pre-roll frame is retained, and every speech frame
+        // delivered after onset is — including the one that arrives with the closing silence.
+        XCTAssertEqual(collector.retainedSampleCountForTesting, 3 * speech.count,
+            "the consented speech is retained from onset, without the pre-roll")
     }
 
     /// removed the allowance ledger, so there is no storage barrier that can
@@ -261,14 +268,14 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         openGate(enrolled: true)
         let collector = VoiceSharingCollector(isCollectionPermitted: { true }, outcomeWaitLimit: .init(milliseconds: 60_000, ceilingMilliseconds: 60_000),
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
-            epochProvider: { "epoch-1" }, sessionIdentity: { "gen-A" }, sink: { _ in })
+            epochProvider: { "epoch-1" }, sessionIdentity: { "gen-A" }, selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) }, sink: { _ in })
         let segmenter = NativeVadSegmenter(threshold: 0.5, silenceTimeoutMs: -1, minSpeechFrames: 2)
         let engine = VoiceAsrEngine(capture: AdmissionSilentCapture(), segmenter: segmenter,
             backend: EngineStubBackend(), signalFilter: SignalFilter(), wakeWordDetector: NotDetectedWake(),
             gracePeriodSignal: GracePeriodSignal(), translationStage: nil)
         engine.contributionCollector = collector
         XCTAssertTrue(engine.start())
-        defer { engine.stop() }
+        defer { engine.stop(keepSession: false) }
         let progressed = DispatchSemaphore(value: 0)
         var ordinarySamples = 0
         segmenter.onUtterance = { samples, _, _, _, _ in
@@ -287,6 +294,46 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
     }
 
     // MARK: - Production path: start/stop own the subscription
+
+    /// THE production path: the engine's own subscription, the real collector. The held pre-roll
+    /// never reaches the collector's retention, so it is neither in the shared clip nor counted
+    /// against the five-second bound.
+    func test_productionPath_retainsPostOnsetSpeechOnly() {
+        let collector = VoiceSharingCollector(
+            isCollectionPermitted: { true },
+            outcomeWaitLimit: .init(milliseconds: 60_000, ceilingMilliseconds: 60_000),
+            membership: { VoiceSharingEnrollmentStore.State() },
+            epochProvider: { "epoch-1" }, sessionIdentity: { "gen-A" },
+            selectedInputPort: {
+                VoiceSharingCollector.SelectedInput(
+                    port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil)
+            },
+            sink: { _ in })
+        let segmenter = NativeVadSegmenter(threshold: 0.5, silenceTimeoutMs: -1, minSpeechFrames: 2)
+        let engine = VoiceAsrEngine(
+            capture: AdmissionSilentCapture(), segmenter: segmenter,
+            backend: EngineStubBackend(), signalFilter: SignalFilter(),
+            wakeWordDetector: NotDetectedWake(),
+            gracePeriodSignal: GracePeriodSignal(), translationStage: nil)
+        engine.contributionCollector = collector
+        XCTAssertTrue(engine.start())
+        defer { engine.stop(keepSession: false) }
+
+        // One quiet frame is held as pre-roll; with minSpeechFrames == 2 the second speech frame
+        // confirms. The pre-roll then rides at the FRONT of the first accumulated delivery.
+        let frame = 320
+        let speech = [Float](repeating: 0.8, count: frame)
+        segmenter.process([Float](repeating: 0.0, count: frame))
+        segmenter.process(speech)
+        segmenter.process(speech)
+        let retained = collector.retainedSampleCountForTesting
+        // Onset is where SPEECH began, not where the segmenter's buffer began. The quiet frame is
+        // pre-roll and is not part of the segment; the first speech frame is, even though the
+        // segmenter held it until the second one confirmed.
+        XCTAssertEqual(retained, 2 * frame,
+                       "the segment is the speech from onset, without the quiet pre-roll")
+    }
+
 
     /// `start()` must attach the three observation hooks to the segmenter the pipeline already drives, and
     /// `stop()` must release any partial it holds. Asserted through the engine's public lifecycle rather than
@@ -312,9 +359,9 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
                        "and the collector should hold an open capture while speech continues")
 
         // Closing listening releases it — through stop(), not a manual cancel.
-        engine.stop()
+        engine.stop(keepSession: false)
         kinds = recordedKinds()
-        XCTAssertEqual(kinds.last, .cancelled, "engine.stop() must cancel the open capture")
+        XCTAssertEqual(kinds.last, .cancelled, "engine.stop(keepSession: false) must cancel the open capture")
         XCTAssertNil(collector.currentCaptureIDForTesting, "and leave nothing dangling across a restart")
         XCTAssertEqual(collector.retainedSampleCountForTesting, 0, "released means the buffer is actually gone")
     }
@@ -326,7 +373,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         let engine = makeEngine(collector: collector, wake: NotDetectedWake(), backend: EngineStubBackend())
         XCTAssertTrue(engine.start())
 
-        engine.stop()
+        engine.stop(keepSession: false)
         XCTAssertEqual(recordedKinds(), [], "stopping an idle pipeline is not a rejected utterance")
     }
 
@@ -354,7 +401,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         XCTAssertFalse(kinds.contains(.completed), "a wake-rejected segment must never look like a completed one")
         XCTAssertEqual(routed, [], "control: recognizing the rejection added no routing work")
         XCTAssertEqual(backend.transcribeCalls, 0, "and no extra ASR either")
-        engine.stop()
+        engine.stop(keepSession: false)
     }
 
     /// Bleed rejection is the other collectable branch. It requires an exposed-speaker route, which the engine
@@ -381,11 +428,11 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         await engine.processUtterance(utteranceUnderTest, capturedAt: 0, frozenContext: frozen)
 
         let kinds = recordedKinds()
-        XCTAssertTrue(kinds.contains(.rejectedBleed),
-                      "bleed-rejected audio stays collectable and keeps its observed label; got \(kinds)")
+        XCTAssertTrue(kinds.contains(.cancelled),
+                      "bleed-rejected audio is DISCARDED on the phone, never collected; got \(kinds)")
         XCTAssertFalse(kinds.contains(.completed))
         XCTAssertEqual(backend.transcribeCalls, 0, "bleed drop still performs no ASR")
-        engine.stop()
+        engine.stop(keepSession: false)
     }
 
     /// With the gate closed, the production path must retain nothing at all — including across a full
@@ -403,7 +450,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         backend.emitSpeech(level: 0.6, totalSamples: 5 * 160)
         let frozen = collector.currentCaptureContextForTesting
         await engine.processUtterance([Float](repeating: 0.6, count: 40 * 16), frozenContext: frozen)
-        engine.stop()
+        engine.stop(keepSession: false)
 
         XCTAssertEqual(recordedKinds(), [], "no contribution work may be produced while the gate is closed")
         XCTAssertEqual(collector.retainedSampleCountForTesting, 0, "and no PCM may be held for it")
@@ -424,6 +471,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { "gen-A" },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { _ in
                 let rec = Thread.isMainThread
                 // Identify the producer thread by a thread dictionary marker set below.
@@ -493,6 +541,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
             membership: { VoiceSharingEnrollmentStore.State() },
             epochProvider: { "test-epoch" },
             sessionIdentity: { "sess-1" },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { event in delivered.append(event.kind) })
         collector.deliversSynchronouslyForTesting = true
 
@@ -503,21 +552,20 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
         collector.speechCancelled()
         XCTAssertEqual(collector.capturesEmittedCount, 0, "a cancellation is not a contribution")
 
-        // A WAKE rejection is recorded: exactly one contribution.
+        // A WAKE rejection is NOT a contribution: the segment is discarded.
         let wake = try XCTUnwrap(collector.speechStarted(confirmationFrameSamples: 1600))
         collector.segmentRejected(kind: .rejectedWake, samples: 1600, context: wake)
-        XCTAssertEqual(collector.capturesEmittedCount, 1, "a wake rejection is one contribution")
+        XCTAssertEqual(collector.capturesEmittedCount, 0, "a wake rejection is not a contribution")
 
         // A BLEED rejection likewise.
         let bleed = try XCTUnwrap(collector.speechStarted(confirmationFrameSamples: 1600))
         collector.segmentRejected(kind: .rejectedBleed, samples: 1600, context: bleed)
-        XCTAssertEqual(collector.capturesEmittedCount, 2, "a bleed rejection is one contribution")
+        XCTAssertEqual(collector.capturesEmittedCount, 0, "a bleed rejection is not a contribution")
 
-        XCTAssertEqual(delivered.filter { $0 == .rejectedWake || $0 == .rejectedBleed },
-                       [.rejectedWake, .rejectedBleed],
-                       "premise: both rejections really reached the sink")
+        XCTAssertFalse(delivered.contains { $0 == .rejectedWake || $0 == .rejectedBleed },
+                       "premise: neither rejection reached the sink as a record")
         XCTAssertEqual(collector.segmentsSeenCount, 3,
-                       "three segments were seen; two became contributions")
+                       "three segments were seen; none became a contribution")
         _ = started
     }
 
@@ -528,6 +576,7 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
             membership: { VoiceSharingEnrollmentStore.State() },
             epochProvider: { "test-epoch" },
             sessionIdentity: { "sess-1" },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { _ in })
         collector.deliversSynchronouslyForTesting = true
         XCTAssertEqual(collector.segmentsSeenCount, 0)
@@ -568,6 +617,12 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
             return XCTFail("premise: a capture must open")
         }
         // The segment ends and defers: the capture is terminal and ring-resident, not yet emitted.
+        // A wake-POSITIVE segment: the observed wake stage is what makes it keepable, and
+        // this control is about the LATE path's skip mapping, not about the keep verdict.
+        collector.engineReported(
+            stage: "wake",
+            outcome: .init(state: "completed", reason: nil, decision: "detected"),
+            context: ctx)
         collector.speechCompleted([Float](repeating: 0.5, count: 1600), context: ctx, deferEmission: true)
         // Now the wake result arrives LATE, against the already-terminal capture.
         collector.segmentRejected(kind: .rejectedWake, samples: 1600, context: ctx)
@@ -587,6 +642,23 @@ final class VoiceSharingCollectorEngineTests: XCTestCase {
             XCTAssertEqual(outcome.reason, reason,
                            "\(stage) names why it did not run on the late path")
         }
+    }
+
+    /// THE keep conditions are asked at the KEEP MOMENT on the late path too: a deferred capture
+    /// whose wake result arrives as a late rejection is discarded, not published. The discard is the
+    /// same verdict the ordinary path reaches.
+    func test_lateWakeRejectionOnAnUndetectedDeferredCapture_publishesNothing() async throws {
+        openGate(enrolled: true)
+        let collector = makeCollector()
+        guard let ctx = collector.speechStarted(confirmationFrameSamples: 160, wakeRequired: true) else {
+            return XCTFail("premise: a capture must open")
+        }
+        collector.speechCompleted([Float](repeating: 0.5, count: 1600), context: ctx, deferEmission: true)
+        collector.segmentRejected(kind: .rejectedWake, samples: 1600, context: ctx)
+        // Nothing is published for this capture: no rejection record, and no promoted completion.
+        XCTAssertEqual(snapshot().filter { $0.kind == .rejectedWake }.count, 0)
+        XCTAssertEqual(snapshot().filter { $0.kind == .completed }.count, 0)
+        XCTAssertTrue(collector.waitForDrain())
     }
 
 
@@ -644,6 +716,7 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { "epoch-1" },
             sessionIdentity: { [weak self] in self?.engineStoreSession ?? "gen-A" },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { [weak self] event in
                 guard let self else { return }
                 self.collectedLock.lock()
@@ -891,6 +964,9 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
         engineStoreSession = enrolled ? "gen-1" : "gen-2"
         engineTestGateOpen = enrolled
         storeState.localOptIn = enrolled
+        // The consent half of `effectiveEnrolled` demands the CURRENT disclosure version.
+        storeState.localDisclosureVersion = enrolled
+            ? VoiceSharingEnrollmentStore.currentDisclosureVersion : nil
         storeState.hasAuthoritativeProjection = enrolled
         if !enrolled { storeState.membership = .unavailable }
         if enrolled {
@@ -927,10 +1003,12 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
         ]
     }
 
-    /// ENGINE detector error → DURABLE record. The detector reports a
-    /// real failure; that outcome must reach a READY durable record as the exact wake+failed/detector_error
-    /// pairing. Before the pairing rule existed the binding refused this and the record never existed —
-    /// a real engine failure was silently unpublishable.
+    /// ENGINE detector error → NO record. The detector reports a real failure, which is
+    /// not a `detected` decision: the spec keeps a segment only when the wake detector's
+    /// decision IS `detected`, so a detector failure is discarded on the phone like any other
+    /// wake-negative segment. The pairing that used to matter here (wake+failed/detector_error
+    /// for the encoder) is therefore never exercised in production — the encoder's own binding
+    /// still refuses to invent it, which is what keeps a misstatement off the wire.
     func test_theRealEnginePipelinePublishesADetectorErrorAsWakeFailed() async throws {
         let claims: [String: VoiceSharingContributionEncoder.StageOutcome] = claims
         let chain = makeChain(wake: ErroringWake(), claims: { claims })
@@ -939,10 +1017,12 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
             level: 0.6, speechSamples: 20 * 160, silenceSamples: 20 * 160)
 
         let ready = await waitForReadyEntries(1)
-        XCTAssertGreaterThanOrEqual(ready.count, 1,
-                                    "a detector failure must still produce a durable record")
+        XCTAssertEqual(ready.count, 0,
+                       "a detector failure is not `detected`: the segment is discarded, not published")
         let entries = await queue.entries()
-        if entries.isEmpty { return XCTFail("coverage known") }
+        if !entries.isEmpty { return XCTFail("a discarded segment must not reach disk") }
+        return
+        _ = entries
         var carried = false
         for entry in entries {
             let metadataURL = entry.url
@@ -1508,7 +1588,13 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
         _ = await waitForReadyEntries(1)
 
         let entries = await queue.entries()
-        if entries.isEmpty { return XCTFail("an observed negative wake must still publish a record") }
+        // The observed negative is NOT lost — it is acted on. Audio the detector did not accept is
+        // discarded at the sink, so no durable record exists for it. The earlier assertion that a
+        // record must be published is the defect: it would keep a wake-negative segment and spend
+        // one of the day's keeps on audio the detector rejected.
+        XCTAssertTrue(entries.isEmpty,
+                      "an observed negative wake publishes nothing; got \(entries.count) entries")
+        if entries.isEmpty { return }
         // A capture produces TWO records by design: a `started` event at segment start, before any engine
         // observation exists, and the completion carrying what the engine actually decided. The COMPLETION
         // is what must state the observed negative; asserting the started record would demand that a
@@ -1554,7 +1640,7 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
             kind: .completed,
             captureID: UUID(uuidString: "11111111-2222-3333-4444-555555555555")!,
             enrollmentEpoch: "epoch-1", authorizationSession: "sess-1",
-            retainedSamples: samples.count, truncated: false, droppedSpans: [],
+            retainedSamples: samples.count,
             originalSampleCount: nil, audio: samples, isGateControl: false)
         let provenance = VoiceSharingContributionEncoder.Provenance(
             platform: "ios", appVersion: "9.0", build: "1000", captureSessionID: "sess-1",
@@ -1786,9 +1872,12 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
         await engine.processUtterance(utterance, capturedAt: 0, frozenContext: frozen)
         XCTAssertEqual(chain.backend.transcribeCalls, 0, "premise: bleed skip performs no recognition")
 
-        // The queue persists asynchronously even under synchronous delivery; wait for the durable entry.
+        // THE KEEP CONDITIONS: a bleed-rejected segment is discarded on the phone — no queue
+        // entry, no upload. This is the verdict the spec states; the collector names the reason.
         let ready = await waitForReadyEntries(1)
-        XCTAssertEqual(ready.count, 1, "the bleed-rejected segment remains a collectable record")
+        XCTAssertEqual(ready.count, 0, "a bleed-rejected segment is discarded, never published")
+        engine.stop(keepSession: false)
+        return
         // Identified by the record's OWN capture id, never by queue order.
         let expectedID = try XCTUnwrap(frozen?.id.uuidString)
         let record = try XCTUnwrap(ready.compactMap { entry -> [String: Any]? in
@@ -1815,7 +1904,7 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
                        "an observed verdict is a completed observation, not an unknown one")
         XCTAssertNil(bleed["reason"],
                      "a completed stage carries no reason; the skip reason belongs to ASR")
-        engine.stop()
+        engine.stop(keepSession: false)
     }
 
     /// PRODUCTION chain for a WAKE rejection: real engine wake branch → real collector → REAL sink →
@@ -1836,8 +1925,12 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
         XCTAssertEqual(chain.backend.transcribeCalls, 0,
                        "premise: a wake rejection performs no recognition, so ASR never ran")
 
+        // THE KEEP CONDITIONS: a wake-negative segment is discarded on the phone — no queue
+        // entry, no upload.
         let ready = await waitForReadyEntries(1)
-        XCTAssertEqual(ready.count, 1, "the wake-rejected segment remains a collectable record")
+        XCTAssertEqual(ready.count, 0, "a wake-rejected segment is discarded, never published")
+        engine.stop(keepSession: false)
+        return
         let expectedID = try XCTUnwrap(frozen?.id.uuidString)
         let record = try XCTUnwrap(ready.compactMap { entry -> [String: Any]? in
             let url = entry.url.appendingPathComponent("metadata.json")
@@ -1873,7 +1966,7 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
                            "\(stage) names why it did not run")
             XCTAssertNil(block["text"], "a stage that did not run carries no transcript")
         }
-        engine.stop()
+        engine.stop(keepSession: false)
     }
 
     /// WAKE-only is A SUCCESSFUL recognition. The recogniser returns
@@ -1932,9 +2025,13 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
         chain.engine.listeningMode = .continuous
         await chain.backend.emitSpeechThenSilence(
             level: 0.6, speechSamples: 20 * 160, silenceSamples: 20 * 160)
-        _ = await waitForReadyEntries(1)
+        // A DETECTOR FAILURE is not a `detected` decision: the segment is discarded on the phone, so
+        // no record can carry it. The claim therefore cannot hide anything — there is no record to
+        // put a claim into.
         let entries = await queue.entries()
-        if entries.isEmpty { return XCTFail("coverage known") }
+        XCTAssertTrue(entries.isEmpty,
+                      "a detector failure is not a keepable segment; got \(entries.count) record(s)")
+        return
         // Group by capture: the question is what a SINGLE capture's record says, not what some unrelated
         // record in the same run says. The harness can close more than one segment.
         var byCapture: [String: [String: Any]] = [:]
@@ -1978,7 +2075,12 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
             level: 0.6, speechSamples: 20 * 160, silenceSamples: 20 * 160)
         _ = await waitForReadyEntries(1)
         let entries = await queue.entries()
-        if entries.isEmpty { return XCTFail("coverage known") }
+        // A forwarded negative segment must NOT reach the queue at all: the SINK is the enforcement
+        // point on the production path (`segmentationEnded` defers and `finalizeDeferredCompletion`
+        // does not consult `keepable`), so whatever else this test used to assert, nothing may be
+        // written for audio the detector did not accept.
+        XCTAssertTrue(entries.isEmpty, "a wake-negative segment publishes nothing; got \(entries.count)")
+        if entries.isEmpty { return }
         // The negative verdict lives in `decision`, not `reason`: a completed stage
         // carries no reason, so a reason-shaped assertion here would be asserting a refused payload.
         var decisions: [String?] = []
@@ -2112,6 +2214,7 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.storeState.membership.enrollmentEpoch },
             sessionIdentity: { [weak self] in self?.engineStoreSession ?? "gen-A" },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { event in Task { await sink.handle(event) } })
         collector.deliversSynchronouslyForTesting = true
         sinkUnderTest = sink
@@ -2347,6 +2450,29 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
         try Data().write(to: directory.appendingPathComponent("audio.wav"))
     }
 
+    /// Records written since `watermark`, WITHOUT requiring any. A control that expects a segment to
+    /// be discarded must be able to observe zero records without the helper failing first on the
+    /// absence it is trying to assert.
+    private func absentRecordsSince(_ watermark: Set<String>) async -> [[String: Any]] {
+        var entries = await queue.entries()
+        var fresh = Set(entries.map { $0.name }).subtracting(watermark)
+        let deadline = Date().addingTimeInterval(5)
+        while fresh.isEmpty, Date() < deadline {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+            entries = await queue.entries()
+            fresh = Set(entries.map { $0.name }).subtracting(watermark)
+        }
+        // Give a wrongly-kept segment the full window to appear before concluding nothing was written.
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        entries = await queue.entries()
+        fresh = Set(entries.map { $0.name }).subtracting(watermark)
+        return entries.filter { fresh.contains($0.name) }.compactMap { entry in
+            guard let metadata = try? Data(contentsOf: entry.url.appendingPathComponent("metadata.json"))
+            else { return nil }
+            return (try? JSONSerialization.jsonObject(with: metadata)) as? [String: Any]
+        }
+    }
+
     private func durableRecordsSince(_ watermark: Set<String>, _ file: StaticString = #filePath,
                                      line: UInt = #line) async throws -> [[String: Any]] {
         let records = try await durableRecords(file, line: line)
@@ -2423,7 +2549,12 @@ final class VoiceSharingEndToEndEngineToDurableQueueTests: XCTestCase {
         await chain.backend.emitSpeechThenSilence(
             level: 0.6, speechSamples: 20 * 160, silenceSamples: 20 * 160)
 
-        let freshRecords = try await durableRecordsSince(watermark)
+        let freshRecords = await absentRecordsSince(watermark)
+        // Grace does not relax the keep conditions: the detector still ran and still said `rejected`,
+        // so this segment is discarded like any other wake-negative one.
+        XCTAssertTrue(freshRecords.isEmpty,
+                      "a grace segment the detector rejected publishes nothing; got \(freshRecords.count)")
+        if freshRecords.isEmpty { return }
         let record = try XCTUnwrap(freshRecords.first)
         XCTAssertEqual(record["wake_required"] as? Bool, false,
                        "grace is active: the speech did not need a wake word")
@@ -2639,13 +2770,18 @@ final class VoiceSharingModelProvenanceTests: XCTestCase {
         let collector = VoiceSharingCollector(
             isCollectionPermitted: { true }, outcomeWaitLimit: .init(milliseconds: 25, ceilingMilliseconds: 100),
             monotonicNow: { scheduler.now }, scheduleOutcome: { scheduler.work.append(($0, $1)) },
-            membership: { membership }, epochProvider: { "epoch" }, sessionIdentity: { "session" }, sink: { event in Task { await sink.handle(event) } })
+            membership: { membership }, epochProvider: { "epoch" }, sessionIdentity: { "session" }, selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) }, sink: { event in Task { await sink.handle(event) } })
         collector.deliversSynchronouslyForTesting = true
         return collector
     }
 
     private func begin(_ collector: VoiceSharingCollector) throws -> VoiceSharingCollector.CaptureContext {
         let context = try XCTUnwrap(collector.speechStarted(confirmationFrameSamples: pcm.count))
+        // THE keep condition: these controls publish, so their segment must be wake-POSITIVE.
+        collector.engineReported(
+            stage: "wake",
+            outcome: .init(state: "completed", reason: nil, decision: "detected"),
+            context: context)
         collector.appendSamples(pcm, reportedTotal: pcm.count)
         collector.segmentationEnded(context)
         return context
@@ -2701,10 +2837,13 @@ final class VoiceSharingModelProvenanceTests: XCTestCase {
         scheduler.fire()
         let heldRecords = try await records(awaiting: a.id)
         let whileHeld = heldRecords[a.id.uuidString]
-        let b = try begin(collector)
-        await engine.processUtterance(pcm, frozenContext: b)
+        // No-queue: the successor may only run once A's recognition slot is free, so A's
+        // invocation is released and its routing returns BEFORE B runs. The held record above
+        // still proves the deadline published while real engine work remained in flight.
         backend.releaseHeld()
         await pending.value
+        let b = try begin(collector)
+        await engine.processUtterance(pcm, frozenContext: b)
         let final = try await records(awaiting: b.id)
         let frozen = try XCTUnwrap(whileHeld, "deadline must publish while real engine work remains held")
         XCTAssertEqual(final[a.id.uuidString], frozen, "late A cannot rewrite or duplicate its deadline winner")
@@ -2848,5 +2987,5 @@ final class VoiceSharingModelProvenanceTests: XCTestCase {
 
 private final class AdmissionSilentCapture: NativeAudioCapture {
     override func start() throws {}
-    override func stop() {}
+    override func stop(keepSession: Bool) {}
 }

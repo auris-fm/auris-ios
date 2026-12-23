@@ -9,9 +9,9 @@ import PocketCastsServer
 /// `auris_cloud_base_url` override (if key present), then build-time
 /// `AurisCloudBaseURL`. An empty effective URL disables cloud alignment — the
 /// client degrades to the transcript-sync mapping and `client_position_ms`.
-/// Pocket Casts API-family traffic uses the same gateway via
-/// [ServerConstants.Urls.api]; other Pocket Casts hosts stay direct. The kill
-/// switch `auris_gateway_direct_upstream` restores direct API upstream.
+/// The kill switch `auris_gateway_direct_upstream` turns off `baseUrl` — i.e.
+/// cloud alignment (assistant and fingerprint reference calls); `configuredOrigin`
+/// (voice sharing) deliberately ignores it. Pocket Casts hosts are always direct.
 final class CloudConfig {
     static let shared = CloudConfig()
 

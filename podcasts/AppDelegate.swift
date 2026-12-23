@@ -37,6 +37,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         ImageManager.readDisplayScale()
         ImageManager.setUpMemoryStorage()
 
+        #if STAGING
+        // The staging build's log uploader, on from launch (debug-log-upload.md). A release build
+        // does not compile this, so it has no uploader at all.
+        DebugLogUpload.start()
+        #endif
+
         // The alternate app icons were removed: anyone who picked one falls back to the
         // default icon on their next foreground launch (the system shows its own
         // confirmation alert). Background launches can be refused, so the attempt is
@@ -186,6 +192,22 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {
+        #if STAGING
+        // The timer will not get another tick, so the queued lines go out now. The send
+        // must not be suspended mid-flight, so it runs under a background-task assertion.
+        // Both the send finishing and expiration end the assertion — an unended one gets the
+        // app terminated. Both paths run on the main thread (the completion hops back to
+        // MainActor, UIKit calls the expiration handler there), so only one ends it.
+        var assertion = UIBackgroundTaskIdentifier.invalid
+        let endAssertion = { [weak application] in
+            guard let application, assertion != .invalid else { return }
+            application.endBackgroundTask(assertion)
+            assertion = .invalid
+        }
+        assertion = application.beginBackgroundTask(expirationHandler: endAssertion)
+        DebugLogUpload.flushForBackground(completion: endAssertion)
+        #endif
+
         handleEnterBackground()
     }
 

@@ -578,11 +578,34 @@ class VoiceControlService: ObservableObject {
         }
 
         guard !isStopping else { return }
+        // The signature before this emission's own evaluation is what tells a
+        // USER start from a silent one: the transitions this emission carries
+        // are compared against it.
+        let previousSignature = lastTriggerSignature
         // The trigger is evaluated BEFORE the transition is acted on: its
         // signature covers the posture this emission carries, and re-arming
         // here is what lets an `.off` transition caused by the user's own
         // device change proceed without spending the restart budget.
         let triggerFired = processRestartTriggers(posture: gate.posture)
+        // The spec's cue rule (`voice-intents.md`): a listening session THE
+        // USER STARTED cues; a capture that resumes after another app
+        // releases audio, a route change, or a pipeline restart stays silent.
+        // So the cue marks exactly: the first start after arming, voice
+        // control turned back on, or listening regaining a context. A device
+        // change or a conflict clearing is a RESUME even though it re-arms
+        // the restart budget — the budget answers a different question.
+        // A user cause can arrive on an emission that still shows the gate
+        // off (the transition is consumed there, before the `.listening`
+        // one), so latch it: it stays pending until a start spends it.
+        if let previousSignature {
+            if !previousSignature.enabledByUser, gate.posture.setup.enabledByUser.isAllowed {
+                pendingUserStart = true
+            }
+            if !previousSignature.contextPresent, gate.posture.context != .none {
+                pendingUserStart = true
+            }
+        }
+        let userStarted = pendingUserStart || !hasStartedCaptureSinceArming
         let wasCapturing = isListening
         switch gate.state {
         case .off:
@@ -636,7 +659,17 @@ class VoiceControlService: ObservableObject {
                gate.posture.micExposure == .exposed || gate.posture.micExposure == .noMic {
                 considerAcquisition(for: gate.posture)
             }
-            start(in: mode)
+            if userStarted {
+                start(in: mode)
+                // The user's cause is spent only by a start that opened. A
+                // failed start keeps it, so the gate's retry — the session
+                // the user asked for — still cues.
+                if isListening {
+                    pendingUserStart = false
+                }
+            } else {
+                startResumed(in: mode)
+            }
         }
         logLifecycleTransition(posture: gate.posture, wasCapturing: wasCapturing)
     }
@@ -757,6 +790,18 @@ class VoiceControlService: ObservableObject {
                 let notifyFinished = self?.onInputRoutingFinished
                 var terminal: InputTerminalOutcome = .dropped
                 defer {
+                    // No-queue: routing has returned for this input — every
+                    // terminal outcome counts (a local call executed, a deferral
+                    // committed, no_match, a drop), and the continuation-transfer
+                    // exits count too, since the deferral IS the return. This ends
+                    // the engine's recognition busy window; the answer and
+                    // held-turn waits that follow cannot extend it.
+                    // Idempotent FALLBACK: the in-band releases below fire where the
+                    // router's result lands — for a local call after the action executes,
+                    // for a deferral on commit, for a cloud route BEFORE the dial, for
+                    // no_match and drops on the result. This covers the exits that never
+                    // reach an in-band site: refusals, cancellations, suppressions.
+                    self?.asrEngine.recognitionRoutingReturned(utteranceId: input.utteranceId)
                     // Every terminal outcome for this turn passes through here — routed, refused,
                     // cancelled or dropped — so this is where its eligibility reservation is
                     // released. Releasing exactly once, on the turn's own identity, is what stops a
@@ -781,6 +826,9 @@ class VoiceControlService: ObservableObject {
                     } else {
                         self?.gracePeriodSignal.releaseInFlightTurn(utteranceId: input.utteranceId)
                     }
+                    #if STAGING
+                    DebugLogUpload.clearActiveRequestId(if: input.utteranceId)
+                    #endif
                     if let notifyTerminal { Task { @MainActor in notifyTerminal(input, terminal) } }
                     if terminal == .routed, let notifyFinished {
                         Task { @MainActor in notifyFinished(input) }
@@ -1018,6 +1066,9 @@ class VoiceControlService: ObservableObject {
         // its terminal outcome below, so eligibility lasts exactly as long as the work is live.
         asrEngine.onTurnAdmitted = { [weak self] utteranceId, origin, earlyConnectionTag, speechEndedAt, endpointDecisionAt in
             guard let self else { return }
+            #if STAGING
+            DebugLogUpload.setActiveRequestId(utteranceId)
+            #endif
             self.gracePeriodSignal.admitInFlightTurn(utteranceId: utteranceId, origin: origin)
             // Pin the connection to this utterance at the first instant its identity exists, so
             // this turn's cloud route may take it and any other utterance is refused it. A real
@@ -1032,6 +1083,9 @@ class VoiceControlService: ObservableObject {
         // reservation here, so it cannot leak for the life of the process.
         asrEngine.onTurnReleased = { [weak self] utteranceId, earlyConnectionTag in
             guard let self else { return }
+            #if STAGING
+            DebugLogUpload.clearActiveRequestId(if: utteranceId)
+            #endif
             self.gracePeriodSignal.releaseInFlightTurn(utteranceId: utteranceId)
             guard let tag = earlyConnectionTag else { return }
             // The turn left the engine without reaching routing, so the connection it opened will
@@ -1066,6 +1120,16 @@ class VoiceControlService: ObservableObject {
         // error earcon already used when a capture could not be turned into a request.
         asrEngine.onSegmentationFault = { [weak self] fault in
             Task { @MainActor in self?.presentSegmentationFault(fault) }
+        }
+        // The engine died with no route change and no user action (engine
+        // reconfiguration or a media-services reset). Without this the tap
+        // goes silent and nothing accounts the end: no gate emission fires
+        // (route and exposure are unchanged), so the bounded restart rule
+        // never sees the death and listening stays dead. Accounted as an
+        // AUTONOMOUS end — the same class as a capture fault, never a user
+        // stop — with the restart re-entering the still-listening gate.
+        asrEngine.onCaptureInterrupted = { [weak self] reason, session in
+            Task { @MainActor in self?.captureInterrupted(reason: reason, session: session) }
         }
         intentRouter.onMetrics = { [weak self] metrics in
             self?.latestRouterMetrics = metrics
@@ -1137,8 +1201,9 @@ class VoiceControlService: ObservableObject {
         isListening = true
         listeningMode = mode
         captureStartedAt = Date()
+        hasStartedCaptureSinceArming = true
         restartPolicy.captureStarted()
-        if mode == .wakeWord {
+        if mode == .wakeWord, !startingSilently {
             audioRenderer.playEarcon(.listeningStart)
         }
     }
@@ -1153,10 +1218,13 @@ class VoiceControlService: ObservableObject {
     }
 
     @MainActor
-    private func stopCapture() {
+    private func stopCapture(releaseAcquiredInput: Bool = true) {
         guard isListening else { return }
         FileLog.shared.addMessage("[VoicePipeline] stop listening")
-        asrEngine.stop()
+        // Keeping the acquisition also keeps the session it was made on: the
+        // capture's own teardown restores `.playback`, which exposes no
+        // inputs — the same loss as releasing the route.
+        asrEngine.stop(keepSession: !releaseAcquiredInput)
         isListening = false
         audioRenderer.release()
         transcriptLock.lock()
@@ -1168,7 +1236,13 @@ class VoiceControlService: ObservableObject {
         // the preferred input acquisition selected and deactivate only a session
         // acquisition itself activated, re-checking live playback ownership so a
         // session playback holds is never stopped.
-        routeMonitor.releaseAcquiredExternalInput(sessionInUseByPlayback: isPlaybackActive())
+        // A restart in flight keeps its acquisition: the release would flip
+        // exposure to `.noMic` inline, while nothing can react to that
+        // emission (`isStopping`), and the restart would then find a gate it
+        // cannot re-enter.
+        if releaseAcquiredInput {
+            routeMonitor.releaseAcquiredExternalInput(sessionInUseByPlayback: isPlaybackActive())
+        }
     }
 
     /// Compatibility wrapper for tests that still pass a bare English transcript.
@@ -1240,6 +1314,9 @@ class VoiceControlService: ObservableObject {
         // submission settles — success, silent stale drop, or any other terminal. The
         // suppression/failed-send discards release through the interruption state's hook.
         gracePeriodSignal.releaseInFlightTurn(utteranceId: released.utteranceId)
+        #if STAGING
+        DebugLogUpload.clearActiveRequestId(if: released.utteranceId)
+        #endif
     }
 
     /// Returns the actual routing disposition, distinguishing capture loss from interruption suppression.
@@ -1510,10 +1587,18 @@ class VoiceControlService: ObservableObject {
                 )
                 return .suppressedByInterruption
             }
+            // A cloud route's answer wait lives after routing returned; release the
+            // recognition slot BEFORE the dial. A local call releases AFTER the
+            // action has executed and BEFORE any spoken response is rendered —
+            // speech over a spoken response must not busy-drop.
+            if intent is CloudRouteIntent {
+                asrEngine.recognitionRoutingReturned(utteranceId: utteranceId)
+            }
             let (response, executionVerdict) = await executor.executeWithVerdict(intent, preparedObserver: preparedObserver)
             reportExecution(executionVerdict, captureContext: captureContext,
                             predictedIntent: VoiceAnalytics.predictedIntentName(from: intent),
                             predictedTool: VoiceAnalytics.predictedToolName(from: intent))
+            asrEngine.recognitionRoutingReturned(utteranceId: utteranceId)
             // SUBMIT THE RETAINED FOLLOW-UP (cloud-assistant.md → Interruption).
             // When the turn that just settled was interrupted, the interrupting utterance was held
             // until its acknowledgement — a `done` for the prior turn, even `completed`, is that
@@ -1556,6 +1641,8 @@ class VoiceControlService: ObservableObject {
                 reportExecution(executionVerdict, captureContext: captureContext,
                                 predictedIntent: VoiceAnalytics.predictedIntentName(from: intent),
                                 predictedTool: VoiceAnalytics.predictedToolName(from: intent))
+                // Local call executed → the slot frees before the dialog answer renders.
+                asrEngine.recognitionRoutingReturned(utteranceId: utteranceId)
                 // Same bridge on every executor path: an interruption resolved by THIS turn must
                 // reach its follow-up whichever intent produced it.
                 await submitRetainedFollowUpIfAny()
@@ -1588,6 +1675,9 @@ class VoiceControlService: ObservableObject {
                 )
                 if enqueued {
                     self.markContinuationEnqueued(input.utteranceId)
+                    // Deferral committed → the slot frees; the continuation is the
+                    // turn's own routing result now in flight.
+                    asrEngine.recognitionRoutingReturned(utteranceId: utteranceId)
                 }
             } else if let question = dialogResult.question {
                 // A question means NOTHING was executed: execution did not run for this turn.
@@ -1595,6 +1685,10 @@ class VoiceControlService: ObservableObject {
                     stage: "execution",
                     outcome: .init(state: "not_run", reason: "client_refused"),
                     context: captureContext)
+                // A dialog question renders without executing: the slot frees
+                // before the question is spoken, so the answer speech is not
+                // busy-dropped.
+                asrEngine.recognitionRoutingReturned(utteranceId: utteranceId)
                 await audioRenderer.render(.spoken(question))
             }
             // If dialogResult has no intent and no question (e.g., cancel), nothing was executed —
@@ -1604,6 +1698,9 @@ class VoiceControlService: ObservableObject {
             }
 
         case .none:
+            // no_match is a routing result: the slot frees here, before the
+            // escalation's cloud-answer wait.
+            asrEngine.recognitionRoutingReturned(utteranceId: utteranceId)
             let stage = turnMetrics?.failedStage ?? "?"
             let reason = turnMetrics?.reason
             // The router RAN and returned no intent. Classifying that as "no candidates" would be a
@@ -1809,6 +1906,119 @@ class VoiceControlService: ObservableObject {
         // next evaluation can try again.
         acquisitionAttemptedRoute = nil
         return true
+    }
+
+    /// Set for the whole of `captureInterrupted`: its `stopCapture` can make
+    /// the gate re-enter capture synchronously through its own emission, and
+    /// that restart is as invisible as any interruption restart.
+    private var startingSilently = false
+
+    /// Set when a user cause for listening is observed (voice control turned
+    /// on, or a context arriving) and cleared when a start spends it.
+    private var pendingUserStart = false
+
+    /// Whether capture has started at all since voice control was armed. The
+    /// FIRST start is the user's: it plays the listening cue. Every later
+    /// start the gate runs by itself — a route moving, a blocker clearing,
+    /// capture resuming — is a RESUME the user never asked to hear about.
+    private var hasStartedCaptureSinceArming = false
+
+    /// The engine died under us with no route change and no user action —
+    /// an `AVAudioEngineConfigurationChange` or a media-services reset
+    /// (reported by `AudioCaptureSource.onCaptureInterrupted`). The gate
+    /// cannot see this death: the route and exposure are unchanged, so no
+    /// emission runs and `accountCaptureEnd` is never reached. The end is
+    /// accounted HERE as autonomous — the restart budget applies, exactly as
+    /// for a capture fault — and the granted restart re-enters the
+    /// still-listening gate through the same start path.
+    @MainActor
+    private func captureInterrupted(reason: String, session: Int) {
+        // FENCE AT THE POINT OF ACTION. The report passed the engine's fence
+        // on arrival, but the main-actor hop leaves a window: the gate can
+        // stop and restart capture before this task runs. Compare against the
+        // CURRENT session here, where the death would be accounted, so a
+        // report can never kill the capture that replaced it.
+        guard session == asrEngine.currentCaptureSession else {
+            FileLog.shared.addMessage("[VoicePipeline] dropped capture interruption from superseded session=\(session) current=\(asrEngine.currentCaptureSession)")
+            return
+        }
+        // A device change fires the SAME notification the gate handles through
+        // its own path, and this report can win the race against that
+        // emission. Run the gate's own trigger evaluation: a fired trigger
+        // means the death is the user's device change's doing, not an
+        // autonomous fault — mirror the .off path and skip accounting
+        // entirely. Re-arm-then-account would spend the fresh budget on the
+        // very death the exemption exists for, so a genuine later death
+        // within 60 s would be wrongly withheld.
+        guard isListening, !isStopping else { return }
+        startingSilently = true
+        defer { startingSilently = false }
+        if processRestartTriggers(posture: gatePosture) {
+            captureStartedAt = nil
+            // The granted device-change restart keeps its acquisition, like
+            // the autonomous branch: releasing it would flip exposure to
+            // `.noMic` inline while the stop cannot react, and the restart
+            // would then find a gate it cannot re-enter.
+            stopCapture(releaseAcquiredInput: false)
+            // The next run is not a restart run: like a user stop, a
+            // device-caused death is never counted against the budget.
+            restartPolicy.stopWasUserOrInterruption()
+            // Same rule as the autonomous branch: the helper re-enters the
+            // gate's start path, which still covers this restart.
+            restartUnderGate()
+            return
+        }
+        FileLog.shared.addMessage("[VoicePipeline] capture interrupted: \(reason)")
+        // ACCOUNT BEFORE TEARDOWN. `stopCapture` can publish a re-entrant gate
+        // emission (releasing the acquired route flips exposure), and that
+        // emission must see the POST-accounting policy state: accounted first,
+        // a withhold leaves `mayStart` false, so the re-entrant `.listening`
+        // takes the withheld branch instead of starting a capture the budget
+        // no longer covers.
+        let ranMs = captureStartedAt.map { Int(Date().timeIntervalSince($0) * 1000) } ?? 0
+        captureStartedAt = nil
+        var withheldMs: Int?
+        if case .withhold(let ms) = restartPolicy.captureEndedAutonomously(ranMs: ranMs) {
+            withheldMs = ms
+        }
+        // A granted restart keeps its acquisition: only a withhold (or a real
+        // stop) releases the input.
+        stopCapture(releaseAcquiredInput: withheldMs != nil)
+        if let withheldMs {
+            lifecycleLogger.withheldRestart(
+                reasons: [reason],
+                ranMs: withheldMs,
+                posture: gatePosture,
+                route: routeDescription()
+            )
+            return
+        }
+        restartUnderGate()
+    }
+
+    /// Re-enter the gate's start path for a granted restart. The gate always
+    /// covers it: both callers enter with capture running, and capture runs
+    /// only under a listening gate — the main-actor path from the loss report
+    /// to here has no await, so `gateState` cannot have moved. `start(in:)`
+    /// itself refuses when capture already restarted through the gate path.
+    @MainActor
+    private func restartUnderGate() {
+        guard case .listening(let mode) = gateState else { return }
+        startResumed(in: mode)
+    }
+
+    /// Starts capture as a RESUME: the session is coming back, not opening,
+    /// so it must not cue. `voice-intents.md` requires a capture that resumes
+    /// after a route change to stay silent; only a session the user starts
+    /// plays the listening cue. The flag covers the whole call because the
+    /// start's own acquisition can publish a re-entrant gate emission that
+    /// starts (or re-starts) capture synchronously from inside it.
+    @MainActor
+    private func startResumed(in mode: ListeningMode) {
+        let previous = startingSilently
+        startingSilently = true
+        defer { startingSilently = previous }
+        start(in: mode)
     }
 
     /// Accounts one capturing→off transition against the restart budget.

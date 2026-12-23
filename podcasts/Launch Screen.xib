@@ -15,7 +15,7 @@
             <rect key="frame" x="0.0" y="0.0" width="480" height="480"/>
             <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
             <subviews>
-                <imageView clipsSubviews="YES" userInteractionEnabled="NO" alpha="0.10000000000000001" contentMode="scaleToFill" horizontalHuggingPriority="251" verticalHuggingPriority="251" image="splashlogo" translatesAutoresizingMaskIntoConstraints="NO" id="SJ5-Av-rqP">
+                <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleToFill" horizontalHuggingPriority="251" verticalHuggingPriority="251" image="aurislogo" translatesAutoresizingMaskIntoConstraints="NO" id="SJ5-Av-rqP">
                     <rect key="frame" x="196" y="196" width="89" height="89"/>
                     <constraints>
                         <constraint firstAttribute="height" constant="89" id="3te-q8-rWj"/>
@@ -34,6 +34,6 @@
         </view>
     </objects>
     <resources>
-        <image name="splashlogo" width="89" height="89"/>
+        <image name="aurislogo" width="89" height="89"/>
     </resources>
 </document>

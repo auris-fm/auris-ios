@@ -64,6 +64,17 @@ final class FakeAudioSessionControlling: AudioSessionControlling {
         onSelect?()
         guard selectionTakesEffect, let port = available.first(where: { $0.uid == uid }) else { return }
         inputs = [port]
+        // A taken selection changes the live route, and the platform posts a
+        // route change for it — the monitor's cue to re-read. Without this the
+        // acquisition's confirmation wait runs its full bounded timeout.
+        NotificationCenter.default.post(
+            name: AVAudioSession.routeChangeNotification,
+            object: nil,
+            userInfo: [
+                AVAudioSessionRouteChangeReasonKey:
+                    AVAudioSession.RouteChangeReason.routeConfigurationChange.rawValue
+            ]
+        )
     }
 
     func clearPreferredInput() {
@@ -77,6 +88,21 @@ final class FakeAudioSessionControlling: AudioSessionControlling {
 
     func restorePlaybackCategory() {
         restorePlaybackCount += 1
+        // A real release restores `.playback`. Measured on the simulator
+        // (built-in mic): the active route drops its input port, while
+        // `availableInputs` stays unchanged — it lists what is physically
+        // connected, not what the category allows. The route monitor only re-reads on the
+        // `categoryChange` notification a real session posts, so a silent
+        // fake would leave every gate test with a stale exposure.
+        inputs = []
+        NotificationCenter.default.post(
+            name: AVAudioSession.routeChangeNotification,
+            object: nil,
+            userInfo: [
+                AVAudioSessionRouteChangeReasonKey:
+                    AVAudioSession.RouteChangeReason.categoryChange.rawValue
+            ]
+        )
     }
 }
 
@@ -124,13 +150,13 @@ final class FailingCaptureWithPlaybackTeardown: NativeAudioCapture {
         )
     }
 
-    override func stop() {
+    override func stop(keepSession: Bool) {
         // `VoiceAsrEngine` calls this on the start failure; on device it restores `.playback`,
         // after which `availableInputs` is empty even though the headset stays connected. The
         // live route reverts to the built-in mic (via `clearPreferredInput`), which changes the
         // route identity — so only the suppression, not identity dedup, can block a re-arm.
         monitorSession.available = []
-        super.stop()
+        super.stop(keepSession: keepSession)
     }
 }
 
@@ -175,8 +201,13 @@ final class RouteChangeTests: XCTestCase {
         let session = FakeAudioSessionControlling()
         session.outputs = [port(.bluetoothA2DP, uid: "bt-out")]
         session.inputs = [port(.builtInMic, uid: "built-in")]
-        session.available = []
-        session.availableAfterConfigure = [] // no external candidate
+        // Measured on the simulator (built-in mic): `availableInputs` is
+        // category-independent — playAndRecord+active and restored `.playback`
+        // both list the built-in mic; only `currentRoute.inputs` empties. The
+        // configure step filters to external candidates, so the built-in-only
+        // set still fails acquisition.
+        session.available = [port(.builtInMic, uid: "built-in")]
+        session.availableAfterConfigure = [port(.builtInMic, uid: "built-in")]
         let monitor = makeMonitor(session)
 
         let result = await monitor.acquireExternalInput()
@@ -203,6 +234,68 @@ final class RouteChangeTests: XCTestCase {
     func test_micExposureClassifier_builtInMic_isExposed() {
         let route = AudioRoute(output: .builtInSpeaker, input: .builtInMic)
         XCTAssertEqual(MicExposureClassifier.classify(route), .exposed)
+    }
+
+    // USB: main's table (arch/ios.md:101) classifies a USB microphone Isolated only
+    // when the OUTPUT is also USB (a USB-C headset or adapter); a USB mic whose
+    // playback is elsewhere is Exposed. No same-device check.
+    func test_usbMicrophoneWithUsbOutput_isIsolated() {
+        let route = AudioRoute(output: .usbAudio, input: .usbAudio)
+        XCTAssertEqual(MicExposureClassifier.classify(route), .isolated)
+    }
+
+    func test_usbMicrophoneWithSpeakerOutput_isExposed() {
+        let route = AudioRoute(output: .builtInSpeaker, input: .usbAudio)
+        XCTAssertEqual(MicExposureClassifier.classify(route), .exposed)
+    }
+
+    func test_usbMicrophoneWithUnknownOutput_isExposed() {
+        let route = AudioRoute(output: .unknown, input: .usbAudio)
+        XCTAssertEqual(MicExposureClassifier.classify(route), .exposed, "unreadable output fails closed")
+    }
+
+    // ACQUISITION: a USB headset (USB out, USB mic listed) is a listenable route —
+    // acquisition must discover the USB mic as a candidate and confirm Isolated.
+    func test_acquisition_usbHeadset_selectsUsbMicAndConfirmsIsolated() async {
+        let session = FakeAudioSessionControlling()
+        session.outputs = [port(.usbAudio, uid: "usb-out")]
+        session.inputs = []
+        session.available = []
+        session.availableAfterConfigure = [port(.usbAudio, uid: "usb-mic")]
+        session.selectionTakesEffect = true
+        let monitor = makeMonitor(session)
+
+        XCTAssertEqual(monitor.micExposure, .noMic)
+        let result = await monitor.acquireExternalInput()
+        XCTAssertEqual(result, .acquired)
+        XCTAssertEqual(session.selectedUIDs, ["usb-mic"], "the USB mic is a candidate")
+        XCTAssertEqual(monitor.micExposure, .isolated, "USB mic with USB output confirms Isolated")
+    }
+
+    // CarPlay: main's table classifies the car microphone Isolated when it is the
+    // selected input; a car output without a car mic falls through to the built-in
+    // microphone and is Exposed there.
+    func test_carPlayMicrophoneSelected_isIsolated() {
+        let route = AudioRoute(output: .unknown, input: .carAudio)
+        XCTAssertEqual(MicExposureClassifier.classify(route), .isolated)
+    }
+
+    // ACQUISITION: a wired car head unit (CarPlay) exposing its microphone is a
+    // listenable route — acquisition must discover it as a candidate.
+    func test_acquisition_carPlayUnit_selectsCarMicAndConfirmsIsolated() async {
+        let session = FakeAudioSessionControlling()
+        session.outputs = [port(.carAudio, uid: "car-out")]
+        session.inputs = []
+        session.available = []
+        session.availableAfterConfigure = [port(.carAudio, uid: "car-mic")]
+        session.selectionTakesEffect = true
+        let monitor = makeMonitor(session)
+
+        XCTAssertEqual(monitor.micExposure, .noMic)
+        let result = await monitor.acquireExternalInput()
+        XCTAssertEqual(result, .acquired)
+        XCTAssertEqual(session.selectedUIDs, ["car-mic"], "the car mic is a candidate")
+        XCTAssertEqual(monitor.micExposure, .isolated, "the car mic selected confirms Isolated")
     }
 
     func test_micExposureClassifier_noInput_isNoMic() {
@@ -245,7 +338,11 @@ final class RouteChangeTests: XCTestCase {
         let result = await monitor.acquireExternalInput()
 
         XCTAssertEqual(result, .selectionFailed)
-        XCTAssertEqual(monitor.micExposure, .exposed, "no external mic confirmed → capture must not be allowed")
+        // Measured on the simulator (built-in mic): the release restores
+        // `.playback`, whose route carries no input, so exposure is `.noMic`
+        // until the session is reconfigured. Capture is still not allowed
+        // with an unconfirmed mic.
+        XCTAssertEqual(monitor.micExposure, .noMic, "no external mic confirmed → the restored route carries no input")
         XCTAssertEqual(session.deactivateCount, 0, "a session acquisition never activated is not deactivated")
     }
 
@@ -259,7 +356,11 @@ final class RouteChangeTests: XCTestCase {
         let result = await monitor.acquireExternalInput()
 
         XCTAssertEqual(result, .builtInOnly)
-        XCTAssertEqual(monitor.micExposure, .exposed)
+        // Measured on the simulator (built-in mic): the restored `.playback`
+        // route drops its input port, so exposure is `.noMic` until the next
+        // capture start reconfigures the session (which re-posts
+        // `categoryChange` and re-exposes the built-in mic).
+        XCTAssertEqual(monitor.micExposure, .noMic)
         XCTAssertTrue(session.selectedUIDs.isEmpty, "never select the built-in mic")
         XCTAssertEqual(session.deactivateCount, 0, "a session acquisition never activated is not deactivated")
     }
@@ -842,7 +943,14 @@ final class RouteChangeTests: XCTestCase {
         service.startIfAllowed()
 
         await waitUntil(timeout: 5) { session.configureCount >= 1 }
-        XCTAssertEqual(session.configureCount, 1, "device A gets one acquisition attempt")
+        // Measured on the simulator (built-in mic): the failed attempt's
+        // release restores `.playback`, whose route carries no input — the
+        // acquisition key's identity flips, so the gate runs exactly one
+        // more attempt before the dedup holds (the second attempt records
+        // the flipped identity).
+        // The fake preserves inputs across the restore no longer, so A's
+        // share of the count is 2.
+        XCTAssertEqual(session.configureCount, 2, "device A gets one attempt plus the post-release retry")
 
         // A re-evaluation for the *same* identity must not retry the failed route.
         // The reason is non-physical on purpose: a physical change re-presents the
@@ -850,7 +958,7 @@ final class RouteChangeTests: XCTestCase {
         // so `.routeConfigurationChange` is the observation that must stay suppressed.
         postRouteChange(reason: .routeConfigurationChange)
         try? await Task.sleep(for: .milliseconds(100))
-        XCTAssertEqual(session.configureCount, 1, "a failed route is not retried while it is unchanged")
+        XCTAssertEqual(session.configureCount, 2, "a failed route is not retried while it is unchanged")
 
         // Device B: same route types, different physical device (different UIDs).
         session.outputs = [port(.bluetoothA2DP, uid: "bt-B")]

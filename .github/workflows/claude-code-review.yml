@@ -88,6 +88,12 @@ jobs:
         with:
           ref: ${{ steps.review.outputs.head }}
           fetch-depth: 0
+          # The reviewed head is PR-supplied. This keeps the checkout from leaving its own
+          # credential in a tree the PR controls — a second layer, not the control: the review
+          # action rewrites the origin URL with the job token afterwards, so the token is in
+          # `.git/config` while the model runs either way, and the deny rules below are what
+          # cover it. Mirrors the flag on security-audit.yml's checkouts.
+          persist-credentials: false
 
       - name: Save immutable review diff
         if: steps.review.outputs.run == 'true'
@@ -116,10 +122,15 @@ jobs:
             REVIEWED BASE: ${{ steps.review.outputs.base }}
 
             Review only the pinned head above. Its immutable diff is saved at
-            ${{ runner.temp }}/claude-review.diff. Read that diff, not a fresh
-            gh pr diff (the PR may have moved). Fetch files at the pinned commit.
-            Record the reviewed head in your summary. If the live PR head differs,
-            stop without posting a verdict or inline findings on another head.
+            ${{ runner.temp }}/claude-review.diff, and the checkout is already at that
+            head: read the diff from that file and the surrounding source with the Read
+            tool. Do not run git — every git command is denied here, so a diff or file
+            you cannot see is one you cannot review: say so rather than guessing.
+            Record the reviewed head in your summary. Check the live PR head before
+            posting anything: `gh pr view <number> --json headRefOid` — the one Bash
+            command allowed here, and it reads no file. If the live head differs from
+            the reviewed head above, stop without posting a verdict or inline findings
+            on another head.
 
             Read AGENTS.md first - it carries this repo's conventions.
 
@@ -179,7 +190,24 @@ jobs:
 
           claude_args: |
             --model ${{ vars.ANTHROPIC_MODEL }}
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(cat:*),Bash(git show:*),Bash(git diff:*),Bash(gh pr view:*)"
+            # The deny rules below are the control, not this allow list. The action's git
+            # config step writes the job token into the checkout's .git/config after
+            # checkout (it replaces the remote URL), so persist-credentials: false is
+            # defence in depth only, and tag mode adds its own readers (Read, Grep, Glob)
+            # whatever is listed here.
+            #
+            # The only Bash allow is `gh pr view`, which takes no file argument. Every
+            # other shape has been shown to read or write an arbitrary path:
+            #   cat            prints .git/config
+            #   git diff       --no-index <path> /dev/null prints any file
+            #   git show       --output=<path> writes a file the next step runs, and
+            #                  --format carries arbitrary text into it
+            # The checkout is already at the reviewed head, so the model reads files with
+            # Read, and the change set is the saved ${{ runner.temp }}/claude-review.diff.
+            # Read/Edit/Write of `.git` are denied so the model cannot plant a hook or a
+            # fsmonitor that a later git command in this checkout would run.
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr view:*)"
+            --disallowedTools "Read(.git/**),Read(//proc/**),Write(.git/**),Edit(.git/**),Bash(cat:*),Bash(git show:*)"
 
       # The status records a COMPLETED review, not approval: it requires the action to
       # have succeeded AND the model to have reported success. A skip or a failure is an

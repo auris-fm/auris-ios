@@ -10,6 +10,16 @@ class VoiceControlAssembly {
     init(interruptionHandler: AudioSessionInterruptionHandler = AudioSessionInterruptionHandler()) {
         self.interruptionHandler = interruptionHandler
     }
+
+    /// The device-local day, as the daily keep counter rolls on it.
+    static func localDayToday() -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .iso8601)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone.current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: Date())
+    }
     /// Retains the route-scope subscription for the lifetime of the assembly. The
     /// service holds the engine, so the binding must live at least as long.
     private var cancellables = Set<AnyCancellable>()
@@ -73,6 +83,7 @@ class VoiceControlAssembly {
         lifecycleSink: MicLifecycleLogSink? = nil,
         conditionMonitor: LiveConditionMonitor? = nil,
         capture injectedCapture: (any AudioCaptureSource)? = nil,
+        routeMonitor injectedRouteMonitor: IOSAudioRouteMonitor? = nil,
         inference injectedInference: (any LfmInference)? = nil,
         modelManager injectedModelManager: ModelManager? = nil,
         clientFactory injectedClientFactory: (() -> CloudRouteClient)? = nil,
@@ -99,6 +110,10 @@ class VoiceControlAssembly {
         // protocol's optional member (never a downcast) supplies a conformer that has no sink.
         // Nil in production — the real executor is built unchanged.
         injectedExecutor: (any VoiceIntentExecuting)? = nil,
+        // Test-only injection: a control that must park INSIDE execution (a slow cloud dial, a
+        // long local action) supplies a decorator applied to the real executor. Nil in
+        // production — the real executor is used unchanged.
+        executorDecorator: ((any VoiceIntentExecuting) -> any VoiceIntentExecuting)? = nil,
         isPlaybackActive: @escaping () -> Bool = { PlaybackManager.shared.isAudioSessionInUse },
         // Test-only injection: a control replaces the MODEL's decision while keeping the rest of
         // the pipeline (capture registration, routing, provenance) real. Without this a control
@@ -129,7 +144,7 @@ class VoiceControlAssembly {
         // subscription stored here would be cancelled the moment this build call returns, leaving
         // the manager unaware of every window that opens.
 
-        let routeMonitor = IOSAudioRouteMonitor(gracePeriodSignal: gracePeriodSignal, audioSession: audioSession)
+        let routeMonitor = injectedRouteMonitor ?? IOSAudioRouteMonitor(gracePeriodSignal: gracePeriodSignal, audioSession: audioSession)
         let playbackManager = PlaybackManager.shared
         // REAL playback context (an eligible episode exists, playing or paused) — the independent
         // source both the gate's context and the grace signal's backgrounding decision consult.
@@ -215,6 +230,23 @@ class VoiceControlAssembly {
             wakeThreshold: deployment.threshold,
             translationStage: AppleTranslationTranslator()
         )
+        // Same-speaker check (recognition-pipeline.md "Same-speaker check during grace").
+        // Built ONLY where the check is enabled: the flag is off in release
+        // builds until a threshold is pinned from the recording set. The model
+        // loads when grace opens and the reference is dropped when it closes,
+        // so nothing outlives the window; where the flag is off, no model is
+        // downloaded and the engine never runs a check.
+        if FeatureFlag.speakerCheck.enabled {
+            // The model is downloaded under "ASR Model Hosting" with the ASR model;
+            // until that copy exists the loader answers nil, every check is an error,
+            // and an error proceeds. Nothing here runs where the flag is off.
+            let speakerCheckController = SpeakerCheckController(loadEngine: { await SpeakerCheckModel.load() })
+            asrEngine.speakerCheckController = speakerCheckController
+            // Submitted on the signal's own thread: the window order is the order
+            // the signal saw, not the order its tasks got scheduled.
+            gracePeriodSignal.onWindowOpened = { speakerCheckController.graceOpened() }
+            gracePeriodSignal.onWindowClosed = { speakerCheckController.graceEnded() }
+        }
         // Voice-sharing composition (production). The collector observes the engine with production
         // defaults for membership/epoch/session; consent loss on the coordinator's gate — membership
         // withdrawal, sign-out, refresh observing the switch off, and the SCHEDULED lease-EXPIRY
@@ -229,6 +261,25 @@ class VoiceControlAssembly {
         let queueRoot = VoiceSharingQueue.defaultRoot()
         let contributionQueue = VoiceSharingQueue(
             root: queueRoot,
+            // THE DAILY KEEP LIMIT: checked, written and charged inside the queue's
+            // actor-isolated publish section, against the same account-scoped store
+            // that holds the sharing choice. A slot is consumed only by a
+            // successful publication.
+            localDay: { VoiceControlAssembly.localDayToday() },
+            canKeep: { account, day in
+                VoiceSharingEnrollmentStore.shared.canKeepToday(forAccount: account, onLocalDay: day)
+            },
+            chargeKeep: { account, day in
+                VoiceSharingEnrollmentStore.shared.chargeKeep(forAccount: account, onLocalDay: day)
+            },
+            // The capture's account, read ONCE per publication and carried through the charge.
+            accountForPublication: { VoiceSharingEnrollmentStore.shared.currentScopeForObservers },
+            // WHO OWNS THE STORE: the capture's account rides with its bytes and is checked
+            // against this inside `publish`.
+            ownerForPublication: { VoiceSharingEnrollmentStore.shared.currentScopeForObservers },
+            // The keep conditions for audio already on disk, including a legacy folder:
+            // a clip today's rules would never keep is never offered for upload.
+            admit: { wav, metadata in VoiceSharingDirectSink.keepsQueuedAudio(wav, metadata: metadata) },
             log: { FileLog.shared.addMessage("[VoiceSharing] \($0)") })
         // Anything left under a temporary name at startup is deleted: a process that died mid-write
         // never published a valid recording.
@@ -281,11 +332,15 @@ class VoiceControlAssembly {
         if voiceSharingTokenProvider == nil {
             FileLog.shared.addMessage("[VoiceSharing] sharing unavailable: no Auris origin configured")
         }
+        // The off still to be sent rides the upload trigger's wakes. It is wired through the box
+        // below because the resend LIVES on the settings model, which is created after the trigger.
+        let accountModelBox = VoiceSharingAccountModelBox()
         let uploadTrigger = voiceSharingTokenProvider.map { provider in
             makeVoiceSharingUploadTrigger(
                 queue: contributionQueue, isAuthorized: uploadAuthorized, currentIdentity: uploadIdentity,
                 baseURLProvider: { CloudConfig.shared.configuredOrigin },
-                tokenProvider: provider)
+                tokenProvider: provider,
+                resendPendingOff: { await accountModelBox.model?.resendPendingOff() })
         }
         // The settings MODEL is wired here, in production, with the real live reads (reviewer
         // 8ae2b980): the policy's effective permit, the enrollment store's effective enrollment,
@@ -332,6 +387,22 @@ class VoiceControlAssembly {
             // allowance is real but unreachable: consent live, allowance issued, zero captures.
             outcomeWaitLimit: VoiceSharingCollector.OutcomeWaitLimit(
                 milliseconds: 15_000, ceilingMilliseconds: 15_000),
+            // THE route rule's production source, read live. The collector keeps
+            // only external wired and Bluetooth microphones (plus car audio; iOS
+            // cannot tell Bluetooth headsets from car kits) and discards the
+            // built-in microphone, USB and any input it cannot identify.
+            selectedInputPort: {
+                // The SEGMENT's identity for the selected input: its port type AND
+                // the device's own UID. Type alone cannot tell two headsets apart,
+                // and a route that leaves and returns keeps its type.
+                let session = AVAudioSession.sharedInstance()
+                guard let input = session.currentRoute.inputs.first else { return nil }
+                // The OUTPUT decides one row of the spec's table: a USB microphone is
+                // `Isolated` only while playback is also on USB.
+                return VoiceSharingCollector.SelectedInput(
+                    port: input.portType.rawValue, uid: input.uid,
+                    outputPort: session.currentRoute.outputs.first?.portType.rawValue)
+            },
             sink: { event in
                 // The collector hands segments over synchronously; publication is the queue
                 // actor's, so it is handed off rather than blocking the capture path.
@@ -339,6 +410,14 @@ class VoiceControlAssembly {
             }
         )
         asrEngine.contributionCollector = contributionCollector
+        // THE route rule's mid-speech observation: the route monitor re-reads and
+        // republishes on AVAudioSession's routeChangeNotification, so every real
+        // route change reaches a LIVE capture while it is open — not only at a
+        // segment's start or end. The collector latches the first divergence.
+        routeMonitor.$currentRoute
+            .dropFirst()
+            .sink { [weak contributionCollector] _ in contributionCollector?.routeDidChange() }
+            .store(in: &cancellables)
         // The COLLECTOR owns its registration: a held sink or queued drain can keep the collector
         // alive after the engine is gone, and that collector must still be purged at consent loss.
         // Consent loss purges BOTH holders of retained contribution state: the collector's
@@ -395,6 +474,9 @@ class VoiceControlAssembly {
 
         let analyticsService = DefaultAnalyticsService()
         let voiceAnalytics = VoiceAnalytics(analytics: analyticsService)
+        asrEngine.onSpeakerCheck = { [weak voiceAnalytics] dropped in
+            voiceAnalytics?.recordSpeakerCheck(dropped: dropped)
+        }
         let cloudPlaybackContextState = CloudPlaybackContextState()
         let playbackContextProvider = DefaultPlaybackContextProvider(
             playbackState: playbackManager,
@@ -406,7 +488,7 @@ class VoiceControlAssembly {
         // the router classified from an English utterance) supplies a recording sink. Nil in
         // production — the real manager-backed sink is used unchanged.
         let playbackSink = injectedPlaybackSink ?? PlaybackManagerSink(playbackManager: playbackManager)
-        let executor = injectedExecutor ?? VoiceIntentExecutor(
+        let baseExecutor = VoiceIntentExecutor(
             playbackSink: playbackSink,
             effectsSink: EffectsManagerSink(playbackManager: playbackManager),
             volumeSink: VolumeManagerSink(),
@@ -476,13 +558,16 @@ class VoiceControlAssembly {
                 // not at the claim: a claimed-but-refused turn must stay fenced as stale work,
                 // while a dispatched turn must never be discarded by a later wake.
                 dispatchAdmissionBoundary: { gracePeriodSignal.markTurnDispatched(utteranceId: $0) },
-                speechEpochOfSpeechInFlight: injectedSpeechEpochOfSpeechInFlight ?? { asrEngine.speechEpochOfSpeechInFlight }
+                speechEpochOfSpeechInFlight: injectedSpeechEpochOfSpeechInFlight ?? { asrEngine.speechEpochOfSpeechInFlight },
+                // A pause the user makes while the answer hold is active must survive the
+                // hold's release (cloud-assistant.md → playback hold).
+                hostPauseObserver: HostPauseNotificationObserver()
             ),
             playbackContextProvider: playbackContextProvider,
             gracePeriodSignal: gracePeriodSignal,
             analytics: voiceAnalytics
         )
-
+        let executor = injectedExecutor ?? (executorDecorator?(baseExecutor) ?? baseExecutor)
         let audioEngine = AVAudioEngine()
         let earconPlayer = EarconPlayer(engine: audioEngine)
         // The earcon player is the second producer of emitted audio, after the cloud
@@ -531,6 +616,13 @@ class VoiceControlAssembly {
         // failing wide rather than closed. The service is always constructed; with no upload trigger it
         // simply has no voice-sharing lifetime attached.
         if let uploadTrigger {
+            // The resend needs the ACCOUNT model (the half that can send a request). It is
+            // created here, after the trigger, and registered in the box the trigger reads.
+            if let provider = voiceSharingTokenProvider {
+                accountModelBox.model = VoiceSharingAccountModel(
+                    client: VoiceSharingAccountClient(tokenProvider: provider),
+                    disclosureVersion: VoiceSharingDisclosure.productionVersion)
+            }
             return installVoiceSharingLifetime(
                 on: service, settingsModel: settingsModel, uploadTrigger: uploadTrigger,
                 enrollmentStore: .shared,
@@ -549,7 +641,8 @@ class VoiceControlAssembly {
         baseURLProvider: @escaping () -> String = { CloudConfig.shared.baseUrl },
         tokenProvider: CloudTokenProviding,
         session: URLSession? = nil,
-        clock: @escaping () -> Date = Date.init
+        clock: @escaping () -> Date = Date.init,
+        resendPendingOff: (() async -> Void)? = nil
     ) -> VoiceSharingUploadTrigger {
         // `nil` lets the transport build its own session with the elapsed-time budget. Passing
         // `.shared` here would silently discard that budget in production.
@@ -569,7 +662,8 @@ class VoiceControlAssembly {
             log: { FileLog.shared.addMessage("[VoiceSharing] \($0)") })
         return VoiceSharingUploadTrigger(
             uploader: uploader, isAuthorized: isAuthorized,
-            cancelInFlight: { transport.cancelInFlight() })
+            cancelInFlight: { transport.cancelInFlight() },
+            resendPendingOff: resendPendingOff)
     }
 
 
@@ -708,6 +802,20 @@ private class DefaultAnalyticsService: AnalyticsService {
 }
 
 /// Keeps the existing sharing objects and their source registrations alive with the service.
+/// Holds the account model for the upload trigger's pending-off resend. The trigger is built
+/// before the model (the model needs the queue the trigger was made for), so the resend reads
+/// this box at WAKE time instead of capturing a model that does not exist yet.
+/// TEMPORARY SEAM: the CAM++ model is not hosted yet (recognition-pipeline.md
+/// "ASR Model Hosting" — the one-time R2 copy lands with the download slice).
+/// Returning nil makes every check an error, which proceeds.
+enum SpeakerCheckModel {
+    static func load() async -> EmbeddingPass? { nil }
+}
+
+final class VoiceSharingAccountModelBox {
+    var model: VoiceSharingAccountModel?
+}
+
 final class VoiceSharingLifetime {
     let settingsModel: VoiceSharingSettingsModel
     let uploadTrigger: VoiceSharingUploadTrigger

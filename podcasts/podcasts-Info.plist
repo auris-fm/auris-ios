@@ -10,6 +10,8 @@
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
 	<string>$(APP_DISPLAY_NAME)</string>
+	<key>AurisAppGroup</key>
+	<string>$(APP_GROUP_ID)</string>
 	<key>AurisCloudBaseURL</key>
 	<string>$(AURIS_CLOUD_BASE_URL)</string>
 	<key>CFBundleDocumentTypes</key>
@@ -90,7 +92,7 @@
 	<key>CFBundleExecutable</key>
 	<string>${EXECUTABLE_NAME}</string>
 	<key>CFBundleIconName</key>
-	<string>AppIcon</string>
+	<string>$(ASSETCATALOG_COMPILER_APPICON_NAME)</string>
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key>
@@ -178,7 +180,7 @@
 		</dict>
 	</dict>
 	<key>NSBluetoothPeripheralUsageDescription</key>
-	<string>Pocket Casts needs to access your bluetooth in order to detect nearby Google Cast devices.</string>
+	<string>Auris needs to access your bluetooth in order to detect nearby Google Cast devices.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_googlecast._tcp</string>
@@ -187,13 +189,13 @@
 	<key>NSCameraUsageDescription</key>
 	<string>This allows you to add custom images to your files</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Pocket Casts uses this to find Google Cast devices on your network. If you don't use this feature feel free to say no.</string>
+	<string>Auris uses this to find Google Cast devices on your network. If you don't use this feature feel free to say no.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Auris uses the microphone to listen for voice commands like &quot;skip forward&quot; or &quot;play faster&quot; when you are in a playback context. Audio is processed entirely on-device and is never recorded or shared.</string>
+	<string>Auris listens for your voice requests through your headphones while the app is open or an episode is loaded. Speech is recognized on your device; recordings are shared only if you turn on Share voice recordings.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Pocket Casts needs permission to save this image to your photo library.</string>
+	<string>Auris needs permission to save this image to your photo library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Pocket Casts needs permission to save this image to your photo library.</string>
+	<string>Auris needs permission to save this image to your photo library.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSUserActivityTypes</key>

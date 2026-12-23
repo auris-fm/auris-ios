@@ -95,18 +95,37 @@ step_result() {
   echo "--- :result: Result"
   echo "xcodebuild exit: $TEST_STATUS"
   echo "coverage check exit: $COVERAGE_STATUS"
-  echo "guard self-test exit: $SELFTEST_STATUS"
-  echo "build-step self-test exit: $BUILD_STEP_SELFTEST_STATUS"
-  echo "watchdog self-test exit: $WATCHDOG_SELFTEST_STATUS"
-  echo "silent-trigger replay self-test exit: $REPLAY_SELFTEST_STATUS"
-  echo "build-watchdog self-test exit: $BUILD_WATCHDOG_SELFTEST_STATUS"
-  echo "Interface Builder cleanup self-test exit: $IB_SELFTEST_STATUS"
-  echo "cancel-cleanup self-test exit: $CANCEL_SELFTEST_STATUS"
-  echo "grants self-test exit: $GRANTS_SELFTEST_STATUS"
-  echo "live-log filter self-test exit: $FILTER_SELFTEST_STATUS"
-  echo "step-verdict self-test exit: $VERDICT_SELFTEST_STATUS"
-  echo "beta-upload self-test exit: $BETA_UPLOAD_SELFTEST_STATUS"
-  echo "startup-race retry self-test exit: $RETRY_SELFTEST_STATUS"
+  # Every self-test in one list, so a new one is added here and cannot be
+  # printed without also being checked: a red self-test must redden the step.
+  # Each entry is VARIABLE|message; the status is read by name with eval.
+  SELF_TESTS="\
+SELFTEST_STATUS|the coverage guard did not prove it can fail
+BUILD_STEP_SELFTEST_STATUS|the build step did not prove it can be killed and still report why
+WATCHDOG_SELFTEST_STATUS|the watchdog did not prove it can stop a run
+REPLAY_SELFTEST_STATUS|the silent-trigger replay did not prove the guards fire on a wedged log
+BUILD_WATCHDOG_SELFTEST_STATUS|the build watchdog did not prove it can stop a build
+IB_SELFTEST_STATUS|the Interface Builder cleanup did not prove it kills only what it recorded
+CANCEL_SELFTEST_STATUS|a cancelled job would skip the exit cleanup
+GRANTS_SELFTEST_STATUS|the grants step did not prove it retries a not-ready privacy service
+FILTER_SELFTEST_STATUS|the live log would lose a failure's detail
+VERDICT_SELFTEST_STATUS|the step verdict did not prove it trusts the guard
+BETA_UPLOAD_SELFTEST_STATUS|the beta-upload step did not prove it refuses a misconfigured agent
+RELEASE_ARTIFACT_SELFTEST_STATUS|the release-artifact gate did not prove it refuses a bad bundle
+RETRY_SELFTEST_STATUS|the startup-race retry did not prove it resets and retries once"
+  # One pass: every status is printed, and the first failure is remembered so it
+  # can end the step after the loop (all of them are visible, not just the first).
+  SELF_TEST_FAILED=""
+  SELF_TEST_FAILED_STATUS=0
+  while IFS='|' read -r name message; do
+    status="$(eval "echo \"\${$name}\"")"
+    echo "$name ($message): exit $status"
+    if [ "$status" -ne 0 ] && [ -z "$SELF_TEST_FAILED" ]; then
+      SELF_TEST_FAILED="$name|$message"
+      SELF_TEST_FAILED_STATUS="$status"
+    fi
+  done <<EOF
+$SELF_TESTS
+EOF
   echo "strict voice-resolution plan exit: $STRICT_VOICE_RESOLUTION_STATUS"
   echo "strict voice-resolution runner started: $STRICT_VOICE_RESOLUTION_RUNNER_STARTED"
   # The verdict is decided in one place, tests_verdict above: a red xcodebuild
@@ -115,18 +134,12 @@ step_result() {
   VERDICT_OUT="$(tests_verdict "$TEST_STATUS" "$COVERAGE_STATUS")"
   TESTS_VERDICT=$?
   [ -n "$VERDICT_OUT" ] && echo "$VERDICT_OUT"
-  [ "$SELFTEST_STATUS" -eq 0 ] || { echo "the coverage guard did not prove it can fail"; exit "$SELFTEST_STATUS"; }
-  [ "$BUILD_STEP_SELFTEST_STATUS" -eq 0 ] || { echo "the build step did not prove it can be killed and still report why"; exit "$BUILD_STEP_SELFTEST_STATUS"; }
-  [ "$WATCHDOG_SELFTEST_STATUS" -eq 0 ] || { echo "the watchdog did not prove it can stop a run"; exit "$WATCHDOG_SELFTEST_STATUS"; }
-  [ "$REPLAY_SELFTEST_STATUS" -eq 0 ] || { echo "the silent-trigger replay did not prove the guards fire on a wedged log"; exit "$REPLAY_SELFTEST_STATUS"; }
-  [ "$BUILD_WATCHDOG_SELFTEST_STATUS" -eq 0 ] || { echo "the build watchdog did not prove it can stop a build"; exit "$BUILD_WATCHDOG_SELFTEST_STATUS"; }
-  [ "$IB_SELFTEST_STATUS" -eq 0 ] || { echo "the Interface Builder cleanup did not prove it kills only what it recorded"; exit "$IB_SELFTEST_STATUS"; }
-  [ "$CANCEL_SELFTEST_STATUS" -eq 0 ] || { echo "a cancelled job would skip the exit cleanup"; exit "$CANCEL_SELFTEST_STATUS"; }
-  [ "$GRANTS_SELFTEST_STATUS" -eq 0 ] || { echo "the grants step did not prove it retries a not-ready privacy service"; exit "$GRANTS_SELFTEST_STATUS"; }
-  [ "$FILTER_SELFTEST_STATUS" -eq 0 ] || { echo "the live log would lose a failure's detail"; exit "$FILTER_SELFTEST_STATUS"; }
-  [ "$VERDICT_SELFTEST_STATUS" -eq 0 ] || { echo "the step verdict did not prove it trusts the guard"; exit "$VERDICT_SELFTEST_STATUS"; }
-  [ "$BETA_UPLOAD_SELFTEST_STATUS" -eq 0 ] || { echo "the beta-upload step did not prove it refuses a misconfigured agent"; exit "$BETA_UPLOAD_SELFTEST_STATUS"; }
-  [ "$RETRY_SELFTEST_STATUS" -eq 0 ] || { echo "the startup-race retry did not prove it resets and retries once"; exit "$RETRY_SELFTEST_STATUS"; }
+  # The first red self-test ends the step, after every one was printed above so
+  # the log names them all rather than only the first.
+  if [ -n "$SELF_TEST_FAILED" ]; then
+    echo "${SELF_TEST_FAILED#*|}"
+    exit "$SELF_TEST_FAILED_STATUS"
+  fi
   if [ "$STRICT_VOICE_RESOLUTION_STATUS" -ne 0 ]; then
     # A runner that never connected says nothing about voice resolution: that
     # failure is CI infrastructure. Only an actual test failure in the strict

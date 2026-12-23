@@ -196,7 +196,7 @@ final class VoiceSharingSettingsModelTests: XCTestCase {
     /// The compiled bounds line is derived from the queue's constants.
     func test_compiledBoundsDescriptionMatchesTheQueueConstants() async {
         let text = model().compiledBoundsDescription
-        XCTAssertTrue(text.contains("\(VoiceSharingQueue.capacity) recordings"))
+        XCTAssertTrue(text.contains("At most 5 seconds per recording"))
         //: the bound is stated in DAYS, and the copy must match the constant.
         XCTAssertTrue(text.contains("\(Int(VoiceSharingQueue.maxEntryAge / (24 * 60 * 60))) days"))
     }
@@ -210,7 +210,7 @@ enum VoiceSharingSettingsFixture {
         let event = VoiceSharingCollector.SegmentEvent(
             kind: .completed, captureID: UUID(),
             enrollmentEpoch: "epoch-1", authorizationSession: "sess-1",
-            retainedSamples: samples.count, truncated: false, droppedSpans: [],
+            retainedSamples: samples.count,
             originalSampleCount: nil, audio: samples, isGateControl: false)
         let provenance = VoiceSharingContributionEncoder.Provenance(
             platform: "ios", appVersion: "9.0", build: "1",
@@ -323,7 +323,8 @@ final class VoiceSharingSettingsSubscriptionTests: XCTestCase {
         let store = VoiceSharingEnrollmentStore(
             defaults: UserDefaults(suiteName: "vs-sub-\(UUID().uuidString)")!,
             accountScopeProvider: { "account-a" })
-        store.setLocalOptIn(false)
+        // A FRESH store has no off pending; setLocalOptIn(false) would record one, and the
+        // pending off then refuses the later opt-in this control drives (off-is-delete).
         let model = VoiceSharingSettingsModel(
             queue: queue,
             isCollectionPermitted: { false },
