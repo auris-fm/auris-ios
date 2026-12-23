@@ -112,11 +112,11 @@ final class TermsCurrentCommitTests: XCTestCase {
 /// that does not turn it false, or one into another defaults domain, posts
 /// nothing.
 final class TermsNotCurrentNotificationTests: XCTestCase {
-    /// The app's session domain is pointed at this suite for the test, so the
-    /// terms fact is still never written into the test host's defaults.
+    /// The terms fact lives in this suite, never in the test host's defaults.
+    /// The post names the domain it was written to, so an observer on this
+    /// suite hears only this session's writes (the app observes `.standard`).
     private var suiteName = ""
     private var defaults: UserDefaults!
-    private var previousDomain: UserDefaults!
     private var scratchName = ""
     private var scratch: UserDefaults!
 
@@ -128,19 +128,16 @@ final class TermsNotCurrentNotificationTests: XCTestCase {
         scratchName = "TermsNotCurrentNotificationTests-scratch-\(UUID().uuidString)"
         scratch = UserDefaults(suiteName: scratchName)
         scratch.removePersistentDomain(forName: scratchName)
-        previousDomain = ServerSettings.accountTermsNoticeDomain
-        ServerSettings.accountTermsNoticeDomain = defaults
     }
 
     override func tearDown() {
-        ServerSettings.accountTermsNoticeDomain = previousDomain
         defaults.removePersistentDomain(forName: suiteName)
         scratch.removePersistentDomain(forName: scratchName)
         super.tearDown()
     }
 
     private func observe(_ count: LockedCounter) -> NSObjectProtocol {
-        NotificationCenter.default.addObserver(forName: .accountTermsNotCurrent, object: nil, queue: .main) { _ in
+        NotificationCenter.default.addObserver(forName: .accountTermsNotCurrent, object: defaults, queue: .main) { _ in
             count.increment()
         }
     }
@@ -167,7 +164,7 @@ final class TermsNotCurrentNotificationTests: XCTestCase {
         XCTAssertEqual(counter.value, baseline, "staying current posts nothing")
 
         let posted = expectation(description: "notice cue posted")
-        let token2 = NotificationCenter.default.addObserver(forName: .accountTermsNotCurrent, object: nil, queue: .main) { _ in posted.fulfill() }
+        let token2 = NotificationCenter.default.addObserver(forName: .accountTermsNotCurrent, object: defaults, queue: .main) { _ in posted.fulfill() }
         defer { NotificationCenter.default.removeObserver(token2) }
         ServerSettings.setAccountTermsCurrent(false, defaults: defaults)
         await fulfillment(of: [posted], timeout: 2)

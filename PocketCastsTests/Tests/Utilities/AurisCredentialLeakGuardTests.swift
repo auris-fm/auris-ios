@@ -18,6 +18,10 @@ class AurisCredentialLeakGuardTests: XCTestCase {
     private var previous: [String: String] = [:]
     private var previousGatewayDirect = false
     private var previousUserId: String?
+    /// The session facts a refresh commit writes (the terms fact among them)
+    /// live in this suite, never in the test host's defaults.
+    private var suiteName = ""
+    private var defaults: UserDefaults!
     private var previousGatewayBase: [String: Bool] = [:]
     private var setUpCompleted = false
     private let credentialKeys = [ServerConstants.Values.syncingV2TokenKey, ServerConstants.Values.refreshTokenKey,
@@ -29,6 +33,9 @@ class AurisCredentialLeakGuardTests: XCTestCase {
         try super.setUpWithError()
         setUpCompleted = false
         try skipWithoutKeychainEntitlement()
+        suiteName = "AurisCredentialLeakGuardTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)
+        defaults.removePersistentDomain(forName: suiteName)
         setUpCompleted = true
         ServerSettings.invalidateAuthentication {}
         for key in credentialKeys {
@@ -66,6 +73,7 @@ class AurisCredentialLeakGuardTests: XCTestCase {
         // must not outlive it: a later suite's refresh then commits a session
         // for the wrong account (TokenHelperAuthFencingRetryTests fails).
         ServerSettings.userId = previousUserId
+        defaults.removePersistentDomain(forName: suiteName)
         for key in credentialKeys {
             if let value = previous[key] {
                 XCTAssertTrue(KeychainHelper.save(string: value, key: key, accessibility: kSecAttrAccessibleAfterFirstUnlock))
@@ -117,7 +125,7 @@ class AurisCredentialLeakGuardTests: XCTestCase {
             } catch {
                 throw error
             }
-        })
+        }, defaults: defaults)
 
         tokenHelper.callSecureUrl(request: URLRequest(url: URL(string: "https://api-staging.auris.fm/user/update")!)) { _, _, _ in }
         await fulfillment(of: [refreshed], timeout: 5)

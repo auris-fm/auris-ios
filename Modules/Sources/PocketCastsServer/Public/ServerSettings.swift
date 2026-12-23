@@ -423,21 +423,17 @@ public extension ServerSettings {
         defaults.object(forKey: ServerConstants.UserDefaults.accountTermsCurrent) as? Bool ?? true
     }
 
-    /// The defaults domain the app's own session lives in: only a write to
-    /// this domain is a change the notice hears about (another domain is not
-    /// the app's session). Production is `.standard`; a test points it at its
-    /// own suite so it can exercise the notice cue without writing the terms
-    /// fact into the test host's defaults.
-    internal static var accountTermsNoticeDomain: UserDefaults = .standard
-
     class func setAccountTermsCurrent(_ current: Bool, defaults: UserDefaults = .standard) {
         let wasCurrent = accountTermsCurrent(defaults: defaults)
         defaults.set(current, forKey: ServerConstants.UserDefaults.accountTermsCurrent)
         // A refresh that flips the fact to false (accounts.md: after a
         // refresh, not only sign-in) is a change the notice must hear about.
-        if wasCurrent, !current, defaults === accountTermsNoticeDomain {
+        // The post carries the domain it was written to as its object: the
+        // app's observer filters for `.standard`, so another domain is not the
+        // app's session — and a test observes its own suite as the object.
+        if wasCurrent, !current {
             DispatchQueue.main.async {
-                NotificationCenter.default.post(name: .accountTermsNotCurrent, object: nil)
+                NotificationCenter.default.post(name: .accountTermsNotCurrent, object: defaults)
             }
         }
     }

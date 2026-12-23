@@ -75,10 +75,12 @@ final class TermsNoticePresenter {
 
     /// Starts listening for the fact turning false (a refresh that reports
     /// `terms_current = false`, accounts.md "after a refresh"). Idempotent.
+    /// The post names the domain written; only the app's own settings are
+    /// this session's fact.
     static func observeFactChanges() {
         guard observer == nil else { return }
         observer = NotificationCenter.default.addObserver(
-            forName: .accountTermsNotCurrent, object: nil, queue: .main
+            forName: .accountTermsNotCurrent, object: UserDefaults.standard, queue: .main
         ) { _ in
             Task { @MainActor in
                 presentFromKeyWindow()
