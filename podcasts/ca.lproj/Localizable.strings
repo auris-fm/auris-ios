@@ -243,6 +243,34 @@ Descarrega l'app per a una experiència completa!</string>
     <string>Arxiva</string>
     <key>are_you_sure</key>
     <string>Estàs segur?</string>
+    <key>auris_signin_agreement_apple_email</key>
+    <string>Has de tenir 18 anys o més per iniciar sessió. Si ets nou, continuar amb Apple o correu electrònic crea un compte i significa que acceptes les [Condicions del servei](%@).</string>
+    <key>auris_signin_agreement_apple_google_email</key>
+    <string>Has de tenir 18 anys o més per iniciar sessió. Si ets nou, continuar amb Apple, Google o correu electrònic crea un compte i significa que acceptes les [Condicions del servei](%@).</string>
+    <key>auris_signin_agreement_email</key>
+    <string>Has de tenir 18 anys o més per iniciar sessió. Si ets nou, continuar amb correu electrònic crea un compte i significa que acceptes les [Condicions del servei](%@).</string>
+    <key>auris_signin_agreement_google_email</key>
+    <string>Has de tenir 18 anys o més per iniciar sessió. Si ets nou, continuar amb Google o correu electrònic crea un compte i significa que acceptes les [Condicions del servei](%@).</string>
+    <key>auris_signin_agreement_privacy</key>
+    <string>[Política de privadesa](%@)</string>
+    <key>auris_terms_notice_agree</key>
+    <string>Accepta les Condicions actualitzades</string>
+    <key>auris_terms_notice_failed_message</key>
+    <string>No s'ha pogut registrar la teva acceptació. Torna-ho a provar.</string>
+    <key>auris_terms_notice_failed_title</key>
+    <string>No s'han pogut acceptar les Condicions</string>
+    <key>auris_terms_notice_message</key>
+    <string>Hem actualitzat les Condicions del servei. Revisa què ha canviat i accepta per continuar utilitzant Auris.</string>
+    <key>auris_terms_notice_no_session</key>
+    <string>Inicia sessió de nou per acceptar les Condicions actualitzades.</string>
+    <key>auris_terms_notice_not_now</key>
+    <string>Ara no</string>
+    <key>auris_terms_notice_outdated_again</key>
+    <string>Les Condicions s'han actualitzat de nou. Torna a obrir l'app per revisar la darrera versió.</string>
+    <key>auris_terms_notice_see_changes</key>
+    <string>Consulta què ha canviat</string>
+    <key>auris_terms_notice_title</key>
+    <string>Condicions del servei actualitzades</string>
     <key>auto_add</key>
     <string>Afegeix automàticament a</string>
     <key>auto_add_to_bottom</key>

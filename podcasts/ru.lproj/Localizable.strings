@@ -243,6 +243,34 @@
     <string>Архив</string>
     <key>are_you_sure</key>
     <string>Вы уверены?</string>
+    <key>auris_signin_agreement_apple_email</key>
+    <string>Войти могут пользователи не младше 18 лет. Если вы здесь впервые, вход через Apple или email создаёт аккаунт и означает согласие с [Условиями использования](%@).</string>
+    <key>auris_signin_agreement_apple_google_email</key>
+    <string>Войти могут пользователи не младше 18 лет. Если вы здесь впервые, вход через Apple, Google или email создаёт аккаунт и означает согласие с [Условиями использования](%@).</string>
+    <key>auris_signin_agreement_email</key>
+    <string>Войти могут пользователи не младше 18 лет. Если вы здесь впервые, вход через email создаёт аккаунт и означает согласие с [Условиями использования](%@).</string>
+    <key>auris_signin_agreement_google_email</key>
+    <string>Войти могут пользователи не младше 18 лет. Если вы здесь впервые, вход через Google или email создаёт аккаунт и означает согласие с [Условиями использования](%@).</string>
+    <key>auris_signin_agreement_privacy</key>
+    <string>[Политика конфиденциальности](%@)</string>
+    <key>auris_terms_notice_agree</key>
+    <string>Принять обновлённые условия</string>
+    <key>auris_terms_notice_failed_message</key>
+    <string>Не удалось сохранить ваше согласие. Попробуйте ещё раз.</string>
+    <key>auris_terms_notice_failed_title</key>
+    <string>Не удалось принять условия</string>
+    <key>auris_terms_notice_message</key>
+    <string>Мы обновили Условия использования. Посмотрите, что изменилось, и примите их, чтобы продолжить пользоваться Auris.</string>
+    <key>auris_terms_notice_no_session</key>
+    <string>Войдите снова, чтобы принять обновлённые условия.</string>
+    <key>auris_terms_notice_not_now</key>
+    <string>Не сейчас</string>
+    <key>auris_terms_notice_outdated_again</key>
+    <string>Условия снова обновлены. Перезапустите приложение, чтобы посмотреть последнюю версию.</string>
+    <key>auris_terms_notice_see_changes</key>
+    <string>Посмотреть, что изменилось</string>
+    <key>auris_terms_notice_title</key>
+    <string>Обновлённые условия использования</string>
     <key>auto_add</key>
     <string>Автоматически добавлять в</string>
     <key>auto_add_to_bottom</key>

@@ -243,6 +243,34 @@ Faça download do aplicativo para ter uma experiência completa!</string>
     <string>Arquivo</string>
     <key>are_you_sure</key>
     <string>Tem certeza?</string>
+    <key>auris_signin_agreement_apple_email</key>
+    <string>Você precisa ter 18 anos ou mais para entrar. Se você é novo, continuar com Apple ou e-mail cria uma conta e significa que você concorda com os [Termos de serviço](%@).</string>
+    <key>auris_signin_agreement_apple_google_email</key>
+    <string>Você precisa ter 18 anos ou mais para entrar. Se você é novo, continuar com Apple, Google ou e-mail cria uma conta e significa que você concorda com os [Termos de serviço](%@).</string>
+    <key>auris_signin_agreement_email</key>
+    <string>Você precisa ter 18 anos ou mais para entrar. Se você é novo, continuar com e-mail cria uma conta e significa que você concorda com os [Termos de serviço](%@).</string>
+    <key>auris_signin_agreement_google_email</key>
+    <string>Você precisa ter 18 anos ou mais para entrar. Se você é novo, continuar com Google ou e-mail cria uma conta e significa que você concorda com os [Termos de serviço](%@).</string>
+    <key>auris_signin_agreement_privacy</key>
+    <string>[Política de privacidade](%@)</string>
+    <key>auris_terms_notice_agree</key>
+    <string>Aceitar os Termos atualizados</string>
+    <key>auris_terms_notice_failed_message</key>
+    <string>Não foi possível registrar seu aceite. Tente novamente.</string>
+    <key>auris_terms_notice_failed_title</key>
+    <string>Não foi possível aceitar os Termos</string>
+    <key>auris_terms_notice_message</key>
+    <string>Atualizamos nossos Termos de serviço. Veja o que mudou e concorde para continuar usando o Auris.</string>
+    <key>auris_terms_notice_no_session</key>
+    <string>Entre novamente para aceitar os Termos atualizados.</string>
+    <key>auris_terms_notice_not_now</key>
+    <string>Agora não</string>
+    <key>auris_terms_notice_outdated_again</key>
+    <string>Os Termos foram atualizados novamente. Reabra o app para revisar a versão mais recente.</string>
+    <key>auris_terms_notice_see_changes</key>
+    <string>Ver o que mudou</string>
+    <key>auris_terms_notice_title</key>
+    <string>Termos de serviço atualizados</string>
     <key>auto_add</key>
     <string>Adicionar automaticamente a</string>
     <key>auto_add_to_bottom</key>

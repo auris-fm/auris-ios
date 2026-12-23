@@ -243,6 +243,34 @@ Descarga la aplicación para disfrutar de la experiencia completa.</string>
     <string>Archivo</string>
     <key>are_you_sure</key>
     <string>¿Seguro que quieres continuar?</string>
+    <key>auris_signin_agreement_apple_email</key>
+    <string>Debes tener 18 años o más para iniciar sesión. Si eres nuevo, continuar con Apple o correo electrónico crea una cuenta y significa que aceptas las [Condiciones del servicio](%@).</string>
+    <key>auris_signin_agreement_apple_google_email</key>
+    <string>Debes tener 18 años o más para iniciar sesión. Si eres nuevo, continuar con Apple, Google o correo electrónico crea una cuenta y significa que aceptas las [Condiciones del servicio](%@).</string>
+    <key>auris_signin_agreement_email</key>
+    <string>Debes tener 18 años o más para iniciar sesión. Si eres nuevo, continuar con correo electrónico crea una cuenta y significa que aceptas las [Condiciones del servicio](%@).</string>
+    <key>auris_signin_agreement_google_email</key>
+    <string>Debes tener 18 años o más para iniciar sesión. Si eres nuevo, continuar con Google o correo electrónico crea una cuenta y significa que aceptas las [Condiciones del servicio](%@).</string>
+    <key>auris_signin_agreement_privacy</key>
+    <string>[Política de privacidad](%@)</string>
+    <key>auris_terms_notice_agree</key>
+    <string>Aceptar las Condiciones actualizadas</string>
+    <key>auris_terms_notice_failed_message</key>
+    <string>No se pudo registrar tu aceptación. Inténtalo de nuevo.</string>
+    <key>auris_terms_notice_failed_title</key>
+    <string>No se pudieron aceptar las Condiciones</string>
+    <key>auris_terms_notice_message</key>
+    <string>Hemos actualizado nuestras Condiciones del servicio. Revisa qué ha cambiado y acepta para seguir usando Auris.</string>
+    <key>auris_terms_notice_no_session</key>
+    <string>Inicia sesión de nuevo para aceptar las Condiciones actualizadas.</string>
+    <key>auris_terms_notice_not_now</key>
+    <string>Ahora no</string>
+    <key>auris_terms_notice_outdated_again</key>
+    <string>Las Condiciones se han actualizado de nuevo. Vuelve a abrir la app para revisar la última versión.</string>
+    <key>auris_terms_notice_see_changes</key>
+    <string>Ver qué ha cambiado</string>
+    <key>auris_terms_notice_title</key>
+    <string>Condiciones del servicio actualizadas</string>
     <key>auto_add</key>
     <string>Añadir automáticamente a</string>
     <key>auto_add_to_bottom</key>

@@ -243,6 +243,34 @@ Scarica l'app per provare l'esperienza completa!</string>
     <string>Archivia</string>
     <key>are_you_sure</key>
     <string>Sei sicuro?</string>
+    <key>auris_signin_agreement_apple_email</key>
+    <string>Devi avere almeno 18 anni per accedere. Se sei nuovo, continuare con Apple o l’email crea un account e significa che accetti i [Termini di servizio](%@).</string>
+    <key>auris_signin_agreement_apple_google_email</key>
+    <string>Devi avere almeno 18 anni per accedere. Se sei nuovo, continuare con Apple, Google o l’email crea un account e significa che accetti i [Termini di servizio](%@).</string>
+    <key>auris_signin_agreement_email</key>
+    <string>Devi avere almeno 18 anni per accedere. Se sei nuovo, continuare con l’email crea un account e significa che accetti i [Termini di servizio](%@).</string>
+    <key>auris_signin_agreement_google_email</key>
+    <string>Devi avere almeno 18 anni per accedere. Se sei nuovo, continuare con Google o l’email crea un account e significa che accetti i [Termini di servizio](%@).</string>
+    <key>auris_signin_agreement_privacy</key>
+    <string>[Politica sulla privacy](%@)</string>
+    <key>auris_terms_notice_agree</key>
+    <string>Accetta i Termini aggiornati</string>
+    <key>auris_terms_notice_failed_message</key>
+    <string>Impossibile registrare la tua accettazione. Riprova.</string>
+    <key>auris_terms_notice_failed_title</key>
+    <string>Impossibile accettare i Termini</string>
+    <key>auris_terms_notice_message</key>
+    <string>Abbiamo aggiornato i nostri Termini di servizio. Scopri cosa è cambiato e accetta per continuare a usare Auris.</string>
+    <key>auris_terms_notice_no_session</key>
+    <string>Accedi di nuovo per accettare i Termini aggiornati.</string>
+    <key>auris_terms_notice_not_now</key>
+    <string>Non ora</string>
+    <key>auris_terms_notice_outdated_again</key>
+    <string>I Termini sono stati aggiornati di nuovo. Riapri l’app per rivedere l’ultima versione.</string>
+    <key>auris_terms_notice_see_changes</key>
+    <string>Vedi cosa è cambiato</string>
+    <key>auris_terms_notice_title</key>
+    <string>Termini di servizio aggiornati</string>
     <key>auto_add</key>
     <string>Aggiungi automaticamente a</string>
     <key>auto_add_to_bottom</key>

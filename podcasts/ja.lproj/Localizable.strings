@@ -243,6 +243,34 @@
     <string>アーカイブ</string>
     <key>are_you_sure</key>
     <string>よろしいですか ?</string>
+    <key>auris_signin_agreement_apple_email</key>
+    <string>サインインするには18歳以上である必要があります。初めての方は、Apple、またはメールで続けるとアカウントが作成され、[利用規約](%@)に同意したことになります。</string>
+    <key>auris_signin_agreement_apple_google_email</key>
+    <string>サインインするには18歳以上である必要があります。初めての方は、Apple、Google、またはメールで続けるとアカウントが作成され、[利用規約](%@)に同意したことになります。</string>
+    <key>auris_signin_agreement_email</key>
+    <string>サインインするには18歳以上である必要があります。初めての方は、メールで続けるとアカウントが作成され、[利用規約](%@)に同意したことになります。</string>
+    <key>auris_signin_agreement_google_email</key>
+    <string>サインインするには18歳以上である必要があります。初めての方は、Google、またはメールで続けるとアカウントが作成され、[利用規約](%@)に同意したことになります。</string>
+    <key>auris_signin_agreement_privacy</key>
+    <string>[プライバシーポリシー](%@)</string>
+    <key>auris_terms_notice_agree</key>
+    <string>更新後の利用規約に同意</string>
+    <key>auris_terms_notice_failed_message</key>
+    <string>同意を記録できませんでした。もう一度お試しください。</string>
+    <key>auris_terms_notice_failed_title</key>
+    <string>利用規約に同意できませんでした</string>
+    <key>auris_terms_notice_message</key>
+    <string>利用規約を更新しました。変更内容を確認し、Auris を引き続き使用するには同意してください。</string>
+    <key>auris_terms_notice_no_session</key>
+    <string>更新後の利用規約に同意するには、もう一度サインインしてください。</string>
+    <key>auris_terms_notice_not_now</key>
+    <string>今はしない</string>
+    <key>auris_terms_notice_outdated_again</key>
+    <string>利用規約が再び更新されました。最新版を確認するには、アプリを開き直してください。</string>
+    <key>auris_terms_notice_see_changes</key>
+    <string>変更内容を見る</string>
+    <key>auris_terms_notice_title</key>
+    <string>利用規約の更新</string>
     <key>auto_add</key>
     <string>自動追加</string>
     <key>auto_add_to_bottom</key>

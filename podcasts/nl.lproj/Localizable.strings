@@ -241,6 +241,34 @@ Download de app voor de volledige ervaring!</string>
     <string>Archiveren</string>
     <key>are_you_sure</key>
     <string>Weet je het zeker?</string>
+    <key>auris_signin_agreement_apple_email</key>
+    <string>Je moet 18 jaar of ouder zijn om in te loggen. Ben je nieuw? Door verder te gaan met Apple of e-mail maak je een account aan en ga je akkoord met de [servicevoorwaarden](%@).</string>
+    <key>auris_signin_agreement_apple_google_email</key>
+    <string>Je moet 18 jaar of ouder zijn om in te loggen. Ben je nieuw? Door verder te gaan met Apple, Google of e-mail maak je een account aan en ga je akkoord met de [servicevoorwaarden](%@).</string>
+    <key>auris_signin_agreement_email</key>
+    <string>Je moet 18 jaar of ouder zijn om in te loggen. Ben je nieuw? Door verder te gaan met e-mail maak je een account aan en ga je akkoord met de [servicevoorwaarden](%@).</string>
+    <key>auris_signin_agreement_google_email</key>
+    <string>Je moet 18 jaar of ouder zijn om in te loggen. Ben je nieuw? Door verder te gaan met Google of e-mail maak je een account aan en ga je akkoord met de [servicevoorwaarden](%@).</string>
+    <key>auris_signin_agreement_privacy</key>
+    <string>[Privacybeleid](%@)</string>
+    <key>auris_terms_notice_agree</key>
+    <string>Akkoord met bijgewerkte voorwaarden</string>
+    <key>auris_terms_notice_failed_message</key>
+    <string>Kon je akkoord niet vastleggen. Probeer het opnieuw.</string>
+    <key>auris_terms_notice_failed_title</key>
+    <string>Kon niet akkoord gaan met de voorwaarden</string>
+    <key>auris_terms_notice_message</key>
+    <string>We hebben onze servicevoorwaarden bijgewerkt. Bekijk wat er is veranderd en ga akkoord om Auris te blijven gebruiken.</string>
+    <key>auris_terms_notice_no_session</key>
+    <string>Log opnieuw in om akkoord te gaan met de bijgewerkte voorwaarden.</string>
+    <key>auris_terms_notice_not_now</key>
+    <string>Niet nu</string>
+    <key>auris_terms_notice_outdated_again</key>
+    <string>De voorwaarden zijn opnieuw bijgewerkt. Open de app opnieuw om de nieuwste versie te bekijken.</string>
+    <key>auris_terms_notice_see_changes</key>
+    <string>Bekijk wat er is veranderd</string>
+    <key>auris_terms_notice_title</key>
+    <string>Bijgewerkte servicevoorwaarden</string>
     <key>auto_add</key>
     <string>Automatisch toevoegen aan</string>
     <key>auto_add_to_bottom</key>
