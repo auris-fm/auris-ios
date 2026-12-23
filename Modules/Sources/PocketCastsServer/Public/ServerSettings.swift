@@ -405,6 +405,26 @@ public extension ServerSettings {
         }
     }
 
+    /// Whether the signed-in session has accepted the CURRENT terms
+    /// (accounts.md "Terms acceptance"). One stored fact, written from the
+    /// session's `terms_current` and cleared when acceptance succeeds. It
+    /// defaults to true: a session that never reported the field, or one
+    /// predating the terms flow, is never locked out.
+    class var accountTermsCurrent: Bool {
+        get { UserDefaults.standard.object(forKey: "AurisAccountTermsCurrent") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "AurisAccountTermsCurrent") }
+    }
+
+    /// A session's terms fact is replaced on sign-in and dropped when a
+    /// session ends, so it cannot outlive the account it described.
+    class func setAccountTermsCurrent(_ current: Bool) {
+        accountTermsCurrent = current
+    }
+
+    class func clearAccountTermsCurrent() {
+        UserDefaults.standard.removeObject(forKey: "AurisAccountTermsCurrent")
+    }
+
     class var syncingV2Token: String? {
         get {
             authenticationLock.withLock {
@@ -562,6 +582,9 @@ public extension ServerSettings {
                     if restored { defaults.set(previouslyUnavailable, forKey: incompleteCredentialWriteKey) }
                     return false
                 }
+            }
+            if let termsCurrent = response.accountTermsCurrent {
+                defaults.set(termsCurrent, forKey: "AurisAccountTermsCurrent")
             }
             if attempt.explicit {
                 defaults.set(uuid, forKey: ServerConstants.UserDefaults.userId)
@@ -724,6 +747,7 @@ public extension ServerSettings {
                 if !remove(key) { cleared = false }
             }
             if cleared { defaults.set(false, forKey: incompleteCredentialWriteKey) }
+            defaults.removeObject(forKey: "AurisAccountTermsCurrent")
         }
     }
 

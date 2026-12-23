@@ -309,6 +309,10 @@ class VoiceControlAssembly {
         let uploadAuthorized: () -> Bool = {
             ServerSettings.userId != nil
                 && VoiceSharingEnrollmentStore.shared.consentAllowsCollection
+                // accounts.md "Terms acceptance": automatic uploads pause while
+                // the account has not accepted the current terms. One gate, so
+                // queue admission, collection and the upload pass all hold.
+                && ServerSettings.accountTermsCurrent
         }
         // ONE identity reader for the whole upload path: queue, uploader and transport all
         // consult it, so the fence spans admission, credential acquisition and settlement.

@@ -2,7 +2,11 @@ import Foundation
 
 public struct AuthenticationResponse: Codable {
     public var localAttempt: AuthenticationAttempt? = nil
-    private enum CodingKeys: String, CodingKey { case token, uuid, email, refreshToken, isNewAccount }
+    /// The Auris session's `terms_current` fact, carried from sign-in and
+    /// refresh into the commit so `ServerSettings.accountTermsCurrent` always
+    /// describes the session in hand. Nil from legacy responses.
+    public var accountTermsCurrent: Bool? = nil
+    private enum CodingKeys: String, CodingKey { case token, uuid, email, refreshToken, isNewAccount, accountTermsCurrent }
     public let token: String?
     public let uuid: String?
     public let email: String?
@@ -57,5 +61,6 @@ public struct AuthenticationResponse: Codable {
         email = session.accountEmail
         refreshToken = session.refreshToken
         isNewAccount = false
+        accountTermsCurrent = session.accountTermsCurrent
     }
 }
