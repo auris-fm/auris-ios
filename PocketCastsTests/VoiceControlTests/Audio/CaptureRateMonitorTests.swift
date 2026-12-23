@@ -73,27 +73,45 @@ final class CaptureRateMonitorTests: XCTestCase {
         XCTAssertEqual(invalid, 24_000)
     }
 
-    /// The frames between two stamps belong to the PREVIOUS buffer, so with
-    /// varying buffer sizes the rate pairs the previous frame count with the
-    /// stamp delta.
+    /// The frames between two stamps belong to the PREVIOUS buffer, so the
+    /// rate pairs the previous frame count with the stamp delta.
+    ///
+    /// Part 1: alternating 1600/3200 buffers 0.1 s apart under a 24 kHz label
+    /// measure 16k / 32k alternately and never collect three agreeing pairs —
+    /// no decision, the label stands. (Own-frame pairing would measure the
+    /// opposite and still not decide, so this pins the alternation itself.)
+    ///
+    /// Part 2: one size change — three 1600-frame buffers followed by 3200-
+    /// frame buffers at 0.1 s. The pair ending at the FIRST 3200-frame buffer
+    /// carries the previous 1600 frames over 0.1 s = 16 kHz (own-frame pairing
+    /// would give 32 kHz), and the decision then holds 16 kHz.
     func test_effectiveRate_attributesTheIntervalToThePreviousBuffersFrames() {
-        let monitor = CaptureRateMonitor()
-        let t0 = Self.hostTime(seconds: 5.0)
-        // Buffer 1: 1600 frames at t0 (establishes the stamp).
-        _ = monitor.effectiveRate(frameCount: 1600, labeledRate: 24_000, hostTime: t0)
-        // Buffers 2-4: 1600 frames each at a stable 0.1 s spacing. The interval
-        // ending at each carries the PREVIOUS buffer's frames: 1600 over 0.1 s
-        // = 16 kHz. Pairing each buffer's own (1600) frames with its own delta
-        // would give the same here, so buffer 2 is a 3200-frame burst-follow:
-        // its 0.1 s interval carries buffer 1's 1600 frames = 16 kHz, not its
-        // own 3200 (= 32 kHz).
-        _ = monitor.effectiveRate(frameCount: 3200, labeledRate: 24_000, hostTime: t0 + Self.hostTime(seconds: 0.1))
-        let step = Self.hostTime(seconds: 0.1) - t0 // 0.1 s in host ticks
-        var rate = 24_000.0
-        for i in 2..<4 {
-            rate = monitor.effectiveRate(frameCount: 1600, labeledRate: 24_000, hostTime: t0 + step * UInt64(i))
+        let alternating = CaptureRateMonitor()
+        let step = Self.hostTime(seconds: 0.1)
+        var stamp = Self.hostTime(seconds: 5.0)
+        let sizes = [1600, 3200, 1600, 3200, 1600, 3200]
+        _ = alternating.effectiveRate(frameCount: sizes[0], labeledRate: 24_000, hostTime: stamp)
+        var last = 24_000.0
+        for i in 1..<sizes.count {
+            stamp += step
+            last = alternating.effectiveRate(frameCount: sizes[i], labeledRate: 24_000, hostTime: stamp)
         }
-        XCTAssertEqual(rate, 16_000, "the interval belongs to the previous buffer's frames (1600 frames/0.1 s)")
+        XCTAssertEqual(last, 24_000, "alternating sizes never agree on a snapped rate")
+
+        let sized = CaptureRateMonitor()
+        var t = Self.hostTime(seconds: 6.0)
+        var rate = 24_000.0
+        for _ in 0..<3 { // 1600-frame buffers: 16 kHz cadence (1600 / 0.1 s)
+            t += step
+            rate = sized.effectiveRate(frameCount: 1600, labeledRate: 24_000, hostTime: t)
+        }
+        XCTAssertEqual(rate, 24_000, "two agreeing pairs so far, not yet three")
+        // The size change. The pair ending here carries the previous 1600
+        // frames over 0.1 s = 16 kHz — the third agreeing pair, so it decides
+        // 16 kHz. Own-frame pairing would read 3200 / 0.1 = 32 kHz instead.
+        t += step
+        rate = sized.effectiveRate(frameCount: 3200, labeledRate: 24_000, hostTime: t)
+        XCTAssertEqual(rate, 16_000, "the pair ending at the first 3200-frame buffer measures the previous 1600 frames = 16 kHz")
     }
 
     // MARK: - Conversion through the production step
