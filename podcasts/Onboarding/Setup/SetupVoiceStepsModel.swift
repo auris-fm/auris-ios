@@ -89,8 +89,13 @@ struct SetupWakeWordModel {
     private(set) var didHearYou = false
     private(set) var retryHintShown = false
 
+    /// The wave the screen shows while it listens (onboarding.md, step 3): up while the model is
+    /// listening, gone once the name is heard.
+    var showsListeningWave: Bool { isListening }
+
     mutating func heardWakeWord(in flow: inout SetupFlowModel) {
         didHearYou = true
+        isListening = false
         flow.advance()
     }
 

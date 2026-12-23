@@ -137,6 +137,22 @@ final class SetupVoiceStepsModelTests: XCTestCase {
         XCTAssertEqual(flow.step, .commands)
     }
 
+    /// onboarding.md, step 3: "The screen shows a wave while it listens". The wave is up while
+    /// the model is listening and goes away once the name is heard.
+    func testTheWaveShowsWhileListeningAndGoesAwayOnceTheNameIsHeard() {
+        var flow = SetupFlowModel(defaults: scratchDefaults())
+        flow.jumpTo(.wakeWord)
+        var model = SetupWakeWordModel()
+        XCTAssertTrue(model.showsListeningWave, "the wave is up while step 3 listens")
+
+        model.showRetryHint()
+        XCTAssertTrue(model.showsListeningWave, "a miss keeps listening, so the wave stays")
+
+        model.heardWakeWord(in: &flow)
+        XCTAssertFalse(model.isListening, "hearing the name ends listening")
+        XCTAssertFalse(model.showsListeningWave, "the wave is gone once the name is heard")
+    }
+
     func testTheRetryHintKeepsListeningInsteadOfAdvancing() {
         var flow = SetupFlowModel(defaults: scratchDefaults())
         flow.jumpTo(.wakeWord)

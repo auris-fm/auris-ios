@@ -102,6 +102,11 @@ struct SetupWakeWordStepView: View {
                 .font(.system(size: 17))
                 .foregroundColor(.secondary)
 
+            if model.showsListeningWave {
+                SetupListeningWave()
+                    .accessibilityIdentifier("setup.wake.wave")
+            }
+
             Text(model.didHearYou ? L10n.onboardingSetupHeardConfirmation : L10n.onboardingSetupListening)
                 .font(.system(size: 17, weight: .semibold))
                 .padding(.top, 24)
@@ -120,6 +125,38 @@ struct SetupWakeWordStepView: View {
         .onReceive(NotificationCenter.default.publisher(for: .onboardingWakeWordHeard)) { _ in
             onHeard()
         }
+    }
+}
+
+/// The wave step 3 shows while it listens (onboarding.md: "The screen shows a wave while it
+/// listens"): a sine line that moves while the wake-word model is listening. It is not drawn once
+/// the name is heard — `SetupWakeWordModel.showsListeningWave` takes it away. With Reduce Motion
+/// on the wave stays still.
+struct SetupListeningWave: View {
+    var body: some View {
+        TimelineView(.animation(paused: UIAccessibility.isReduceMotionEnabled)) { context in
+            Canvas { canvas, size in
+                let time = context.date.timeIntervalSinceReferenceDate
+                var line = Path()
+                let mid = size.height / 2
+                let amplitude = size.height / 2 - 2
+                let width = max(size.width, 1)
+                var x: CGFloat = 0
+                while x <= width {
+                    let angle = Double(x / width) * .pi * 4 + time * 6
+                    let y = mid + amplitude * CGFloat(sin(angle))
+                    if x == 0 {
+                        line.move(to: CGPoint(x: x, y: y))
+                    } else {
+                        line.addLine(to: CGPoint(x: x, y: y))
+                    }
+                    x += 2
+                }
+                canvas.stroke(line, with: .color(.primary), lineWidth: 2)
+            }
+        }
+        .frame(height: 40)
+        .padding(.top, 12)
     }
 }
 

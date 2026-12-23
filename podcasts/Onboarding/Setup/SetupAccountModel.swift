@@ -134,16 +134,34 @@ enum SetupVoiceReadiness {
 
 /// The Terms and Privacy pages the setup terms line links to. They are the Auris pages, not the
 /// inherited support articles: they go live with the accounts release.
-enum SetupLegalLinks {
+///
+/// The page presents over the topmost controller, as `SignInSheetPresenter` does: the setup
+/// screen is itself presented, so its own presenting controller cannot put a page over it (UIKit
+/// refuses a second presentation).
+struct SetupLegalLinks {
     static let terms = "https://auris.fm/terms"
     static let privacy = "https://auris.fm/privacy"
 
+    /// The topmost controller to present over (SceneHelper.rootViewController()).
+    private let topMost: () -> UIViewController?
+    /// Builds the page for a URL (an SFSafariViewController in the app), injectable for tests.
+    private let makePage: (URL) -> UIViewController
+
+    init(topMost: @escaping () -> UIViewController? = { @MainActor in SceneHelper.rootViewController() },
+         makePage: @escaping (URL) -> UIViewController = { SFSafariViewController(url: $0) }) {
+        self.topMost = topMost
+        self.makePage = makePage
+    }
+
+    /// The page for the setup screen's terms line: reads SceneHelper and presents over it.
+    @MainActor
+    func open(_ urlString: String) {
+        guard let url = URL(string: urlString), let top = topMost() else { return }
+        top.present(makePage(url), animated: true)
+    }
+
+    @MainActor
     static func open(_ urlString: String) {
-        guard let url = URL(string: urlString) else { return }
-        let safari = SFSafariViewController(url: url)
-        let top = UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }
-            .first
-        top?.present(safari, animated: true)
+        SetupLegalLinks().open(urlString)
     }
 }
