@@ -412,12 +412,23 @@ public extension ServerSettings {
     /// Defaults to true: a session that never reported the field, or one
     /// predating the terms flow, is never locked out.
     class var accountTermsCurrent: Bool {
-        get { UserDefaults.standard.object(forKey: ServerConstants.UserDefaults.accountTermsCurrent) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: ServerConstants.UserDefaults.accountTermsCurrent) }
+        get { accountTermsCurrent() }
+        set { setAccountTermsCurrent(newValue) }
     }
 
-    class func clearAccountTermsCurrent() {
-        UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.accountTermsCurrent)
+    /// Reads the fact from a given defaults domain — the commit and the clear
+    /// take an injected `defaults`, so the fact must land where they put
+    /// userId and the tokens.
+    class func accountTermsCurrent(defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: ServerConstants.UserDefaults.accountTermsCurrent) as? Bool ?? true
+    }
+
+    class func setAccountTermsCurrent(_ current: Bool, defaults: UserDefaults = .standard) {
+        defaults.set(current, forKey: ServerConstants.UserDefaults.accountTermsCurrent)
+    }
+
+    class func clearAccountTermsCurrent(defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: ServerConstants.UserDefaults.accountTermsCurrent)
     }
 
     class var syncingV2Token: String? {
@@ -579,7 +590,7 @@ public extension ServerSettings {
                 }
             }
             if let termsCurrent = response.accountTermsCurrent {
-                accountTermsCurrent = termsCurrent
+                setAccountTermsCurrent(termsCurrent, defaults: defaults)
             }
             if attempt.explicit {
                 defaults.set(uuid, forKey: ServerConstants.UserDefaults.userId)
@@ -742,7 +753,7 @@ public extension ServerSettings {
                 if !remove(key) { cleared = false }
             }
             if cleared { defaults.set(false, forKey: incompleteCredentialWriteKey) }
-            clearAccountTermsCurrent()
+            clearAccountTermsCurrent(defaults: defaults)
         }
     }
 

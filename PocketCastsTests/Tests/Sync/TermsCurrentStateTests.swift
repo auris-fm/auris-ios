@@ -84,6 +84,21 @@ final class TermsCurrentCommitTests: XCTestCase {
         XCTAssertTrue(ServerSettings.accountTermsCurrent, "acceptance through the session lifts the hold")
     }
 
+    func test_commit_writesTheFactIntoTheSameDefaultsTheCommitWasGiven() throws {
+        let suiteName = "TermsCurrentCommitTests-\(UUID().uuidString)"
+        let scratch = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { scratch.removePersistentDomain(forName: suiteName) }
+        var response = AuthenticationResponse(token: "at", uuid: "uuid-1", email: "a@b.d", refreshToken: "rt")
+        response.accountTermsCurrent = false
+        guard let attempt = ServerSettings.beginAuthentication(email: "a@b.d") else { return XCTFail("no attempt") }
+        defer { ServerSettings.finishAuthentication(attempt) }
+        XCTAssertTrue(ServerSettings.commitAuthentication(response, for: attempt, defaults: scratch))
+        XCTAssertFalse(ServerSettings.accountTermsCurrent(defaults: scratch),
+                       "the fact is read back from the scratch suite, not .standard")
+        XCTAssertNil(UserDefaults.standard.object(forKey: ServerConstants.UserDefaults.accountTermsCurrent),
+                     "and .standard was not touched")
+    }
+
     func test_commit_withoutATermsFact_doesNotLock() {
         ServerSettings.accountTermsCurrent = false
         XCTAssertTrue(commit(termsCurrent: nil))
