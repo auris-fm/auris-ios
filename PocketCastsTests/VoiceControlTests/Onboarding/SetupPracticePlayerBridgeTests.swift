@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import podcasts
 
@@ -112,6 +113,33 @@ final class SetupPracticePlayerBridgeTests: XCTestCase {
         bridge.started()
         bridge.stopped()
         XCTAssertFalse(player.isPlaying)
+    }
+
+    /// The bundled practice clip has to be long enough for the three commands to play out on it:
+    /// after "pause" and "play" the person says "skip ahead 30 seconds", and that jump has to
+    /// land inside the clip so the seek confirms. onboarding.md: "A bundled practice clip of about
+    /// a minute".
+    func testTheBundledClipIsLongEnoughForTheSkipToLandAndConfirm() async throws {
+        let url = try XCTUnwrap(SetupPracticeClip.url(), "onboarding-practice.mp3 must ship in the app bundle")
+        let duration = try await AVURLAsset(url: url).load(.duration).seconds
+
+        // The base every practice test uses: the clip is playing a little way in when the person
+        // pauses, then plays again, then asks for the 30-second skip.
+        let player = PracticePlayerSpy(playing: true, position: 14)
+        var bridge = SetupPracticePlayerBridge(player: player)
+        var model = SetupPracticeModel(downloadReady: true)
+        bridge.started()
+        bridge.voiceCommand(.pause, in: &model); bridge.playerStateChanged(in: &model)
+        bridge.voiceCommand(.play, in: &model); bridge.playerStateChanged(in: &model)
+        XCTAssertTrue(player.isPlaying, "premise: the clip is playing again after 'play'")
+
+        bridge.voiceCommand(.skipAhead, in: &model)
+        // The spy lands where the seek asked to go: position 14 + 30 s = 44 s.
+        XCTAssertEqual(player.position, 44, accuracy: 0.5)
+        XCTAssertLessThanOrEqual(player.position, duration,
+                                 "the clip must be long enough for the landed jump (clip is \(duration) s)")
+        bridge.playerStateChanged(in: &model)
+        XCTAssertEqual(model.currentCommand, .done, "the 30-second jump lands inside the clip and confirms")
     }
 }
 
