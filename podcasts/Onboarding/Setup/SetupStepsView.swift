@@ -1,4 +1,3 @@
-import Combine
 import SwiftUI
 
 /// Step 1 — headset. Checks for an external microphone on its own and shows the name once one
@@ -93,6 +92,8 @@ struct SetupMicrophoneStepView: View {
 struct SetupWakeWordStepView: View {
     @Binding var model: SetupWakeWordModel
     let onHeard: () -> Void
+    /// Where "capture is actually running" comes from: followed as the voice service appears.
+    @State private var listening = SetupWakeWordListening()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -127,20 +128,15 @@ struct SetupWakeWordStepView: View {
             onHeard()
         }
         // A miss is 8 seconds of active listening with no detection: the model counts only while
-        // capture is actually running (`VoiceControlService.isListening`), not while blocked.
-        .onReceive(captureRunningPublisher) { running in
-            model.captureChanged(running: running)
+        // capture is actually running, not while blocked.
+        .onAppear {
+            listening.start { running in
+                model.captureChanged(running: running)
+            }
         }
         .onReceive(Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()) { _ in
             model.tick()
         }
-    }
-
-    /// Whether capture is actually running: the service's own listening state, or false when there
-    /// is no service to listen to.
-    private var captureRunningPublisher: AnyPublisher<Bool, Never> {
-        VoiceControlService.shared?.$isListening.eraseToAnyPublisher()
-            ?? Just(false).eraseToAnyPublisher()
     }
 }
 

@@ -93,14 +93,15 @@ struct SetupWakeWordModel {
     /// "move the mic closer" hint appears and listening goes on.
     static let missAfterSeconds: TimeInterval = 8
 
-    /// The clock the active-listening time is measured with; tests inject their own.
+    /// The clock the active-listening time is measured with, monotonic so a change to the wall
+    /// clock cannot fire the hint early; tests inject their own.
     private let now: () -> TimeInterval
     /// Active listening accrued so far, and when the current running stretch began (nil while
     /// capture is not running, so blocked time never counts).
     private var activeListeningSeconds: TimeInterval = 0
     private var activeSince: TimeInterval?
 
-    init(now: @escaping () -> TimeInterval = { Date().timeIntervalSinceReferenceDate }) {
+    init(now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.now = now
     }
 
