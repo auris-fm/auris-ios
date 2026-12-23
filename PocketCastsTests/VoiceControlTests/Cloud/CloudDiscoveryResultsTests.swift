@@ -198,7 +198,8 @@ final class CloudDiscoveryResultsTests: XCTestCase {
             cloudPlaybackContextState: CloudPlaybackContextState(),
             analytics: nil,
             rendersStructuredResults: true,
-            resultsPresenter: presenter
+            resultsPresenter: presenter,
+            hostPauseObserver: NoHostPauseObserving()
         )
         let model = DiscoveryResultsViewModel(result: DiscoveryResult(
             kind: "episode_results", scope: .library, items: [item()], nextCursor: nil

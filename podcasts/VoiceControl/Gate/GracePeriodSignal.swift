@@ -546,6 +546,7 @@ class GracePeriodSignal: ObservableObject {
         }
         if becameActive {
             FileLog.shared.addMessage("[VoicePipeline] GracePeriod: true (\(trigger))")
+            onWindowOpened?()
         }
         timer?.invalidate()
         // GRACE CONTRACT (shared timer path): while THIS window's work/playback holds expiry, NO
@@ -623,6 +624,13 @@ class GracePeriodSignal: ObservableObject {
         startOrResetOnMain(trigger: "playback drained", renewingAllowance: false)
     }
 
+    /// WINDOW-LIFECYCLE HOOKS (same-speaker check): the assembly binds the
+    /// speaker-check controller to them, so the model loads when the window
+    /// opens and the reference is dropped when it closes — for ANY reason.
+    /// Called on the main thread; no-ops when the check is off (nil).
+    var onWindowOpened: (() -> Void)?
+    var onWindowClosed: (() -> Void)?
+
     private func deactivate(trigger: String) {
         // An ordinary inactivity expiry ends the window for NEW follow-ups but must NOT retire an
         // already-admitted turn still in recognition (voice-control-core.md:270). Every other
@@ -640,6 +648,7 @@ class GracePeriodSignal: ObservableObject {
             self.isActive = false
             if wasActive {
                 FileLog.shared.addMessage("[VoicePipeline] GracePeriod: false (\(trigger))")
+                onWindowClosed?()
             }
         }
         if Thread.isMainThread {

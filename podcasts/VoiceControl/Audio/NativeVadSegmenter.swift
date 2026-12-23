@@ -77,12 +77,30 @@ class NativeVadSegmenter {
     private let stuckActiveSamples: Int
     /// Samples of continuously-active speech since it began, used for the stuck check.
     private(set) var activeSamples = 0
+    /// SPEECH seconds in the segment most recently emitted — the leading
+    /// non-speech pre-roll and the trailing hangover excluded, every frame the
+    /// classifier called speech counted. Read at the close, for the check's rule.
+    private(set) var lastSpeechSeconds: Double = 0
     /// Capture instant of each sample in `preRoll`, parallel to it — one entry per SAMPLE, not
     /// per frame. Trimming evicts the OLDEST samples, so the instant of the first retained
     /// sample moves forward with them. Keeping a single start instant while dropping samples
     /// would name a moment that is no longer in the buffer, and keeping only frame-level
     /// instants would misalign the parallel arrays when trimming lands mid-frame.
     private var preRollInstants: [MonotonicTime?] = []
+    /// Offset, in pre-roll samples, of the first frame the classifier called speech whose run
+    /// had not confirmed yet. Those frames are speech the user said: the utterance's span for
+    /// `lastSpeechSeconds` opens there, not where the confirming run begins, so an interrupted
+    /// run is counted rather than misread as leading silence. Nil while no held frame is
+    /// speech. Shifts under pre-roll eviction; cleared where the pre-roll is cleared.
+    private var preRollFirstSpeechOffset: Int?
+    /// The utterance-buffer offset the pre-roll's first held speech frame landed at once the
+    /// pre-roll was inserted (the pre-roll starts at buffer index 0, so this equals the pre-roll
+    /// offset captured at confirmation). Nil when the confirming run itself is the first speech.
+    private var utteranceFirstSpeechOffset: Int?
+    /// The retained utterance's leading NON-SPEECH run: the pre-roll's leading non-speech frames
+    /// at confirmation (what the confirming run's insert carried in front of it). Held for the
+    /// emission's `lastSpeechSeconds`, since the pre-roll tally is reused by the next pre-roll.
+    private var utteranceLeadingNonSpeechSamples = 0
     /// Retains at most this much pre-confirmation audio. 0.5 s covers the classifier's window
     /// plus `minSpeechDuration` with margin while bounding memory when a room never confirms.
     static let maxPreRollSamples = 8000
@@ -351,6 +369,10 @@ class NativeVadSegmenter {
                 // The inserted pre-roll is everything held before this confirming frame. Its
                 // leading NON-SPEECH run is where the utterance really begins; any speech frames
                 // among it belong to the segment.
+                // The leading run reported to consumers (clip onset trim): an abandoned
+                // unconfirmed candidate is dropped by design, so this is the full held pre-roll
+                // when a held speech run was interrupted. `lastSpeechSeconds` separately counts
+                // that run's frames as speech via `preRollFirstSpeechOffset`.
                 let leadingNonSpeech = preRollLeadingNonSpeechSamples
                 if !preRoll.isEmpty {
                     // Confirmed: the held audio precedes this frame and belongs to the command.
@@ -358,9 +380,14 @@ class NativeVadSegmenter {
                     // not when this frame was.
                     buffer.insert(contentsOf: preRoll, at: 0)
                     utteranceCapturedAt = preRollCapturedAt ?? utteranceCapturedAt
+                    utteranceFirstSpeechOffset = preRollFirstSpeechOffset
+                    preRollFirstSpeechOffset = nil
+                    // The retained buffer's speech starts after the pre-roll's leading
+                    // NON-SPEECH run (or at a held speech frame that preceded it); that run
+                    // now describes the UTTERANCE's front, so it is kept for the emission.
+                    utteranceLeadingNonSpeechSamples = leadingNonSpeech
                     preRoll.removeAll(keepingCapacity: true)
                     preRollInstants.removeAll()
-                    preRollLeadingNonSpeechSamples = 0
                     preRollCapturedAt = nil
                 }
                 onPreRollInserted?(leadingNonSpeech)
@@ -368,7 +395,9 @@ class NativeVadSegmenter {
                 // Still unconfirmed: keep holding this frame with the earlier ones so ordering
                 // is preserved, and let the buffer stay empty until confirmation.
                 buffer.removeAll(keepingCapacity: true)
+                let heldBefore = preRoll.count
                 appendPreRoll(samples, capturedAt: capturedAt, wasSpeech: true)
+                if preRollFirstSpeechOffset == nil { preRollFirstSpeechOffset = heldBefore }
                 return
             }
             if speechActive {
@@ -443,7 +472,8 @@ class NativeVadSegmenter {
             silenceStartSampleCount = nil
             appendPreRoll(samples, capturedAt: capturedAt, wasSpeech: false)
             // The interrupted run is over: every sample held so far now precedes whatever run
-            // comes next. `appendPreRoll` has already absorbed this frame into the tally.
+            // comes next, and so the tally re-anchors to the whole pre-roll (the abandoned
+            // candidate is dropped from a shared clip by design).
             preRollLeadingNonSpeechSamples = preRoll.count
         } else {
             // Active utterance: a sub-threshold frame is part of the utterance (silence inside
@@ -484,6 +514,9 @@ class NativeVadSegmenter {
         preRoll.removeAll(keepingCapacity: true)
         preRollInstants.removeAll()
         preRollLeadingNonSpeechSamples = 0
+        preRollFirstSpeechOffset = nil
+        utteranceFirstSpeechOffset = nil
+        utteranceLeadingNonSpeechSamples = 0
         preRollCapturedAt = nil
         utteranceCapturedAt = nil
         speechFrameCount = 0
@@ -525,6 +558,9 @@ class NativeVadSegmenter {
             // Evicted samples are gone from the buffer too, so the run of leading non-speech
             // samples it describes shrinks with them.
             preRollLeadingNonSpeechSamples = max(preRollLeadingNonSpeechSamples - excess, 0)
+            if let first = preRollFirstSpeechOffset {
+                preRollFirstSpeechOffset = first >= excess ? first - excess : nil
+            }
         }
         // The buffer's start is the instant of the oldest retained SAMPLE, not of its frame.
         // flatMap flattens the double optional (first gives MonotonicTime??). Written this
@@ -570,6 +606,21 @@ class NativeVadSegmenter {
         // Read BEFORE the clears below, which drop the silence run this utterance ended on. The
         // acoustic end of speech is only recoverable from that run's opening sample count.
         let endedAt = speechEndedAt(sampleCount: utterance.count)
+        // How much non-speech the retained buffer opens with: the run the confirmation inserted
+        // in front of its run (held at confirmation; the pre-roll tally has moved on to the next
+        // utterance by now).
+        let preRollLeadingNonSpeechStart = utteranceLeadingNonSpeechSamples
+        // SPEECH SPAN, not segment: the retained buffer also carries the PRE-ROLL in
+        // front of the utterance and the trailing hangover behind it, and the
+        // same-speaker check's 1.2 s rule is about the speech span
+        // (recognition-pipeline.md "Same-speaker check during grace"). The span opens at
+        // the first frame the classifier called speech — after the leading NON-SPEECH run
+        // of the inserted pre-roll, or at the held speech frames of a run interrupted
+        // before it could confirm — and closes at the first trailing silence. Pauses
+        // inside the span ride along with it, bounded by the pre-roll.
+        let speechEnd = min(silenceStartSampleCount ?? utterance.count, utterance.count)
+        let speechStart = min(preRollLeadingNonSpeechStart, utteranceFirstSpeechOffset ?? speechEnd, speechEnd)
+        lastSpeechSeconds = Double(max(0, speechEnd - speechStart)) / Double(Self.captureSampleRate)
         // A windowed classifier carries state across frames; clearing it here keeps the next
         // utterance from being biased by the one that just closed.
         speechClassifier.reset()
@@ -579,6 +630,9 @@ class NativeVadSegmenter {
         // utterance that opens directly with speech (which never passes the non-speech branch that
         // re-anchors it), and the sharing path drops the front of a real clip.
         preRollLeadingNonSpeechSamples = 0
+        preRollFirstSpeechOffset = nil
+        utteranceFirstSpeechOffset = nil
+        utteranceLeadingNonSpeechSamples = 0
         preRollCapturedAt = nil
         buffer.removeAll()
         speechActive = false
@@ -634,6 +688,9 @@ class NativeVadSegmenter {
         preRoll.removeAll()
         preRollInstants.removeAll()
         preRollLeadingNonSpeechSamples = 0
+        preRollFirstSpeechOffset = nil
+        utteranceFirstSpeechOffset = nil
+        utteranceLeadingNonSpeechSamples = 0
         preRollCapturedAt = nil
         buffer.removeAll()
         utteranceCapturedAt = nil

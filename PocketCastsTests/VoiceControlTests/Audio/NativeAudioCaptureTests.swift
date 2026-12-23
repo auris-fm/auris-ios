@@ -256,9 +256,55 @@ final class FakeCaptureAudioSession: CaptureAudioSession {
     func setActive(_ active: Bool, notifyOthers: Bool) throws {
         setActiveCalls.append((active, notifyOthers))
     }
+
+    var currentSampleRate: Double = 16_000
 }
 
 extension NativeAudioCaptureTests {
+
+    /// SPEECH SPAN, not segment: `lastSpeechSeconds` is the span from the
+    /// utterance's first speech frame to its first trailing silence — the
+    /// leading NON-SPEECH run and the trailing hangover are excluded, and
+    /// pauses inside the span ride along with it (bounded by the pre-roll).
+    func test_leadingSilence_isNotCountedAsSpeech() {
+        let segmenter = NativeVadSegmenter(silenceTimeoutMs: -1)
+        var utterances: [[Float]] = []
+        segmenter.onUtterance = { utterance, _, _, _, _ in utterances.append(utterance) }
+
+        segmenter.process([Float](repeating: 0, count: 3 * 320))
+        for _ in 0..<5 { segmenter.process([Float](repeating: 1.0, count: 320)) }
+        segmenter.process([Float](repeating: 0, count: 320))
+
+        XCTAssertEqual(utterances.count, 1)
+        XCTAssertEqual(
+            segmenter.lastSpeechSeconds, 5.0 * 320.0 / 16000.0, accuracy: 0.001,
+            "the 0.96 s of leading silence is pre-roll, not speech; got \(segmenter.lastSpeechSeconds)"
+        )
+    }
+
+    /// An unconfirmed run interrupted before confirmation starts the speech
+    /// span where the classifier first said speech: the interrupting silence
+    /// frame rides along inside the span (as pauses after confirmation do), so
+    /// the 1.2 s threshold calibrates on the real span.
+    func test_anInterruptedRun_keepsItsPlaceInTheSpeechSpan() {
+        let segmenter = NativeVadSegmenter(silenceTimeoutMs: -1)
+        var utterances: [[Float]] = []
+        segmenter.onUtterance = { utterance, _, _, _, _ in utterances.append(utterance) }
+
+        segmenter.process([Float](repeating: 0, count: 3 * 320))
+        for _ in 0..<4 { segmenter.process([Float](repeating: 1.0, count: 320)) }
+        segmenter.process([Float](repeating: 0, count: 320))
+        for _ in 0..<5 { segmenter.process([Float](repeating: 1.0, count: 320)) }
+        segmenter.process([Float](repeating: 0, count: 320))
+
+        XCTAssertEqual(utterances.count, 1)
+        // 9 speech frames plus the one interrupting silence inside the span:
+        // 4480 - 960 leading - 320 trailing = 3200.
+        XCTAssertEqual(
+            segmenter.lastSpeechSeconds, 3200.0 / 16000.0, accuracy: 0.001,
+            "the span opens at the interrupted run's first speech frame; got \(segmenter.lastSpeechSeconds)"
+        )
+    }
 
     /// Critical: stopping capture reached the real shared `AVAudioSession` and
     /// unconditionally called `setActive(false, ...)`, so stopping listening

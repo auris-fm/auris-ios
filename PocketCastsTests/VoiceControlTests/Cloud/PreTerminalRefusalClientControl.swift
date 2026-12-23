@@ -79,7 +79,8 @@ final class PreTerminalRefusalClientControl: SocketCapturingTestCase {
                 let manager = CloudConversationManager()
                 manager.registerLiveOrigin(Self.origin)
                 return manager
-            }()
+            }(),
+            hostPauseObserver: NoHostPauseObserving()
         )
     }
 

@@ -155,7 +155,8 @@ final class InterruptionOrderingControl: SocketCapturingTestCase {
                     isStaleBySupersession: { _, _ in stale() }
                 )
                 return { authority }
-            }
+            },
+            hostPauseObserver: NoHostPauseObserving()
         )
     }
 
