@@ -258,4 +258,5 @@ final class SilentCaptureSession: CaptureAudioSession {
     func configureForCapture() throws {}
     func restorePlaybackCategory() {}
     func setActive(_ active: Bool, notifyOthers: Bool) throws {}
+    var currentSampleRate: Double { 16_000 }
 }
