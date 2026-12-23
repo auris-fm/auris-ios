@@ -146,24 +146,29 @@ final class TermsNotCurrentNotificationTests: XCTestCase {
         let token = observe(counter)
         defer { NotificationCenter.default.removeObserver(token) }
 
+        // The post is asynchronous: let any previous test's post land first,
+        // then take the baseline this test counts from.
+        await pump()
+        let baseline = counter.value
+
         ServerSettings.accountTermsCurrent = true
         await pump()
-        XCTAssertEqual(counter.value, 0, "staying current posts nothing")
+        XCTAssertEqual(counter.value, baseline, "staying current posts nothing")
 
         let posted = expectation(description: "notice cue posted")
         let token2 = NotificationCenter.default.addObserver(forName: .accountTermsNotCurrent, object: nil, queue: .main) { _ in posted.fulfill() }
         defer { NotificationCenter.default.removeObserver(token2) }
         ServerSettings.accountTermsCurrent = false
         await fulfillment(of: [posted], timeout: 2)
-        XCTAssertEqual(counter.value, 1, "turning false is the notice's cue")
+        XCTAssertEqual(counter.value, baseline + 1, "turning false is the notice's cue")
 
         ServerSettings.accountTermsCurrent = false
         await pump()
-        XCTAssertEqual(counter.value, 1, "written false again, still nothing new")
+        XCTAssertEqual(counter.value, baseline + 1, "written false again, still nothing new")
 
         ServerSettings.accountTermsCurrent = true
         await pump()
-        XCTAssertEqual(counter.value, 1, "accepting (turning true) posts nothing")
+        XCTAssertEqual(counter.value, baseline + 1, "accepting (turning true) posts nothing")
     }
 
     func test_aScratchSuiteWrite_postsNothing() async {
@@ -173,10 +178,15 @@ final class TermsNotCurrentNotificationTests: XCTestCase {
         let counter = LockedCounter()
         let token = observe(counter)
         defer { NotificationCenter.default.removeObserver(token) }
+        // The fact's post is asynchronous: a previous test's post may still be
+        // in flight. Let it land, take the baseline, then write to the scratch
+        // domain and prove the count did not move.
+        await pump()
+        let baseline = counter.value
 
         ServerSettings.setAccountTermsCurrent(false, defaults: scratch)
         await pump()
-        XCTAssertEqual(counter.value, 0, "another domain is not the app's session")
+        XCTAssertEqual(counter.value, baseline, "another domain is not the app's session")
     }
 
     private func pump() async {

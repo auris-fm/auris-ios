@@ -83,17 +83,6 @@ class TokenHelper {
         return allowed.contains(host)
     }
 
-    /// The terms hold (accounts.md "Terms acceptance"): while the signed-in
-    /// session has not accepted the current terms, a signed-in request is
-    /// held on the phone — NOT SENT AT ALL, so sync, the cloud assistant and
-    /// uploads stop before they leave and no 401/refresh/sign-out path can
-    /// react to a held call. The routes the person needs while held
-    /// (acceptance, deletion, refresh) go through `AccountApiClient` with
-    /// their own credential and never reach this gate.
-    nonisolated static func maySendCredential(termsCurrent: Bool) -> Bool {
-        termsCurrent
-    }
-
     /// The local error a held request comes back with, so its caller treats
     /// it like "not now" (the same path as offline) without any bytes leaving
     /// the device.
@@ -108,8 +97,8 @@ class TokenHelper {
         // The terms hold: while the account has not accepted the current
         // terms, a signed-in request is held on the phone — not sent at all,
         // answered locally like offline so no caller's 401/refresh/sign-out
-        // path can react to it (see `maySendCredential`).
-        if isLoggedIn(), !Self.maySendCredential(termsCurrent: ServerSettings.accountTermsCurrent(defaults: .standard)) {
+        // path can react to it.
+        if isLoggedIn(), !ServerSettings.accountTermsCurrent(defaults: .standard) {
             FileLog.shared.addMessage("TokenHelper: terms not current — request held on the phone: \(request.url?.path ?? "unknown")")
             completion(nil, nil, Self.termsHoldError)
             return
@@ -173,7 +162,11 @@ class TokenHelper {
         }
     }
 
-    func acquireToken(onlyIfMissingRefresh: Bool = false) -> String? {
+    /// `refreshIfExpired` treats a stored access token at or near its recorded
+    /// expiry as missing, so the one serialized refresh path renews it
+    /// (`freshAccessToken` — accept and delete while the terms hold means
+    /// nothing else refreshes).
+    func acquireToken(onlyIfMissingRefresh: Bool = false, refreshIfExpired: Bool = false) -> String? {
         // Query main before the renewal lock: a main-thread credential lookup may
         // need that lock while another renewal is failing. Never wait on main holding it.
         let wasBackgrounded = backgroundState?() ?? isApplicationBackgrounded()
@@ -181,7 +174,8 @@ class TokenHelper {
         Self.renewalLock.lock()
         defer { Self.renewalLock.unlock() }
         if !onlyIfMissingRefresh, let current = ServerSettings.syncingV2Token, current != observedToken { return current }
-        if onlyIfMissingRefresh, (try? ServerSettings.refreshToken()) != nil { return ServerSettings.syncingV2Token }
+        if refreshIfExpired, let current = ServerSettings.syncingV2Token, !current.isEmpty, !Self.accessTokenIsExpired() { return current }
+        if onlyIfMissingRefresh, !refreshIfExpired, (try? ServerSettings.refreshToken()) != nil { return ServerSettings.syncingV2Token }
         guard let attempt = ServerSettings.beginAuthentication(explicit: false) else { return nil }
         defer { ServerSettings.finishAuthentication(attempt) }
         let semaphore = DispatchSemaphore(value: 0)
@@ -287,38 +281,26 @@ class TokenHelper {
     /// the updated terms and deleting the account. While the terms are not
     /// current, held requests never reach the refresh path, so nothing would
     /// renew an expired token and "Agree" would 401 forever. This returns
-    /// the stored token if it is still valid, otherwise refreshes through
-    /// `/api/v1/account/refresh` (which needs no token) and commits the new
-    /// session, exactly as the normal refresh path does.
-    ///
-    /// One serialized path (the same `renewalLock` acquireToken uses), so a
-    /// refresh and a commit cannot interleave.
+    /// the stored token when it is still live, otherwise runs the ONE
+    /// serialized refresh path (`acquireToken`, synchronous with its own
+    /// semaphore) off the main thread — no lock is held across an `await` —
+    /// and returns the token it committed.
     func freshAccessToken() async throws -> String {
         if let token = ServerSettings.syncingV2Token, !token.isEmpty, !Self.accessTokenIsExpired() {
             return token
         }
-        Self.renewalLock.lock()
-        defer { Self.renewalLock.unlock() }
-        // Re-read under the lock: another caller may have just refreshed.
-        if let token = ServerSettings.syncingV2Token, !token.isEmpty, !Self.accessTokenIsExpired() {
-            return token
-        }
-        guard let attempt = ServerSettings.beginAuthentication(explicit: false) else {
-            throw APIError.UNKNOWN
-        }
-        defer { ServerSettings.finishAuthentication(attempt) }
-        let response: AuthenticationResponse
-        do {
-            response = try await acquireIdentityToken()
-        } catch let error as AccountAPIError {
-            throw APIError(accountError: error)
-        }
-        guard let token = response.token, !token.isEmpty,
-              ServerSettings.commitAuthentication(response, for: attempt) else {
+        let acquire: () -> String? = { [self] in acquireToken(refreshIfExpired: true) }
+        let token = await Task.detached(priority: .userInitiated) { acquire() }.value
+        guard let token, !token.isEmpty else {
             throw APIError.TOKEN_DEAUTH
         }
         return token
     }
+
+    /// Every refreshed token is counted as expired this long before its
+    /// recorded expiry, so an accept sent just before expiry does not arrive
+    /// just after it.
+    nonisolated static let accessTokenExpiryMargin: TimeInterval = 60
 
     /// Whether the stored access token is known to have expired. No stored
     /// expiry (a session committed before expiry was recorded) reads as
@@ -327,7 +309,7 @@ class TokenHelper {
         guard let expiresAt = defaults.object(forKey: ServerConstants.UserDefaults.accessTokenExpiresAt) as? Double else {
             return true
         }
-        return now.timeIntervalSince1970 >= expiresAt
+        return now.timeIntervalSince1970 + accessTokenExpiryMargin >= expiresAt
     }
 
     // MARK: Cleanup

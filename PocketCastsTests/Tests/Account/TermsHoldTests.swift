@@ -167,4 +167,20 @@ final class FreshAccessTokenTests: XCTestCase {
         XCTAssertFalse(TokenHelper.accessTokenIsExpired(), "and its expiry is recorded from expires_in")
     }
 
+    func test_aTokenNearExpiry_countsAsExpired() {
+        let suite = "access-token-expiry-margin-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let now = Date()
+        // Live with room to spare.
+        defaults.set(now.addingTimeInterval(120).timeIntervalSince1970, forKey: ServerConstants.UserDefaults.accessTokenExpiresAt)
+        XCTAssertFalse(TokenHelper.accessTokenIsExpired(now: now, defaults: defaults))
+        // Within the 60 s margin: counts as expired so an accept sent now does not arrive after expiry.
+        defaults.set(now.addingTimeInterval(30).timeIntervalSince1970, forKey: ServerConstants.UserDefaults.accessTokenExpiresAt)
+        XCTAssertTrue(TokenHelper.accessTokenIsExpired(now: now, defaults: defaults))
+        // No recorded expiry reads as expired.
+        defaults.removeObject(forKey: ServerConstants.UserDefaults.accessTokenExpiresAt)
+        XCTAssertTrue(TokenHelper.accessTokenIsExpired(now: now, defaults: defaults))
+    }
+
 }
