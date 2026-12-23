@@ -103,6 +103,8 @@ final class FreshAccessTokenTests: XCTestCase {
     private var previousRefresh: String?
     private var previousExpiry: Any?
     private var previousUserId: String?
+    private var previousTerms: Any?
+    private let termsKey = ServerConstants.UserDefaults.accountTermsCurrent
 
     override func setUpWithError() throws {
         try super.setUpWithError()
@@ -111,6 +113,7 @@ final class FreshAccessTokenTests: XCTestCase {
         previousRefresh = try ServerSettings.refreshToken()
         previousExpiry = UserDefaults.standard.object(forKey: ServerConstants.UserDefaults.accessTokenExpiresAt)
         previousUserId = ServerSettings.userId
+        previousTerms = UserDefaults.standard.object(forKey: termsKey)
     }
 
     override func tearDown() {
@@ -119,6 +122,10 @@ final class FreshAccessTokenTests: XCTestCase {
         if let previousExpiry { UserDefaults.standard.set(previousExpiry, forKey: ServerConstants.UserDefaults.accessTokenExpiresAt) }
         else { UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.accessTokenExpiresAt) }
         ServerSettings.userId = previousUserId
+        // The held-token cases store the terms fact; leaving it behind holds every
+        // later suite's signed-in requests (they share the test host's defaults).
+        if let previousTerms { UserDefaults.standard.set(previousTerms, forKey: termsKey) }
+        else { UserDefaults.standard.removeObject(forKey: termsKey) }
         super.tearDown()
     }
 
