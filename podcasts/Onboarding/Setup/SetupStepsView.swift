@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// Step 1 — headset. Checks for an external microphone on its own and shows the name once one
@@ -125,6 +126,21 @@ struct SetupWakeWordStepView: View {
         .onReceive(NotificationCenter.default.publisher(for: .onboardingWakeWordHeard)) { _ in
             onHeard()
         }
+        // A miss is 8 seconds of active listening with no detection: the model counts only while
+        // capture is actually running (`VoiceControlService.isListening`), not while blocked.
+        .onReceive(captureRunningPublisher) { running in
+            model.captureChanged(running: running)
+        }
+        .onReceive(Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()) { _ in
+            model.tick()
+        }
+    }
+
+    /// Whether capture is actually running: the service's own listening state, or false when there
+    /// is no service to listen to.
+    private var captureRunningPublisher: AnyPublisher<Bool, Never> {
+        VoiceControlService.shared?.$isListening.eraseToAnyPublisher()
+            ?? Just(false).eraseToAnyPublisher()
     }
 }
 

@@ -163,7 +163,109 @@ final class SetupVoiceStepsModelTests: XCTestCase {
         XCTAssertEqual(flow.step, .wakeWord)
     }
 
+    // Step 3 — the miss hint (onboarding.md: "If nothing is detected, it suggests moving the mic
+    // closer and keeps listening"; a miss is 8 seconds of active listening with no detection).
+
+    func testEightSecondsOfActiveListeningWithoutDetectionShowsTheHintAndKeepsListening() {
+        var flow = SetupFlowModel(defaults: scratchDefaults())
+        flow.jumpTo(.wakeWord)
+        var clock = TestClock()
+        var model = SetupWakeWordModel(now: { clock.now })
+
+        model.captureChanged(running: true)
+        clock.advance(by: 7.9)
+        model.tick()
+        XCTAssertFalse(model.retryHintShown, "7.9 s of listening is not a miss")
+
+        clock.advance(by: 0.1)
+        model.tick()
+        XCTAssertTrue(model.retryHintShown, "8 s of active listening with no detection is a miss")
+        XCTAssertTrue(model.isListening, "a miss keeps listening")
+        XCTAssertTrue(model.showsListeningWave, "a miss keeps listening, so the wave stays")
+        XCTAssertEqual(flow.step, .wakeWord)
+    }
+
+    func testTimeWhileCaptureIsBlockedDoesNotCountTowardTheMiss() {
+        var clock = TestClock()
+        var model = SetupWakeWordModel(now: { clock.now })
+
+        // 5 s listening, then the gate blocks capture for 20 s of wall time.
+        model.captureChanged(running: true)
+        clock.advance(by: 5)
+        model.tick()
+        model.captureChanged(running: false)
+
+        clock.advance(by: 20)
+        model.tick()
+        XCTAssertFalse(model.retryHintShown, "blocked time is not active listening")
+
+        // Capture resumes: the remaining 3 s of active listening make the miss.
+        model.captureChanged(running: true)
+        clock.advance(by: 2.9)
+        model.tick()
+        XCTAssertFalse(model.retryHintShown)
+        clock.advance(by: 0.1)
+        model.tick()
+        XCTAssertTrue(model.retryHintShown, "5 s + 3 s of active listening is the miss")
+    }
+
+    func testTheHintShownOnceStaysAndLaterListeningDoesNotResetIt() {
+        var flow = SetupFlowModel(defaults: scratchDefaults())
+        flow.jumpTo(.wakeWord)
+        var clock = TestClock()
+        var model = SetupWakeWordModel(now: { clock.now })
+
+        model.captureChanged(running: true)
+        clock.advance(by: 8)
+        model.tick()
+        XCTAssertTrue(model.retryHintShown)
+
+        // More listening, a blocked stretch, and a later detection: the hint stays as it was.
+        clock.advance(by: 30)
+        model.tick()
+        XCTAssertTrue(model.retryHintShown)
+        model.captureChanged(running: false)
+        clock.advance(by: 10)
+        model.captureChanged(running: true)
+        clock.advance(by: 20)
+        model.tick()
+        XCTAssertTrue(model.retryHintShown, "a later miss does not reset or clear the hint")
+
+        model.heardWakeWord(in: &flow)
+        XCTAssertTrue(model.didHearYou)
+        XCTAssertEqual(flow.step, .commands)
+    }
+
+    func testNoHintBeforeCaptureRunsOrOnceTheNameWasHeard() {
+        var flow = SetupFlowModel(defaults: scratchDefaults())
+        flow.jumpTo(.wakeWord)
+        var clock = TestClock()
+        var model = SetupWakeWordModel(now: { clock.now })
+
+        // Capture is not running yet: ticks count nothing.
+        clock.advance(by: 60)
+        model.tick()
+        XCTAssertFalse(model.retryHintShown)
+
+        model.captureChanged(running: true)
+        clock.advance(by: 8)
+        model.tick()
+        XCTAssertTrue(model.retryHintShown)
+
+        var heardFlow = flow
+        model.heardWakeWord(in: &heardFlow)
+        clock.advance(by: 60)
+        model.tick()
+        XCTAssertFalse(model.isListening)
+        XCTAssertEqual(heardFlow.step, .commands)
+    }
+
     // MARK: - helpers
+
+    private final class TestClock {
+        private(set) var now: TimeInterval = 1_000
+        func advance(by seconds: TimeInterval) { now += seconds }
+    }
 
     private func scratchDefaults() -> UserDefaults {
         let name = "SetupVoiceStepsModelTests-\(UUID().uuidString)"

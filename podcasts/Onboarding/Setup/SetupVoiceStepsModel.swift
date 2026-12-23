@@ -89,6 +89,21 @@ struct SetupWakeWordModel {
     private(set) var didHearYou = false
     private(set) var retryHintShown = false
 
+    /// onboarding.md, step 3: a miss is 8 seconds of active listening with no detection — the
+    /// "move the mic closer" hint appears and listening goes on.
+    static let missAfterSeconds: TimeInterval = 8
+
+    /// The clock the active-listening time is measured with; tests inject their own.
+    private let now: () -> TimeInterval
+    /// Active listening accrued so far, and when the current running stretch began (nil while
+    /// capture is not running, so blocked time never counts).
+    private var activeListeningSeconds: TimeInterval = 0
+    private var activeSince: TimeInterval?
+
+    init(now: @escaping () -> TimeInterval = { Date().timeIntervalSinceReferenceDate }) {
+        self.now = now
+    }
+
     /// The wave the screen shows while it listens (onboarding.md, step 3): up while the model is
     /// listening, gone once the name is heard.
     var showsListeningWave: Bool { isListening }
@@ -96,10 +111,34 @@ struct SetupWakeWordModel {
     mutating func heardWakeWord(in flow: inout SetupFlowModel) {
         didHearYou = true
         isListening = false
+        activeSince = nil
         flow.advance()
     }
 
-    /// The hint is guidance, not an ending: setup keeps listening.
+    /// Capture started or stopped (the gate blocked, the microphone was lost): the miss clock only
+    /// runs while capture is actually running.
+    mutating func captureChanged(running: Bool) {
+        guard isListening else { return }
+        let time = now()
+        if running {
+            if activeSince == nil { activeSince = time }
+        } else if let since = activeSince {
+            activeListeningSeconds += time - since
+            activeSince = nil
+            if activeListeningSeconds >= Self.missAfterSeconds { showRetryHint() }
+        }
+    }
+
+    /// The screen's timer ticked: 8 seconds of active listening with no detection are a miss.
+    mutating func tick() {
+        guard isListening, !retryHintShown, let since = activeSince else { return }
+        if activeListeningSeconds + (now() - since) >= Self.missAfterSeconds {
+            showRetryHint()
+        }
+    }
+
+    /// The hint is guidance, not an ending: setup keeps listening. Once shown it stays, so a later
+    /// miss does not reset it.
     mutating func showRetryHint() {
         retryHintShown = true
         isListening = true
