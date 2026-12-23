@@ -6842,3 +6842,9 @@
 "auris_terms_notice_failed_message" = "Could not record your agreement. Please try again.";
 "auris_terms_notice_outdated_again" = "The Terms have been updated again. Please reopen the app to review the latest version.";
 "auris_terms_notice_no_session" = "Please sign in again to accept the updated Terms.";
+
+"auris_signin_agreement_apple_google_email" = "You must be 18 or older to sign in. If you're new, continuing with Apple, Google or email creates an account and means you agree to the [Terms of Service](%@).";
+"auris_signin_agreement_apple_email" = "You must be 18 or older to sign in. If you're new, continuing with Apple or email creates an account and means you agree to the [Terms of Service](%@).";
+"auris_signin_agreement_google_email" = "You must be 18 or older to sign in. If you're new, continuing with Google or email creates an account and means you agree to the [Terms of Service](%@).";
+"auris_signin_agreement_email" = "You must be 18 or older to sign in. If you're new, continuing with email creates an account and means you agree to the [Terms of Service](%@).";
+"auris_signin_agreement_privacy" = "[Privacy Policy](%@)";

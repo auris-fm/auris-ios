@@ -314,6 +314,16 @@ private struct LoginButtons: View {
 
     var body: some View {
         VStack(spacing: 16) {
+            // accounts.md "Sign-in": the agreement line sits directly above the choices
+            // and names only the methods this build shows; the links open the Terms and
+            // the Privacy Policy, and opening one is not agreeing.
+            Text(SignInAgreement.text())
+                .font(size: 13, style: .footnote, weight: .regular, maxSizeCategory: .extraExtraLarge)
+                .multilineTextAlignment(.center)
+                .foregroundColor(theme.primaryText02)
+                .tint(theme.primaryText02)
+                .fixedSize(horizontal: false, vertical: true)
+
             SocialLoginButtons(coordinator: coordinator)
 
             // The single email path: code sign-in, no separate sign-up, no password.
