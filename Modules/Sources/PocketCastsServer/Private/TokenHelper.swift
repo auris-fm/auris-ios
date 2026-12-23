@@ -213,7 +213,14 @@ class TokenHelper {
         defer { Self.renewalLock.unlock() }
         if !onlyIfMissingRefresh, let current = ServerSettings.syncingV2Token, current != observedToken { return current }
         if refreshIfExpired, let current = ServerSettings.syncingV2Token, !current.isEmpty, !Self.accessTokenIsExpired(defaults: defaults) { return current }
-        if onlyIfMissingRefresh, !refreshIfExpired, (try? ServerSettings.refreshToken()) != nil { return ServerSettings.syncingV2Token }
+        // An unattended acquire (the cloud token provider's background refresh,
+        // `onlyIfMissingRefresh`) has nothing to refresh when no refresh token
+        // is stored: return nothing rather than start an authentication attempt
+        // whose TOKEN_DEAUTH would clean up and sign the session out.
+        if onlyIfMissingRefresh, !refreshIfExpired {
+            guard (try? ServerSettings.refreshToken()) != nil else { return nil }
+            return ServerSettings.syncingV2Token
+        }
         guard let attempt = ServerSettings.beginAuthentication(explicit: false) else { return nil }
         defer { ServerSettings.finishAuthentication(attempt) }
         let semaphore = DispatchSemaphore(value: 0)
