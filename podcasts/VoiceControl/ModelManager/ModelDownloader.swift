@@ -37,22 +37,28 @@ final class ModelDownloader {
     /// came from different versions of the file); any second mismatch is a genuinely
     /// corrupt transfer. Returns nil for a still-corrupt transfer; throws when the
     /// refetch itself fails (the caller keeps the real network error), and when the
-    /// file can't be read to hash it (the file is kept — it is not a mismatch — and the
-    /// plan's retry hashes it again).
+    /// temp can't be read to hash it — a read error is not a mismatch, so the temp is
+    /// dropped and no refetch is attempted; the plan's retry fetches the file afresh.
     private func fetchVerified(
         file: ModelDownloadPlan.File,
         at fetched: URL,
         transport: ModelFileTransport,
         retriedWhole: inout Set<String>
     ) async throws -> URL? {
-        guard let firstHash = ModelVerifier.streamedSHA256(of: fetched) else { throw ModelError.unreadableFile }
+        guard let firstHash = ModelVerifier.streamedSHA256(of: fetched) else {
+            try? FileManager.default.removeItem(at: fetched)
+            throw ModelError.unreadableFile
+        }
         if firstHash == file.sha256 { return fetched }
         try? FileManager.default.removeItem(at: fetched)
         guard !retriedWhole.contains(file.name) else { return nil }
         retriedWhole.insert(file.name)
         FileLog.shared.addMessage("[ModelDownloader] \(file.name) failed its checksum; fetching it whole")
         let fresh = try await transport.fetchToTemporary(url: file.url)
-        guard let secondHash = ModelVerifier.streamedSHA256(of: fresh) else { throw ModelError.unreadableFile }
+        guard let secondHash = ModelVerifier.streamedSHA256(of: fresh) else {
+            try? FileManager.default.removeItem(at: fresh)
+            throw ModelError.unreadableFile
+        }
         guard secondHash == file.sha256 else {
             try? FileManager.default.removeItem(at: fresh)
             return nil
@@ -241,7 +247,8 @@ enum ModelError: Error {
     case hashMismatch
     case downloadFailed
     case planBuildFailed
-    /// The file could not be read to hash it — not a checksum mismatch: the file is kept.
+    /// The fetched temp could not be read to hash it — not a checksum mismatch: the temp is
+    /// dropped and no whole-refetch is attempted.
     case unreadableFile
     /// The server answered with a non-2xx status; the body was never a model file.
     case httpStatus(Int)

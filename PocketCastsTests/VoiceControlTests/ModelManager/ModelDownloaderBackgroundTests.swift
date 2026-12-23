@@ -139,8 +139,9 @@ final class ModelDownloaderBackgroundTests: XCTestCase {
                        "the corrupt file is replaced by the pinned bytes")
     }
 
-    /// A file that can't be read to hash is NOT a checksum mismatch: it is kept, not deleted
-    /// and refetched, and the plan fails with the read error so its retry hashes it again.
+    /// A temp that can't be read to hash is NOT a checksum mismatch: no whole-refetch is
+    /// attempted, the unreadable temp is dropped rather than left in tmp, and the plan fails
+    /// with the read error so its retry fetches again.
     func test_download_unreadableTemp_isAReadErrorNotAMismatch() async throws {
         let transport = UnreadableTransport()
         defer { transport.cleanUp() }
@@ -160,7 +161,12 @@ final class ModelDownloaderBackgroundTests: XCTestCase {
         guard let modelError = error as? ModelError, case .unreadableFile = modelError else {
             return XCTFail("expected ModelError.unreadableFile, got \(error)")
         }
-        XCTAssertEqual(transport.requestedURLs.count, 1, "an unreadable file is kept: no delete-and-refetch")
+        XCTAssertEqual(transport.requestedURLs.count, 1, "a read error is not a mismatch: no whole-refetch")
+        XCTAssertEqual(transport.made.count, 1)
+        for temp in transport.made {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: temp.path),
+                           "the unreadable temp is dropped, not orphaned in tmp")
+        }
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("model.bin").path),
                        "nothing is installed from an unreadable temp")
     }
@@ -402,7 +408,7 @@ final class AdoptingTransport: ModelFileTransport {
 /// read error.
 final class UnreadableTransport: ModelFileTransport {
     private(set) var requestedURLs: [URL] = []
-    private var made: [URL] = []
+    private(set) var made: [URL] = []
 
     func fetchToTemporary(url: URL) async throws -> URL {
         requestedURLs.append(url)
