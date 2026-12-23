@@ -35,7 +35,7 @@ struct SetupHeadsetStepView: View {
                     .foregroundColor(.secondary)
 
                 if model.canContinue {
-                    Text(L10n.onboardingSetupHeadsetConnected)
+                    Text(ExternalMicrophoneProbe.connectedTitle(for: ExternalMicrophoneProbe.currentRouteInputs))
                         .font(.system(size: 17, weight: .semibold))
                         .padding(.top, 24)
                 }

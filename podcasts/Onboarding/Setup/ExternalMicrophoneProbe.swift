@@ -11,6 +11,22 @@ enum ExternalMicrophoneProbe {
         return session.currentRoute.outputs.contains { isExternalOutput($0.portType) }
     }
 
+    /// The current route's inputs, with their port names.
+    static var currentRouteInputs: [AudioPort] {
+        RealAudioSession().currentInputs
+    }
+
+    /// The line step 1 shows once an external microphone is connected: the connected input's
+    /// `portName` from the current route's inputs ("AirPods · Connected"), or the generic
+    /// "External microphone · Connected" when the route reports no external input name (spec:
+    /// the app "shows its name when one connects").
+    static func connectedTitle(for inputs: [AudioPort]) -> String {
+        let name = inputs
+            .first { isExternal($0.portType) }
+            .map { $0.portName.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+        return name.isEmpty ? L10n.onboardingSetupHeadsetConnected : "\(name) · Connected"
+    }
+
     private static func isExternal(_ type: AVAudioSession.Port) -> Bool {
         switch type {
         case .headsetMic, .bluetoothHFP, .bluetoothLE, .usbAudio, .carAudio:

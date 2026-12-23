@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import podcasts
 
@@ -10,6 +11,28 @@ final class SetupVoiceStepsModelTests: XCTestCase {
         let model = SetupHeadsetModel.hasExternalMicrophone(true)
         XCTAssertTrue(model.canContinue)
         XCTAssertFalse(model.showsListenWithoutVoiceHint)
+    }
+
+    /// Spec: step 1 "shows its name when one connects". The name is the connected input's
+    /// `portName` from the current route's inputs; the generic label when the route names no
+    /// external input.
+    func testStepOneConnectedLine_takesTheInputsPortNameFromTheRoute() {
+        let airpods = [AudioPort(portType: .bluetoothHFP, uid: "a", portName: "AirPods")]
+        XCTAssertEqual(ExternalMicrophoneProbe.connectedTitle(for: airpods), "AirPods · Connected")
+
+        let route = [
+            AudioPort(portType: .builtInMic, uid: "b", portName: "iPhone Microphone"),
+            AudioPort(portType: .headsetMic, uid: "h", portName: "  Wired Headset  "),
+        ]
+        XCTAssertEqual(ExternalMicrophoneProbe.connectedTitle(for: route), "Wired Headset · Connected",
+                       "the external input's name, trimmed, not the built-in microphone's")
+
+        XCTAssertEqual(ExternalMicrophoneProbe.connectedTitle(for: [AudioPort(portType: .headsetMic, uid: "h")]),
+                       L10n.onboardingSetupHeadsetConnected, "a blank port name falls back to the generic label")
+        XCTAssertEqual(ExternalMicrophoneProbe.connectedTitle(for: [AudioPort(portType: .bluetoothHFP, uid: "a", portName: "  ")]),
+                       L10n.onboardingSetupHeadsetConnected)
+        XCTAssertEqual(ExternalMicrophoneProbe.connectedTitle(for: []), L10n.onboardingSetupHeadsetConnected)
+        XCTAssertEqual(L10n.onboardingSetupHeadsetConnected, "External microphone · Connected")
     }
 
     func testStepOneKeepsListeningAndShowsTheHintWithoutAnExternalMicrophone() {
