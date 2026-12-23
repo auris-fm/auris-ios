@@ -248,14 +248,23 @@ extension LoginCoordinator: SyncSigninDelegate {
     }
 
     private func handleDismiss() {
-        if OnboardingFlow.shared.currentFlow == .promoCode {
-            navigationController?.popToRootViewController(animated: true)
-        } else {
-            navigationController?.dismiss(animated: true) {
-                DispatchQueue.main.async {
-                    OnboardingFlow.shared.reset()
+        let afterDismiss: () -> Void = {
+            DispatchQueue.main.async {
+                OnboardingFlow.shared.reset()
+                // accounts.md "Terms acceptance": signing in to an existing
+                // account on older terms shows the notice right after.
+                if let root = UIApplication.shared.connectedScenes
+                    .compactMap({ ($0 as? UIWindowScene)?.keyWindow?.rootViewController })
+                    .first {
+                    TermsNoticePresenter.presentIfNeeded(from: root.topMostPresentedOrSelf())
                 }
             }
+        }
+        if OnboardingFlow.shared.currentFlow == .promoCode {
+            navigationController?.popToRootViewController(animated: true)
+            afterDismiss()
+        } else {
+            navigationController?.dismiss(animated: true, completion: afterDismiss)
         }
     }
 

@@ -83,8 +83,28 @@ class TokenHelper {
         return allowed.contains(host)
     }
 
+    /// The terms hold (accounts.md "Terms acceptance"): while the signed-in
+    /// session has not accepted the current terms, signed-in requests are
+    /// held on the phone — no credential is attached to any request, so sync,
+    /// the cloud assistant and uploads all stop at the same gate, while local
+    /// listening, sign-out, deletion and turning voice sharing off (none of
+    /// which needs a token) keep working.
+    nonisolated static func maySendCredential(termsCurrent: Bool) -> Bool {
+        termsCurrent
+    }
+
     private func performCallSecureUrl(request: URLRequest, retryOnUnauthorized: Bool = true, completion: @escaping ((HTTPURLResponse?, Data?, Error?) -> Void)) {
         var mutableRequest = request
+
+        // The terms hold: no credential while the account has not accepted
+        // the current terms (see `maySendCredential`).
+        if isLoggedIn(), !Self.maySendCredential(termsCurrent: ServerSettings.accountTermsCurrent(defaults: .standard)) {
+            FileLog.shared.addMessage("TokenHelper: terms not current — holding the request without a credential")
+            urlConnection.send(request: mutableRequest) { data, response, error in
+                completion(response as? HTTPURLResponse, data, error)
+            }
+            return
+        }
 
         if let privateUserAgent = ServerConfig.shared.syncDelegate?.privateUserAgent() {
             mutableRequest.setValue(privateUserAgent, forHTTPHeaderField: ServerConstants.HttpHeaders.userAgent)

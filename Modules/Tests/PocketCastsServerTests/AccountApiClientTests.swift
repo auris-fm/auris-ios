@@ -213,6 +213,28 @@ final class AccountApiClientTermsTests: XCTestCase {
     }
 
     /// `POST /api/v1/account/terms` carries the version and expects `204`.
+    func test_aHeldSession_sendsNoAuthenticatedRequest() async throws {
+        // accounts.md "Terms acceptance": until the user agrees, signed-in
+        // requests are held on the phone. The hold is the credential gate: a
+        // request for an Auris host gets no token (so no sync, no cloud turn,
+        // no upload), while the request itself still reaches the caller.
+        var previous: Any?
+        let key = ServerConstants.UserDefaults.accountTermsCurrent
+        previous = UserDefaults.standard.object(forKey: key)
+        defer {
+            if let previous { UserDefaults.standard.set(previous, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        XCTAssertFalse(TokenHelper.maySendCredential(termsCurrent: false),
+                       "a held session sends no credential")
+        XCTAssertTrue(TokenHelper.maySendCredential(termsCurrent: true))
+    }
+
+    func test_termsDatedURL_isTheVersionedPage() {
+        XCTAssertEqual(TermsOfService.datedURL.absoluteString, "\(ServerConstants.Urls.termsOfUse)/\(TermsOfService.currentVersion)")
+        XCTAssertTrue(TermsOfService.datedURL.absoluteString.hasSuffix("/2026-12-21"))
+    }
+
     func test_acceptTerms_postsVersion_andExpects204() async throws {
         let connector = TermsStubConnector()
         connector.respond = { _ in (nil, self.httpResponse(204)) }

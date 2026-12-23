@@ -9,6 +9,7 @@ import Foundation
 public enum TermsOfService {
     /// The dated version the app shows and sends with sign-in and acceptance.
     public static let currentVersion = "2026-12-21"
-    /// The Terms page linked from sign-in and the updated-terms notice.
-    public static let url = URL(string: ServerConstants.Urls.termsOfUse)!
+    /// The dated Terms page for `currentVersion` — the link the notice
+    /// opens (accounts.md: "links the dated version").
+    public static let datedURL = URL(string: "\(ServerConstants.Urls.termsOfUse)/\(currentVersion)")!
 }
