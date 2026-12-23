@@ -1,6 +1,5 @@
 import XCTest
 import AVFoundation
-import PocketCastsServer
 
 @testable import podcasts
 

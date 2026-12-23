@@ -23,11 +23,12 @@ final class VoiceLanguageOfferModelTests: XCTestCase {
 
     private var starts: [String] = []
 
-    private func makeModel(phoneLanguage: String = "it") -> VoiceLanguageOfferModel {
+    private func makeModel(phoneLanguage: String = "it", canTranslate: Bool = true) -> VoiceLanguageOfferModel {
         let store = OnboardingVoiceLanguageStore(defaults: defaults)
         return VoiceLanguageOfferModel(
             phoneLanguage: phoneLanguage,
             store: store,
+            canTranslate: canTranslate,
             startDownload: { [weak self] language in
                 self?.starts.append(language)
             }
@@ -37,7 +38,7 @@ final class VoiceLanguageOfferModelTests: XCTestCase {
     func test_unsupportedPhone_showsTheOffer() {
         let model = makeModel(phoneLanguage: "it")
         XCTAssertTrue(model.showsOffer, "a phone whose language has no voice support is offered the 8 languages")
-        XCTAssertEqual(VoiceLanguageOfferModel.offerLanguages, ["en", "zh", "ja", "ko", "yue", "de", "es", "fr"])
+        XCTAssertEqual(VoiceLanguageOfferModel.offerLanguages(), ["en", "zh", "ja", "ko", "yue", "de", "es", "fr"])
     }
 
     func test_supportedPhone_orExistingChoice_hidesTheOffer() {
@@ -45,6 +46,18 @@ final class VoiceLanguageOfferModelTests: XCTestCase {
         defaults.set("en", forKey: OnboardingVoiceLanguageStore.defaultsKey)
         XCTAssertFalse(makeModel(phoneLanguage: "it").showsOffer,
                        "once a choice exists the offer is done")
+    }
+
+    /// Below iOS 26 a translating language is not supported on the phone (spec ruling): a zh
+    /// phone sees the offer, listing only the languages this phone can run — without
+    /// zh/ja/ko/yue.
+    func test_zhPhoneBelowIOS26_showsTheOfferWithoutTheTranslatingFour() {
+        let model = makeModel(phoneLanguage: "zh", canTranslate: false)
+        XCTAssertTrue(model.showsOffer, "zh is not supported below iOS 26, so the offer shows")
+        XCTAssertEqual(model.offerLanguages, ["en", "de", "es", "fr"])
+        let ja = makeModel(phoneLanguage: "ja", canTranslate: false)
+        XCTAssertTrue(ja.showsOffer)
+        XCTAssertEqual(ja.offerLanguages, ["en", "de", "es", "fr"])
     }
 
     func test_choosing_writesTheChoice_andStartsOneDownload() {

@@ -76,9 +76,6 @@ class AudioFeedbackRenderer {
     private var currentLanguage: String {
         // The chosen voice language (onboarding language offer) wins over the phone's
         // own language: a phone in Italian with voice set to English speaks English.
-        if let chosen = voiceLanguageProvider() {
-            return chosen
-        }
-        return Locale.current.language.languageCode?.identifier ?? "en"
+        VoiceLanguages.current(chosenVoiceLanguage: voiceLanguageProvider())
     }
 }

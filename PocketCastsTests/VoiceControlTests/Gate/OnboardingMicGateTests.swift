@@ -20,11 +20,9 @@ private final class OnboardingRecordingCapture: NativeAudioCapture {
     override func start() throws { startCount += 1 }
 }
 
-/// Merlin's onboarding run opened the microphone before any model existed: the gate
-/// walked off(noContext) → off(noMicrophone) → **listening(wakeWord)** → voiceNotReady →
-/// off(setupNotReady). The fix starts `modelsReady` blocked, and these controls hold the
-/// property at the level a user experiences it — through the SERVICE and the GATE, not by
-/// reading one starting value.
+/// The microphone must never open before the models exist: readiness starts `modelsReady`
+/// blocked, and these controls hold the property at the level a user experiences it —
+/// through the SERVICE and the GATE, not by reading one starting value.
 final class OnboardingMicGateTests: XCTestCase {
 
     private func port(_ type: AVAudioSession.Port, uid: String) -> AudioPort {

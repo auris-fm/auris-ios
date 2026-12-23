@@ -261,8 +261,6 @@ final class OnboardingDownloadStatusTests: XCTestCase {
     /// nothing downloads at launch, the same as any other unsupported language (spec ruling).
     @MainActor
     func test_begin_translatingLanguageOnAPlatformThatCannotTranslate_staysIdle() async throws {
-        VoiceLanguages.canTranslate = false
-        defer { VoiceLanguages.canTranslate = VoiceLanguages.platformCanTranslate }
         let json = """
         {"version":"v9","quant":"q8","assets":{
           "model.gguf":{"url":"https://download.auris.fm/function-call/v9/model.gguf","bytes":10,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
@@ -273,7 +271,8 @@ final class OnboardingDownloadStatusTests: XCTestCase {
         let status = OnboardingDownloadStatus(
             modelsRoot: root,
             manifestData: { _ in Data(json.utf8) },
-            languageOverride: "zh"
+            languageOverride: "zh",
+            canTranslate: false
         )
         await status.retryAndWait()
         XCTAssertEqual(status.state, .idle,

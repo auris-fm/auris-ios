@@ -25,11 +25,6 @@ private final class OnboardingRecordingCapture: NativeAudioCapture {
 /// gate's readiness is where that shows up.
 final class TranslationModelTests: XCTestCase {
 
-    override func tearDown() {
-        VoiceLanguages.canTranslate = VoiceLanguages.platformCanTranslate
-        super.tearDown()
-    }
-
     func test_onlyTheNonEnglishSpeechLanguagesNeedATranslationModel() {
         for language in ["zh", "ja", "ko", "yue"] {
             XCTAssertTrue(TranslationModel.isNeeded(languageCode: language), language)
@@ -104,42 +99,6 @@ final class TranslationModelTests: XCTestCase {
             gateStates.contains { $0.contains("listening") }
         }
         XCTAssertTrue(reached, "once installed and re-checked the gate must reach listening; saw \(gateStates)")
-    }
-
-    /// Below iOS 26 there is no usable translation session, so a zh phone counts as not supported
-    /// there: the gate never reports a missing translation model (spec ruling) and the service is
-    /// not blocked by one.
-    @MainActor
-    func test_aPlatformThatCannotTranslate_neverReportsAMissingTranslationModel() async throws {
-        VoiceLanguages.canTranslate = false
-        let capture = OnboardingRecordingCapture()
-        let monitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal())
-        let session = FakeAudioSessionControlling()
-        session.outputs = [AudioPort(portType: .bluetoothA2DP, uid: "bt-out")]
-        session.inputs = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic")]
-        session.available = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic")]
-        session.availableAfterConfigure = [AudioPort(portType: .bluetoothHFP, uid: "bt-mic")]
-        session.selectionTakesEffect = true
-        let service = VoiceControlAssembly()
-            .buildVoiceControlService(
-                ttsEngine: StubTtsEngine(),
-                audioSession: session,
-                conditionMonitor: monitor,
-                capture: capture,
-                inference: FakeLfmInference(),
-                modelManager: offlineModelManagerForTesting(),
-                asrBackend: { FakeAsrBackend() },
-                translationReady: { _ in false },
-                voiceLanguage: { "zh" }
-            )!
-
-        service.startIfAllowed()
-        let allowed = await waitUntilOrFalse(timeout: 5) {
-            monitor.setup.modelsReady == .allowed
-        }
-        XCTAssertTrue(allowed, "the ready router admits voice once — no translation model to wait for")
-        XCTAssertNotEqual(monitor.setup.modelsReady, .blocked(reason: TranslationModel.notInstalledReason),
-                          "a phone that cannot translate must never be blocked on a translation model")
     }
 
     private func waitUntilOrFalse(timeout: TimeInterval, _ condition: @escaping () -> Bool) async -> Bool {

@@ -2,8 +2,8 @@ import XCTest
 
 /// Every `.strings` table in the repo is an XML plist whose entries must live INSIDE the
 /// `<dict>`. A key appended after `</plist>` parses away silently: the table loads without
-/// error and the key falls back to English — exactly the regression that shipped in
-/// zh-Hant's Localizable (four onboarding keys after the closing tag, found by review).
+/// error and the key falls back to English. (zh-Hant's Localizable once shipped four
+/// onboarding keys after the closing tag.)
 final class StringsTableStructureTests: XCTestCase {
     func test_noStringsTableHasContentAfterPlistClose() throws {
         let root = URL(fileURLWithPath: #filePath)

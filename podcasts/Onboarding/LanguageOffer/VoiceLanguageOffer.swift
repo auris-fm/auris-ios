@@ -9,7 +9,12 @@ import SwiftUI
 final class VoiceLanguageOfferModel: ObservableObject {
     /// The languages this phone can run voice in (all eight on iOS 26+; below it, without the
     /// translating four).
-    static var offerLanguages: [String] { VoiceLanguages.supported }
+    static func offerLanguages(canTranslate: Bool = VoiceLanguages.platformCanTranslate) -> [String] {
+        VoiceLanguages.supported(canTranslate: canTranslate)
+    }
+
+    /// The languages this phone can run voice in, as its offer lists them.
+    var offerLanguages: [String] { Self.offerLanguages(canTranslate: canTranslate) }
 
     /// Native language names for the buttons ("English", "中文"…), so the offer
     /// reads in the language being offered, whatever the phone's own language.
@@ -32,18 +37,21 @@ final class VoiceLanguageOfferModel: ObservableObject {
 
     private let store: OnboardingVoiceLanguageStoring
     private let startDownload: (String) -> Void
+    private let canTranslate: Bool
     private var downloadStarted = false
     @Published private(set) var showsOffer: Bool
 
     init(phoneLanguage: String = Locale.current.language.languageCode?.identifier ?? "",
          store: OnboardingVoiceLanguageStoring = OnboardingVoiceLanguageStore.shared,
+         canTranslate: Bool = VoiceLanguages.platformCanTranslate,
          startDownload: @escaping (String) -> Void = { language in
              Task { @MainActor in OnboardingDownloadStatus.shared.startForChosenLanguage(language) }
          }) {
         self.store = store
+        self.canTranslate = canTranslate
         self.startDownload = startDownload
         let chosen = store.chosenVoiceLanguage
-        let phoneSupported = Self.offerLanguages.contains(phoneLanguage)
+        let phoneSupported = Self.offerLanguages(canTranslate: canTranslate).contains(phoneLanguage)
         self.showsOffer = (chosen == nil) && !phoneSupported
     }
 
@@ -71,7 +79,7 @@ struct VoiceLanguageOfferView: View {
                     .lineLimit(nil)
 
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
-                    ForEach(VoiceLanguageOfferModel.offerLanguages, id: \.self) { language in
+                    ForEach(model.offerLanguages, id: \.self) { language in
                         Button(VoiceLanguageOfferModel.displayName(for: language)) {
                             model.choose(language)
                         }

@@ -15,8 +15,8 @@ enum TranslationModel {
     /// Whether the voice gate must stay closed: the platform can translate, the language needs a
     /// translation model, and the platform does not have it installed. The one decision the gate
     /// and Settings share. Below iOS 26 a translating language is not supported at all
-    /// (`VoiceLanguages.canTranslate`), so it never blocks with a missing model.
-    static func blocksVoice(languageCode: String, installed: Bool, canTranslate: Bool = VoiceLanguages.canTranslate) -> Bool {
+    /// (`VoiceLanguages.platformCanTranslate`), so it never blocks with a missing model.
+    static func blocksVoice(languageCode: String, installed: Bool, canTranslate: Bool = VoiceLanguages.platformCanTranslate) -> Bool {
         canTranslate && isNeeded(languageCode: languageCode) && !installed
     }
 

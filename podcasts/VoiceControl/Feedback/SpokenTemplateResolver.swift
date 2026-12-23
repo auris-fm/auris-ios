@@ -8,8 +8,7 @@ import Foundation
 class SpokenTemplateResolver {
     private let tableName = "VoiceTemplates"
     /// The localization actually selected for the user's locale, exposed so tests
-    /// can assert the *bundle choice* rather than a translation that may not exist
-    /// (PR #19 review).
+    /// can assert the *bundle choice* rather than a translation that may not exist.
     private(set) var resolvedLocalization: String?
     private let mainBundle: Bundle
     /// The bundle holding the **user's own** locale, or nil when the app has no
@@ -40,14 +39,14 @@ class SpokenTemplateResolver {
             // language-script, then the bare language — all drawn from the user's
             // locale, never from the app's preferred localizations (a broad
             // fallback would return the default English bundle and speak it to an
-            // unsupported non-English user — PR #19 review).
+            // unsupported non-English user).
             let tag = locale.identifier.replacingOccurrences(of: "_", with: "-")
             let language = locale.language.languageCode?.identifier
             let script = locale.language.script?.identifier
             // Only candidates **from the user's own locale**: a broad
             // `preferredLocalizations` fallback would happily return the app's
             // default English bundle for an unsupported non-English locale, which
-            // is the base-language speech the rule forbids (PR #19 review).
+            // is the base-language speech the rule forbids.
             let scriptTag: String? = {
                 guard let language, let script else { return nil }
                 return "\(language)-\(script)"
@@ -96,7 +95,7 @@ class SpokenTemplateResolver {
                 return Self.line(key, in: bundle, table: tableName)
             }
             // A choice the bundle can't serve falls through to the user's locale,
-            // which itself never falls back to English (PR #19 review).
+            // which itself never falls back to English.
         }
         guard let localeBundle else { return "" }
         return Self.line(key, in: localeBundle, table: tableName)

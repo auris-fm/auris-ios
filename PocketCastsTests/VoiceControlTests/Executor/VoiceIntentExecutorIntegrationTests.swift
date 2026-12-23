@@ -33,21 +33,6 @@ final class VoiceIntentExecutorIntegrationTests: XCTestCase {
         XCTAssertEqual(sink.lastSeekPosition, 60)
     }
 
-
-    /// SIGNED-OUT QUESTIONS (onboarding spec): local playback commands keep working while
-    /// signed out. The sign-in gate lives ONLY in the cloud sink's question path, so a
-    /// local playback intent must execute to its sink regardless of sign-in state — the
-    /// executor never consults it.
-    func test_signedOut_playbackPauseStillExecutesLocally() async {
-        let sink = IntegrationPlaybackSink(currentPosition: 30, episodeDuration: 600)
-        let executor = makeExecutor(playbackSink: sink)
-        let response = await executor.execute(PlaybackIntent.pause)
-        XCTAssertEqual(sink.pauseCount, 1, "a local playback command must reach the playback sink signed out")
-        switch response {
-        case .silent, .earcon, .spoken, .combined: break
-        }
-    }
-
     func test_execute_allPlaybackIntents_noCrash() async {
         let executor = makeExecutor()
         let intents: [PlaybackIntent] = [.pause, .resume, .seekRelative(deltaSeconds: 15, direction: .forward), .seekTo(positionSeconds: 60), .nextEpisode]

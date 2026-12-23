@@ -8,6 +8,9 @@ import Foundation
 /// **not supported on that phone**: nothing downloads at launch and step 1 takes the
 /// unsupported-language path (spec ruling). The translation gate and Apple's sheet apply only
 /// when the platform can translate.
+///
+/// `canTranslate` is a parameter with `platformCanTranslate` as its default everywhere, so tests
+/// can exercise the below-26 behaviour without a mutable global.
 enum VoiceLanguages {
     /// The speech matrix: the languages the ASR backends cover.
     static let all = ["en", "zh", "ja", "ko", "yue", "de", "es", "fr"]
@@ -16,10 +19,7 @@ enum VoiceLanguages {
     static let translating: Set<String> = ["zh", "ja", "ko", "yue"]
 
     /// Whether THIS OS can translate: Apple's `TranslationSession(installedSource:)` is iOS 26+.
-    /// Read through one property so the supported set, the gate and the sheet's host agree; tests
-    /// set it (and restore it) to exercise the below-26 path.
-    static var canTranslate = platformCanTranslate
-
+    /// Read-only; the one capability check the supported set depends on.
     static var platformCanTranslate: Bool {
         if #available(iOS 26, *) { return true }
         return false
@@ -27,14 +27,14 @@ enum VoiceLanguages {
 
     /// The voice languages THIS phone can run: all eight when the platform can translate, else
     /// without the translating four.
-    static var supported: [String] {
+    static func supported(canTranslate: Bool = platformCanTranslate) -> [String] {
         canTranslate ? all : all.filter { !translating.contains($0) }
     }
 
     /// Whether this phone can run voice in `languageCode`. Region/script variants are compared on
     /// their primary subtag (`zh-Hans` → `zh`); the voice languages themselves are bare codes.
-    static func isSupported(_ languageCode: String) -> Bool {
-        supported.contains(primary(languageCode))
+    static func isSupported(_ languageCode: String, canTranslate: Bool = platformCanTranslate) -> Bool {
+        supported(canTranslate: canTranslate).contains(primary(languageCode))
     }
 
     static func primary(_ languageCode: String) -> String {
@@ -57,7 +57,8 @@ enum VoiceLanguages {
 
     /// The one answer to "which language is voice in": the offer's chosen language when there is
     /// one, else the phone's own language; `"en"` when the phone reports none. Used by the ASR
-    /// backend, the translation gate and the launch download plan so they cannot disagree.
+    /// backend, the translation gate, the download plan, spoken lines and the TTS warm-up so they
+    /// cannot disagree.
     static func current(chosenVoiceLanguage: String? = OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage,
                         appLanguage: String? = Locale.current.language.languageCode?.identifier) -> String {
         chosenVoiceLanguage ?? appLanguage ?? "en"

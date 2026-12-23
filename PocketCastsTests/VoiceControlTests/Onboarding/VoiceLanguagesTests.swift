@@ -5,11 +5,6 @@ import XCTest
 /// the ASR backend, the translation gate and the launch download plan all read these.
 final class VoiceLanguagesTests: XCTestCase {
 
-    override func tearDown() {
-        VoiceLanguages.canTranslate = VoiceLanguages.platformCanTranslate
-        super.tearDown()
-    }
-
     func test_current_isTheChosenLanguageElseThePhones() {
         XCTAssertEqual(VoiceLanguages.current(chosenVoiceLanguage: "en", appLanguage: "it"), "en",
                        "an Italian phone that chose English is in English")
@@ -19,37 +14,34 @@ final class VoiceLanguagesTests: XCTestCase {
     }
 
     func test_supportedOnAPlatformThatCanTranslate_isTheWholeMatrix() {
-        VoiceLanguages.canTranslate = true
-        XCTAssertEqual(VoiceLanguages.supported, ["en", "zh", "ja", "ko", "yue", "de", "es", "fr"])
+        XCTAssertEqual(VoiceLanguages.supported(canTranslate: true), ["en", "zh", "ja", "ko", "yue", "de", "es", "fr"])
         for code in ["en", "zh", "ja", "ko", "yue", "de", "es", "fr", "zh-Hans", "fr-CA"] {
-            XCTAssertTrue(VoiceLanguages.isSupported(code), code)
+            XCTAssertTrue(VoiceLanguages.isSupported(code, canTranslate: true), code)
         }
-        XCTAssertFalse(VoiceLanguages.isSupported("it"))
-        XCTAssertFalse(VoiceLanguages.isSupported("ru"))
+        XCTAssertFalse(VoiceLanguages.isSupported("it", canTranslate: true))
+        XCTAssertFalse(VoiceLanguages.isSupported("ru", canTranslate: true))
     }
 
     /// Below iOS 26 there is no usable translation session, so the translating four count as
     /// not supported on that phone: the offer lists only the languages it can run, nothing
     /// downloads for zh/ja/ko/yue, and the gate never reports a missing translation model.
     func test_belowIOS26_theTranslatingLanguagesAreNotSupported() {
-        VoiceLanguages.canTranslate = false
-        XCTAssertEqual(VoiceLanguages.supported, ["en", "de", "es", "fr"])
+        XCTAssertEqual(VoiceLanguages.supported(canTranslate: false), ["en", "de", "es", "fr"])
         for code in ["zh", "ja", "ko", "yue", "zh-Hans"] {
-            XCTAssertFalse(VoiceLanguages.isSupported(code), code)
+            XCTAssertFalse(VoiceLanguages.isSupported(code, canTranslate: false), code)
         }
-        XCTAssertTrue(VoiceLanguages.isSupported("en"))
+        XCTAssertTrue(VoiceLanguages.isSupported("en", canTranslate: false))
         XCTAssertFalse(TranslationModel.blocksVoice(languageCode: "zh", installed: false, canTranslate: false),
                        "a language the phone cannot run never blocks on a missing translation model")
         XCTAssertTrue(TranslationModel.blocksVoice(languageCode: "zh", installed: false, canTranslate: true))
-        XCTAssertFalse(OnboardingVoicePlanProvider.isVoiceLanguage("zh"),
+        XCTAssertFalse(OnboardingVoicePlanProvider.isVoiceLanguage("zh", canTranslate: false),
                        "nothing downloads for a language this phone cannot run")
-        XCTAssertTrue(OnboardingVoicePlanProvider.isVoiceLanguage("de"))
+        XCTAssertTrue(OnboardingVoicePlanProvider.isVoiceLanguage("de", canTranslate: false))
     }
 
     @MainActor
     func test_offerOnAPhoneThatCannotTranslate_leavesTheTranslatingFourOut() {
-        VoiceLanguages.canTranslate = false
-        XCTAssertEqual(VoiceLanguageOfferModel.offerLanguages, ["en", "de", "es", "fr"])
+        XCTAssertEqual(VoiceLanguageOfferModel.offerLanguages(canTranslate: false), ["en", "de", "es", "fr"])
     }
 
     func test_lprojName_mapsChineseScriptsAndCantonese() {

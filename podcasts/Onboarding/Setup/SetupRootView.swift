@@ -189,7 +189,7 @@ struct SetupRootView: View {
                 if flow.step == .account {
                     writeVoiceOff()
                 }
-                if granted, VoiceLanguages.canTranslate,
+                if granted, VoiceLanguages.platformCanTranslate,
                    TranslationModel.isNeeded(languageCode: voiceLanguage) {
                     translationRequest = UUID()
                 }

@@ -72,8 +72,8 @@ enum OnboardingVoicePlanProvider {
     }
 
     /// The voice languages this phone can run, mirrored from `AsrBackendSelector.select`.
-    static func isVoiceLanguage(_ code: String) -> Bool {
-        VoiceLanguages.isSupported(code)
+    static func isVoiceLanguage(_ code: String, canTranslate: Bool = VoiceLanguages.platformCanTranslate) -> Bool {
+        VoiceLanguages.isSupported(code, canTranslate: canTranslate)
     }
 }
 

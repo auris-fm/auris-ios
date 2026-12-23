@@ -59,7 +59,8 @@ final class OnboardingDownloadStatus: ObservableObject {
         chosenLanguageProvider: @escaping () -> String? = { OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage },
         planProvider: @escaping (String, URL, LfmRelease?) -> ModelDownloadPlan? = {
             OnboardingVoicePlanProvider.plan(languageCode: $0, modelsRoot: $1, lfmRelease: $2)
-        }
+        },
+        canTranslate: Bool = VoiceLanguages.platformCanTranslate
     ) {
         self.modelsRoot = modelsRoot
         self.manifestURL = manifestURL
@@ -71,7 +72,12 @@ final class OnboardingDownloadStatus: ObservableObject {
         self.cachedLfmReleaseProvider = cachedLfmReleaseProvider
         self.chosenLanguageProvider = chosenLanguageProvider
         self.planProvider = planProvider
+        self.canTranslate = canTranslate
     }
+
+    /// Whether this platform can run the translating languages at all (iOS 26+ for Apple's
+    /// translation session). Injected for tests; production reads the platform capability.
+    private let canTranslate: Bool
 
     /// The launch plan builder: the provider's plan when given a router release, else nil.
     /// Injectable so a test can drive the whole launch path (manifest → plan → download →
@@ -127,9 +133,9 @@ final class OnboardingDownloadStatus: ObservableObject {
     func startForChosenLanguage(_ language: String) {
         FileLog.shared.addMessage("[Onboarding] voice language chosen: \(language)")
         Task { await self.beginForChoice() }
-        // The voice pipeline is built once and keeps the ASR backend it picked at
-        // build time; a choice that changes the language (or first ENABLES it on an
-        // unsupported phone) must rebuild it now, not on some later activation.
+        // The offer exists only on a phone whose own language has no voice support, so
+        // the assembly failed closed and there is no service yet. The observer builds it
+        // now (for the chosen language) rather than on some later activation.
         NotificationCenter.default.post(name: .onboardingVoiceLanguageChosen, object: nil)
     }
 
@@ -205,7 +211,7 @@ final class OnboardingDownloadStatus: ObservableObject {
         // there, and a `.failed` state would render "Download failed" with a
         // Retry that can never succeed. Leave the state idle; the plan is
         // simply never built.
-        guard OnboardingVoicePlanProvider.isVoiceLanguage(language) else {
+        guard OnboardingVoicePlanProvider.isVoiceLanguage(language, canTranslate: canTranslate) else {
             FileLog.shared.addMessage("[Onboarding] no voice support for \(language): nothing to download")
             // Clear any failure an earlier begin left (a manifest error on a
             // supported language): the screen must drop "Download failed" and its
@@ -318,6 +324,7 @@ final class OnboardingDownloadStatus: ObservableObject {
     /// router release is REQUIRED: without one the plan would cover only the ASR files, and a
     /// phone whose recognizer is verified but whose router is missing would read as ready.
     func cachedPlan() -> ModelDownloadPlan? {
+        guard OnboardingVoicePlanProvider.isVoiceLanguage(currentLanguage, canTranslate: canTranslate) else { return nil }
         guard let release = cachedLfmReleaseProvider() else { return nil }
         return planProvider(currentLanguage, modelsRoot, release)
     }

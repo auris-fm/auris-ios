@@ -1,7 +1,6 @@
 import AVFoundation
 import XCTest
 @testable import podcasts
-import PocketCastsServer
 
 /// A backend whose `transcribe` blocks until released, so recognition can be held open
 /// across a grace deadline — the cold-ASR sequencing the device log showed
@@ -145,7 +144,7 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
         // The prepared conversation identity of the turn THIS input dispatched, observed at the
         // dispatch seam the sink owns. Invocation scoped, so an overlapping turn cannot fill it.
         let preparedRequestIds = LockedBox<[String]>([])
-        let service = VoiceControlAssembly().buildVoiceControlService(
+        guard let service = VoiceControlAssembly().buildVoiceControlService(
             ttsEngine: StubTtsEngine(),
             audioSession: makeSession(),
             conditionMonitor: conditionMonitor,
@@ -154,7 +153,7 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
             modelManager: modelManager,
             clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
             asrBackend: { backend },
-            onInputTerminal: { _, output in terminalOutcomes.append(String(describing: output)) },
+            onInputTerminal: { _, outcome in terminalOutcomes.append(String(describing: outcome)) },
             preparedObserverFactory: { input in
                 { prepared in
                     XCTAssertEqual(
@@ -164,8 +163,7 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
                     preparedRequestIds.withLock { $0.append(prepared.requestId) }
                 }
             }
-        )
-        guard let service else {
+        ) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }

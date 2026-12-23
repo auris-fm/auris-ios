@@ -1,6 +1,5 @@
 import XCTest
 @testable import podcasts
-import PocketCastsServer
 
 /// ACTUAL-ASR → SERVICE HANDOFF → REAL AUTHENTICATE controls (core b6eafe25, reviewer 4feb0e39).
 ///
@@ -21,10 +20,6 @@ final class SourceLanguageHandoffControls: XCTestCase {
     override func setUp() {
         super.setUp()
         installHostAccount(for: self)
-    }
-
-    override func tearDown() {
-        super.tearDown()
     }
 
     // MARK: - Harness

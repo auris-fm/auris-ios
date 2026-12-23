@@ -18,9 +18,9 @@ class AsrBackendSelector {
     /// constructed. The Settings row gates its visibility on this same check, so
     /// unsupported languages never see a dead Voice Control entry; selection fails
     /// closed at activation time.
-    static func supports(locale: Locale) -> Bool {
+    static func supports(locale: Locale, canTranslate: Bool = VoiceLanguages.platformCanTranslate) -> Bool {
         guard let languageCode = locale.language.languageCode?.identifier else { return false }
-        return matrix[languageCode] != nil && VoiceLanguages.isSupported(languageCode)
+        return matrix[languageCode] != nil && VoiceLanguages.isSupported(languageCode, canTranslate: canTranslate)
     }
 
     /// Selects the ASR backend by the device's OS locale, per the spec's matrix
@@ -29,10 +29,10 @@ class AsrBackendSelector {
     /// de/es/fr -> Canary Flash (native translate to English);
     /// otherwise -> nil (unsupported locale). There is no separate activation flag; the
     /// locale matrix is always live.
-    func select(locale: Locale) -> AsrBackend? {
+    func select(locale: Locale, canTranslate: Bool = VoiceLanguages.platformCanTranslate) -> AsrBackend? {
         guard let lang = locale.language.languageCode?.identifier,
               let kind = Self.matrix[lang],
-              VoiceLanguages.isSupported(lang) else {
+              VoiceLanguages.isSupported(lang, canTranslate: canTranslate) else {
             return nil
         }
         let modelsRoot = modelsRootURL.path

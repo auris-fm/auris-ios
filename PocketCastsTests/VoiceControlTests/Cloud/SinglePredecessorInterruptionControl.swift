@@ -5,7 +5,6 @@
 
 import XCTest
 @testable import podcasts
-import PocketCastsServer
 
 @MainActor
 final class SinglePredecessorInterruptionControl: XCTestCase {
