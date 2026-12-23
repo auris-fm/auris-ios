@@ -2,14 +2,21 @@ import SwiftUI
 import PocketCastsServer
 
 extension DeveloperMenuSection {
+    /// Where the Setup preview keeps its state: a scratch suite, never `.standard`.
+    private static let setupPreviewDefaults: UserDefaults = UserDefaults(suiteName: "DeveloperMenuSetup") ?? .standard
+
     static var screens: DeveloperMenuSection {
         DeveloperMenuSection(title: "Screens", items: [
             .menu("Present Screen", sections: [
                 DeveloperMenuSection(title: "Onboarding", items: [
                     .sheet("Setup") { dismiss in
+                        // A throwaway suite: trying setup from here never touches the real
+                        // first-run state (the step it resumes at, whether it is done).
                         SetupRootView(
+                            defaults: Self.setupPreviewDefaults,
                             externalMicrophoneConnected: ExternalMicrophoneProbe.isConnected,
-                            downloadReady: MainActor.assumeIsolated { OnboardingDownloadStatus.shared.isReadyFromDisk() }
+                            downloadReady: MainActor.assumeIsolated { OnboardingDownloadStatus.shared.isReadyFromDisk() },
+                            voiceSettings: VoiceSettings(defaults: Self.setupPreviewDefaults)
                         ) {
                             dismiss()
                         }

@@ -78,8 +78,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         }
 
         setupSecrets()
-        // Onboarding part 1: the background model download starts on the launch path,
-        // not from voice arming.
+        // The background model download starts on the launch path, not from voice arming.
         startOnboardingModelDownload()
         addAnalyticsObservers()
         setupAnalytics()
@@ -618,11 +617,11 @@ struct SentryLogger: ErrorLogger {
     }
 }
 
-// MARK: - Onboarding launch download (part 1)
+// MARK: - Onboarding launch download
 
 extension AppDelegate {
     /// Starts the model download at launch — before any microphone prompt, independent of
-    /// voice ever being enabled (onboarding spec part 1).
+    /// voice ever being enabled.
     func startOnboardingModelDownload() {
         OnboardingDownloadStatus.shared.installSessionDelegateBridge()
         OnboardingDownloadStatus.shared.startAtLaunch()

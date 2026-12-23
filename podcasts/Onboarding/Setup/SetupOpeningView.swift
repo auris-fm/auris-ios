@@ -1,13 +1,10 @@
 import SwiftUI
 import AVFoundation
 
-/// The opening: `auris.mp4` edge to edge, once, no buttons, advancing to step 1 on its own.
+/// The opening: the bundled clip edge to edge, once, no buttons, advancing to step 1 on its own.
 /// With reduce motion on, the still lockup shows for the same beat instead.
 struct SetupOpeningView: View {
     let finish: () -> Void
-
-    @State private var playVideo = false
-    @State private var stillShown = false
 
     private let model: SetupOpeningModel
 
@@ -56,6 +53,9 @@ struct SetupOpeningView: View {
 /// autoplay under the silent switch).
 struct SetupOpeningPlayer: UIViewRepresentable {
     static let duration: TimeInterval = 5.5
+    /// How long past the clip's own length a video that cannot start or stalls still holds the
+    /// opening.
+    static let stallGrace: TimeInterval = 1.5
     static let resourceName = "onboarding-opening"
 
     let onEnded: () -> Void
@@ -69,18 +69,33 @@ struct SetupOpeningPlayer: UIViewRepresentable {
     func updateUIView(_ uiView: SetupOpeningPlayerUIView, context: Context) {}
 }
 
+/// Plays the opening. The opening has no buttons, so the clip reaching its end is not the only
+/// way off it: a clip that is missing, cannot start or stalls still advances after the clip's
+/// own length plus a grace, and ends only once.
 final class SetupOpeningPlayerUIView: UIView {
     private let playerLayer = AVPlayerLayer()
     private var player: AVPlayer?
+    private var endObserver: NSObjectProtocol?
+    private var fallback: DispatchWorkItem?
+    private var hasEnded = false
+    private let fallbackDelay: TimeInterval
     var onEnded: (() -> Void)?
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
+    init(fallbackDelay: TimeInterval = SetupOpeningPlayer.duration + SetupOpeningPlayer.stallGrace) {
+        self.fallbackDelay = fallbackDelay
+        super.init(frame: .zero)
         playerLayer.videoGravity = .resizeAspectFill
         layer.addSublayer(playerLayer)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    deinit {
+        fallback?.cancel()
+        if let endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
+        }
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -89,9 +104,15 @@ final class SetupOpeningPlayerUIView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        guard window != nil, player == nil else { return }
+        guard window != nil else {
+            // Off screen: the opening is over or the app is tearing down. Stop the clip, stop
+            // waiting on it, and take the observer with it.
+            stop()
+            return
+        }
+        guard player == nil else { return }
         guard let url = Bundle.main.url(forResource: SetupOpeningPlayer.resourceName, withExtension: "mp4") else {
-            onEnded?()
+            end()
             return
         }
         let item = AVPlayerItem(url: url)
@@ -100,16 +121,35 @@ final class SetupOpeningPlayerUIView: UIView {
         playerLayer.player = player
         self.player = player
 
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(ended),
-            name: .AVPlayerItemDidPlayToEndTime,
-            object: item
-        )
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            self?.end()
+        }
+        let work = DispatchWorkItem { [weak self] in self?.end() }
+        fallback = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + fallbackDelay, execute: work)
         player.play()
     }
 
-    @objc private func ended() {
+    /// Ends the opening once: the clip's end or the fallback, whichever comes first.
+    private func end() {
+        guard !hasEnded else { return }
+        hasEnded = true
+        fallback?.cancel()
+        fallback = nil
         onEnded?()
+    }
+
+    private func stop() {
+        fallback?.cancel()
+        fallback = nil
+        if let endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
+            self.endObserver = nil
+        }
+        player?.pause()
     }
 }

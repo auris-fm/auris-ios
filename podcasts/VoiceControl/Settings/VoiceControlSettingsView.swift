@@ -57,8 +57,8 @@ struct VoiceControlSettingsView: View {
         condition.isAllowed ? L10n.onboardingVoiceReady : L10n.onboardingVoiceNotReady
     }
 
-    /// Onboarding part 1: the launch download's live state. Free space gets an explicit
-    /// ask with a Retry; failures offer Retry; progress shows one overall percentage.
+    /// The launch download's live state. Free space gets an explicit ask with a Retry;
+    /// failures offer Retry; progress shows one overall percentage.
     @ViewBuilder
     private func onboardingStatusRows() -> some View {
         switch onboardingStatus.state {

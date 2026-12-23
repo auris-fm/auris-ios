@@ -28,7 +28,7 @@ struct SetupChrome<Content: View>: View {
             .padding(.top, 16)
 
             ProgressView(value: Double(stepNumber), total: Double(stepCount))
-                .progressViewStyle(SetupProgressStyle())
+                .progressViewStyle(SetupProgressStyle(stepCount: stepCount))
                 .padding(.top, 12)
 
             Text(L10n.onboardingSetupStepOf(stepNumber, stepCount))
@@ -43,17 +43,27 @@ struct SetupChrome<Content: View>: View {
     }
 }
 
-/// The five-step progress bar: segments, not a smooth fill, so "Step N of 5" reads at a glance.
+/// The step progress bar: segments, not a smooth fill, so "Step N of 5" reads at a glance.
 struct SetupProgressStyle: ProgressViewStyle {
+    let stepCount: Int
+
     func makeBody(configuration: Configuration) -> some View {
-        GeometryReader { geo in
+        let filled = Self.filledSegments(fraction: configuration.fractionCompleted ?? 0, stepCount: stepCount)
+        GeometryReader { _ in
             HStack(spacing: 4) {
-                ForEach(1...5, id: \.self) { segment in
+                ForEach(1...stepCount, id: \.self) { segment in
                     Capsule()
-                        .fill(segment <= Int((configuration.fractionCompleted ?? 0) * 5 + 0.001) ? Color.primary : Color.secondary.opacity(0.3))
+                        .fill(segment <= filled ? Color.primary : Color.secondary.opacity(0.3))
                 }
             }
         }
         .frame(height: 4)
+    }
+
+    /// `ProgressView(value:total:)` hands over a fraction; the segments shown are the steps that
+    /// fraction stands for (step 1 of 5 is 0.2: the first segment). The epsilon keeps a fraction
+    /// that rounds just under its step from losing a segment.
+    static func filledSegments(fraction: Double, stepCount: Int) -> Int {
+        Int(fraction * Double(stepCount) + 0.001)
     }
 }

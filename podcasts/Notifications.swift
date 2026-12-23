@@ -9,7 +9,8 @@ extension NSNotification.Name {
 
     /// When the updated onboarding flow dismisses
     static let onboardingFlowDidDismiss = NSNotification.Name("Onboarding.didDismiss")
-    /// The offer's choose: the voice pipeline must rebuild with the chosen language.
+    /// Posted when the person chooses a voice language on the offer: the voice pipeline must
+    /// rebuild with that language.
     static let onboardingVoiceLanguageChosen = NSNotification.Name("Onboarding.voiceLanguageChosen")
     /// Posted when the bundled wake-word model detects the name during setup step 3.
     static let onboardingWakeWordHeard = NSNotification.Name("Onboarding.wakeWordHeard")
