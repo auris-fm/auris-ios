@@ -275,10 +275,34 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
         voiceReadyLine.themeDidChange()
     }
 
-    /// The "Getting voice ready · N%" line the spec puts in the app after setup, pinned above
-    /// the mini player (or the tab bar without one). Hidden on its own once the models are ready.
+    /// The "Getting voice ready · N%" line the spec puts in the app after setup, lifted above
+    /// the tab bar and the mini player. Hidden on its own once the models are ready.
     private func setupVoiceReadyLine() {
-        voiceReadyLine.start(in: view, above: NavigationManager.shared.miniPlayer?.view ?? tabBar)
+        voiceReadyLine.start(in: view) { [weak self] in
+            guard let self else { return 0 }
+            return Self.bottomChromeInset(in: self.view, tabBar: self.tabBar, miniPlayerView: NavigationManager.shared.miniPlayer?.view)
+        }
+    }
+
+    /// The height the bottom chrome takes up in `view`: the tab bar when it sits at the bottom,
+    /// and the mini player when it is on screen, whichever reaches higher. Reads frames, never
+    /// constraints: on iOS 26 the mini player is a tab accessory, and on iPad regular width the
+    /// tab bar floats at the top, so neither view is a subview of `view` on every layout.
+    static func bottomChromeInset(in view: UIView, tabBar: UITabBar, miniPlayerView: UIView?) -> CGFloat {
+        var top = view.bounds.maxY - view.safeAreaInsets.bottom
+        if tabBar.isDescendant(of: view) {
+            let tabBarTop = tabBar.convert(tabBar.bounds, to: view).minY
+            if tabBarTop > view.bounds.midY {
+                top = min(top, tabBarTop)
+            }
+        }
+        if let miniPlayerView, miniPlayerView.window != nil, !miniPlayerView.isHidden {
+            let frame = miniPlayerView.convert(miniPlayerView.bounds, to: view)
+            if frame.height > 0 {
+                top = min(top, frame.minY)
+            }
+        }
+        return max(0, view.bounds.maxY - top)
     }
 
     private func setupMiniPlayer() {
@@ -324,6 +348,7 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         anchorMiniPlayerToBottom()
+        voiceReadyLine.refresh()
     }
 
     // MARK: - UITabBarDelegate

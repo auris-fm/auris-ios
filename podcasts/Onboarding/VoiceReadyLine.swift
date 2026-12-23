@@ -23,18 +23,36 @@ enum VoiceReadyLineContent {
     }
 }
 
-/// Hosts that line over the tab bar, above the mini player when one is up, and removes
-/// itself when there is nothing to say. Owns the `OnboardingDownloadStatus` subscription,
-/// so a download finishing after setup simply makes the line go away.
+/// Hosts that line over the app's bottom chrome and removes itself when there is nothing to
+/// say. Owns the `OnboardingDownloadStatus` subscription, so a download finishing after
+/// setup simply makes the line go away.
+///
+/// The line is pinned to the container's own bottom edge, lifted by the height the bottom
+/// chrome takes up — never to the tab bar's or the mini player's view. Neither view is in the
+/// container on every layout (the mini player is a tab accessory on iOS 26; the tab bar floats
+/// at the top on iPad regular width), and a constraint against a view outside the hierarchy
+/// throws.
 @MainActor
 final class VoiceReadyLineController {
-    private let label = UILabel()
-    private var subscription: AnyCancellable?
-    private weak var containerView: UIView?
-    /// The mini player's view when it is on screen: the line sits above it, not on it.
-    private weak var bottomAnchorView: UIView?
+    /// The gap between the line and the chrome below it.
+    static let gap: CGFloat = 4
 
-    init() {
+    private let label = UILabel()
+    private let status: OnboardingDownloadStatus
+    private let chosenVoiceLanguage: () -> String?
+    private var subscription: AnyCancellable?
+    private var chromeChanges: AnyCancellable?
+    private var languageChanges: AnyCancellable?
+    private weak var containerView: UIView?
+    /// How far the bottom chrome reaches up from the container's bottom edge, asked again
+    /// whenever the mini player or the tab bar may have moved.
+    private var bottomInset: (() -> CGFloat)?
+    private var bottomPin: NSLayoutConstraint?
+
+    init(status: OnboardingDownloadStatus = .shared,
+         chosenVoiceLanguage: @escaping () -> String? = { OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage }) {
+        self.status = status
+        self.chosenVoiceLanguage = chosenVoiceLanguage
         label.font = .preferredFont(forTextStyle: .caption1)
         label.adjustsFontForContentSizeCategory = true
         label.textAlignment = .center
@@ -48,37 +66,63 @@ final class VoiceReadyLineController {
     }
 
     /// Starts following the shared download status inside `containerView`, with the line
-    /// pinned above `bottomAnchorView` (the mini player, or the tab bar without one).
-    func start(in containerView: UIView, above bottomAnchorView: UIView) {
+    /// lifted by `bottomInset` — the height of the tab bar and the mini player, whichever
+    /// reaches higher — and re-placed when either one comes or goes.
+    func start(in containerView: UIView, bottomInset: @escaping () -> CGFloat) {
         self.containerView = containerView
-        self.bottomAnchorView = bottomAnchorView
-        subscription = OnboardingDownloadStatus.shared.$state
-            .combineLatest(OnboardingDownloadStatus.shared.$percent)
+        self.bottomInset = bottomInset
+        subscription = status.$state
+            .combineLatest(status.$percent)
             .receive(on: RunLoop.main)
             .sink { [weak self] state, percent in
-                self?.update(state: state, percent: percent, chosenVoiceLanguage: OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage)
+                guard let self else { return }
+                update(state: state, percent: percent, chosenVoiceLanguage: chosenVoiceLanguage())
             }
-        update(
-            state: OnboardingDownloadStatus.shared.state,
-            percent: OnboardingDownloadStatus.shared.percent,
-            chosenVoiceLanguage: OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage
-        )
+        chromeChanges = NotificationCenter.default.publisher(for: Constants.Notifications.miniPlayerDidAppear)
+            .merge(with: NotificationCenter.default.publisher(for: Constants.Notifications.miniPlayerDidDisappear))
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.place() }
+        languageChanges = NotificationCenter.default.publisher(for: .onboardingVoiceLanguageChosen)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refresh() }
+        refresh()
+    }
+
+    /// Re-reads the facts the line depends on: the download state, the chosen voice language
+    /// (it decides whether a failure is shown at all, and a choice can arrive while the state
+    /// stays `.failed`), and the height of the bottom chrome.
+    func refresh() {
+        update(state: status.state, percent: status.percent, chosenVoiceLanguage: chosenVoiceLanguage())
+        place()
     }
 
     func update(state: ModelDownloadScheduler.State, percent: Int, chosenVoiceLanguage: String?) {
-        guard let containerView, let bottomAnchorView else { return }
+        guard containerView != nil else { return }
         guard let text = VoiceReadyLineContent.text(state: state, percent: percent, chosenVoiceLanguage: chosenVoiceLanguage) else {
             label.removeFromSuperview()
             return
         }
         label.text = text
         if label.superview == nil {
-            containerView.addSubview(label)
-            label.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([
-                label.centerXAnchor.constraint(equalTo: containerView.centerXAnchor),
-                label.bottomAnchor.constraint(equalTo: bottomAnchorView.topAnchor, constant: -4)
-            ])
+            addToContainer()
         }
+    }
+
+    private func addToContainer() {
+        guard let containerView else { return }
+        containerView.addSubview(label)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        let pin = label.bottomAnchor.constraint(equalTo: containerView.bottomAnchor)
+        bottomPin = pin
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: containerView.centerXAnchor),
+            pin
+        ])
+        place()
+    }
+
+    /// The line's distance from the container's bottom edge: the chrome's height plus the gap.
+    private func place() {
+        bottomPin?.constant = -((bottomInset?() ?? 0) + Self.gap)
     }
 }
