@@ -114,11 +114,7 @@ final class TermsNoticePresenter {
         })
         alert.addAction(UIAlertAction(title: L10n.aurisTermsNoticeAgree, style: .default) { _ in
             Task { @MainActor in
-                let outcome = await model.agree()
-                isPresenting = false
-                if case .failed(let message) = outcome {
-                    presentFailure(message, from: presenter, defaults: defaults)
-                }
+                await completeAgree(model: model, defaults: defaults)
             }
         })
         alert.addAction(UIAlertAction(title: L10n.aurisTermsNoticeNotNow, style: .cancel) { _ in
@@ -139,18 +135,36 @@ final class TermsNoticePresenter {
         openURL(TermsOfService.datedURL)
     }
 
-    /// Presents from the key window's top-most controller, if any.
-    static func presentFromKeyWindow(defaults: UserDefaults = .standard) {
-        guard let root = UIApplication.shared.connectedScenes
-            .compactMap({ ($0 as? UIWindowScene)?.keyWindow?.rootViewController })
-            .first else { return }
-        presentIfNeeded(from: root.topMostPresentedOrSelf(), defaults: defaults)
+    /// The Agree action's work: accepting, then closing the busy flag and
+    /// reporting a failure from whatever is on screen *now* — the controller
+    /// that showed the notice may have been navigated away from during the
+    /// network wait, and a failure it never shows is a dead end for a held
+    /// user (terms still not current, every request held).
+    static func completeAgree(model: TermsNoticeModel, defaults: UserDefaults) async {
+        let outcome = await model.agree()
+        isPresenting = false
+        if case .failed(let message) = outcome {
+            presentFailure(message, defaults: defaults)
+        }
     }
 
-    private static func presentFailure(_ message: String, from presenter: UIViewController, defaults: UserDefaults) {
+    /// Presents from the key window's top-most controller, if any.
+    static func presentFromKeyWindow(defaults: UserDefaults = .standard) {
+        guard let top = keyWindowTop() else { return }
+        presentIfNeeded(from: top, defaults: defaults)
+    }
+
+    private static func keyWindowTop() -> UIViewController? {
+        UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }
+            .first?.topMostPresentedOrSelf()
+    }
+
+    private static func presentFailure(_ message: String, defaults: UserDefaults) {
+        guard let presenter = keyWindowTop() else { return }
         let alert = UIAlertController(title: L10n.aurisTermsNoticeFailedTitle, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: L10n.ok, style: .default) { _ in
-            presentIfNeeded(from: presenter, defaults: defaults)
+            presentFromKeyWindow(defaults: defaults)
         })
         presenter.present(alert, animated: true)
     }

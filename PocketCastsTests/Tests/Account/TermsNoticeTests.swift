@@ -134,6 +134,10 @@ final class TermsNoticePresenterTests: XCTestCase {
         func acceptTerms(accessToken: String) async throws {}
     }
 
+    private final class FailingStub: TermsAccepting {
+        func acceptTerms(accessToken: String) async throws { throw URLError(.notConnectedToInternet) }
+    }
+
     private var suiteName = ""
     private var defaults: UserDefaults!
 
@@ -210,5 +214,33 @@ final class TermsNoticePresenterTests: XCTestCase {
         NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
         let again = await waitForPresentation(on: root)
         XCTAssertNotNil(again, "back in the foreground, a held session sees the notice again")
+    }
+
+    func test_agreeFailure_isShownFromWhateverIsOnScreen() async throws {
+        let root = try keyWindowRoot()
+        let first = UIViewController()
+        await present(first, from: root)
+
+        TermsNoticePresenter.presentIfNeeded(from: first, client: FailingStub(), defaults: defaults)
+        let notice = await waitForPresentation(on: first)
+        XCTAssertNotNil(notice, "the notice is presented while the terms are not current")
+
+        // The Agree tap closes the notice; while the acceptance call is in
+        // flight the user navigates on and `first` is gone.
+        await dismissPresentation(on: first)
+        await dismissPresentation(on: root)
+
+        let model = TermsNoticeModel(client: FailingStub(), defaults: defaults)
+        await TermsNoticePresenter.completeAgree(model: model, defaults: defaults)
+
+        let failure = await waitForPresentation(on: root)
+        XCTAssertEqual(failure?.title, L10n.aurisTermsNoticeFailedTitle,
+                       "a failed Agree is reported on whatever is on screen now, not lost with the old controller")
+    }
+
+    private func present(_ controller: UIViewController, from root: UIViewController) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            root.present(controller, animated: false) { continuation.resume() }
+        }
     }
 }
