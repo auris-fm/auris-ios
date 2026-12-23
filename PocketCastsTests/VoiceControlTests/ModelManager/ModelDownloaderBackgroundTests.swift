@@ -139,6 +139,32 @@ final class ModelDownloaderBackgroundTests: XCTestCase {
                        "the corrupt file is replaced by the pinned bytes")
     }
 
+    /// A file that can't be read to hash is NOT a checksum mismatch: it is kept, not deleted
+    /// and refetched, and the plan fails with the read error so its retry hashes it again.
+    func test_download_unreadableTemp_isAReadErrorNotAMismatch() async throws {
+        let transport = UnreadableTransport()
+        defer { transport.cleanUp() }
+        let downloader = ModelDownloader(transport: transport)
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BgUnreadableTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let result = await downloader.download(
+            files: [ModelDownloadPlan.File(
+                name: "model.bin", bytes: 1,
+                url: URL(string: "https://example.invalid/model.bin")!,
+                sha256: String(repeating: "a", count: 64)
+            )],
+            to: dir
+        )
+        guard case .failure(let error) = result else { return XCTFail("expected failure, got \(result)") }
+        guard let modelError = error as? ModelError, case .unreadableFile = modelError else {
+            return XCTFail("expected ModelError.unreadableFile, got \(error)")
+        }
+        XCTAssertEqual(transport.requestedURLs.count, 1, "an unreadable file is kept: no delete-and-refetch")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("model.bin").path),
+                       "nothing is installed from an unreadable temp")
+    }
+
     func test_download_adoptsAliveTask_noSecondFetch() async throws {
         let payload = Data("survivor".utf8)
         let sha = Self.sha256Hex(payload)
@@ -372,6 +398,30 @@ final class AdoptingTransport: ModelFileTransport {
 }
 
 /// Records the requested URL and serves fixed content (or a fixed error).
+/// Hands back an existing temp file the process cannot read (mode 000), simulating a hash
+/// read error.
+final class UnreadableTransport: ModelFileTransport {
+    private(set) var requestedURLs: [URL] = []
+    private var made: [URL] = []
+
+    func fetchToTemporary(url: URL) async throws -> URL {
+        requestedURLs.append(url)
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("unreadable-\(UUID().uuidString).bin")
+        try Data("x".utf8).write(to: tmp)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: tmp.path)
+        made.append(tmp)
+        return tmp
+    }
+
+    func cleanUp() {
+        for url in made {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+}
+
 final class StubTransport: ModelFileTransport {
     let content: Data?
     let error: Error?
