@@ -170,6 +170,23 @@ class TokenHelper {
         }
     }
 
+    /// The session bearer to put on an outgoing request, or nil while the
+    /// terms hold applies (signed in, terms not current). This is the ONE
+    /// place the bearer is handed out for a request: the `ApiBaseTask` paths
+    /// (sync, up-next and the rest), background sync and the cloud credential
+    /// path all read it here, so while the terms are not current every one of
+    /// them behaves as signed out and nothing leaves the phone (accounts.md
+    /// "Terms acceptance").
+    func requestBearer() -> String? {
+        if isLoggedIn(), !ServerSettings.accountTermsCurrent(defaults: defaults) {
+            return nil
+        }
+        if let token = ServerSettings.syncingV2Token {
+            return token
+        }
+        return acquireToken()
+    }
+
     /// `refreshIfExpired` treats a stored access token at or near its recorded
     /// expiry as missing, so the one serialized refresh path renews it
     /// (`freshAccessToken` — accept and delete while the terms hold means

@@ -6,6 +6,14 @@ import Foundation
 /// requests never reach TokenHelper's refresh path, so nothing else would
 /// renew an expired token.
 public enum AurisAccountSession {
+    /// The session bearer to put on an Auris request, or nil while the terms
+    /// are not current (the hold: a held session sends nothing). The one
+    /// accessor the app's own request paths read — the cloud credential
+    /// provider (assistant, voice sharing, fingerprint fetch) uses it here.
+    public static func requestBearer() -> String? {
+        TokenHelper.shared.requestBearer()
+    }
+
     /// The stored access token if it is still valid; otherwise refreshes
     /// through `/api/v1/account/refresh` and commits the new session.
     public static func freshAccessToken() async throws -> String {

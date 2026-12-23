@@ -122,3 +122,93 @@ final class TermsNoticeTests: XCTestCase {
         XCTAssertEqual(outcome, .dismissed)
     }
 }
+
+/// The notice's presentation lifecycle: once shown, the presenter is busy
+/// until the alert goes away. "See changes" closes the alert without
+/// accepting, so the presenter must not stay locked out — and coming back
+/// to the foreground presents the notice again while the terms are not
+/// current.
+@MainActor
+final class TermsNoticePresenterTests: XCTestCase {
+    private final class AcceptingStub: TermsAccepting {
+        func acceptTerms(accessToken: String) async throws {}
+    }
+
+    private var suiteName = ""
+    private var defaults: UserDefaults!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        suiteName = "TermsNoticePresenterTests-\(UUID().uuidString)"
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defaults.removePersistentDomain(forName: suiteName)
+        ServerSettings.setAccountTermsCurrent(false, defaults: defaults)
+    }
+
+    override func tearDown() async throws {
+        // Leave the presenter free for the next test: dismiss whatever is up
+        // and close the notice the way "See changes" does (nothing accepted).
+        if let root = try? keyWindowRoot(), root.presentedViewController != nil {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                root.dismiss(animated: false) { continuation.resume() }
+            }
+        }
+        TermsNoticePresenter.seeChanges(openURL: { _ in })
+        defaults.removePersistentDomain(forName: suiteName)
+        try await super.tearDown()
+    }
+
+    private func keyWindowRoot() throws -> UIViewController {
+        let root = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }
+            .first
+        return try XCTUnwrap(root, "the test host has a key window with a root controller")
+    }
+
+    private func waitForPresentation(on root: UIViewController) async -> UIAlertController? {
+        for _ in 0..<50 {
+            if let alert = root.presentedViewController as? UIAlertController { return alert }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return nil
+    }
+
+    private func dismissPresentation(on root: UIViewController) async {
+        guard root.presentedViewController != nil else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            root.dismiss(animated: false) { continuation.resume() }
+        }
+    }
+
+    func test_afterSeeChanges_theNoticePresentsAgain() async throws {
+        let root = try keyWindowRoot()
+
+        TermsNoticePresenter.presentIfNeeded(from: root, client: AcceptingStub(), defaults: defaults)
+        let first = await waitForPresentation(on: root)
+        XCTAssertNotNil(first, "the notice is presented while the terms are not current")
+
+        // "See changes" closes the alert (UIKit dismisses on any action) and
+        // opens the dated Terms page. Nothing was accepted.
+        await dismissPresentation(on: root)
+        TermsNoticePresenter.seeChanges(openURL: { _ in })
+
+        TermsNoticePresenter.presentIfNeeded(from: root, client: AcceptingStub(), defaults: defaults)
+        let second = await waitForPresentation(on: root)
+        XCTAssertNotNil(second, "after See changes the notice is due again — the presenter is not locked out")
+    }
+
+    func test_returningToTheForeground_presentsTheNoticeAgain() async throws {
+        TermsNoticePresenter.observeFactChanges(defaults: defaults)
+        let root = try keyWindowRoot()
+
+        TermsNoticePresenter.presentIfNeeded(from: root, client: AcceptingStub(), defaults: defaults)
+        _ = await waitForPresentation(on: root)
+        await dismissPresentation(on: root)
+        TermsNoticePresenter.seeChanges(openURL: { _ in })
+        XCTAssertNil(root.presentedViewController)
+
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        let again = await waitForPresentation(on: root)
+        XCTAssertNotNil(again, "back in the foreground, a held session sees the notice again")
+    }
+}

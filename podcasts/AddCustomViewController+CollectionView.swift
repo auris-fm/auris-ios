@@ -49,12 +49,10 @@ extension AddCustomViewController: UICollectionViewDelegate, UICollectionViewDat
             cell.imageView.image = artwork
             cell.imageView.contentMode = .scaleToFill
             cell.imageView.isHidden = false
-        } else if indexPath == greyIndexPath {
-            cell.imageView.isHidden = true
         } else {
-            cell.imageView.image = UIImage(named: "locked")
-            cell.imageView.contentMode = .center
-            cell.imageView.isHidden = SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles)
+            // The grey swatch and every colour swatch are plain swatches: no
+            // padlock sits on them (every colour is selectable).
+            cell.imageView.isHidden = true
         }
         return cell
     }

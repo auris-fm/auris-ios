@@ -71,45 +71,53 @@ struct TermsNoticeModel {
 @MainActor
 final class TermsNoticePresenter {
     private static var isPresenting = false
-    private static var observer: NSObjectProtocol?
+    private static var observers: [NSObjectProtocol] = []
 
     /// Starts listening for the fact turning false (a refresh that reports
-    /// `terms_current = false`, accounts.md "after a refresh"). Idempotent.
-    /// The post names the domain written; only the app's own settings are
-    /// this session's fact.
-    static func observeFactChanges() {
-        guard observer == nil else { return }
-        observer = NotificationCenter.default.addObserver(
-            forName: .accountTermsNotCurrent, object: UserDefaults.standard, queue: .main
+    /// `terms_current = false`, accounts.md "after a refresh") and for the
+    /// app returning to the foreground (the notice is due again then).
+    /// Idempotent. The post names the domain written; only the app's own
+    /// settings are this session's fact.
+    static func observeFactChanges(defaults: UserDefaults = .standard) {
+        guard observers.isEmpty else { return }
+        observers.append(NotificationCenter.default.addObserver(
+            forName: .accountTermsNotCurrent, object: defaults, queue: .main
         ) { _ in
             Task { @MainActor in
-                presentFromKeyWindow()
+                presentFromKeyWindow(defaults: defaults)
             }
-        }
+        })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+        ) { _ in
+            Task { @MainActor in
+                presentFromKeyWindow(defaults: defaults)
+            }
+        })
     }
 
     /// Shows the notice if the session has not accepted the current terms.
     /// Safe to call at launch, when the main screen appears, and after
     /// sign-in; nothing happens while the notice is already up or the terms
     /// are current.
-    static func presentIfNeeded(from presenter: UIViewController, client: TermsAccepting = AccountApiClient()) {
-        guard TermsNoticeModel.shouldPresent(), !isPresenting else { return }
+    static func presentIfNeeded(from presenter: UIViewController, client: TermsAccepting = AccountApiClient(), defaults: UserDefaults = .standard) {
+        guard TermsNoticeModel.shouldPresent(defaults: defaults), !isPresenting else { return }
         guard presenter.viewIfLoaded?.window != nil else { return }
         isPresenting = true
-        let model = TermsNoticeModel(client: client)
+        let model = TermsNoticeModel(client: client, defaults: defaults)
         let alert = UIAlertController(
             title: L10n.aurisTermsNoticeTitle,
             message: L10n.aurisTermsNoticeMessage,
             preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: L10n.aurisTermsNoticeSeeChanges, style: .default) { _ in
-            UIApplication.shared.open(TermsOfService.datedURL)
+            seeChanges()
         })
         alert.addAction(UIAlertAction(title: L10n.aurisTermsNoticeAgree, style: .default) { _ in
             Task { @MainActor in
                 let outcome = await model.agree()
                 isPresenting = false
                 if case .failed(let message) = outcome {
-                    presentFailure(message, from: presenter)
+                    presentFailure(message, from: presenter, defaults: defaults)
                 }
             }
         })
@@ -122,18 +130,27 @@ final class TermsNoticePresenter {
         presenter.present(alert, animated: true)
     }
 
+    /// "See changes" opens the dated Terms page. The alert is gone and
+    /// nothing was accepted, so the notice is due again: the foreground
+    /// observer (or any later check) presents it instead of the presenter
+    /// staying locked for the rest of the session.
+    static func seeChanges(openURL: (URL) -> Void = { UIApplication.shared.open($0) }) {
+        isPresenting = false
+        openURL(TermsOfService.datedURL)
+    }
+
     /// Presents from the key window's top-most controller, if any.
-    static func presentFromKeyWindow() {
+    static func presentFromKeyWindow(defaults: UserDefaults = .standard) {
         guard let root = UIApplication.shared.connectedScenes
             .compactMap({ ($0 as? UIWindowScene)?.keyWindow?.rootViewController })
             .first else { return }
-        presentIfNeeded(from: root.topMostPresentedOrSelf())
+        presentIfNeeded(from: root.topMostPresentedOrSelf(), defaults: defaults)
     }
 
-    private static func presentFailure(_ message: String, from presenter: UIViewController) {
+    private static func presentFailure(_ message: String, from presenter: UIViewController, defaults: UserDefaults) {
         let alert = UIAlertController(title: L10n.aurisTermsNoticeFailedTitle, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: L10n.ok, style: .default) { _ in
-            presentIfNeeded(from: presenter)
+            presentIfNeeded(from: presenter, defaults: defaults)
         })
         presenter.present(alert, animated: true)
     }

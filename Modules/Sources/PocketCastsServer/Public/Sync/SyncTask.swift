@@ -52,7 +52,6 @@ class SyncTask: ApiBaseTask, @unchecked Sendable {
         guard let dataToSend = createIncrementalSyncData(episodesToSync: episodesToSync) else { return nil }
 
         var request = createRequest(url: url, method: "POST", token: token)
-        AurisRequestID.apply(to: &request, label: "Sync")
         request.httpBody = dataToSend
 
         return request
@@ -87,7 +86,6 @@ class SyncTask: ApiBaseTask, @unchecked Sendable {
         }
 
         let url = ServerConstants.Urls.api() + "api/v1/sync"
-        FileLog.shared.addMessage("[Sync] X-Request-Id \(UUID().uuidString)")
         let (data, httpStatus) = postToServer(url: url, token: token, data: dataToSend)
         status = processSyncData(data, httpStatus: httpStatus, episodesToSync: episodesToSync)
         if status == .failed {
