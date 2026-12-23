@@ -6815,7 +6815,7 @@
 "onboarding_setup_step_of" = "Step %d of %d";
 "onboarding_getting_voice_ready" = "Getting voice ready · %d%%";
 
-"onboarding_setup_account_body" = "“Auris, how long does a habit take to stick?” Questions need an account. You can still listen and use voice playback controls without one.";
+"onboarding_setup_account_body" = "“Auris, how long does a habit take to stick?” Questions need an account. You can still listen and use voice playback controls without an account.";
 "onboarding_setup_account_title" = "Sign in to ask";
 "onboarding_setup_allow_microphone" = "Allow microphone access";
 "onboarding_setup_continue" = "Continue";
@@ -6824,7 +6824,7 @@
 "onboarding_setup_continue_google" = "Continue with Google";
 "onboarding_setup_continue_guest" = "Continue as guest";
 "onboarding_setup_finish_practice" = "Finish practice";
-"onboarding_setup_headset_body" = "Auris listens through an external microphone. Connect earbuds, a headset or another external microphone to continue.";
+"onboarding_setup_headset_body" = "Connect earbuds, a headset or another external microphone.";
 "onboarding_setup_headset_connected" = "External microphone connected";
 "onboarding_setup_headset_title" = "Connect earbuds or a headset";
 "onboarding_setup_headset_waiting" = "Waiting for an external microphone…";
@@ -6832,7 +6832,7 @@
 "onboarding_setup_heard_you" = "I heard you.";
 "onboarding_setup_listen_without_voice" = "Listen without voice";
 "onboarding_setup_listening" = "Listening…";
-"onboarding_setup_microphone_external" = "Auris uses your connected external microphone. It never listens through the phone's built-in microphone.";
+"onboarding_setup_microphone_external" = "External mic required. Auris uses your connected microphone. It never listens through the phone's built-in microphone.";
 "onboarding_setup_microphone_on_device" = "Your phone turns speech into text. Audio is processed on the device.";
 "onboarding_setup_microphone_router" = "When you ask a question, a local router checks whether the phone can answer it. If it needs the cloud, Auris sends the text and what's playing.";
 "onboarding_setup_microphone_title" = "Let Auris use the microphone";
@@ -6866,6 +6866,7 @@
 "onboarding_voice_ready" = "Ready";
 "onboarding_voice_not_ready" = "Not ready";
 "onboarding_needs_free_space" = "Needs %@ free space";
+"onboarding_needs_translation" = "Needs %@ translation";
 "onboarding_download_failed" = "Download failed";
 "onboarding_retry" = "Retry";
 // Onboarding conversation card (step 2) — wording from the website i18n.

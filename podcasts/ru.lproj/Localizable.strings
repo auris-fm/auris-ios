@@ -4488,6 +4488,8 @@ Auris на полную мощность.</string>
     <string>Подготовка голоса · %d%%</string>
     <key>onboarding_needs_free_space</key>
     <string>Требуется %@ свободного места</string>
+    <key>onboarding_needs_translation</key>
+    <string>Требуется перевод для %@</string>
     <key>onboarding_download_failed</key>
     <string>Ошибка загрузки</string>
     <key>onboarding_retry</key>

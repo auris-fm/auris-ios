@@ -18,10 +18,4 @@ struct SetupAdvance {
     mutating func practiceFinished() {
         flow.jumpTo(.account)
     }
-
-    /// Step 1's language offer (a phone whose language has no voice support): a language was
-    /// chosen and its download has started, so step 2 (the microphone) is next.
-    mutating func languageChosen() {
-        flow.advance()
-    }
 }

@@ -4480,6 +4480,8 @@ Je kan nu dus met een gerust hart de lay-out van de pagina podcasts gaan aanpass
     <string>Spraak wordt voorbereid · %d%%</string>
     <key>onboarding_needs_free_space</key>
     <string>%@ vrije ruimte nodig</string>
+    <key>onboarding_needs_translation</key>
+    <string>Vertaalpakket voor %@ nodig</string>
     <key>onboarding_download_failed</key>
     <string>Download mislukt</string>
     <key>onboarding_retry</key>

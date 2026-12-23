@@ -4480,6 +4480,8 @@ Amb aquesta funció, la feina que has fet per a organitzar la teva pàgina de p�
     <string>Preparant la veu · %d%%</string>
     <key>onboarding_needs_free_space</key>
     <string>Cal %@ d'espai lliure</string>
+    <key>onboarding_needs_translation</key>
+    <string>Cal la traducció de %@</string>
     <key>onboarding_download_failed</key>
     <string>Ha fallat la baixada</string>
     <key>onboarding_retry</key>

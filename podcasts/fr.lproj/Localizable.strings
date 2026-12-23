@@ -4515,6 +4515,8 @@ Vous pouvez donc avoir l’esprit tranquille, sachant que le dur labeur consacr�
 	<string>Préparation de la voix · %d%%</string>
 	<key>onboarding_needs_free_space</key>
 	<string>Il faut %@ d'espace libre</string>
+	<key>onboarding_needs_translation</key>
+	<string>Traduction de %@ requise</string>
 	<key>onboarding_download_failed</key>
 	<string>Échec du téléchargement</string>
 	<key>onboarding_retry</key>

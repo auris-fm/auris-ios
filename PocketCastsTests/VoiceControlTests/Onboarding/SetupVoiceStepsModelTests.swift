@@ -33,9 +33,12 @@ final class SetupVoiceStepsModelTests: XCTestCase {
     // Step 1 — the unsupported-language offer
 
     /// A phone whose language has no voice support is offered the 8 supported languages on
-    /// step 1; choosing one starts its download once and continues the flow at step 2.
+    /// step 1; choosing one writes the choice, starts its download once, and the offer hides so
+    /// step 1 shows the headset check. The flow stays on step 1: step 2 is shown only once an
+    /// external microphone connects (spec, "Microphone": "Shown only with an external
+    /// microphone connected").
     @MainActor
-    func testStepOneOffersTheLanguagesOnAnUnsupportedPhone_andChoosingContinuesTheFlow() {
+    func testStepOneOffersTheLanguagesOnAnUnsupportedPhone_andChoosingShowsTheHeadsetCheck() {
         let defaults = scratchDefaults()
         let store = OnboardingVoiceLanguageStore(defaults: defaults)
         var starts: [String] = []
@@ -46,15 +49,22 @@ final class SetupVoiceStepsModelTests: XCTestCase {
         )
         XCTAssertTrue(offer.showsOffer, "an Italian phone gets the offer on step 1")
 
-        var advance = SetupAdvance(flow: SetupFlowModel(defaults: defaults), settings: VoiceSettings(defaults: defaults))
-        XCTAssertEqual(advance.flow.step, .headset)
+        var flow = SetupFlowModel(defaults: defaults)
+        XCTAssertEqual(flow.step, .headset)
         offer.choose("en")
-        advance.languageChosen()
 
         XCTAssertEqual(defaults.string(forKey: OnboardingVoiceLanguageStore.defaultsKey), "en", "the choice is written")
         XCTAssertEqual(starts, ["en"], "the chosen language's download starts, once")
-        XCTAssertEqual(advance.flow.step, .microphone, "choosing a language continues the flow at step 2")
-        XCTAssertTrue(advance.settings.isVoiceEnabled(), "voice stays on: a language is usable now")
+        XCTAssertFalse(offer.showsOffer, "the offer hides after the choice; step 1 shows the headset check")
+        XCTAssertEqual(flow.step, .headset, "choosing a language does not skip the headset check")
+
+        // The headset check is step 1's own way on: with an external mic connected, Continue
+        // goes to step 2.
+        let headset = SetupHeadsetModel.hasExternalMicrophone(true)
+        if headset.canContinue { flow.advance() }
+        XCTAssertEqual(flow.step, .microphone, "step 2 follows once an external microphone is connected")
+        XCTAssertTrue(VoiceSettings(defaults: defaults).isVoiceEnabled(), "voice stays on: a language is usable now")
+        XCTAssertTrue(offer.showsOffer == false)
     }
 
     // Step 2 — microphone permission

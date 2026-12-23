@@ -4488,6 +4488,8 @@ Detta innebär att du kan koppla av med vetskapen om att allt det hårda arbete 
     <string>Förbereder rösten · %d%%</string>
     <key>onboarding_needs_free_space</key>
     <string>Kräver %@ ledigt utrymme</string>
+    <key>onboarding_needs_translation</key>
+    <string>Kräver översättning för %@</string>
     <key>onboarding_download_failed</key>
     <string>Nedladdningen misslyckades</string>
     <key>onboarding_retry</key>

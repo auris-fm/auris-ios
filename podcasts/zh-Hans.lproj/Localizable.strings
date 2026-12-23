@@ -4519,6 +4519,8 @@ Auris。</string>
 	<string>正在准备语音 · %d%%</string>
 	<key>onboarding_needs_free_space</key>
 	<string>需要 %@ 可用空间</string>
+	<key>onboarding_needs_translation</key>
+	<string>需要 %@ 翻译</string>
 	<key>onboarding_download_failed</key>
 	<string>下载失败</string>
 	<key>onboarding_retry</key>

@@ -123,7 +123,17 @@ class VoiceControlAssembly {
         // the pipeline (capture registration, routing, provenance) real. Without this a control
         // must supply audio the real model happens to classify as speech, which makes the test
         // depend on an external recording that a clean checkout does not have.
-        injectedSpeechClassifier: SpeechFrameClassifier? = nil
+        injectedSpeechClassifier: SpeechFrameClassifier? = nil,
+        // Constructor injection only: a control replaces Apple's translation-model answer so
+        // the gate's translation condition can be exercised without a system model installed.
+        translationReady: @escaping @Sendable (String) async -> Bool = { language in
+            await AppleTranslationTranslator().isReady(sourceLanguage: language)
+        },
+        voiceLanguage: @escaping () -> String = {
+            OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage
+                ?? Locale.current.language.languageCode?.identifier
+                ?? "en"
+        }
     ) -> VoiceControlService? {
         // THE PAIR RULE first, before any wiring: `inference` and `modelManager` are one
         // coherence pair. The mixed branch below used to fill a missing half with a production
@@ -601,7 +611,9 @@ class VoiceControlAssembly {
             onInputBarrierSettled: onInputBarrierSettled,
             onInputTerminal: onInputTerminal,
             parsedIntentObserverFactory: parsedIntentObserverFactory,
-            preparedObserverFactory: preparedObserverFactory
+            preparedObserverFactory: preparedObserverFactory,
+            translationReady: translationReady,
+            voiceLanguage: voiceLanguage
         )
         // An absent sharing origin disables SHARING only. Returning nil here took out the whole Voice
         // Control service — a working feature broken because an unrelated one is unconfigured, which is

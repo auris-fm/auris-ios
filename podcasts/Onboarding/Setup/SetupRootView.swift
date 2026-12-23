@@ -14,6 +14,9 @@ struct SetupRootView: View {
     /// support (spec, "Unsupported language"). Choosing one starts that language's download
     /// (the offer model writes the choice and calls `OnboardingDownloadStatus`).
     @StateObject private var voiceOffer: VoiceLanguageOfferModel
+    /// Set after step 2 granted the microphone on a zh/ja/ko/yue phone: Apple's translation-model
+    /// sheet is requested there (spec, "Model download – Translation model"), never mid-command.
+    @State private var translationRequest: UUID?
     @State private var microphone = SetupMicrophoneModel(permission: .notDetermined)
     @State private var wakeWord = SetupWakeWordModel()
     @StateObject private var practiceSession: PracticeSession
@@ -54,16 +57,29 @@ struct SetupRootView: View {
     }
 
     var body: some View {
-        if showingOpening {
-            SetupOpeningView(model: SetupOpeningModel(defaults: defaults, reduceMotion: UIAccessibility.isReduceMotionEnabled)) {
-                var flow = self.flow
-                flow.markOpeningPlayed()
-                self.flow = flow
-                showingOpening = false
+        Group {
+            if showingOpening {
+                SetupOpeningView(model: SetupOpeningModel(defaults: defaults, reduceMotion: UIAccessibility.isReduceMotionEnabled)) {
+                    var flow = self.flow
+                    flow.markOpeningPlayed()
+                    self.flow = flow
+                    showingOpening = false
+                }
+            } else {
+                SetupChrome(stepNumber: flow.stepNumber, stepCount: flow.stepCount) {
+                    stepContent
+                }
             }
-        } else {
-            SetupChrome(stepNumber: flow.stepNumber, stepCount: flow.stepCount) {
-                stepContent
+        }
+        .background {
+            if #available(iOS 18.0, *), let request = translationRequest {
+                TranslationModelSheetHost(
+                    languageCode: TranslationModel.voiceLanguage(defaults: defaults),
+                    request: request
+                ) {
+                    translationRequest = nil
+                    VoiceControlService.shared?.translationModelChanged()
+                }
             }
         }
     }
@@ -80,11 +96,6 @@ struct SetupRootView: View {
                     headset.listenWithoutVoice(in: &flow)
                     writeVoiceOff()
                 },
-                onLanguageChosen: {
-                    var advance = SetupAdvance(flow: flow, settings: voiceSettings)
-                    advance.languageChosen()
-                    flow = advance.flow
-                }
             )
             .onAppear { headset = SetupHeadsetModel.hasExternalMicrophone(externalMicrophoneConnected) }
 
@@ -172,6 +183,9 @@ struct SetupRootView: View {
                 microphone.resolve(in: &flow)
                 if flow.step == .account {
                     writeVoiceOff()
+                }
+                if granted, TranslationModel.isNeeded(languageCode: TranslationModel.voiceLanguage(defaults: defaults)) {
+                    translationRequest = UUID()
                 }
             }
         }

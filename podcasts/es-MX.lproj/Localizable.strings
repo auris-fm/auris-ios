@@ -4488,6 +4488,8 @@ Con esta función, el trabajo que has hecho para organizar tu página de podcast
     <string>Preparando la voz · %d%%</string>
     <key>onboarding_needs_free_space</key>
     <string>Falta espacio libre de %@</string>
+    <key>onboarding_needs_translation</key>
+    <string>Falta la traducción de %@</string>
     <key>onboarding_download_failed</key>
     <string>Error de descarga</string>
     <key>onboarding_retry</key>

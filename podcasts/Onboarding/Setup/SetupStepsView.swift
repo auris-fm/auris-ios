@@ -6,32 +6,19 @@ struct SetupHeadsetStepView: View {
     @Binding var model: SetupHeadsetModel
     /// The unsupported-language offer. On a phone whose language has no voice support,
     /// step 1 says so in one line and offers the 8 supported languages instead of the
-    /// headset check; choosing one starts its download and continues the flow, declining
-    /// ("Listen without voice") goes to step 5 with voice off.
-    let offer: VoiceLanguageOfferModel?
+    /// headset check; choosing one writes the choice and starts its download, and the
+    /// offer hides so step 1 shows the headset check. "Listen without voice" goes to
+    /// step 5 with voice off.
+    var offer: VoiceLanguageOfferModel? = nil
     let onContinue: () -> Void
     let onListenWithoutVoice: () -> Void
-    /// A language was chosen from the offer (its download has started): continue the flow.
-    let onLanguageChosen: () -> Void
-
-    init(model: Binding<SetupHeadsetModel>,
-         offer: VoiceLanguageOfferModel? = nil,
-         onContinue: @escaping () -> Void,
-         onListenWithoutVoice: @escaping () -> Void,
-         onLanguageChosen: @escaping () -> Void = {}) {
-        self._model = model
-        self.offer = offer
-        self.onContinue = onContinue
-        self.onListenWithoutVoice = onListenWithoutVoice
-        self.onLanguageChosen = onLanguageChosen
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let offer, offer.showsOffer {
                 Spacer()
 
-                VoiceLanguageOfferView(model: offer, onChosen: onLanguageChosen)
+                VoiceLanguageOfferView(model: offer)
 
                 Spacer()
 

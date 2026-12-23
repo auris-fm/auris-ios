@@ -4518,6 +4518,8 @@ Pocket Casts は間違いなく、ポッドキャストを聴くための最高�
 	<string>音声を準備しています · %d%%</string>
 	<key>onboarding_needs_free_space</key>
 	<string>空き容量 %@ が必要です</string>
+	<key>onboarding_needs_translation</key>
+	<string>%@ の翻訳が必要です</string>
 	<key>onboarding_download_failed</key>
 	<string>ダウンロードに失敗しました</string>
 	<key>onboarding_retry</key>
