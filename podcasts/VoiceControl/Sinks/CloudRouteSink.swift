@@ -196,7 +196,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // on the phone — trailing silence has no utterance id yet, so the question-time refusal
         // cannot cover it, and the gate must hold here too or the held question dials a socket
         // the refusal never sends on.
-        guard !isTermsHeld() else {
+        guard isTermsCurrent() else {
             FileLog.shared.addMessage("[VoicePipeline] early connection skipped — updated terms not accepted")
             return nil
         }
@@ -316,9 +316,12 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     private var earlyRouteTag: String?
 
     private let isConfigured: () -> Bool
-    /// accounts.md "Updated terms": called when a question is refused because the account has
-    /// not accepted the current terms. Production presents the updated-terms notice; nil in
-    /// direct-constructed tests.
+    /// accounts.md "Updated terms": whether the account has accepted the current Terms. A
+    /// closure like `isConfigured` so the fact is read at the moment of use (it can flip from
+    /// a refresh) and tests inject it instead of touching the stored defaults.
+    private let isTermsCurrent: () -> Bool
+    /// Called when a question is refused because the account has not accepted the current
+    /// terms. Production re-opens the updated-terms notice; nil in direct-constructed tests.
     private let onTermsNotCurrent: (() -> Void)?
     /// Prepares the conversation identity for each turn.
     private let conversationManager: CloudConversationManager
@@ -747,6 +750,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     nonisolated init(
         clientFactory: @escaping () -> CloudRouteClient = CloudRouteSink.productionClientFactory(),
         isConfigured: @escaping () -> Bool = { !CloudConfig.shared.baseUrl.isEmpty },
+        isTermsCurrent: @escaping () -> Bool = { ServerSettings.accountTermsCurrent(defaults: .standard) },
         onTermsNotCurrent: (() -> Void)? = nil,
         audioPlayer: CloudAudioPlayer? = nil,
         playbackManager: PlaybackManager? = nil,
@@ -822,6 +826,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         self.hostPauseObserver = hostPauseObserver
         self.clientFactory = clientFactory
         self.isConfigured = isConfigured
+        self.isTermsCurrent = isTermsCurrent
         self.onTermsNotCurrent = onTermsNotCurrent
         self.conversationManager = conversationManager
         self.conversationSelectionProvider = conversationSelectionProvider
@@ -1262,13 +1267,6 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         return .earcon(.error)
     }
 
-    /// Whether the account is held for not having accepted the current Terms (accounts.md
-    /// "Updated terms"): the one fact the sink gates both the question and the early
-    /// connection on. Read at the moment of use — the fact can flip from a refresh.
-    private func isTermsHeld() -> Bool {
-        !ServerSettings.accountTermsCurrent(defaults: .standard)
-    }
-
     private func routeToCloudOwned(
         request: String,
         tier: CloudTier,
@@ -1303,7 +1301,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // in their own locale; an untranslated locale keeps the error earcon per the
         // spoken-template rule. Local playback commands never reach this sink, so they keep
         // working, and the notice opens again through the hook.
-        if isTermsHeld() {
+        if !isTermsCurrent() {
             let line = spokenTemplates.resolveForUserLocale("cloud_error_internal_error")
             onTermsNotCurrent?()
             return CloudRouteResult(

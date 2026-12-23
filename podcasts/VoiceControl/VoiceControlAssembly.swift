@@ -514,7 +514,7 @@ class VoiceControlAssembly {
                 // accounts.md "Updated terms": a cloud question while the terms are not
                 // current re-opens the updated-terms notice (the sink has already refused it
                 // locally and spoken the interim line).
-                onTermsNotCurrent: { @MainActor in TermsNoticePresenter.presentFromKeyWindow() },
+                onTermsNotCurrent: { Task { @MainActor in TermsNoticePresenter.presentFromKeyWindow() } },
                 audioPlayer: cloudAudioPlayer,
                 playbackManager: playbackManager,
                 playbackSink: playbackSink,

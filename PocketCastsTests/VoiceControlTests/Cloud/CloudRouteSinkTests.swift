@@ -13,11 +13,9 @@ private func testConversationManager() -> CloudConversationManager {
 import XCTest
 import AVFoundation
 import PocketCastsUtils
-import PocketCastsServer
 @testable import podcasts
 
 final class CloudRouteSinkTests: SocketCapturingTestCase {
-    private var previousTermsFact: Any?
     private var playback: RecordingPlaybackSink!
     private var mapper: RecordingFingerprintMapper!
     private var contextState: CloudPlaybackContextState!
@@ -36,21 +34,11 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         suiteName = "cloud_route_sink_\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)!
         defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
-        // The terms hold reads the stored fact (`.standard`), which a sim that ran the app
-        // signed in to a held session can still carry: start each case from the neutral
-        // "current" state and put the previous value back afterwards.
-        previousTermsFact = UserDefaults.standard.object(forKey: ServerConstants.UserDefaults.accountTermsCurrent)
-        ServerSettings.clearAccountTermsCurrent()
     }
 
     override func tearDown() {
         CloudRouteTestURLProtocol.reset()
         defaults.removePersistentDomain(forName: suiteName)
-        if let previousTermsFact {
-            UserDefaults.standard.set(previousTermsFact, forKey: ServerConstants.UserDefaults.accountTermsCurrent)
-        } else {
-            ServerSettings.clearAccountTermsCurrent()
-        }
         super.tearDown()
     }
 
@@ -3525,7 +3513,10 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
 
     // MARK: - Terms-not-current questions (accounts.md "Updated terms")
 
-    private func makeTermsHoldSink(onTermsNotCurrent: @escaping () -> Void) -> (sink: CloudRouteSink, creations: () -> Int) {
+    private func makeTermsHoldSink(
+        isTermsCurrent: @escaping () -> Bool,
+        onTermsNotCurrent: @escaping () -> Void
+    ) -> (sink: CloudRouteSink, creations: () -> Int) {
         let cloudConfig = CloudConfig(defaults: defaults)
         var creations = 0
         let sink = CloudRouteSink(
@@ -3539,6 +3530,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
                 return built.client
             },
             isConfigured: { !cloudConfig.baseUrl.isEmpty },
+            isTermsCurrent: isTermsCurrent,
             onTermsNotCurrent: onTermsNotCurrent,
             audioPlayer: nil,
             playbackSink: playback,
@@ -3556,10 +3548,9 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     /// "Updated terms"): no client is created and no socket dials, the interim cloud-error
     /// line is spoken in the user's locale, the notice hook fires once, and the turn is refused.
     func test_termsNotCurrentQuestion_isHeldLocally_speaksTheLine_callsTheNoticeHook_andNeverDials() async {
-        ServerSettings.accountTermsCurrent = false
-        defer { ServerSettings.clearAccountTermsCurrent() }
         var hookCount = 0
-        let (sink, creations) = makeTermsHoldSink(onTermsNotCurrent: { hookCount += 1 })
+        let (sink, creations) = makeTermsHoldSink(
+            isTermsCurrent: { false }, onTermsNotCurrent: { hookCount += 1 })
 
         let result = await sink.routeToCloud(
             request: "how long does a habit take to stick", tier: .free,
@@ -3576,9 +3567,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     /// Trailing silence opens the early connection without an utterance id: the hold must live
     /// there too, or a held question opens a socket the question-time refusal never sends on.
     func test_termsNotCurrent_opensNoEarlyConnection() async {
-        ServerSettings.accountTermsCurrent = false
-        defer { ServerSettings.clearAccountTermsCurrent() }
-        let (sink, creations) = makeTermsHoldSink(onTermsNotCurrent: {})
+        let (sink, creations) = makeTermsHoldSink(isTermsCurrent: { false }, onTermsNotCurrent: {})
 
         let tag = await sink.beginEarlyConnection(tag: CloudRouteSink.mintEarlyConnectionTag())
 
@@ -3589,7 +3578,8 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     /// A question while the terms are current dispatches normally: no hook, the wire is used.
     func test_termsCurrentQuestion_dispatchesNormally() async {
         var hookCount = 0
-        let (sink, creations) = makeTermsHoldSink(onTermsNotCurrent: { hookCount += 1 })
+        let (sink, creations) = makeTermsHoldSink(
+            isTermsCurrent: { true }, onTermsNotCurrent: { hookCount += 1 })
 
         let result = await sink.routeToCloud(
             request: "how long does a habit take to stick", tier: .free,
