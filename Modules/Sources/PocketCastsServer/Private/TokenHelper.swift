@@ -178,13 +178,26 @@ class TokenHelper {
     /// them behaves as signed out and nothing leaves the phone (accounts.md
     /// "Terms acceptance").
     func requestBearer() -> String? {
-        if isLoggedIn(), !ServerSettings.accountTermsCurrent(defaults: defaults) {
-            return nil
-        }
+        guard bearerMayBeIssued() else { return nil }
         if let token = ServerSettings.syncingV2Token {
             return token
         }
         return acquireToken()
+    }
+
+    /// The stored session bearer — never acquires, never dials — or nil while
+    /// held. For a caller that runs its OWN acquisition when the read is empty
+    /// (the cloud token provider starts a background `acquire` on nil and must
+    /// not be tipped into a synchronous refresh from a plain read).
+    func storedBearer() -> String? {
+        guard bearerMayBeIssued() else { return nil }
+        return ServerSettings.syncingV2Token
+    }
+
+    /// While the terms are not current a signed-in session hands out no
+    /// bearer at all (accounts.md "Terms acceptance").
+    private func bearerMayBeIssued() -> Bool {
+        !(isLoggedIn() && !ServerSettings.accountTermsCurrent(defaults: defaults))
     }
 
     /// `refreshIfExpired` treats a stored access token at or near its recorded

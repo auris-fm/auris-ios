@@ -61,6 +61,37 @@ final class SessionBearerHoldTests: XCTestCase {
         XCTAssertEqual(helper.requestBearer(), "held-access-token")
     }
 
+    /// The stored-bearer read (the cloud token provider's default reader)
+    /// hands out the stored token while current and nothing while held.
+    func test_storedBearer_isTheStoredToken_whileTheTermsAreCurrent() {
+        setTermsCurrent(true)
+        let record = SendRecorder()
+        let helper = tokenHelper(urlConnection(record))
+        XCTAssertEqual(helper.storedBearer(), "held-access-token")
+        XCTAssertEqual(record.paths, [])
+    }
+
+    func test_storedBearer_returnsNothing_whileHeld() {
+        setTermsCurrent(false)
+        let record = SendRecorder()
+        let helper = tokenHelper(urlConnection(record))
+        XCTAssertNil(helper.storedBearer(), "a held session hands no bearer to a request")
+        XCTAssertEqual(record.paths, [], "and nothing leaves the phone")
+    }
+
+    /// A signed-out session has no token; the stored-bearer read returns nil
+    /// and does NOT start an acquire (the cloud provider's own background
+    /// acquire is what runs then — and it is `onlyIfMissingRefresh`, which
+    /// sends no bearer).
+    func test_storedBearer_whenSignedOut_returnsNothingWithoutAcquiring() {
+        setTermsCurrent(true)
+        ServerSettings.syncingV2Token = nil
+        let record = SendRecorder()
+        let helper = TokenHelper(urlConnection: urlConnection(record), isLoggedIn: { false }, defaults: defaults)
+        XCTAssertNil(helper.storedBearer())
+        XCTAssertEqual(record.paths, [], "a plain read never dials")
+    }
+
     func test_requestBearer_returnsNothing_whileHeld() {
         setTermsCurrent(false)
         let record = SendRecorder()

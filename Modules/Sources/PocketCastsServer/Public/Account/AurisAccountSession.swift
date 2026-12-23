@@ -14,6 +14,13 @@ public enum AurisAccountSession {
         TokenHelper.shared.requestBearer()
     }
 
+    /// The stored session bearer, or nil while the terms are not current —
+    /// never acquires. For a caller that starts its own background acquire
+    /// when the read is empty (the cloud credential provider's token reader).
+    public static func storedBearer() -> String? {
+        TokenHelper.shared.storedBearer()
+    }
+
     /// The stored access token if it is still valid; otherwise refreshes
     /// through `/api/v1/account/refresh` and commits the new session.
     public static func freshAccessToken() async throws -> String {

@@ -24,9 +24,11 @@ final class CloudSyncSessionTokenProvider: CloudTokenProviding {
         invalidate: ((String?) -> Void)? = nil,
         acquire: (() -> String?)? = nil
     ) {
-        // `requestBearer()` is the one session-bearer accessor: nil while
-        // the terms are held, so a held session dials nothing here either.
-        self.tokenReader = tokenReader ?? { AurisAccountSession.requestBearer() }
+        // `storedBearer()` is the hold-aware read of the session bearer: nil
+        // while the terms are held, so a held session dials nothing here. It
+        // never acquires — this provider runs its own background `acquire`
+        // when the read is empty.
+        self.tokenReader = tokenReader ?? { AurisAccountSession.storedBearer() }
         self.invalidate = invalidate ?? { ServerSettings.invalidateAccessToken($0) }
         self.acquire = acquire ?? { MainServerHandler.shared.syncSessionAccessToken() }
     }
