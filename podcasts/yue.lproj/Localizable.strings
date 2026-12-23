@@ -1,4 +1,4 @@
-// Onboarding (part 1: launch model download)
+// Onboarding
 "onboarding_getting_voice_ready" = "準備緊語音 · %d%%";
 "onboarding_needs_free_space" = "需要 %@ 空間";
 "onboarding_download_failed" = "下載失敗";
