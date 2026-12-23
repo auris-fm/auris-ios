@@ -6,8 +6,8 @@ import XCTest
 import PocketCastsUtils
 
 /// Plus is granted to everyone, so no screen may present a paywall. These tests
-/// walk the places that used to open one — the files settings, the file upload
-/// row, and the plus features the app used to gate — and assert that nothing
+/// walk the places that used to open one — the upsell call sites, the paywall
+/// route, and the plus features the app used to gate — and assert that nothing
 /// presents a subscription screen.
 @MainActor
 final class PlusPaywallRoutingTests: XCTestCase {
@@ -50,46 +50,5 @@ final class PlusPaywallRoutingTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(0.2))
 
         XCTAssertNil(presenter.presentedViewController, "the paywall route must be inert now that Plus is granted")
-    }
-
-    /// The files settings screen: only the on-device sections remain, so no
-    /// locked-information card and no cloud-only section is built.
-    func testFilesSettingsOffersNoPlusCard() throws {
-        let settings = UploadedSettingsViewController()
-        settings.loadViewIfNeeded()
-
-        let sections = try Self.sectionCount(of: settings)
-        XCTAssertEqual(sections, 2, "only the on-device sections are built; the cloud-only sections are not")
-
-        let plusSections = (0..<sections).filter { section in
-            Self.titles(of: settings, section: section).contains { $0?.localizedLowercase.contains("plus") == true }
-        }
-        XCTAssertTrue(plusSections.isEmpty, "no section announces Plus features on a screen that only shows what works")
-    }
-
-    /// The rows of the files settings screen are the ones that work without the
-    /// Pocket Casts path; the cloud-only rows are not built at all.
-    private static func sectionCount(of settings: UploadedSettingsViewController) throws -> Int {
-        let table = try XCTUnwrap(settings.value(forKey: "settingsTable") as? UITableView)
-        return settings.numberOfSections(in: table)
-    }
-
-    private static func titles(of settings: UploadedSettingsViewController, section: Int) -> [String?] {
-        guard let table = settings.value(forKey: "settingsTable") as? UITableView,
-              let view = settings.tableView(table, viewForHeaderInSection: section) as? SettingsTableHeader else {
-            return []
-        }
-        return (view.subviews.compactMap { ($0 as? UILabel)?.text })
-    }
-
-    /// The file upload row: it is not offered, so it never opens a pitch.
-    func testUploadRowDoesNotPresentAPaywall() {
-        let controller = UploadedViewController()
-        controller.loadViewIfNeeded()
-
-        controller.showUpgradeRequired()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-
-        XCTAssertNil(controller.presentedViewController, "an unavailable upload must not open a Plus pitch")
     }
 }

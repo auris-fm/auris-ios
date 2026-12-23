@@ -27,9 +27,6 @@ protocol NavigationProtocol: AnyObject {
 
     func navigateToUpNext(_ animated: Bool)
 
-    func navigateToFiles()
-    func navigateToAddCustom(_ fileURL: URL)
-
     func showSubscriptionCancelledAcknowledge()
     func showSubscriptionRequired(_ upgradeRootViewController: UIViewController, source: PlusUpgradeViewSource, context: OnboardingFlow.Context?, flow: OnboardingFlow.Flow)
     func showPlusMarketingPage()

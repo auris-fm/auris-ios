@@ -28,11 +28,6 @@ class NavigationManager {
 
     static let filterAddKey = "filterPageAdd"
 
-    static let uploadedPageKey = "uploadedPage"
-    static let uploadFileKey = "uploadFile"
-
-    static let filesPageKey = "filesPage"
-
     static let subscriptionCancelledAcknowledgePageKey = "subscrptionCancelledAcknowledgePage"
 
     static let subscriptionUpgradeVCKey = "subscrptionUpgradeVC"
@@ -170,12 +165,6 @@ class NavigationManager {
             }
         } else if place == NavigationManager.filterAddKey {
             mainController?.navigateToAddFilter()
-        } else if place == NavigationManager.uploadedPageKey {
-            if let data, let fileURL = data[NavigationManager.uploadFileKey] as? URL {
-                mainController?.navigateToAddCustom(fileURL)
-            }
-        } else if place == NavigationManager.filesPageKey {
-            mainController?.navigateToFiles()
         } else if place == NavigationManager.subscriptionCancelledAcknowledgePageKey {
             mainController?.showSubscriptionCancelledAcknowledge()
         } else if place == NavigationManager.subscriptionRequiredPageKey {

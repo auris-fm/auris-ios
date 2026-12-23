@@ -25,28 +25,14 @@ extension AppDelegate {
 
     func handleOpenUrl(url: URL, rootViewController: UIViewController) -> Bool {
         if url.isFileURL {
+            // Only subscription lists (OPML / XML) are imported from a file. Audio and
+            // video files are not accepted: uploaded files are not offered.
             guard let type = UTType(filenameExtension: url.pathExtension) else { return false }
 
             let supportedTypes: [UTType] = [.xml, UTType("public.opml"), UTType("unofficial.opml")].compactMap { $0 }
 
             let isSupported = supportedTypes.contains { supportedType in
                 type.conforms(to: supportedType)
-            }
-
-            if let fileExtension = UTType.pcasts.preferredFilenameExtension, type.conforms(to: UTType(filenameExtension: fileExtension)!) {
-                let alert = UIAlertController(title: L10n.pcastsImportTitle, message: L10n.pcastsImportMessage, preferredStyle: .alert)
-                alert.addAction(UIAlertAction(title: L10n.import, style: .destructive) { _ in
-                    Task {
-                        do {
-                            let fileWrapper = try FileWrapper(url: url)
-                            try PCBundleDoc.performImport(from: fileWrapper)
-                        } catch {
-                            FileLog.shared.addMessage("File Import failed with error \(error)")
-                        }
-                    }
-                })
-                alert.addAction(UIAlertAction(title: L10n.cancel, style: .cancel))
-                rootViewController.present(alert, animated: true)
             }
 
             if isSupported {
@@ -57,8 +43,6 @@ extension AppDelegate {
                         PodcastManager.shared.importPodcastsFromOpml(url, progressWindow: progressDialog)
                     }
                 })
-            } else if type.conforms(to: .audio) || type.conforms(to: .movie) {
-                NavigationManager.shared.navigateTo(NavigationManager.uploadedPageKey, data: [NavigationManager.uploadFileKey: url])
             }
         } else {
             // check to see what the scheme is we support itpc, http, feed & our own pktc
@@ -248,8 +232,6 @@ extension AppDelegate {
                 Analytics.track(.widgetInteraction, properties: ["action": "episode"])
                 if let episode = baseEpisode as? Episode {
                     NavigationManager.shared.navigateTo(NavigationManager.episodePageKey, data: [NavigationManager.episodeUuidKey: episode.uuid])
-                } else if baseEpisode is UserEpisode {
-                    NavigationManager.shared.navigateTo(NavigationManager.filesPageKey, data: nil)
                 }
             }
             return true
