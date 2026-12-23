@@ -17,6 +17,7 @@ class AurisCredentialLeakGuardTests: XCTestCase {
 
     private var previous: [String: String] = [:]
     private var previousGatewayDirect = false
+    private var previousUserId: String?
     private var previousGatewayBase: [String: Bool] = [:]
     private var setUpCompleted = false
     private let credentialKeys = [ServerConstants.Values.syncingV2TokenKey, ServerConstants.Values.refreshTokenKey,
@@ -39,6 +40,7 @@ class AurisCredentialLeakGuardTests: XCTestCase {
 
         // The renewal gate reads the signed-in state from the stored email, and
         // commit pins the session to the account it was captured for.
+        previousUserId = ServerSettings.userId
         ServerSettings.setSyncingEmail(email: Self.email)
         ServerSettings.userId = Self.uuid
 
@@ -60,6 +62,10 @@ class AurisCredentialLeakGuardTests: XCTestCase {
         guard setUpCompleted else { return try super.tearDownWithError() }
         LeakRecordingStubURLProtocol.requestHandler = nil
         UserDefaults.standard.set(previousGatewayDirect, forKey: GatewayURLProvider.directUpstreamKey)
+        // The stored account id is part of the session this test committed and
+        // must not outlive it: a later suite's refresh then commits a session
+        // for the wrong account (TokenHelperAuthFencingRetryTests fails).
+        ServerSettings.userId = previousUserId
         for key in credentialKeys {
             if let value = previous[key] {
                 XCTAssertTrue(KeychainHelper.save(string: value, key: key, accessibility: kSecAttrAccessibleAfterFirstUnlock))

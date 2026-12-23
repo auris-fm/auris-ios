@@ -20,6 +20,13 @@ class TokenHelper {
     private let isLoggedIn: () -> Bool
     /// The Auris session refresh (`/api/v1/account/refresh`). Injectable for tests.
     private let accountRefresh: (String) async throws -> AuthenticationResponse
+    /// The defaults domain the session's stored facts are read from: the terms
+    /// fact the hold checks, the access-token expiry, and where a refresh
+    /// commits its new session. Production reads the app's settings
+    /// (`.standard`); a test passes its own suite so the terms fact never
+    /// lands in the test host's defaults (a leftover `false` there holds every
+    /// later suite's signed-in requests and cloud turns).
+    private let defaults: UserDefaults
 
     init(urlConnection: URLConnection, backgroundState: (() -> Bool)? = nil, isLoggedIn: @escaping () -> Bool = { SyncManager.isUserLoggedIn() }, accountRefresh: @escaping (String) async throws -> AuthenticationResponse = { refreshToken in
         do {
@@ -27,11 +34,12 @@ class TokenHelper {
         } catch let error as AccountAPIError {
             throw APIError(accountError: error)
         }
-    }) {
+    }, defaults: UserDefaults = .standard) {
         self.urlConnection = urlConnection
         self.backgroundState = backgroundState
         self.isLoggedIn = isLoggedIn
         self.accountRefresh = accountRefresh
+        self.defaults = defaults
     }
 
     func callSecureUrl(request: URLRequest, completion: @escaping ((HTTPURLResponse?, Data?, Error?) -> Void)) {
@@ -98,7 +106,7 @@ class TokenHelper {
         // terms, a signed-in request is held on the phone — not sent at all,
         // answered locally like offline so no caller's 401/refresh/sign-out
         // path can react to it.
-        if isLoggedIn(), !ServerSettings.accountTermsCurrent(defaults: .standard) {
+        if isLoggedIn(), !ServerSettings.accountTermsCurrent(defaults: defaults) {
             FileLog.shared.addMessage("TokenHelper: terms not current — request held on the phone: \(request.url?.path ?? "unknown")")
             completion(nil, nil, Self.termsHoldError)
             return
@@ -174,7 +182,7 @@ class TokenHelper {
         Self.renewalLock.lock()
         defer { Self.renewalLock.unlock() }
         if !onlyIfMissingRefresh, let current = ServerSettings.syncingV2Token, current != observedToken { return current }
-        if refreshIfExpired, let current = ServerSettings.syncingV2Token, !current.isEmpty, !Self.accessTokenIsExpired() { return current }
+        if refreshIfExpired, let current = ServerSettings.syncingV2Token, !current.isEmpty, !Self.accessTokenIsExpired(defaults: defaults) { return current }
         if onlyIfMissingRefresh, !refreshIfExpired, (try? ServerSettings.refreshToken()) != nil { return ServerSettings.syncingV2Token }
         guard let attempt = ServerSettings.beginAuthentication(explicit: false) else { return nil }
         defer { ServerSettings.finishAuthentication(attempt) }
@@ -198,7 +206,7 @@ class TokenHelper {
         semaphore.wait()
 
         if let token = refreshedToken, !token.isEmpty {
-            guard let authentication, ServerSettings.commitAuthentication(authentication, for: attempt) else { return nil }
+            guard let authentication, ServerSettings.commitAuthentication(authentication, for: attempt, defaults: defaults) else { return nil }
         }
         else {
             if wasBackgrounded {
@@ -286,7 +294,7 @@ class TokenHelper {
     /// semaphore) off the main thread — no lock is held across an `await` —
     /// and returns the token it committed.
     func freshAccessToken() async throws -> String {
-        if let token = ServerSettings.syncingV2Token, !token.isEmpty, !Self.accessTokenIsExpired() {
+        if let token = ServerSettings.syncingV2Token, !token.isEmpty, !Self.accessTokenIsExpired(defaults: defaults) {
             return token
         }
         let acquire: () -> String? = { [self] in acquireToken(refreshIfExpired: true) }

@@ -20,56 +20,66 @@ final class TermsNoticeTests: XCTestCase {
         }
     }
 
-    private var previous: Any?
     private var previousToken: String?
-    private let key = ServerConstants.UserDefaults.accountTermsCurrent
+    /// The terms fact lives in this suite, never in the test host's defaults.
+    private var suiteName = ""
+    private var defaults: UserDefaults!
 
     override func setUpWithError() throws {
         try super.setUpWithError()
         try skipWithoutKeychainEntitlement()
-        previous = UserDefaults.standard.object(forKey: key)
-        UserDefaults.standard.removeObject(forKey: key)
+        suiteName = "TermsNoticeTests-\(UUID().uuidString)"
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defaults.removePersistentDomain(forName: suiteName)
         previousToken = ServerSettings.syncingV2Token
         ServerSettings.syncingV2Token = "held-access-token"
     }
 
     override func tearDown() {
-        if let previous { UserDefaults.standard.set(previous, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+        defaults.removePersistentDomain(forName: suiteName)
         ServerSettings.syncingV2Token = previousToken
         super.tearDown()
     }
 
+    private func termsCurrent() -> Bool {
+        ServerSettings.accountTermsCurrent(defaults: defaults)
+    }
+
+    private func setTermsCurrent(_ current: Bool) {
+        ServerSettings.setAccountTermsCurrent(current, defaults: defaults)
+    }
+
     private func model(_ client: StubClient, freshToken: @escaping () async throws -> String = { "held-access-token" }) -> TermsNoticeModel {
-        TermsNoticeModel(client: client, freshToken: freshToken)
+        TermsNoticeModel(client: client, freshToken: freshToken, defaults: defaults)
     }
 
     func test_theNoticeIsOnlyShownWhenTheTermsAreNotCurrent() {
-        XCTAssertFalse(TermsNoticeModel.shouldPresent())
-        ServerSettings.accountTermsCurrent = false
-        XCTAssertTrue(TermsNoticeModel.shouldPresent())
+        XCTAssertFalse(TermsNoticeModel.shouldPresent(defaults: defaults))
+        setTermsCurrent(false)
+        XCTAssertTrue(TermsNoticeModel.shouldPresent(defaults: defaults))
     }
 
     func test_agree_postsAcceptance_andClearsTheHold() async {
-        ServerSettings.accountTermsCurrent = false
+        setTermsCurrent(false)
         let client = StubClient()
         let outcome = await model(client).agree()
         XCTAssertEqual(client.calls, 1, "one POST /api/v1/account/terms")
         XCTAssertEqual(client.lastToken, "held-access-token", "acceptance carries the session's access token while held")
-        XCTAssertTrue(ServerSettings.accountTermsCurrent, "acceptance clears the hold")
+        XCTAssertTrue(termsCurrent(), "acceptance clears the hold")
         XCTAssertEqual(outcome, .accepted)
     }
 
     func test_agreeFailure_keepsTheHold_andReports() async {
-        ServerSettings.accountTermsCurrent = false
+        setTermsCurrent(false)
         let client = StubClient()
         client.error = AccountAPIError.api(status: 503, code: "unavailable")
         let outcome = await model(client).agree()
-        XCTAssertFalse(ServerSettings.accountTermsCurrent, "a failed acceptance leaves the hold in place")
+        XCTAssertFalse(termsCurrent(), "a failed acceptance leaves the hold in place")
         guard case .failed = outcome else { return XCTFail("a failure must be reported: \(outcome)") }
     }
 
     func test_agree_usesTheFreshToken_soAnExpiredAccessTokenIsRefreshedFirst() async {
-        ServerSettings.accountTermsCurrent = false
+        setTermsCurrent(false)
         let client = StubClient()
         var refreshes = 0
         let outcome = await model(client, freshToken: { refreshes += 1; return "refreshed-access-token" }).agree()
@@ -79,7 +89,7 @@ final class TermsNoticeTests: XCTestCase {
     }
 
     func test_agree_whenTheSessionCannotBeRefreshed_reportsSignedInAgain() async {
-        ServerSettings.accountTermsCurrent = false
+        setTermsCurrent(false)
         let client = StubClient()
         let outcome = await model(client, freshToken: { throw APIError.TOKEN_DEAUTH }).agree()
         XCTAssertEqual(client.calls, 0, "no anonymous acceptance is attempted")
@@ -90,7 +100,7 @@ final class TermsNoticeTests: XCTestCase {
     /// expired access token, so agree() asks freshToken() for one and carries
     /// it — the person who has been held past expiry can still accept.
     func test_agreeAfterExpiry_usesTheRefreshedToken() async {
-        ServerSettings.accountTermsCurrent = false
+        setTermsCurrent(false)
         let client = StubClient()
         var refreshes = 0
         let outcome = await model(client, freshToken: {
@@ -100,15 +110,15 @@ final class TermsNoticeTests: XCTestCase {
         XCTAssertEqual(refreshes, 1)
         XCTAssertEqual(client.lastToken, "fresh-after-refresh")
         XCTAssertEqual(outcome, .accepted)
-        XCTAssertTrue(ServerSettings.accountTermsCurrent)
+        XCTAssertTrue(termsCurrent())
     }
 
     func test_notNow_leavesTheHoldUntouched() async {
-        ServerSettings.accountTermsCurrent = false
+        setTermsCurrent(false)
         let client = StubClient()
         let outcome = await model(client).notNow()
         XCTAssertEqual(client.calls, 0, "Not now records nothing")
-        XCTAssertFalse(ServerSettings.accountTermsCurrent)
+        XCTAssertFalse(termsCurrent())
         XCTAssertEqual(outcome, .dismissed)
     }
 }

@@ -6,39 +6,38 @@ import XCTest
 /// stored fact about the session, defaulting to current so a session that
 /// never reported the field is never locked out.
 final class TermsCurrentStateTests: XCTestCase {
-    private let key = ServerConstants.UserDefaults.accountTermsCurrent
-    private var previous: Any?
+    /// The terms fact lives in this suite, never in the test host's defaults:
+    /// a leftover `false` there holds every later suite's signed-in requests.
+    private var suiteName = ""
+    private var defaults: UserDefaults!
 
     override func setUp() {
         super.setUp()
-        previous = UserDefaults.standard.object(forKey: key)
-        UserDefaults.standard.removeObject(forKey: key)
+        suiteName = "TermsCurrentStateTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)
+        defaults.removePersistentDomain(forName: suiteName)
     }
 
     override func tearDown() {
-        if let previous {
-            UserDefaults.standard.set(previous, forKey: key)
-        } else {
-            UserDefaults.standard.removeObject(forKey: key)
-        }
+        defaults.removePersistentDomain(forName: suiteName)
         super.tearDown()
     }
 
     func test_defaultsToCurrent_whenNothingWasStored() {
-        XCTAssertTrue(ServerSettings.accountTermsCurrent)
+        XCTAssertTrue(ServerSettings.accountTermsCurrent(defaults: defaults))
     }
 
     func test_signingIn_recordsTheSessionsTermsFact() {
-        ServerSettings.accountTermsCurrent = false
-        XCTAssertFalse(ServerSettings.accountTermsCurrent, "terms_current=false is remembered")
-        ServerSettings.accountTermsCurrent = true
-        XCTAssertTrue(ServerSettings.accountTermsCurrent)
+        ServerSettings.setAccountTermsCurrent(false, defaults: defaults)
+        XCTAssertFalse(ServerSettings.accountTermsCurrent(defaults: defaults), "terms_current=false is remembered")
+        ServerSettings.setAccountTermsCurrent(true, defaults: defaults)
+        XCTAssertTrue(ServerSettings.accountTermsCurrent(defaults: defaults))
     }
 
     func test_aSessionThatIsNoLongerAurisForgotsTheHold() {
-        ServerSettings.accountTermsCurrent = false
-        ServerSettings.clearAccountTermsCurrent()
-        XCTAssertTrue(ServerSettings.accountTermsCurrent, "a fresh/legacy session is not held by a previous session's terms fact")
+        ServerSettings.setAccountTermsCurrent(false, defaults: defaults)
+        ServerSettings.clearAccountTermsCurrent(defaults: defaults)
+        XCTAssertTrue(ServerSettings.accountTermsCurrent(defaults: defaults), "a fresh/legacy session is not held by a previous session's terms fact")
     }
 }
 
@@ -47,20 +46,20 @@ final class TermsCurrentStateTests: XCTestCase {
 /// that accepted an older version stores `false`, so uploads pause and the
 /// notice can appear; a legacy response (nil) leaves the state at current.
 final class TermsCurrentCommitTests: XCTestCase {
-    private var previous: Any?
+    /// The commit's stored facts (the terms fact among them) live in this
+    /// suite, never in the test host's defaults.
+    private var suiteName = ""
+    private var defaults: UserDefaults!
 
     override func setUp() {
         super.setUp()
-        previous = UserDefaults.standard.object(forKey: ServerConstants.UserDefaults.accountTermsCurrent)
-        UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.accountTermsCurrent)
+        suiteName = "TermsCurrentCommitTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)
+        defaults.removePersistentDomain(forName: suiteName)
     }
 
     override func tearDown() {
-        if let previous {
-            UserDefaults.standard.set(previous, forKey: ServerConstants.UserDefaults.accountTermsCurrent)
-        } else {
-            UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.accountTermsCurrent)
-        }
+        defaults.removePersistentDomain(forName: suiteName)
         super.tearDown()
     }
 
@@ -69,19 +68,19 @@ final class TermsCurrentCommitTests: XCTestCase {
         response.accountTermsCurrent = termsCurrent
         guard let attempt = ServerSettings.beginAuthentication(email: "a@b.c") else { return false }
         defer { ServerSettings.finishAuthentication(attempt) }
-        return ServerSettings.commitAuthentication(response, for: attempt)
+        return ServerSettings.commitAuthentication(response, for: attempt, defaults: defaults)
     }
 
     func test_commit_recordsTermsNotCurrent_andTheSignInKnowsToShowTheNotice() {
         XCTAssertTrue(commit(termsCurrent: false))
-        XCTAssertFalse(ServerSettings.accountTermsCurrent,
+        XCTAssertFalse(ServerSettings.accountTermsCurrent(defaults: defaults),
                        "a session that has not accepted the current terms holds uploads and shows the notice")
     }
 
     func test_commit_recordsTermsCurrent() {
-        ServerSettings.accountTermsCurrent = false
+        ServerSettings.setAccountTermsCurrent(false, defaults: defaults)
         XCTAssertTrue(commit(termsCurrent: true))
-        XCTAssertTrue(ServerSettings.accountTermsCurrent, "acceptance through the session lifts the hold")
+        XCTAssertTrue(ServerSettings.accountTermsCurrent(defaults: defaults), "acceptance through the session lifts the hold")
     }
 
     func test_commit_writesTheFactIntoTheSameDefaultsTheCommitWasGiven() throws {
@@ -100,9 +99,9 @@ final class TermsCurrentCommitTests: XCTestCase {
     }
 
     func test_commit_withoutATermsFact_doesNotLock() {
-        ServerSettings.accountTermsCurrent = false
+        ServerSettings.setAccountTermsCurrent(false, defaults: defaults)
         XCTAssertTrue(commit(termsCurrent: nil))
-        XCTAssertFalse(ServerSettings.accountTermsCurrent,
+        XCTAssertFalse(ServerSettings.accountTermsCurrent(defaults: defaults),
                        "a legacy response carries no fact and does not invent one")
     }
 }
@@ -113,18 +112,30 @@ final class TermsCurrentCommitTests: XCTestCase {
 /// that does not turn it false, or one into another defaults domain, posts
 /// nothing.
 final class TermsNotCurrentNotificationTests: XCTestCase {
-    private var previous: Any?
-    private let key = ServerConstants.UserDefaults.accountTermsCurrent
+    /// The app's session domain is pointed at this suite for the test, so the
+    /// terms fact is still never written into the test host's defaults.
+    private var suiteName = ""
+    private var defaults: UserDefaults!
+    private var previousDomain: UserDefaults!
+    private var scratchName = ""
+    private var scratch: UserDefaults!
 
     override func setUp() {
         super.setUp()
-        previous = UserDefaults.standard.object(forKey: key)
-        UserDefaults.standard.removeObject(forKey: key)
+        suiteName = "TermsNotCurrentNotificationTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)
+        defaults.removePersistentDomain(forName: suiteName)
+        scratchName = "TermsNotCurrentNotificationTests-scratch-\(UUID().uuidString)"
+        scratch = UserDefaults(suiteName: scratchName)
+        scratch.removePersistentDomain(forName: scratchName)
+        previousDomain = ServerSettings.accountTermsNoticeDomain
+        ServerSettings.accountTermsNoticeDomain = defaults
     }
 
     override func tearDown() {
-        if let previous { UserDefaults.standard.set(previous, forKey: key) }
-        else { UserDefaults.standard.removeObject(forKey: key) }
+        ServerSettings.accountTermsNoticeDomain = previousDomain
+        defaults.removePersistentDomain(forName: suiteName)
+        scratch.removePersistentDomain(forName: scratchName)
         super.tearDown()
     }
 
@@ -151,30 +162,27 @@ final class TermsNotCurrentNotificationTests: XCTestCase {
         await pump()
         let baseline = counter.value
 
-        ServerSettings.accountTermsCurrent = true
+        ServerSettings.setAccountTermsCurrent(true, defaults: defaults)
         await pump()
         XCTAssertEqual(counter.value, baseline, "staying current posts nothing")
 
         let posted = expectation(description: "notice cue posted")
         let token2 = NotificationCenter.default.addObserver(forName: .accountTermsNotCurrent, object: nil, queue: .main) { _ in posted.fulfill() }
         defer { NotificationCenter.default.removeObserver(token2) }
-        ServerSettings.accountTermsCurrent = false
+        ServerSettings.setAccountTermsCurrent(false, defaults: defaults)
         await fulfillment(of: [posted], timeout: 2)
         XCTAssertEqual(counter.value, baseline + 1, "turning false is the notice's cue")
 
-        ServerSettings.accountTermsCurrent = false
+        ServerSettings.setAccountTermsCurrent(false, defaults: defaults)
         await pump()
         XCTAssertEqual(counter.value, baseline + 1, "written false again, still nothing new")
 
-        ServerSettings.accountTermsCurrent = true
+        ServerSettings.setAccountTermsCurrent(true, defaults: defaults)
         await pump()
         XCTAssertEqual(counter.value, baseline + 1, "accepting (turning true) posts nothing")
     }
 
     func test_aScratchSuiteWrite_postsNothing() async {
-        let suiteName = "TermsNotCurrentNotificationTests-\(UUID().uuidString)"
-        let scratch = UserDefaults(suiteName: suiteName)!
-        defer { scratch.removePersistentDomain(forName: suiteName) }
         let counter = LockedCounter()
         let token = observe(counter)
         defer { NotificationCenter.default.removeObserver(token) }

@@ -28,10 +28,14 @@ struct TermsNoticeModel {
 
     let client: TermsAccepting
     var freshToken: () async throws -> String = { try await AurisAccountSession.freshAccessToken() }
+    /// The defaults domain the terms fact lives in: production reads the app's
+    /// settings (`.standard`); a test passes its own suite so no test writes
+    /// the terms fact into the test host's defaults.
+    var defaults: UserDefaults = .standard
 
     /// Whether the notice is due: the session has not accepted the current terms.
-    static func shouldPresent() -> Bool {
-        !ServerSettings.accountTermsCurrent
+    static func shouldPresent(defaults: UserDefaults = .standard) -> Bool {
+        !ServerSettings.accountTermsCurrent(defaults: defaults)
     }
 
     func agree() async -> Outcome {
@@ -41,7 +45,7 @@ struct TermsNoticeModel {
             // refreshes an expired token — freshAccessToken() refreshes it.
             let token = try await freshToken()
             try await client.acceptTerms(accessToken: token)
-            ServerSettings.accountTermsCurrent = true
+            ServerSettings.setAccountTermsCurrent(true, defaults: defaults)
             return .accepted
         } catch let error as APIError where error == .TOKEN_DEAUTH {
             return .failed(L10n.aurisTermsNoticeNoSession)
