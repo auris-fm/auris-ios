@@ -4,38 +4,70 @@ import SwiftUI
 /// connects; without one, "Listen without voice" goes straight to the account step.
 struct SetupHeadsetStepView: View {
     @Binding var model: SetupHeadsetModel
+    /// The unsupported-language offer. On a phone whose language has no voice support,
+    /// step 1 says so in one line and offers the 8 supported languages instead of the
+    /// headset check; choosing one starts its download and continues the flow, declining
+    /// ("Listen without voice") goes to step 5 with voice off.
+    let offer: VoiceLanguageOfferModel?
     let onContinue: () -> Void
     let onListenWithoutVoice: () -> Void
+    /// A language was chosen from the offer (its download has started): continue the flow.
+    let onLanguageChosen: () -> Void
+
+    init(model: Binding<SetupHeadsetModel>,
+         offer: VoiceLanguageOfferModel? = nil,
+         onContinue: @escaping () -> Void,
+         onListenWithoutVoice: @escaping () -> Void,
+         onLanguageChosen: @escaping () -> Void = {}) {
+        self._model = model
+        self.offer = offer
+        self.onContinue = onContinue
+        self.onListenWithoutVoice = onListenWithoutVoice
+        self.onLanguageChosen = onLanguageChosen
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(L10n.onboardingSetupHeadsetTitle)
-                .font(.system(size: 28, weight: .semibold))
+            if let offer, offer.showsOffer {
+                Spacer()
 
-            Text(L10n.onboardingSetupHeadsetBody)
-                .font(.system(size: 17))
-                .foregroundColor(.secondary)
+                VoiceLanguageOfferView(model: offer, onChosen: onLanguageChosen)
 
-            if model.canContinue {
-                Text(L10n.onboardingSetupHeadsetConnected)
-                    .font(.system(size: 17, weight: .semibold))
-                    .padding(.top, 24)
-            }
-
-            Spacer()
-
-            if model.canContinue {
-                Button(L10n.onboardingSetupContinue, action: onContinue)
-                    .buttonStyle(RoundedButtonStyle(theme: Theme.shared))
-            } else {
-                Text(L10n.onboardingSetupHeadsetWaiting)
-                    .font(.system(size: 15))
-                    .foregroundColor(.secondary)
+                Spacer()
 
                 Button(L10n.onboardingSetupListenWithoutVoice, action: onListenWithoutVoice)
                     .buttonStyle(.plain)
                     .font(.system(size: 17))
                     .padding(.top, 12)
+            } else {
+                Text(L10n.onboardingSetupHeadsetTitle)
+                    .font(.system(size: 28, weight: .semibold))
+
+                Text(L10n.onboardingSetupHeadsetBody)
+                    .font(.system(size: 17))
+                    .foregroundColor(.secondary)
+
+                if model.canContinue {
+                    Text(L10n.onboardingSetupHeadsetConnected)
+                        .font(.system(size: 17, weight: .semibold))
+                        .padding(.top, 24)
+                }
+
+                Spacer()
+
+                if model.canContinue {
+                    Button(L10n.onboardingSetupContinue, action: onContinue)
+                        .buttonStyle(RoundedButtonStyle(theme: Theme.shared))
+                } else {
+                    Text(L10n.onboardingSetupHeadsetWaiting)
+                        .font(.system(size: 15))
+                        .foregroundColor(.secondary)
+
+                    Button(L10n.onboardingSetupListenWithoutVoice, action: onListenWithoutVoice)
+                        .buttonStyle(.plain)
+                        .font(.system(size: 17))
+                        .padding(.top, 12)
+                }
             }
         }
         .padding(.top, 32)

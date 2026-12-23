@@ -10,6 +10,10 @@ struct SetupRootView: View {
     @State private var flow: SetupFlowModel
     @State private var showingOpening: Bool
     @State private var headset = SetupHeadsetModel.hasExternalMicrophone(false)
+    /// Step 1's unsupported-language offer: shown when the phone's language has no voice
+    /// support (spec, "Unsupported language"). Choosing one starts that language's download
+    /// (the offer model writes the choice and calls `OnboardingDownloadStatus`).
+    @StateObject private var voiceOffer: VoiceLanguageOfferModel
     @State private var microphone = SetupMicrophoneModel(permission: .notDetermined)
     @State private var wakeWord = SetupWakeWordModel()
     @StateObject private var practiceSession: PracticeSession
@@ -28,6 +32,7 @@ struct SetupRootView: View {
     init(defaults: UserDefaults = .standard,
          externalMicrophoneConnected: Bool,
          downloadReady: Bool,
+         phoneLanguage: String = Locale.current.language.languageCode?.identifier ?? "",
          onSignIn: @escaping (SetupAccountModel.Action) -> Void = { _ in },
          voiceSettings: VoiceSettings = .live,
          onFinished: @escaping () -> Void) {
@@ -41,6 +46,10 @@ struct SetupRootView: View {
         _showingOpening = State(initialValue: flow.shouldPlayOpening)
         _practiceSession = StateObject(wrappedValue: PracticeSession(
             model: SetupPracticeModel(downloadReady: downloadReady, defaults: defaults)
+        ))
+        _voiceOffer = StateObject(wrappedValue: VoiceLanguageOfferModel(
+            phoneLanguage: phoneLanguage,
+            store: OnboardingVoiceLanguageStore(defaults: defaults)
         ))
     }
 
@@ -65,10 +74,16 @@ struct SetupRootView: View {
         case .headset:
             SetupHeadsetStepView(
                 model: $headset,
+                offer: voiceOffer,
                 onContinue: { advance() },
                 onListenWithoutVoice: {
                     headset.listenWithoutVoice(in: &flow)
                     writeVoiceOff()
+                },
+                onLanguageChosen: {
+                    var advance = SetupAdvance(flow: flow, settings: voiceSettings)
+                    advance.languageChosen()
+                    flow = advance.flow
                 }
             )
             .onAppear { headset = SetupHeadsetModel.hasExternalMicrophone(externalMicrophoneConnected) }

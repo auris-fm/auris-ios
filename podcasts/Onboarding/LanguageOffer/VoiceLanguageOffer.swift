@@ -57,6 +57,9 @@ final class VoiceLanguageOfferModel: ObservableObject {
 struct VoiceLanguageOfferView: View {
     @EnvironmentObject var theme: Theme
     @ObservedObject var model: VoiceLanguageOfferModel
+    /// Called after a language was chosen: the model has written the choice and started its
+    /// download. The owner continues the flow (step 1 asks the offer as its only way on).
+    var onChosen: () -> Void = {}
 
     var body: some View {
         if model.showsOffer {
@@ -72,6 +75,7 @@ struct VoiceLanguageOfferView: View {
                     ForEach(VoiceLanguageOfferModel.offerLanguages, id: \.self) { language in
                         Button(VoiceLanguageOfferModel.displayName(for: language)) {
                             model.choose(language)
+                            onChosen()
                         }
                         .buttonStyle(RoundedButtonStyle(theme: theme))
                         .font(.system(size: 15, weight: .medium))

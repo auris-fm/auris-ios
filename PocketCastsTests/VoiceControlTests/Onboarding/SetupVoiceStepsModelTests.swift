@@ -30,6 +30,33 @@ final class SetupVoiceStepsModelTests: XCTestCase {
         XCTAssertEqual(flow.step, .account)
     }
 
+    // Step 1 — the unsupported-language offer
+
+    /// A phone whose language has no voice support is offered the 8 supported languages on
+    /// step 1; choosing one starts its download once and continues the flow at step 2.
+    @MainActor
+    func testStepOneOffersTheLanguagesOnAnUnsupportedPhone_andChoosingContinuesTheFlow() {
+        let defaults = scratchDefaults()
+        let store = OnboardingVoiceLanguageStore(defaults: defaults)
+        var starts: [String] = []
+        let offer = VoiceLanguageOfferModel(
+            phoneLanguage: "it",
+            store: store,
+            startDownload: { starts.append($0) }
+        )
+        XCTAssertTrue(offer.showsOffer, "an Italian phone gets the offer on step 1")
+
+        var advance = SetupAdvance(flow: SetupFlowModel(defaults: defaults), settings: VoiceSettings(defaults: defaults))
+        XCTAssertEqual(advance.flow.step, .headset)
+        offer.choose("en")
+        advance.languageChosen()
+
+        XCTAssertEqual(defaults.string(forKey: OnboardingVoiceLanguageStore.defaultsKey), "en", "the choice is written")
+        XCTAssertEqual(starts, ["en"], "the chosen language's download starts, once")
+        XCTAssertEqual(advance.flow.step, .microphone, "choosing a language continues the flow at step 2")
+        XCTAssertTrue(advance.settings.isVoiceEnabled(), "voice stays on: a language is usable now")
+    }
+
     // Step 2 — microphone permission
 
     func testStepTwoAsksTheSystemOnlyWhenThePersonTapsAllow() {
