@@ -74,6 +74,43 @@ final class SetupFlowModelTests: XCTestCase {
         XCTAssertTrue(reloaded.isDone)
     }
 
+    /// Step 2 is shown only with an external microphone connected (spec, "Microphone"): a headset
+    /// unplugged while step 2 is up, and a resume at step 2 with no headset in, both go back to
+    /// step 1 — its waiting state says what is missing.
+    func testStepTwoIsLeftForStepOneWhenTheExternalMicrophoneIsGone() {
+        var model = SetupFlowModel(defaults: defaults)
+        model.advance()
+        XCTAssertEqual(model.step, .microphone)
+
+        // Unplugged while step 2 is up.
+        model.ensureExternalMicrophone(hasExternalMicrophone: false)
+        XCTAssertEqual(model.step, .headset)
+        XCTAssertEqual(SetupFlowModel(defaults: defaults).step, .headset,
+                       "the move back to step 1 is persisted")
+
+        // A resume at step 2 with no headset in.
+        model.jumpTo(.microphone)
+        var resumed = SetupFlowModel(defaults: defaults)
+        XCTAssertEqual(resumed.step, .microphone)
+        resumed.ensureExternalMicrophone(hasExternalMicrophone: false)
+        XCTAssertEqual(resumed.step, .headset)
+    }
+
+    func testStepTwoStaysWithAnExternalMicrophone_andOtherStepsDoNotDependOnIt() {
+        var model = SetupFlowModel(defaults: defaults)
+        model.jumpTo(.microphone)
+        model.ensureExternalMicrophone(hasExternalMicrophone: true)
+        XCTAssertEqual(model.step, .microphone)
+
+        model.jumpTo(.wakeWord)
+        model.ensureExternalMicrophone(hasExternalMicrophone: false)
+        XCTAssertEqual(model.step, .wakeWord, "step 3 is not left when the headset goes")
+
+        model.jumpTo(.account)
+        model.ensureExternalMicrophone(hasExternalMicrophone: false)
+        XCTAssertEqual(model.step, .account)
+    }
+
     func testTheOpeningPlaysOnlyOncePerInstall() {
         var model = SetupFlowModel(defaults: defaults)
         XCTAssertTrue(model.shouldPlayOpening)

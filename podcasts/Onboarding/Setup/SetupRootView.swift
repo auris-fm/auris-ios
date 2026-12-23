@@ -25,7 +25,9 @@ struct SetupRootView: View {
     )
 
     private let defaults: UserDefaults
-    private let externalMicrophoneConnected: Bool
+    /// Whether an external microphone is connected right now — step 2 is shown only with one. Held
+    /// as state so a headset plugged in or unplugged while setup is up moves the step with it.
+    @State private var externalMicrophoneConnected: Bool
     /// Where step 5's sign-in choices go. In the app this is the `LoginCoordinator`, so Apple,
     /// Google and email reach the same paths the login landing screen uses.
     private let onSignIn: (SetupAccountModel.Action) -> Void
@@ -40,12 +42,16 @@ struct SetupRootView: View {
          voiceSettings: VoiceSettings = .live,
          onFinished: @escaping () -> Void) {
         self.defaults = defaults
-        self.externalMicrophoneConnected = externalMicrophoneConnected
         self.onSignIn = onSignIn
         self.voiceSettings = voiceSettings
         self.onFinished = onFinished
-        let flow = SetupFlowModel(defaults: defaults)
+        var flow = SetupFlowModel(defaults: defaults)
+        // A resume at step 2 with no external microphone connected belongs on step 1's waiting
+        // state (spec, "Microphone": step 2 is "shown only with an external microphone connected").
+        flow.ensureExternalMicrophone(hasExternalMicrophone: externalMicrophoneConnected)
         _flow = State(initialValue: flow)
+        _externalMicrophoneConnected = State(initialValue: externalMicrophoneConnected)
+        _headset = State(initialValue: SetupHeadsetModel.hasExternalMicrophone(externalMicrophoneConnected))
         _showingOpening = State(initialValue: flow.shouldPlayOpening)
         _practiceSession = StateObject(wrappedValue: PracticeSession(
             model: SetupPracticeModel(downloadReady: downloadReady, defaults: defaults)
@@ -70,6 +76,10 @@ struct SetupRootView: View {
                     stepContent
                 }
             }
+        }
+        .onAppear { syncExternalMicrophone() }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { _ in
+            syncExternalMicrophone()
         }
         .background {
             if #available(iOS 18.0, *), let request = translationRequest {
@@ -97,7 +107,6 @@ struct SetupRootView: View {
                     writeVoiceOff()
                 },
             )
-            .onAppear { headset = SetupHeadsetModel.hasExternalMicrophone(externalMicrophoneConnected) }
 
         case .microphone:
             SetupMicrophoneStepView(
@@ -146,6 +155,20 @@ struct SetupRootView: View {
                     onFinished()
                 }
             )
+        }
+    }
+
+    /// The external microphone is what step 1 waits for and what step 2 is shown for: re-read it
+    /// when setup appears and whenever the route changes, and take step 2 back to step 1's waiting
+    /// state when the headset goes (spec, "Microphone").
+    private func syncExternalMicrophone() {
+        let connected = ExternalMicrophoneProbe.isConnected
+        externalMicrophoneConnected = connected
+        headset = SetupHeadsetModel.hasExternalMicrophone(connected)
+        var updated = flow
+        updated.ensureExternalMicrophone(hasExternalMicrophone: connected)
+        if updated.step != flow.step {
+            flow = updated
         }
     }
 

@@ -66,6 +66,14 @@ struct SetupFlowModel {
         NotificationCenter.default.post(name: .onboardingSetupChanged, object: nil)
     }
 
+    /// Step 2 is shown only with an external microphone connected (spec, "Microphone"): without
+    /// one the flow belongs on step 1, whose waiting state says what is missing. Covers a resume
+    /// at step 2 with no headset in, and a headset unplugged while step 2 is up.
+    mutating func ensureExternalMicrophone(hasExternalMicrophone: Bool) {
+        guard !hasExternalMicrophone, step == .microphone else { return }
+        jumpTo(.headset)
+    }
+
     /// The player opened: the flow is complete and its resume point is wiped.
     mutating func markDone() {
         defaults.set(true, forKey: Self.doneKey)
