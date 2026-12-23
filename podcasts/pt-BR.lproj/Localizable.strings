@@ -4487,7 +4487,7 @@ Então, pode ficar tranquilo porque enquanto você organiza sua página de podca
     <key>onboarding_getting_voice_ready</key>
     <string>Preparando a voz · %d%%</string>
     <key>onboarding_needs_free_space</key>
-    <string>Needs %@ free space</string>
+    <string>Precisa de %@ de espaço livre</string>
     <key>onboarding_download_failed</key>
     <string>Falha no download</string>
     <key>onboarding_retry</key>

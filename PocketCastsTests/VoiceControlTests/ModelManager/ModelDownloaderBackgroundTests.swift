@@ -10,16 +10,16 @@ final class ModelDownloaderBackgroundTests: XCTestCase {
     // MARK: - session configuration
 
     func test_backgroundSession_configuredForAutonomousDownload() {
-        let session = BackgroundModelFileTransport.makeSession()
-        let config = session.configuration
-        XCTAssertEqual(config.identifier ?? "", "fm.auris.model-downloads")
-        XCTAssertEqual(config.identifier, BackgroundModelFileTransport.sessionConfiguration().identifier,
-                       "one shared configuration: the AppDelegate handler must recognize this identifier")
+        let config = BackgroundModelFileTransport.sessionConfiguration()
+        XCTAssertEqual(config.identifier, BackgroundModelFileTransport.sessionIdentifier)
         XCTAssertFalse(config.isDiscretionary, "must not be deferred to the system's discretion")
         XCTAssertTrue(config.allowsCellularAccess, "no mobile-data prompt; the download runs on any network")
-        XCTAssertTrue(config.isDiscretionary == false && config.allowsCellularAccess == true)
-        XCTAssertNotNil(session.delegate as? BackgroundModelFileTransportDelegate,
-                        "the session's delegate must be the transport's handler")
+        let identifier = "fm.auris.model-downloads.tests-\(UUID().uuidString)"
+        let delegate = BackgroundModelFileTransportDelegate(identifier: identifier)
+        let session = delegate.makeSession()
+        XCTAssertEqual(session.configuration.identifier, identifier)
+        XCTAssertTrue(session.delegate as AnyObject === delegate,
+                      "the session's delegate must be the transport's handler")
     }
 
     func test_backgroundSessionConfiguration_matchesIdentifier_inAppDelegateContract() {
@@ -91,6 +91,52 @@ final class ModelDownloaderBackgroundTests: XCTestCase {
         guard case .failure = result else { return XCTFail("expected failure") }
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("model.bin").path),
                        "a failed transfer leaves no final file")
+    }
+
+    /// A good pinned file already on disk is left alone: no fetch. Otherwise a check that
+    /// always re-downloaded would pass the corrupt-replacement test below too.
+    func test_download_goodPinnedFileAlreadyOnDisk_isNotFetchedAgain() async throws {
+        let payload = Data("good-model-bytes".utf8)
+        let sha = Self.sha256Hex(payload)
+        let transport = StubTransport(content: payload)
+        let downloader = ModelDownloader(transport: transport)
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BgSkipTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try payload.write(to: dir.appendingPathComponent("model.bin"))
+
+        let result = await downloader.download(
+            files: [ModelDownloadPlan.File(name: "model.bin", bytes: UInt64(payload.count), url: URL(string: "https://example.invalid/model.bin")!, sha256: sha)],
+            to: dir
+        )
+        guard case .success = result else { return XCTFail("expected success, got \(result)") }
+        XCTAssertTrue(transport.requestedURLs.isEmpty, "a good pinned file is not re-downloaded")
+        XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("model.bin")), payload)
+    }
+
+    /// A pinned file on disk in a corrupt state must be replaced by a real fetch: the plan
+    /// skips only files that pass their pin, and the install drops the stale file.
+    func test_download_corruptPinnedFileOnDisk_isReplacedByAFetch() async throws {
+        let good = Data("good-model-bytes".utf8)
+        let corrupt = Data("corrupt-garbage".utf8)
+        let sha = Self.sha256Hex(good)
+        let transport = StubTransport(content: good)
+        let downloader = ModelDownloader(transport: transport)
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BgReplaceTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try corrupt.write(to: dir.appendingPathComponent("model.bin"))
+
+        let result = await downloader.download(
+            files: [ModelDownloadPlan.File(name: "model.bin", bytes: UInt64(good.count), url: URL(string: "https://example.invalid/model.bin")!, sha256: sha)],
+            to: dir
+        )
+        guard case .success = result else { return XCTFail("expected success, got \(result)") }
+        XCTAssertEqual(transport.requestedURLs.count, 1, "the corrupt file is fetched again")
+        XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("model.bin")), good,
+                       "the corrupt file is replaced by the pinned bytes")
     }
 
     func test_download_adoptsAliveTask_noSecondFetch() async throws {
@@ -279,7 +325,7 @@ final class ModelDownloaderBackgroundTests: XCTestCase {
         delegate.urlSession(URLSession(configuration: .ephemeral), downloadTask: task,
                             didFinishDownloadingTo: source)
         // A liveness failure firing for the same task afterwards must not erase the
-        // parked success (item 5: the check loses to a completion).
+        // parked success: the check loses to a completion.
         delegate.failIfStillPending(task.taskIdentifier, ModelError.downloadFailed)
         let tmp = try await delegate.awaitAdoptedTask(url: url, identifier: task.taskIdentifier)
         XCTAssertEqual(try Data(contentsOf: tmp), Data("race".utf8))

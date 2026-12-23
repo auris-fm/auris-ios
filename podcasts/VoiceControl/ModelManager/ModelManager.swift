@@ -83,10 +83,9 @@ class ModelManager: ObservableObject {
     static let lfmModelFilename = "model.gguf"
     static let lfmClassifierFilename = "classifier.bin"
     static let lfmLabelMapFilename = "label_map.json"
-    private static let lfmManifestFilename = "manifest.json"
+    static let lfmManifestFilename = "manifest.json"
     static let lfmLatestURL = URL(string: "https://download.auris.fm/function-call/latest.json")!
 
-    private let downloader: ModelDownloader
     private let storageDir: URL
     private let session: URLSession
 
@@ -95,14 +94,11 @@ class ModelManager: ObservableObject {
     var lfmClassifierFile: URL { lfmDir.appendingPathComponent(Self.lfmClassifierFilename) }
     var lfmLabelMapFile: URL { lfmDir.appendingPathComponent(Self.lfmLabelMapFilename) }
     private var lfmManifestFile: URL { lfmDir.appendingPathComponent(Self.lfmManifestFilename) }
-    var lfmManifestURL: URL { lfmManifestFile }
 
     init(
         storageDir: URL? = nil,
-        downloader: ModelDownloader = ModelDownloader(),
         session: URLSession = .shared
     ) {
-        self.downloader = downloader
         self.session = session
         if let storageDir {
             self.storageDir = storageDir
@@ -181,8 +177,8 @@ class ModelManager: ObservableObject {
             if !release.routerInputFormat.isReadyForInference {
                 return .failure(LfmManifestError.unsupportedInputFormat(release.routerInputFormat.wireName))
             }
-            // Voice never downloads on its own: the launch plan carries the router when
-            // it is running; this path only fetches what the scheduler left missing.
+            // The launch plan is what downloads the router's files; this path only
+            // checks that they are installed (the gate below) and writes the manifest.
             let modelFiles = release.requiredAssets.map { asset in
                 ModelFile(url: URL(string: asset.url) ?? URL(fileURLWithPath: "/dev/null"),
                           filename: asset.name,

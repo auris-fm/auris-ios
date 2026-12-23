@@ -14,6 +14,10 @@ extension NSNotification.Name {
     static let onboardingVoiceLanguageChosen = NSNotification.Name("Onboarding.voiceLanguageChosen")
     /// Posted when the bundled wake-word model detects the name during setup step 3.
     static let onboardingWakeWordHeard = NSNotification.Name("Onboarding.wakeWordHeard")
+    /// Posted when the launch model download reaches Ready. The voice pipeline re-runs its
+    /// model check on this event: the check is a one-shot disk read, so a download that
+    /// finishes after the first check must make voice work in the same process.
+    static let onboardingModelsReady = NSNotification.Name("Onboarding.modelsReady")
 
     /// When the episode artwork is loaded
     static let episodeEmbeddedArtworkLoaded = NSNotification.Name(rawValue: "PCEpisodeEmbeddedArtworkLoaded")

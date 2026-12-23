@@ -3,6 +3,15 @@ import Combine
 import XCTest
 @testable import podcasts
 
+/// The gate state as the logs write it. `$gateState` emits in willSet, so a sink that reads
+/// `service.gateState` would record the PREVIOUS value; format the emitted one instead.
+private func describe(_ state: GateState) -> String {
+    switch state {
+    case .off(let reason): return "off(\(reason))"
+    case .listening(let mode): return "listening(\(mode))"
+    }
+}
+
 /// A capture double that records every start it is asked for, so a test can prove the
 /// microphone is never opened — not merely that the gate's starting value looks blocked.
 private final class OnboardingRecordingCapture: NativeAudioCapture {
@@ -42,8 +51,8 @@ final class OnboardingMicGateTests: XCTestCase {
         XCTAssertFalse(monitor.setup.isReady, "premise: a fresh install has no verified models")
 
         var gateStates: [String] = []
-        let observer = service.$gateState.sink { _ in
-            gateStates.append(service.gateStateForTesting)
+        let observer = service.$gateState.sink { state in
+            gateStates.append(describe(state))
         }
         defer { observer.cancel() }
 
@@ -86,13 +95,14 @@ final class OnboardingMicGateTests: XCTestCase {
             )!
 
         var gateStates: [String] = []
-        let observer = service.$gateState.sink { _ in
-            gateStates.append(service.gateStateForTesting)
+        let observer = service.$gateState.sink { state in
+            gateStates.append(describe(state))
         }
         defer { observer.cancel() }
 
         service.startIfAllowed()
-        monitor.updateModelsReady(.allowed)
+        // No hand-set readiness: the service's own router check reads the seeded model files
+        // from disk and reports the models ready by itself.
 
         let reached = await waitUntilOrFalse(timeout: 5) {
             gateStates.contains { $0.contains("listening") }
@@ -103,6 +113,77 @@ final class OnboardingMicGateTests: XCTestCase {
                              "reaching listening means capture actually started")
     }
 
+    /// The download finishes AFTER the service armed. On a fresh install the router's model
+    /// check is a one-shot disk read that fails at once (`voiceNotReady`) while the ~480 MB
+    /// download is still going: without the download's ready event re-running it, voice stays
+    /// dead until the app is killed. This is the real path end to end — the status owner
+    /// reaches Ready, posts the event, the service checks the router again against the files
+    /// the plan installed, and the gate reaches listening in the same process.
+    @MainActor
+    func test_aDownloadThatFinishesAfterArmingMakesVoiceWorkInTheSameProcess() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("onboarding-ready-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = DownloadingModelManager(storageDir: root)
+        let capture = OnboardingRecordingCapture()
+        let monitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal())
+        let session = FakeAudioSessionControlling()
+        session.outputs = [port(.bluetoothA2DP, uid: "bt-out")]
+        session.inputs = [port(.bluetoothHFP, uid: "bt-mic")]
+        session.available = [port(.bluetoothHFP, uid: "bt-mic")]
+        session.availableAfterConfigure = [port(.bluetoothHFP, uid: "bt-mic")]
+        session.selectionTakesEffect = true
+        let service = VoiceControlAssembly()
+            .buildVoiceControlService(
+                ttsEngine: StubTtsEngine(),
+                audioSession: session,
+                conditionMonitor: monitor,
+                capture: capture,
+                inference: FakeLfmInference(),
+                modelManager: manager,
+                asrBackend: { FakeAsrBackend() }
+            )!
+
+        var gateStates: [String] = []
+        let observer = service.$gateState.sink { state in
+            gateStates.append(describe(state))
+        }
+        defer { observer.cancel() }
+
+        service.startIfAllowed()
+        let blocked = await waitUntilOrFalse(timeout: 5) {
+            if case .blocked(let reason) = monitor.setup.modelsReady { return reason == "router_not_ready" }
+            return false
+        }
+        XCTAssertTrue(blocked, "premise: with no models on disk the first check reports router_not_ready")
+
+        // The launch plan installs the router's files and finishes: the download's ready
+        // event is what tells the already-armed service to look again.
+        manager.installRouterFiles()
+        let status = OnboardingDownloadStatus(
+            modelsRoot: root,
+            cachedLfmReleaseProvider: { manager.cachedLfmRelease() },
+            chosenLanguageProvider: { "en" }
+        )
+        let routerPlan = ModelDownloadPlan(files: [
+            ModelDownloadPlan.File(
+                name: "function-call/model.gguf",
+                bytes: UInt64(manager.lfmModelFile.lastPathComponent.utf8.count),
+                url: URL(string: "https://example.test/model.gguf")!,
+                sha256: ""
+            ),
+        ])
+        await status.startWithPlan(routerPlan, downloader: UnneededDownloader())
+        XCTAssertEqual(status.state, .ready, "premise: the plan is Ready once its files are on disk")
+
+        let reached = await waitUntilOrFalse(timeout: 5) {
+            gateStates.contains { $0.contains("listening") }
+        }
+        XCTAssertTrue(reached,
+                      "the download's ready event must let voice reach listening in the same process; saw \(gateStates)")
+        XCTAssertGreaterThan(capture.startCount, 0, "reaching listening means capture actually started")
+    }
+
     private func waitUntilOrFalse(timeout: TimeInterval, _ condition: @escaping () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
@@ -110,5 +191,35 @@ final class OnboardingMicGateTests: XCTestCase {
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
         return condition()
+    }
+}
+
+/// A model manager whose router files are absent until the plan installs them: the first
+/// check fails the way a real fresh install does, and once the files exist the check runs the
+/// production disk path (`ModelManager.ensureLfmModel`). No production seam is added — the
+/// assembly already accepts `modelManager:`.
+private final class DownloadingModelManager: ModelManager, @unchecked Sendable {
+    private let installLock = NSLock()
+    private var installed = false
+
+    func installRouterFiles() {
+        seedLfmAssetsForTestingForPositive(manager: self)
+        installLock.lock(); installed = true; installLock.unlock()
+    }
+
+    override func ensureLfmModel() async -> Result<Void, Error> {
+        installLock.lock()
+        let ready = installed
+        installLock.unlock()
+        guard ready else { return .failure(ModelError.voiceNotReady) }
+        return await super.ensureLfmModel()
+    }
+}
+
+/// The status owner's plan-executor for a plan whose files are already on disk: it must never
+/// be asked to download anything.
+private struct UnneededDownloader: ModelDownloadPlanExecuting {
+    func download(files: [ModelDownloadPlan.File], progress: ((Double) -> Void)?, to directory: URL) async -> Result<Void, Error> {
+        .failure(ModelError.downloadFailed)
     }
 }

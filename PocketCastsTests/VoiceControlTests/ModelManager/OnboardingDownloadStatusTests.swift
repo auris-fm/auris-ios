@@ -2,9 +2,8 @@ import CryptoKit
 import XCTest
 @testable import podcasts
 
-/// Review-blocker coverage for part 1's push: the router LFM rides the plan, every file
-/// has a declared size, Ready is disk-backed, and the background-session relaunch
-/// contract holds.
+/// The launch download's status: the router LFM rides the plan, every file has a declared
+/// size, Ready is disk-backed, and the background-session relaunch contract holds.
 final class OnboardingDownloadStatusTests: XCTestCase {
 
     private var root: URL {
@@ -12,15 +11,19 @@ final class OnboardingDownloadStatusTests: XCTestCase {
             .appendingPathComponent("StatusTests-\(UUID().uuidString)", isDirectory: true)
     }
 
-    private func release(modelBytes: Int64 = 247_000_000) throws -> LfmRelease {
-        let json = """
+    private func releaseJSON(modelBytes: Int64 = 247_000_000, classifierBytes: Int = 2_000_000,
+                             labelMapBytes: Int = 30_000) -> String {
+        """
         {"version":"v9","quant":"q8","assets":{
           "model.gguf":{"url":"https://download.auris.fm/function-call/v9/model.gguf","bytes":\(modelBytes),"sha256":"\(Self.sha256Hex(Data("router".utf8)))"},
-          "classifier.bin":{"url":"https://download.auris.fm/function-call/v9/classifier.bin","bytes":2000000,"sha256":"\(Self.sha256Hex(Data("classifier".utf8)))"},
-          "label_map.json":{"url":"https://download.auris.fm/function-call/v9/label_map.json","bytes":30000,"sha256":"\(Self.sha256Hex(Data("labels".utf8)))"}},
+          "classifier.bin":{"url":"https://download.auris.fm/function-call/v9/classifier.bin","bytes":\(classifierBytes),"sha256":"\(Self.sha256Hex(Data("classifier".utf8)))"},
+          "label_map.json":{"url":"https://download.auris.fm/function-call/v9/label_map.json","bytes":\(labelMapBytes),"sha256":"\(Self.sha256Hex(Data("labels".utf8)))"}},
          "router_input_format":"english_v1"}
         """
-        return try parseLfmManifest(json)
+    }
+
+    private func release(modelBytes: Int64 = 247_000_000) throws -> LfmRelease {
+        try parseLfmManifest(releaseJSON(modelBytes: modelBytes))
     }
 
     @MainActor
@@ -60,7 +63,7 @@ final class OnboardingDownloadStatusTests: XCTestCase {
                 url: URL(string: "https://example.invalid/model.gguf")!,
                 sha256: sha
             ),
-        ], verifiedAfterDownload: true)
+        ])
         try FileManager.default.createDirectory(at: target.appendingPathComponent("function-call"), withIntermediateDirectories: true)
         try payload.write(to: target.appendingPathComponent("function-call/model.gguf"))
 
@@ -235,7 +238,6 @@ final class OnboardingDownloadStatusTests: XCTestCase {
     /// A language with no voice support (e.g. `it`) builds no plan — nothing
     /// downloads there. That is not a failure: `.failed` renders "Download
     /// failed" with a Retry that can never succeed. The state must stay idle.
-    /// Red while `beginOnce` collapsed the missing plan into `.failed`.
     @MainActor
     func test_begin_unsupportedLanguage_staysIdle_notFailed() async throws {
         let json = """
@@ -258,7 +260,6 @@ final class OnboardingDownloadStatusTests: XCTestCase {
     /// A stale failure must not survive a language switch to an unsupported code:
     /// the guard clears the state explicitly, so "Download failed" and its dead
     /// Retry leave the screen when the begin lands on a language with no plan.
-    /// Red while the unsupported-language guard returned WITHOUT writing state.
     @MainActor
     func test_retry_languageSwitchedToUnsupported_clearsAFailedState() async throws {
         let language = Locked("zh")
@@ -443,6 +444,132 @@ extension OnboardingDownloadStatusTests {
         XCTAssertFalse(enNames.isDisjoint(with: fetched),
                        "the choice made mid-fetch shaped this launch's plan: expected one of \(enNames), fetched \(fetched)")
     }
+
+    /// A choice that lands while a LAUNCH begin is in flight must not be lost: the launch
+    /// begin does not rerun for a concurrent retry, but the queued choice is consumed by
+    /// running the begin once more after it settles.
+    @MainActor
+    func test_choiceDuringLaunchBegin_isRerunAfterItSettles() async throws {
+        let target = root
+        let json = releaseJSON(modelBytes: 6, classifierBytes: 10, labelMapBytes: 6)
+        let transport = StubByURL(contentsByURL: [
+            URL(string: "https://download.auris.fm/function-call/v9/model.gguf")!: Data("router".utf8),
+            URL(string: "https://download.auris.fm/function-call/v9/classifier.bin")!: Data("classifier".utf8),
+            URL(string: "https://download.auris.fm/function-call/v9/label_map.json")!: Data("labels".utf8),
+        ], failFirstFetchOf: URL(string: "https://example.invalid/never")!)
+        let fetches = Locked(0)
+        let entered = ManifestFetchSignal()
+        let gate = ManifestHoldGate()
+        var chosen: String?
+        let status = OnboardingDownloadStatus(
+            modelsRoot: target,
+            manifestData: { _ in
+                fetches.mutate { $0 += 1 }
+                if fetches.get() == 1 {
+                    await entered.set()
+                    await gate.hold()
+                }
+                return Data(json.utf8)
+            },
+            manifestRetryDelayNanos: 1_000_000,
+            transportOverride: transport,
+            cachedLfmReleaseProvider: { nil },
+            chosenLanguageProvider: { chosen },
+            planProvider: routerOnlyPlan
+        )
+        status.startAtLaunch()
+        for _ in 0..<100 { await ManifestHoldGate.sleep(0.02); if await entered.get() { break } }
+        // The choice lands while the launch begin's manifest fetch is still held.
+        chosen = "en"
+        status.startForChosenLanguage("en")
+        await gate.open()
+        for _ in 0..<300 where fetches.get() < 2 {
+            await ManifestHoldGate.sleep(0.02)
+        }
+        XCTAssertEqual(fetches.get(), 2, "the queued choice reran the begin after the launch begin settled")
+    }
+
+    // MARK: - disk-backed Ready needs the router release and the chosen language
+
+    @MainActor
+    func test_readyFromDisk_isFalseWhenNoRouterReleaseIsKnown() {
+        // First launch of a fresh install: no process has written the router manifest yet.
+        // The ASR files may be verified, but without a known router release there is no plan
+        // that covers the router — and reading ready here would spend the one-time guided
+        // first try on a phone that cannot route anything.
+        let status = OnboardingDownloadStatus(
+            modelsRoot: root,
+            cachedLfmReleaseProvider: { nil },
+            chosenLanguageProvider: { "en" }
+        )
+        XCTAssertNil(status.cachedPlan(), "no router release → no plan to read Ready from")
+        XCTAssertFalse(status.isReadyFromDisk())
+    }
+
+    @MainActor
+    func test_cachedPlan_usesTheChosenLanguage_notThePhoneLocale() throws {
+        let status = OnboardingDownloadStatus(
+            modelsRoot: root,
+            cachedLfmReleaseProvider: { try? self.release() },
+            chosenLanguageProvider: { "de" }
+        )
+        let plan = try XCTUnwrap(status.cachedPlan())
+        let names = plan.files.map(\.name)
+        XCTAssertTrue(names.contains("canary-flash-model/encoder.int8.onnx"),
+                      "the chosen language's backend is planned, whatever the phone locale is: \(names)")
+        XCTAssertFalse(names.contains { $0.hasPrefix("sensevoice-model/") },
+                       "the phone's own language must not leak into the plan: \(names)")
+        XCTAssertTrue(names.contains("function-call/model.gguf"), "the router rides the plan")
+    }
+
+    /// The whole launch path: the manifest is fetched, the plan installs the router's files,
+    /// and the router manifest it pinned is persisted on Ready. A new process (no manifest
+    /// fetch, no transport) then reads Ready from disk alone — the scenario that used to read
+    /// ready with no router, or offline stay falsely ready all session.
+    @MainActor
+    func test_planReady_persistsTheRouterManifest_soRelaunchReadsReadyWithoutFetching() async throws {
+        let target = root
+        let json = releaseJSON(modelBytes: 6, classifierBytes: 10, labelMapBytes: 6)
+        let routerURL = URL(string: "https://download.auris.fm/function-call/v9/model.gguf")!
+        let classifierURL = URL(string: "https://download.auris.fm/function-call/v9/classifier.bin")!
+        let labelMapURL = URL(string: "https://download.auris.fm/function-call/v9/label_map.json")!
+        let transport = StubByURL(contentsByURL: [
+            routerURL: Data("router".utf8),
+            classifierURL: Data("classifier".utf8),
+            labelMapURL: Data("labels".utf8),
+        ], failFirstFetchOf: URL(string: "https://example.invalid/never")!)
+        let manager = ModelManager(storageDir: target)
+        let status = OnboardingDownloadStatus(
+            modelsRoot: target,
+            manifestData: { _ in Data(json.utf8) },
+            manifestRetryDelayNanos: 1_000_000,
+            transportOverride: transport,
+            cachedLfmReleaseProvider: { manager.cachedLfmRelease() },
+            chosenLanguageProvider: { "en" },
+            planProvider: routerOnlyPlan
+        )
+        XCTAssertNil(manager.cachedLfmRelease(), "premise: no router manifest on disk before the plan")
+
+        status.startAtLaunch()
+        for _ in 0..<300 where status.state != .ready {
+            await ManifestHoldGate.sleep(0.02)
+        }
+        XCTAssertEqual(status.state, .ready, "the router-only plan must reach Ready")
+        XCTAssertNotNil(manager.cachedLfmRelease(),
+                        "the plan that installed the router's files persisted the manifest that pins them")
+
+        // Relaunch: a new process that cannot fetch and has no transport.
+        let relaunched = OnboardingDownloadStatus(
+            modelsRoot: target,
+            manifestData: { _ in throw URLError(.notConnectedToInternet) },
+            manifestRetryDelayNanos: 1_000_000,
+            cachedLfmReleaseProvider: { manager.cachedLfmRelease() },
+            chosenLanguageProvider: { "en" },
+            planProvider: routerOnlyPlan
+        )
+        XCTAssertTrue(relaunched.isReadyFromDisk(),
+                      "a relaunch with the router installed and its manifest persisted reads Ready from disk")
+    }
 }
 
 extension OnboardingDownloadStatusTests {
@@ -450,56 +577,64 @@ extension OnboardingDownloadStatusTests {
     /// file a second time. The reconnected task is not visible to `getAllTasks` until
     /// the re-presented session's pending events are delivered, so the plan waits for
     /// that settlement first (bounded) — a plan that enumerates before it starts a
-    /// fresh 240 MB fetch next to the surviving one (Merlin's 0%-restart).
+    /// fresh 240 MB fetch next to the surviving one.
     @MainActor
     func test_relaunchWhileATaskIsInFlight_adoptsItInsteadOfFetchingAgain() async throws {
-        let release = try release()
+        let target = root
+        let json = releaseJSON(modelBytes: 6, classifierBytes: 10, labelMapBytes: 6)
         let gguf = URL(string: "https://download.auris.fm/function-call/v9/model.gguf")!
-        let json = """
-        {"version":"v9","quant":"q8","assets":{
-          "model.gguf":{"url":"\(gguf.absoluteString)","bytes":10,"sha256":"\(Self.sha256Hex(Data("router".utf8)))"},
-          "classifier.bin":{"url":"https://download.auris.fm/function-call/v9/classifier.bin","bytes":5,"sha256":"\(Self.sha256Hex(Data("classifier".utf8)))"},
-          "label_map.json":{"url":"https://download.auris.fm/function-call/v9/label_map.json","bytes":5,"sha256":"\(Self.sha256Hex(Data("labels".utf8)))"}},
-         "router_input_format":"english_v1"}
-        """
-        let transport = RelaunchTransport(inFlightURL: gguf, bytes: Data("router".utf8))
+        let classifier = URL(string: "https://download.auris.fm/function-call/v9/classifier.bin")!
+        let labelMap = URL(string: "https://download.auris.fm/function-call/v9/label_map.json")!
+        let transport = RelaunchTransport(inFlightURL: gguf, bytes: Data("router".utf8), served: [
+            classifier: Data("classifier".utf8),
+            labelMap: Data("labels".utf8),
+        ])
+        let manager = ModelManager(storageDir: target)
         let status = OnboardingDownloadStatus(
-            modelsRoot: root,
+            modelsRoot: target,
             manifestData: { _ in Data(json.utf8) },
             manifestRetryDelayNanos: 1_000_000,
             transportOverride: transport,
-            cachedLfmReleaseProvider: { release },
-            chosenLanguageProvider: { "en" }
+            cachedLfmReleaseProvider: { manager.cachedLfmRelease() },
+            chosenLanguageProvider: { "en" },
+            planProvider: routerOnlyPlan
         )
         status.startAtLaunch()
-        // The plan must reach its verdict through adoption, not a fresh fetch.
-        for _ in 0..<200 {
+        // The plan reaches Ready THROUGH the adopted file: the other two router files are
+        // served, so a plan that never gets to the gguf cannot reach Ready either.
+        for _ in 0..<300 where status.state != .ready {
             await ManifestHoldGate.sleep(0.02)
-            if await transport.planSettled() { break }
         }
+        XCTAssertEqual(status.state, .ready, "the router plan settles Ready by adopting the in-flight gguf")
         let fetched = await transport.fetchCount(for: gguf)
         XCTAssertEqual(fetched, 0,
                        "the in-flight gguf was fetched \(fetched) time(s) instead of adopted")
         let adopted = await transport.adoptCount()
-        XCTAssertGreaterThanOrEqual(adopted, 1, "the in-flight task was never adopted")
+        XCTAssertEqual(adopted, 1, "the in-flight task was adopted exactly once")
+        let awaited = await transport.awaitAdoptedCount()
+        XCTAssertEqual(awaited, 1, "the adopted task's bytes were awaited and installed")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: target.appendingPathComponent("function-call/model.gguf").path),
+                      "the adopted bytes are installed at the plan's destination")
     }
 }
 
 /// A transport whose in-flight task exists ONLY after the events settle: exactly the
 /// relaunch race — the reconnected task is invisible to `getAllTasks` until the
-/// re-presented session delivers its pending events.
+/// re-presented session delivers its pending events. Every other URL is served from `served`.
 private final class RelaunchTransport: ModelFileTransport {
     private let inFlightURL: URL
     private let bytes: Data
+    private let served: [URL: Data]
     private let lock = NSLock()
     private var settled = false
     private var fetches = 0
     private var adoptions = 0
-    private(set) var planSettledFlag = false
+    private var awaits = 0
 
-    init(inFlightURL: URL, bytes: Data) {
+    init(inFlightURL: URL, bytes: Data, served: [URL: Data] = [:]) {
         self.inFlightURL = inFlightURL
         self.bytes = bytes
+        self.served = served
     }
 
     func awaitSessionTaskListStable(timeout: TimeInterval) async {
@@ -515,18 +650,19 @@ private final class RelaunchTransport: ModelFileTransport {
     }
 
     func awaitAdoptedTask(url: URL, identifier: Int) async throws -> URL {
-        lock.withLock { planSettledFlag = true }
+        guard url == inFlightURL else { throw URLError(.unsupportedURL) }
+        lock.withLock { awaits += 1 }
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("adopted-\(UUID().uuidString)")
         try bytes.write(to: tmp)
         return tmp
     }
 
     func fetchToTemporary(url: URL) async throws -> URL {
-        lock.withLock {
-            if url == inFlightURL { fetches += 1 }
-            planSettledFlag = true
-        }
-        throw URLError(.unsupportedURL)
+        lock.withLock { if url == inFlightURL { fetches += 1 } }
+        guard let data = served[url] else { throw URLError(.unsupportedURL) }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("served-\(UUID().uuidString)")
+        try data.write(to: tmp)
+        return tmp
     }
 
     func claimFinishedDownload(url: URL) async -> URL? { nil }
@@ -534,7 +670,16 @@ private final class RelaunchTransport: ModelFileTransport {
 
     func fetchCount(for url: URL) async -> Int { lock.withLock { url == inFlightURL ? fetches : 0 } }
     func adoptCount() async -> Int { lock.withLock { adoptions } }
-    func planSettled() async -> Bool { lock.withLock { planSettledFlag } }
+    func awaitAdoptedCount() async -> Int { lock.withLock { awaits } }
+}
+
+/// A plan of just the router's files. The real launch plan's backend files are hundreds of MB
+/// of pinned assets a test cannot fabricate; the launch path around them is the same one.
+private func routerOnlyPlan(language: String, root: URL, release: LfmRelease?) -> ModelDownloadPlan? {
+    guard let release,
+          let plan = OnboardingVoicePlanProvider.plan(languageCode: language, modelsRoot: root, lfmRelease: release)
+    else { return nil }
+    return ModelDownloadPlan(files: plan.files.filter { $0.name.hasPrefix("function-call/") })
 }
 
 /// Tiny helpers so the gate reads clearly; no test-only setters on production types.
@@ -581,5 +726,37 @@ actor ManifestHoldGate {
 
     static func sleep(_ seconds: Double) async {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+}
+
+extension OnboardingDownloadStatusTests {
+    /// The launch entry the app calls (`application(_:didFinishLaunchingWithOptions:)` →
+    /// `startOnboardingModelDownload`): the plan starts from launch alone — no microphone
+    /// permission, no VoiceControlService, no voice opted in — installs the router files
+    /// and reaches Ready.
+    @MainActor
+    func test_appDelegateLaunch_startsThePlanWithoutAnyMicrophone() async throws {
+        let target = root
+        let json = releaseJSON(modelBytes: 6, classifierBytes: 10, labelMapBytes: 6)
+        let transport = StubByURL(contentsByURL: [
+            URL(string: "https://download.auris.fm/function-call/v9/model.gguf")!: Data("router".utf8),
+            URL(string: "https://download.auris.fm/function-call/v9/classifier.bin")!: Data("classifier".utf8),
+            URL(string: "https://download.auris.fm/function-call/v9/label_map.json")!: Data("labels".utf8),
+        ], failFirstFetchOf: URL(string: "https://example.invalid/never")!)
+        let status = OnboardingDownloadStatus(
+            modelsRoot: target,
+            manifestData: { _ in Data(json.utf8) },
+            manifestRetryDelayNanos: 1_000_000,
+            transportOverride: transport,
+            cachedLfmReleaseProvider: { nil },
+            chosenLanguageProvider: { "en" },
+            planProvider: routerOnlyPlan
+        )
+        AppDelegate().startOnboardingModelDownload(status: status)
+        for _ in 0..<300 where status.state != .ready {
+            await ManifestHoldGate.sleep(0.02)
+        }
+        XCTAssertEqual(status.state, .ready, "the launch path downloads with no microphone involved")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: target.appendingPathComponent("function-call/model.gguf").path))
     }
 }

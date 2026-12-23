@@ -109,7 +109,7 @@ final class ConversationCardModelTests: XCTestCase {
     }
 }
 
-// MARK: Round-2 review
+// MARK: pausing and resuming the conversation
 
 extension ConversationCardModelTests {
     func test_select_thenPause_thenStart_neverResumesCycling() async throws {

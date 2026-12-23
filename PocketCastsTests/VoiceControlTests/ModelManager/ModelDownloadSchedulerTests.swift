@@ -33,22 +33,11 @@ final class ModelDownloadSchedulerTests: XCTestCase {
             downloader: downloader,
             storageDir: dir
         )
-        await scheduler.startIfSupportedAndWait(languageSupported: true)
+        await scheduler.startAndWait()
         XCTAssertEqual(downloader.startedFiles.count, 1, "one plan file downloaded at launch")
     }
 
-    func test_scheduler_unsupportedLanguage_downloadsNothing() {
-        let downloader = CountingDownloader(result: .success(()))
-        let scheduler = ModelDownloadScheduler(
-            plan: Self.plan(totalBytes: 10),
-            downloader: downloader,
-            storageDir: dir
-        )
-        scheduler.startIfSupported(languageSupported: false)
-        XCTAssertTrue(downloader.startedFiles.isEmpty, "no download without a recognition model's use")
-    }
-
-    func test_scheduler_alreadyVerified_doesNotRedownload() {
+    func test_scheduler_alreadyVerified_doesNotRedownload() async {
         let downloader = CountingDownloader(result: .success(()))
         let verified = StubVerifiedCheck(verified: true)
         let scheduler = ModelDownloadScheduler(
@@ -57,13 +46,14 @@ final class ModelDownloadSchedulerTests: XCTestCase {
             storageDir: dir,
             verifiedCheck: verified
         )
-        scheduler.startIfSupported(languageSupported: true)
+        await scheduler.startAndWait()
         XCTAssertTrue(downloader.startedFiles.isEmpty, "verified models are never redownloaded")
+        XCTAssertEqual(scheduler.state, .ready)
     }
 
     // MARK: - free space
 
-    func test_scheduler_insufficientFreeSpace_refusesAndReportsNeeded() {
+    func test_scheduler_insufficientFreeSpace_refusesAndReportsNeeded() async {
         let downloader = CountingDownloader(result: .success(()))
         let scheduler = ModelDownloadScheduler(
             plan: Self.plan(totalBytes: 1_000_000),
@@ -71,9 +61,23 @@ final class ModelDownloadSchedulerTests: XCTestCase {
             storageDir: dir,
             freeSpace: { _ in 100 }
         )
-        scheduler.startIfSupported(languageSupported: true)
+        await scheduler.startAndWait()
         XCTAssertTrue(downloader.startedFiles.isEmpty, "must not start without room")
         XCTAssertEqual(scheduler.state, .needsFreeSpace(needed: 1_000_000))
+    }
+
+    func test_scheduler_unknownFreeSpace_proceedsWithTheDownload() async {
+        let downloader = CountingDownloader(result: .success(()))
+        let scheduler = ModelDownloadScheduler(
+            plan: Self.plan(totalBytes: 1_000_000),
+            downloader: downloader,
+            storageDir: dir,
+            freeSpace: { _ in nil }
+        )
+        await scheduler.startAndWait()
+        XCTAssertEqual(downloader.startedFiles.count, 1,
+                       "a capacity that cannot be read must not park the download in needsFreeSpace")
+        XCTAssertEqual(scheduler.state, .ready)
     }
 
     func test_scheduler_retryAfterFreeSpaceFreed_startsDownload() async {
@@ -85,7 +89,7 @@ final class ModelDownloadSchedulerTests: XCTestCase {
             storageDir: dir,
             freeSpace: { _ in space }
         )
-        scheduler.startIfSupported(languageSupported: true)
+        await scheduler.startAndWait()
         XCTAssertEqual(scheduler.state, .needsFreeSpace(needed: 1_000_000))
 
         space = 2_000_000
@@ -107,7 +111,7 @@ final class ModelDownloadSchedulerTests: XCTestCase {
             storageDir: dir,
             clock: clock
         )
-        await scheduler.startIfSupportedAndWait(languageSupported: true)
+        await scheduler.startAndWait()
         try await clock.flushPending()
         XCTAssertEqual(downloader.startedFiles.count, 2, "the failed plan retries on its own")
         XCTAssertEqual(scheduler.state, .ready)
@@ -130,7 +134,7 @@ final class ModelDownloadSchedulerTests: XCTestCase {
             clock: clock,
             maxPlanAttempts: 3
         )
-        await scheduler.startIfSupportedAndWait(languageSupported: true)
+        await scheduler.startAndWait()
         try await clock.flushPending()
         guard case .failed(let error) = scheduler.state else {
             return XCTFail("expected .failed, got \(scheduler.state)")
@@ -147,15 +151,15 @@ final class ModelDownloadSchedulerTests: XCTestCase {
             downloader: downloader,
             storageDir: dir
         )
-        await scheduler.startIfSupportedAndWait(languageSupported: true)
+        await scheduler.startAndWait()
         XCTAssertEqual(scheduler.state, .ready)
         XCTAssertEqual(scheduler.lastReportedPercent, 100)
         XCTAssertTrue(downloader.progressHandlerWasUsed, "progress flows from the downloader's callback")
     }
 
     func test_scheduler_logsProgressOncePerWholePercent() async throws {
-        // The downloader streams sub-percent callbacks many times a second (Merlin's run
-        // logged 2,860 lines in 3 minutes). The file log must carry one line per whole
+        // The downloader streams sub-percent callbacks many times a second (2,860 lines in
+        // three minutes on a real install). The file log must carry one line per whole
         // percent change, not one per callback.
         let downloader = DenseProgressDownloader()
         let scheduler = ModelDownloadScheduler(
@@ -164,7 +168,7 @@ final class ModelDownloadSchedulerTests: XCTestCase {
             storageDir: dir
         )
         let before = await FileLog.shared.logFileAsString()
-        await scheduler.startIfSupportedAndWait(languageSupported: true)
+        await scheduler.startAndWait()
         XCTAssertEqual(scheduler.state, .ready)
         FileLog.shared.forceFlush()
         let after = await FileLog.shared.logFileAsString()
@@ -197,8 +201,7 @@ final class ModelDownloadSchedulerTests: XCTestCase {
                     url: URL(string: "https://example.invalid/router.bin")!,
                     sha256: ""
                 )
-            ],
-            verifiedAfterDownload: true
+            ]
         )
     }
 }
@@ -222,7 +225,8 @@ final class CountingDownloader: ModelDownloadPlanExecuting {
 
     func download(
         files: [ModelDownloadPlan.File],
-        progress: ((Double) -> Void)?
+        progress: ((Double) -> Void)?,
+        to directory: URL
     ) async -> Result<Void, Error> {
         progressHandlerWasUsed = progress != nil
         let result = results[min(index, results.count - 1)]
@@ -245,7 +249,8 @@ private final class ProgressingDownloader: ModelDownloadPlanExecuting {
 
     func download(
         files: [ModelDownloadPlan.File],
-        progress: ((Double) -> Void)?
+        progress: ((Double) -> Void)?,
+        to directory: URL
     ) async -> Result<Void, Error> {
         progressHandlerWasUsed = progress != nil
         for fraction in [0.25, 0.5, 0.75, 1.0] {
@@ -259,7 +264,8 @@ private final class ProgressingDownloader: ModelDownloadPlanExecuting {
 private final class DenseProgressDownloader: ModelDownloadPlanExecuting {
     func download(
         files: [ModelDownloadPlan.File],
-        progress: ((Double) -> Void)?
+        progress: ((Double) -> Void)?,
+        to directory: URL
     ) async -> Result<Void, Error> {
         for i in 0...1000 {
             progress?(Double(i) / 1000)

@@ -1140,17 +1140,46 @@ class VoiceControlService: ObservableObject {
             self?.latestRouterMetrics = metrics
         }
 
-        // Single-flight LFM load — one task even if startIfAllowed were re-entered.
-        // Main-actor: `updateModelsReady` publishes `$setup`, which the gate chain
-        // reads on main, so this producer must reach main like the others rather
-        // than writing from the cooperative pool after `ensureReady()` resumes.
-        //
-        // Capture the ROUTER, not `self`, across the download. `guard let self` above an `await`
-        // keeps the whole service alive for as long as the model fetch takes — on a cold cache that
-        // outlives `stop()`, so a stopped service could not deallocate until the download finished.
-        // The router is what the await actually needs; everything after it re-binds weakly and does
-        // nothing if the service is gone. The download itself is deliberately NOT cancelled: it is
-        // single-flight and shared, so cancelling it would penalise the next start.
+        checkIntentRouterReady()
+
+        // The router check is a ONE-SHOT disk read (`VoiceModelGate.installedState`), and it ran
+        // above while the launch download was still going: a fresh install records
+        // `router_not_ready` and nothing would ever ask again, so voice stayed dead until the
+        // app was killed. The download's ready event re-runs the check (and the backend preload,
+        // whose failed attempt cleared itself) so voice works in the same process as the
+        // download — including after the language offer started a plan.
+        NotificationCenter.default.publisher(for: .onboardingModelsReady)
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.modelsBecameReady() }
+            }
+            .store(in: &cancellables)
+    }
+
+    /// The launch download reached Ready after this service armed: run the router check again
+    /// (it only ever failed because the files were still downloading) and kick the backend
+    /// preload. No-op when the router already engaged — re-running would re-publish `.allowed`
+    /// for nothing.
+    @MainActor
+    private func modelsBecameReady() {
+        guard !conditionMonitor.setup.modelsReady.isAllowed else { return }
+        FileLog.shared.addMessage("[VoicePipeline] Models ready — checking the intent router again")
+        asrEngine.preloadBackend()
+        checkIntentRouterReady()
+    }
+
+    /// Single-flight LFM load — one task even if startIfAllowed were re-entered.
+    /// Main-actor: `updateModelsReady` publishes `$setup`, which the gate chain
+    /// reads on main, so this producer must reach main like the others rather
+    /// than writing from the cooperative pool after `ensureReady()` resumes.
+    ///
+    /// Capture the ROUTER, not `self`, across the download. `guard let self` above an `await`
+    /// keeps the whole service alive for as long as the model fetch takes — on a cold cache that
+    /// outlives `stop()`, so a stopped service could not deallocate until the download finished.
+    /// The router is what the await actually needs; everything after it re-binds weakly and does
+    /// nothing if the service is gone. The download itself is deliberately NOT cancelled: it is
+    /// single-flight and shared, so cancelling it would penalise the next start.
+    private func checkIntentRouterReady() {
+        intentRouterReadyTask?.cancel()
         let router = intentRouter
         intentRouterReadyTask = Task { @MainActor [weak self] in
             let result = await router.ensureReady()

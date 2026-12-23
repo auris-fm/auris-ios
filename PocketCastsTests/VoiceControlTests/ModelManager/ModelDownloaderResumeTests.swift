@@ -18,6 +18,9 @@ private final class RangeLoopbackServer {
     /// After the first (corrupt) response every further request gets a `404`: the
     /// recovery fetch fails, so the plan must surface that failure, not a generic one.
     private var corruptThenFail = false
+    /// The first response sends only this many body bytes (with the full Content-Length)
+    /// and closes the connection: a dropped connection mid-file.
+    private var truncateFirstAt: Int?
     private let lock = NSLock()
     private(set) var rangeStarts: [UInt64] = []
     private(set) var servedBytes: UInt64 = 0
@@ -30,9 +33,10 @@ private final class RangeLoopbackServer {
         self.bodyData = body
     }
 
-    func start(corruptSuffix: Bool = false, corruptThenFail: Bool = false) throws -> URL {
+    func start(corruptSuffix: Bool = false, corruptThenFail: Bool = false, truncateFirstAt: Int? = nil) throws -> URL {
         self.corruptSuffix = corruptSuffix
         self.corruptThenFail = corruptThenFail
+        self.truncateFirstAt = truncateFirstAt
         let params = NWParameters.tcp
         params.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
         let listener = try NWListener(using: params)
@@ -108,12 +112,17 @@ private final class RangeLoopbackServer {
             })
             return
         }
+        let declareLength = served.count
+        if let truncateFirstAt, requestCount == 1, truncateFirstAt < served.count {
+            // The connection drops mid-file: the body stops short of its Content-Length.
+            served = Data(served.prefix(truncateFirstAt))
+        }
         var head: String
         if rangeStart != nil {
-            head = "HTTP/1.1 206 Partial Content\r\nContent-Length: \(served.count)\r\n"
+            head = "HTTP/1.1 206 Partial Content\r\nContent-Length: \(declareLength)\r\n"
             head += "Content-Range: bytes \(rangeStart!)-\(total - 1)/\(total)\r\nAccept-Ranges: bytes\r\n"
         } else {
-            head = "HTTP/1.1 200 OK\r\nContent-Length: \(served.count)\r\nAccept-Ranges: bytes\r\n"
+            head = "HTTP/1.1 200 OK\r\nContent-Length: \(declareLength)\r\nAccept-Ranges: bytes\r\n"
         }
         head += "ETag: \"test\"\r\nConnection: close\r\n\r\n"
         lock.unlock()
@@ -172,9 +181,7 @@ final class ModelDownloaderResumeTests: XCTestCase {
 
     /// A CORRUPT transfer must never be installed. The fetch completes and the bytes
     /// still fail SHA-256 (the resource moved, or a resume mixed two versions): those
-    /// bytes are thrown away and the SAME run fetches the whole file again. Red on
-    /// `8a14bee562`, where the plan returned `downloadFailed` and every later launch
-    /// kept failing on the same bad state.
+    /// bytes are thrown away and the SAME run fetches the whole file again.
     func test_aCorruptTransferFailsTheChecksumAndTheFileIsFetchedWhole() async throws {
         let url = try server.start(corruptSuffix: true)
         let transport = BackgroundModelTransport(identifier: "fm.auris.model-downloads.tests-\(UUID().uuidString)")
@@ -193,8 +200,7 @@ final class ModelDownloaderResumeTests: XCTestCase {
 
     /// A refetch that FAILS surfaces its own error, not a generic `downloadFailed`:
     /// the caller (retry button, status surface) must be able to tell "bad bytes"
-    /// from "server gone". The recovery fetch here answers `404`. Red while the
-    /// recovery collapsed every error into `downloadFailed`.
+    /// from "server gone". The recovery fetch here answers `404`.
     func test_aFailedRefetchSurfacesItsOwnError() async throws {
         let url = try server.start(corruptThenFail: true)
         let transport = BackgroundModelTransport(identifier: "fm.auris.model-downloads.tests-\(UUID().uuidString)")
@@ -204,6 +210,24 @@ final class ModelDownloaderResumeTests: XCTestCase {
             return XCTFail("the plan must fail with the refetch's HTTP status, got: \(result)")
         }
         XCTAssertEqual(code, 404, "the surfaced error must be the refetch's own status")
+    }
+
+    /// A dropped connection mid-file must resume from the byte it reached, not start over:
+    /// the connection dies after 4 000 of 10 000 bytes, the transport's session picks the
+    /// transfer up again with the resume data URLSession handed back — the server sees a
+    /// Range request starting at 4 000 and serves only the remaining 6 000 bytes.
+    func test_aDroppedConnection_resumesFromTheByteItReached_noSecondFullFetch() async throws {
+        let url = try server.start(truncateFirstAt: 4_000)
+        let transport = BackgroundModelTransport(identifier: "fm.auris.model-downloads.tests-\(UUID().uuidString)")
+        let downloader = ModelDownloader(transport: transport)
+        let result = await downloader.download(files: files(url: url), progress: nil, to: dir)
+        guard case .success = result else { return XCTFail("the interrupted transfer must still finish: \(result)") }
+        XCTAssertEqual(server.rangeStarts.first, 4_000,
+                       "the second request asks the server only for the missing bytes (Range start = bytes already received)")
+        XCTAssertEqual(server.servedBytes, UInt64(RangeLoopbackServer.body.count),
+                       "the server served the body once in total: the 4 000 received bytes + the remaining 6 000")
+        XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("sensevoice-model/model.bin")), RangeLoopbackServer.body,
+                       "the resumed download reassembles the complete file")
     }
 
 }

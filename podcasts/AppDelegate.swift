@@ -622,8 +622,8 @@ struct SentryLogger: ErrorLogger {
 extension AppDelegate {
     /// Starts the model download at launch — before any microphone prompt, independent of
     /// voice ever being enabled.
-    func startOnboardingModelDownload() {
-        OnboardingDownloadStatus.shared.installSessionDelegateBridge()
-        OnboardingDownloadStatus.shared.startAtLaunch()
+    func startOnboardingModelDownload(status: OnboardingDownloadStatus = .shared) {
+        status.installSessionDelegateBridge()
+        status.startAtLaunch()
     }
 }

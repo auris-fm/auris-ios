@@ -6,8 +6,9 @@ import PocketCastsUtils
 /// the app is suspended (onboarding spec: leaving the app does not stop the download).
 protocol ModelFileTransport {
     /// Fetches `url` and returns the temporary file URL holding the complete bytes.
-    /// Throws when the transfer fails; resume data (if any) is owned by the implementation,
-    /// which retries on its own before surfacing the error.
+    /// Throws when the transfer fails. Retrying is the caller's (the scheduler's) job: the
+    /// implementation keeps any resume data URLSession handed back for the next fetch of
+    /// that URL within this process.
     func fetchToTemporary(url: URL) async throws -> URL
 
     /// Adopts the download tasks already fetching `urls`: resumes the ones that
@@ -66,11 +67,6 @@ extension ModelFileTransport {
 enum BackgroundModelFileTransport {
     static let sessionIdentifier = "fm.auris.model-downloads"
 
-    static func makeSession() -> URLSession {
-        URLSession(configuration: sessionConfiguration(),
-                   delegate: BackgroundModelFileTransportDelegate(), delegateQueue: nil)
-    }
-
     static func sessionConfiguration(identifier: String = sessionIdentifier) -> URLSessionConfiguration {
         let config = URLSessionConfiguration.background(withIdentifier: identifier)
         config.isDiscretionary = false
@@ -81,8 +77,10 @@ enum BackgroundModelFileTransport {
 }
 
 /// The background-session transport. Transfers are download tasks (background sessions do
-/// not support streaming data tasks); resume data from an interrupted task is persisted and
-/// reused on the next attempt, so an interrupted file resumes without restarting from zero.
+/// not support streaming data tasks). Resume data from an interrupted task is kept per URL
+/// in memory and handed to `downloadTask(withResumeData:)` on the next fetch of that URL in
+/// this process, so an interrupted file resumes instead of starting from zero. (A process
+/// kill loses the data; the system re-delivers surviving tasks at relaunch instead.)
 final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
 
     private struct Pending {
@@ -290,7 +288,8 @@ final class BackgroundModelFileTransportDelegate: NSObject, URLSessionDownloadDe
         }
     }
 
-    /// Overridable for tests: the identifiers of tasks the system still holds.
+    /// The identifiers of the tasks the session still holds (the liveness check for an
+    /// adopted task).
     func liveTaskIdentifiers() async -> Set<Int> {
         guard let session else { return [] }
         return await withCheckedContinuation { continuation in
@@ -413,10 +412,5 @@ struct BackgroundModelTransport: ModelFileTransport {
 
     func fetchToTemporary(url: URL) async throws -> URL {
         try await delegate.fetchToTemporary(url: url)
-    }
-
-    // Exposed for tests: the session's configuration is asserted directly.
-    static func makeSession() -> URLSession {
-        BackgroundModelFileTransport.makeSession()
     }
 }

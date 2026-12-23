@@ -1,8 +1,7 @@
 import Foundation
 import PocketCastsUtils
 
-/// What gets downloaded at first launch, in one unit: the plan's files, their sizes, and
-/// whether the result counts as "verified models" for the Ready gate.
+/// What gets downloaded at first launch, in one unit: the plan's files and their sizes.
 struct ModelDownloadPlan {
     struct File {
         let name: String
@@ -13,15 +12,17 @@ struct ModelDownloadPlan {
 
     let files: [File]
     var totalBytes: UInt64 { files.reduce(0) { $0 + $1.bytes } }
-    let verifiedAfterDownload: Bool
 }
 
 /// The download executor the scheduler drives. `ModelDownloader` conforms by wrapping a
-/// `ModelDownloadPlan` into per-file downloads with fractional progress.
+/// `ModelDownloadPlan` into per-file downloads with fractional progress, installing into
+/// the directory the scheduler names (its storage dir — never a directory of the executor's
+/// own choosing).
 protocol ModelDownloadPlanExecuting {
     func download(
         files: [ModelDownloadPlan.File],
-        progress: ((Double) -> Void)?
+        progress: ((Double) -> Void)?,
+        to directory: URL
     ) async -> Result<Void, Error>
 }
 
@@ -78,12 +79,10 @@ final class ModelDownloadScheduler: @unchecked Sendable {
     private let clock: BackoffClocking
     private let baseBackoffSeconds: UInt64 = 3
     private let maxPlanAttempts: Int
-    private let baseBackoffSecondsOverride: UInt64?
 
     private let stateLock = NSLock()
     private var _state: State = .idle
     private var _lastReportedPercent = 0
-    private var startTask: Task<Void, Never>?
 
     /// The current state, safe to read from any thread.
     var state: State {
@@ -106,7 +105,6 @@ final class ModelDownloadScheduler: @unchecked Sendable {
         verifiedCheck: ModelVerifiedChecking? = nil,
         freeSpace: ((URL) -> UInt64?)? = nil,
         clock: BackoffClocking = RealBackoffClock(),
-        baseBackoffSecondsOverride: UInt64? = nil,
         maxPlanAttempts: Int = 5
     ) {
         self.plan = plan
@@ -119,71 +117,33 @@ final class ModelDownloadScheduler: @unchecked Sendable {
         }
         self.clock = clock
         self.maxPlanAttempts = maxPlanAttempts
-        self.baseBackoffSecondsOverride = baseBackoffSecondsOverride
         // The free-space check reads the volume capacity of this directory; it must
         // exist before the first check, like ModelManager's storage setup.
         try? FileManager.default.createDirectory(at: self.storageDir, withIntermediateDirectories: true)
     }
 
-    /// Starts the download if the phone's language has voice support and the models are not
-    /// already verified. Safe to call repeatedly; only the first effective call starts work.
-    func startIfSupported(languageSupported: Bool) {
-        guard languageSupported else { return }
+    /// Starts the plan and awaits it (including its retries): the models are already
+    /// verified → Ready without downloading; otherwise the free-space gate decides between
+    /// downloading and `.needsFreeSpace`.
+    func startAndWait() async {
         if let verifiedCheck, verifiedCheck.isVerified() {
             setState(.ready)
             return
         }
         guard canBegin() else { return }
-        startTask = Task { [weak self] in
-            await self?.runPlan(attempt: 1)
-        }
+        await runPlan(attempt: 1)
     }
 
-    /// Re-runs the start checks and awaits the full plan (including retries) — for tests
-    /// and for callers that need the final state synchronously.
+    /// The Retry button's path: re-runs the start checks and awaits the plan (e.g. after
+    /// the user freed space for a `.needsFreeSpace` refusal, or after a `.failed` plan).
     func retryAndWait() async {
-        guard case .needsFreeSpace = state else {
-            await startIfSupportedAndWait(languageSupported: true)
-            return
-        }
-        guard canBegin() else { return }
-        await runPlan(attempt: 1)
-    }
-
-    /// Same as `startIfSupported`, but awaits the full plan (including retries) — for tests
-    /// and for callers that need the final state synchronously.
-    func startIfSupportedAndWait(languageSupported: Bool) async {
-        guard languageSupported else { return }
-        if let verifiedCheck, verifiedCheck.isVerified() {
-            setState(.ready)
-            return
-        }
-        guard canBegin() else { return }
-        await runPlan(attempt: 1)
-    }
-
-    /// Stops an in-flight plan (launch teardown). An interrupted download resumes on the
-    /// next launch — the transport keeps its own resume data.
-    func cancel() {
-        startTask?.cancel()
-    }
-
-    /// Re-runs the start checks after the user fixes an obstacle (e.g. freed up space).
-    func retry() {
-        guard case .needsFreeSpace = state else {
-            startIfSupported(languageSupported: true)
-            return
-        }
-        guard canBegin() else { return }
-        startTask = Task { [weak self] in
-            await self?.runPlan(attempt: 1)
-        }
+        await startAndWait()
     }
 
     /// Free-space gate: the downloader writes each file once and renames it, so the free
-    /// space must cover the plan's total size before the first byte is fetched.
-    /// Space is measured against the files still missing on disk (review finding 5):
-    /// a resumed plan that already has the router asset must not demand room for it twice.
+    /// space must cover the plan's total size before the first byte is fetched. Space is
+    /// measured against the files still missing on disk: a resumed plan that already has
+    /// the router asset must not demand room for it twice.
     private func missingFiles() -> [ModelDownloadPlan.File] {
         plan.files.filter { file in
             let candidate = storageDir.appendingPathComponent(file.name)
@@ -212,13 +172,14 @@ final class ModelDownloadScheduler: @unchecked Sendable {
         }
         let allowed: Bool
         let newState: State
-        if let available, available >= needed {
-            allowed = true
-            newState = .downloading
+        if let available {
+            allowed = available >= needed
         } else {
-            allowed = false
-            newState = .needsFreeSpace(needed: needed)
+            // An unreadable capacity is not evidence of no room: refusing would park the
+            // download in a state the user cannot clear. The log says "proceeding" — do it.
+            allowed = true
         }
+        newState = allowed ? .downloading : .needsFreeSpace(needed: needed)
         _state = newState
         stateLock.unlock()
         stateChanged?(newState)
@@ -229,7 +190,7 @@ final class ModelDownloadScheduler: @unchecked Sendable {
         let result = await executor.download(files: plan.files, progress: { [weak self] fraction in
             let percent = Int((fraction * 100).rounded())
             self?.setPercent(percent)
-        })
+        }, to: storageDir)
         switch result {
         case .success:
             setPercent(100)
@@ -239,8 +200,7 @@ final class ModelDownloadScheduler: @unchecked Sendable {
                 setState(.failed(error))
                 return
             }
-            let base = baseBackoffSecondsOverride ?? baseBackoffSeconds
-            let delay = base << UInt64(attempt - 1)
+            let delay = baseBackoffSeconds << UInt64(attempt - 1)
             await clock.sleep(seconds: delay)
             guard !Task.isCancelled else { return }
             setState(.downloading)

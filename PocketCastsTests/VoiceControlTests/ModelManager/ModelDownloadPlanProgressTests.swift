@@ -1,9 +1,9 @@
 import XCTest
 @testable import podcasts
 
-/// Spec review findings for part 1's core (mirroring Android's review):
-/// progress is bytes-weighted and monotonic; the free-space gate counts only files still
-/// missing on disk; progress survives a plan-level retry without going back.
+/// The plan download's progress and free-space contract: progress is bytes-weighted and
+/// monotonic; the free-space gate counts only files still missing on disk; progress
+/// survives a plan-level retry without going back.
 final class ModelDownloadPlanProgressTests: XCTestCase {
 
     private var dir: URL {
@@ -29,18 +29,25 @@ final class ModelDownloadPlanProgressTests: XCTestCase {
     }
 
     func test_progress_neverGoesBack_acrossARetry() async throws {
-        let payload = Data("payload".utf8)
-        let sha = Self.sha256Hex(payload)
-        let transport = StubTransportSequence(contents: [payload], errorBefore: ModelError.downloadFailed)
+        // The first run completes the big file (60%) and then fails on the second one;
+        // the retry must go on from 60%, never report a lower percent. A run that failed
+        // before reporting anything would make "never goes back" hold trivially.
+        let big = Data(repeating: UInt8(97), count: 6_000)
+        let b = Data(repeating: UInt8(98), count: 2_000)
+        let transport = StubByURL(contentsByURL: [
+            URL(string: "https://example.invalid/a")!: big,
+            URL(string: "https://example.invalid/b")!: b,
+        ], failFirstFetchOf: URL(string: "https://example.invalid/b")!)
         let downloader = ModelDownloader(transport: transport)
-        let target = dir
         let files = [
-            ModelDownloadPlan.File(name: "a.bin", bytes: 5_000, url: URL(string: "https://example.invalid/a")!, sha256: sha),
+            ModelDownloadPlan.File(name: "a.bin", bytes: 6_000, url: URL(string: "https://example.invalid/a")!, sha256: Self.sha256Hex(big)),
+            ModelDownloadPlan.File(name: "b.bin", bytes: 4_000, url: URL(string: "https://example.invalid/b")!, sha256: Self.sha256Hex(b)),
         ]
         var seen: [Int] = []
-        _ = await downloader.download(files: files, progress: { seen.append(Int(($0 * 100).rounded())) }, to: target)
-        _ = await downloader.download(files: files, progress: { seen.append(Int(($0 * 100).rounded())) }, to: target)
-        XCTAssertEqual(seen, seen.sorted(), "a retried download never reports a lower percent")
+        _ = await downloader.download(files: files, progress: { seen.append(Int(($0 * 100).rounded())) }, to: dir)
+        _ = await downloader.download(files: files, progress: { seen.append(Int(($0 * 100).rounded())) }, to: dir)
+        XCTAssertGreaterThan(seen.count, 1, "premise: the first run reported progress before failing")
+        XCTAssertEqual(seen, seen.sorted(), "a retried download never reports a lower percent: \(seen)")
         XCTAssertEqual(seen.last, 100)
     }
 
@@ -84,19 +91,19 @@ final class ModelDownloadPlanProgressTests: XCTestCase {
             files: [
                 ModelDownloadPlan.File(name: "have.bin", bytes: 1_000, url: URL(string: "https://example.invalid/h")!, sha256: sha),
                 ModelDownloadPlan.File(name: "missing.bin", bytes: 4_000, url: URL(string: "https://example.invalid/m")!, sha256: sha),
-            ],
-            verifiedAfterDownload: true
+            ]
         )
         let clock = StubBackoffClock()
-        // Room for only the missing file — the plan must still start.
+        // Room for the missing file only (4 000 needed, 5 000 total): a gate that counted
+        // the already-installed file too would refuse. 4 500 sits between the two.
         let scheduler = ModelDownloadScheduler(
             plan: plan,
             downloader: CountingDownloader(result: .success(())),
             storageDir: target,
-            freeSpace: { _ in 5_000 },
+            freeSpace: { _ in 4_500 },
             clock: clock
         )
-        await scheduler.startIfSupportedAndWait(languageSupported: true)
+        await scheduler.startAndWait()
         XCTAssertEqual(scheduler.state, ModelDownloadScheduler.State.ready, "space needed is measured against the missing files only")
     }
 

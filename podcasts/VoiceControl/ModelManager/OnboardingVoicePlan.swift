@@ -68,7 +68,7 @@ enum OnboardingVoicePlanProvider {
                 ))
             }
         }
-        return ModelDownloadPlan(files: all, verifiedAfterDownload: true)
+        return ModelDownloadPlan(files: all)
     }
 
     /// The eight voice languages, mirrored from `AsrBackendSelector.select`.
@@ -77,68 +77,7 @@ enum OnboardingVoicePlanProvider {
     }
 }
 
-/// Starts the plan download at app launch — before any microphone prompt, before voice is
-/// ever enabled. Free space, retries and the Ready gate live in `ModelDownloadScheduler`;
-/// this type only decides whether and how the launch starts it.
-final class LaunchModelDownload {
-    private let languageCode: String
-    private let modelsRoot: URL
-    private let verifiedCheck: () -> Bool
-    private let downloader: ModelDownloadPlanExecuting?
-    private var scheduler: ModelDownloadScheduler?
-
-    /// True once the launch actually began a download (or left it running). Test and
-    /// diagnostics surface.
-    private(set) var didBeginDownload = false
-
-    init(
-        languageCode: String,
-        modelsRoot: URL,
-        verifiedCheck: @escaping () -> Bool,
-        downloader: ModelDownloadPlanExecuting? = nil
-    ) {
-        self.languageCode = languageCode
-        self.modelsRoot = modelsRoot
-        self.verifiedCheck = verifiedCheck
-        self.downloader = downloader
-    }
-
-    /// Starts at launch. Safe to call more than once — arms only the first time.
-    func startAndWait() async {
-        guard scheduler == nil else {
-            didBeginDownload = scheduler?.state != .idle
-            return
-        }
-        guard let plan = OnboardingVoicePlanProvider.plan(languageCode: languageCode, modelsRoot: modelsRoot) else {
-            return
-        }
-        guard !verifiedCheck() else { return }
-        let check = ClosureVerifiedCheck(check: verifiedCheck)
-        let executor: ModelDownloadPlanExecuting = downloader
-            ?? ModelDownloader(transport: BackgroundModelTransport.shared)
-        let scheduler = ModelDownloadScheduler(
-            plan: plan,
-            downloader: executor,
-            storageDir: modelsRoot,
-            verifiedCheck: check
-        )
-        self.scheduler = scheduler
-        // A begin is a real attempt: language supported, plan exists, models not verified.
-        // (The plan itself may then fail on space or network; that is the scheduler's state.)
-        didBeginDownload = true
-        await scheduler.startIfSupportedAndWait(languageSupported: true)
-    }
-
-    func stop() {
-        scheduler?.cancel()
-    }
-
-    var schedulerState: ModelDownloadScheduler.State? {
-        scheduler?.state
-    }
-}
-
-/// One shared closure adapter — used by the launch starter and the status owner.
+/// One shared closure adapter wrapping a verified-check closure.
 struct ClosureVerifiedCheck: ModelVerifiedChecking {
     let check: () -> Bool
     func isVerified() -> Bool { check() }

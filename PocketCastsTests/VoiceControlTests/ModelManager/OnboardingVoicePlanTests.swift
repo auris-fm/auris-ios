@@ -1,9 +1,8 @@
 import XCTest
 @testable import podcasts
 
-/// Part 1 launch wiring: the onboarding voice plan (which models to fetch for this phone's
-/// language) and the launch-time starter that begins the download independent of the
-/// microphone permission and of voice ever being enabled.
+/// The onboarding voice plan: which models to fetch for this phone's language, in which
+/// backend directory.
 final class OnboardingVoicePlanTests: XCTestCase {
 
     func test_plan_invalidManifestURL_failsInsteadOfCrashing() throws {
@@ -57,58 +56,5 @@ final class OnboardingVoicePlanTests: XCTestCase {
         for lang in supported {
             XCTAssertNotNil(OnboardingVoicePlanProvider.plan(languageCode: lang, modelsRoot: modelsRoot), lang)
         }
-    }
-
-    // MARK: - launch starter
-
-    func test_starter_start_downloadsAtLaunch_withoutAnyMicrophoneInvolvement() async {
-        let starter = LaunchModelDownload(
-            languageCode: "zh",
-            modelsRoot: modelsRoot,
-            verifiedCheck: { false },
-            downloader: CountingDownloader(result: .success(()))
-        )
-        await starter.startAndWait()
-        XCTAssertTrue(starter.didBeginDownload, "the download runs from launch alone")
-        XCTAssertEqual(starter.schedulerState, ModelDownloadScheduler.State.ready)
-        starter.stop()
-    }
-
-    func test_starter_unsupportedLanguage_neverDownloads() async {
-        let starter = LaunchModelDownload(
-            languageCode: "it",
-            modelsRoot: modelsRoot,
-            verifiedCheck: { false },
-            downloader: CountingDownloader(result: .success(()))
-        )
-        await starter.startAndWait()
-        XCTAssertFalse(starter.didBeginDownload)
-        starter.stop()
-    }
-
-    func test_starter_verifiedModels_neverRedownload() async {
-        let starter = LaunchModelDownload(
-            languageCode: "en",
-            modelsRoot: modelsRoot,
-            verifiedCheck: { true },
-            downloader: CountingDownloader(result: .success(()))
-        )
-        await starter.startAndWait()
-        XCTAssertFalse(starter.didBeginDownload, "verified models are never redownloaded")
-        starter.stop()
-    }
-
-    func test_starter_secondStart_isANoop() async {
-        let starter = LaunchModelDownload(
-            languageCode: "en",
-            modelsRoot: modelsRoot,
-            verifiedCheck: { false },
-            downloader: CountingDownloader(result: .success(()))
-        )
-        await starter.startAndWait()
-        let firstState = starter.schedulerState
-        await starter.startAndWait()
-        XCTAssertEqual(starter.schedulerState, firstState, "arming once only")
-        starter.stop()
     }
 }

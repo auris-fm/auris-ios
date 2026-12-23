@@ -150,8 +150,9 @@ final class SenseVoiceBackend: AsrBackend {
     deinit { release() }
 
     /// Model files are ready when the launch plan has them on disk; the backend itself
-    /// downloads nothing. Waits for `VoiceModelGate.installedState`, which fails when the
-    /// plan does not cover these files or they are not installed yet.
+    /// downloads nothing. `VoiceModelGate.installedState` is a one-shot disk check (it never
+    /// waits or fetches): it fails at once when the plan does not cover these files or they
+    /// are not installed yet, and the caller retries on the download's ready event.
     private func downloadModels() async throws {
         let result = await VoiceModelGate.installedState(files: requiredModel.files, dir: URL(fileURLWithPath: modelDir))
         if case .failure(let error) = result {
