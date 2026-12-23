@@ -1,4 +1,5 @@
 import Foundation
+import PocketCastsServer
 
 /// What first-run setup lets the microphone do right now — the `SetupAllowsListening` condition
 /// and the step-3 `ModelsReady` exception of voice-control-core.md, read from the stored setup
@@ -32,10 +33,15 @@ enum SetupListening: Equatable {
         }
     }
 
-    /// The setup state as the app has it stored right now.
+    /// The setup state as the app has it stored right now. Asks `SetupLaunch.decision`, so the
+    /// sign-in rule is the same one presentation uses: a signed-in user never sees setup, so a
+    /// stored step is not in progress and does not silence voice.
     static func current(defaults: UserDefaults = .standard,
-                        firstRunRequested: Bool = Settings.shouldShowInitialOnboardingFlow) -> SetupListening {
-        SetupListening(launch: SetupLaunch.decision(defaults: defaults, firstRunRequested: firstRunRequested))
+                        firstRunRequested: Bool = Settings.shouldShowInitialOnboardingFlow,
+                        isSignedIn: Bool = SyncManager.isUserLoggedIn()) -> SetupListening {
+        SetupListening(launch: SetupLaunch.decision(defaults: defaults,
+                                                    firstRunRequested: firstRunRequested,
+                                                    isSignedIn: isSignedIn))
     }
 
     /// `SetupAllowsListening`: setup is finished, or the user is on a practice step (3 or 4).

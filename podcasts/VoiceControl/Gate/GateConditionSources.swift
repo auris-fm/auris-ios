@@ -281,11 +281,14 @@ class LiveConditionMonitor: ObservableObject {
             }
             .store(in: &cancellables)
 
-        // Setup moving (a step change, setup finishing) re-reads the setup rule. The flow writes
-        // its defaults on main and posts from there; hop at the source anyway, like every other
-        // producer of the gate chain.
+        // Setup moving (a step change, setup finishing) re-reads the setup rule, and so does a
+        // sign-in or sign-out: setup is never presented to a signed-in user, so their stored
+        // step must not keep `SetupAllowsListening` blocked. The flow writes its defaults on
+        // main and posts from there; hop at the source anyway, like every other producer of the
+        // gate chain.
         NotificationCenter.default
             .publisher(for: .onboardingSetupChanged)
+            .merge(with: NotificationCenter.default.publisher(for: .userLoginDidChange))
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.updateSetupListening(SetupListening.current())

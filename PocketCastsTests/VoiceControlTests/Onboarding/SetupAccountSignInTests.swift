@@ -116,25 +116,25 @@ private extension SetupAccountModel.Action {
 final class SetupLaunchAndVoiceOffTests: XCTestCase {
     func testAFirstRunStartsSetup() {
         let defaults = scratch()
-        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: true), .firstRun)
+        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: true, isSignedIn: false), .firstRun)
     }
 
     func testAnUpgradedInstallIsNotSentIntoSetup() {
         // What an install from before this work looks like: onboarding already seen, and no setup
         // key of any kind. It must keep going to the account-creation branch, not into setup.
         let defaults = scratch()
-        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: false), .none)
+        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: false, isSignedIn: false), .none)
     }
 
     func testAFirstRunKilledBeforeAnyStepChangeStillResumes() {
         // Presenting setup is what records it as started, so a kill during the opening or on step 1
         // — where people stop to find their earbuds — does not lose setup for good.
         let defaults = scratch()
-        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: true), .firstRun)
+        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: true, isSignedIn: false), .firstRun)
 
-        SetupLaunch.willPresent(defaults: defaults)
+        SetupLaunch.willPresent(defaults: defaults, firstRunRequested: true, isSignedIn: false)
 
-        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: false), .resume(.headset))
+        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: false, isSignedIn: false), .resume(.headset))
     }
 
     func testASetupKilledOnStep3ResumesAtStep3() {
@@ -143,7 +143,51 @@ final class SetupLaunchAndVoiceOffTests: XCTestCase {
         flow.jumpTo(.microphone)
         flow.advance() // wake word
         // gone: a new launch reads the same defaults
-        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: false), .resume(.wakeWord))
+        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: false, isSignedIn: false), .resume(.wakeWord))
+    }
+
+    /// Setup is never presented to a signed-in user, so a stored, unfinished setup is not in
+    /// progress for them either — otherwise its step would keep `SetupAllowsListening` blocked
+    /// for good.
+    func testASignedInUserIsNotSentIntoSetupEvenWithAStoredStep() {
+        let defaults = scratch()
+        var flow = SetupFlowModel(defaults: defaults)
+        flow.recordStarted() // stored step 1, not done
+        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: false, isSignedIn: true), .none)
+        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: true, isSignedIn: true), .none)
+    }
+
+    /// `willPresent` decides first and records only when setup opens: an install that does not
+    /// open setup writes nothing.
+    func testWillPresentWritesNothingWhenSetupDoesNotOpen() {
+        let upgraded = scratch()
+        XCTAssertEqual(SetupLaunch.willPresent(defaults: upgraded, firstRunRequested: false, isSignedIn: false), .none)
+        XCTAssertNil(upgraded.object(forKey: SetupFlowModel.resumeKey),
+                     "an upgraded install must not be recorded as having begun setup")
+
+        let signedIn = scratch()
+        XCTAssertEqual(SetupLaunch.willPresent(defaults: signedIn, firstRunRequested: true, isSignedIn: true), .none)
+        XCTAssertNil(signedIn.object(forKey: SetupFlowModel.resumeKey))
+
+        let finished = scratch()
+        var doneFlow = SetupFlowModel(defaults: finished)
+        doneFlow.markDone()
+        XCTAssertEqual(SetupLaunch.willPresent(defaults: finished, firstRunRequested: true, isSignedIn: false), .none)
+        XCTAssertNil(finished.object(forKey: SetupFlowModel.resumeKey),
+                     "a finished setup does not start recording again")
+    }
+
+    func testWillPresentRecordsAFirstRunAndAResume() {
+        let firstRun = scratch()
+        XCTAssertEqual(SetupLaunch.willPresent(defaults: firstRun, firstRunRequested: true, isSignedIn: false), .firstRun)
+        XCTAssertEqual(SetupFlowModel(defaults: firstRun).step, .headset)
+        XCTAssertTrue(SetupFlowModel(defaults: firstRun).hasStarted)
+
+        let resume = scratch()
+        var flow = SetupFlowModel(defaults: resume)
+        flow.jumpTo(.wakeWord)
+        XCTAssertEqual(SetupLaunch.willPresent(defaults: resume, firstRunRequested: false, isSignedIn: false), .resume(.wakeWord))
+        XCTAssertEqual(SetupFlowModel(defaults: resume).step, .wakeWord)
     }
 
     func testAFinishedSetupDoesNotStartAtLaunch() {
@@ -151,8 +195,8 @@ final class SetupLaunchAndVoiceOffTests: XCTestCase {
         var flow = SetupFlowModel(defaults: defaults)
         flow.jumpTo(.microphone)
         flow.markDone()
-        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: false), .none)
-        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: true), .none,
+        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: false, isSignedIn: false), .none)
+        XCTAssertEqual(SetupLaunch.decision(defaults: defaults, firstRunRequested: true, isSignedIn: false), .none,
                        "a done setup is done even if the old flag is still set")
     }
 

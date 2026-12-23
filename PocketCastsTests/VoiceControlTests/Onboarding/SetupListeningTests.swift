@@ -19,8 +19,8 @@ final class SetupListeningTests: XCTestCase {
         super.tearDown()
     }
 
-    private func listening(firstRunRequested: Bool = false) -> SetupListening {
-        SetupListening.current(defaults: defaults, firstRunRequested: firstRunRequested)
+    private func listening(firstRunRequested: Bool = false, isSignedIn: Bool = false) -> SetupListening {
+        SetupListening.current(defaults: defaults, firstRunRequested: firstRunRequested, isSignedIn: isSignedIn)
     }
 
     func testAFinishedSetupLeavesListeningToTheGatesOwnConditions() {
@@ -82,6 +82,26 @@ final class SetupListeningTests: XCTestCase {
         XCTAssertFalse(atCommands.allowsListeningBeforeModels,
                        "the practice runs the downloaded models: readiness is required as usual")
         XCTAssertFalse(atCommands.runsWakeWordStageOnly)
+    }
+
+    /// Setup is never presented to a signed-in user, so a stored step is not "setup in progress"
+    /// for them: `SetupAllowsListening` stays allowed and voice works.
+    func testAStoredStepPlusSignedIn_allowsListening() {
+        var flow = SetupFlowModel(defaults: defaults)
+        flow.recordStarted() // stored step 1 (.headset), not done
+
+        let signedIn = listening(isSignedIn: true)
+        XCTAssertEqual(signedIn, .finished)
+        XCTAssertTrue(signedIn.allowsListening)
+        XCTAssertEqual(signedIn.setupAllowsListeningCondition, .allowed)
+
+        let setup = GateSetup.resolved(enabledByUser: .allowed, deviceSupported: .allowed,
+                                       modelsReady: .allowed, setupListening: signedIn)
+        XCTAssertTrue(setup.setupAllowsListening.isAllowed)
+        XCTAssertTrue(setup.isReady)
+
+        // Signed out again, the stored step counts again.
+        XCTAssertEqual(listening(isSignedIn: false), .notAllowed)
     }
 
     /// The gate's setup question with the onboarding rules applied: step 3's exception makes

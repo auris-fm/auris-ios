@@ -12,17 +12,32 @@ enum SetupLaunch: Equatable {
     /// Nothing to do: setup is finished, or this install never started one.
     case none
 
-    /// Called when the flow is presented. One stored fact — the step it is on — records that this
-    /// install has begun setup, so a kill before the first step change resumes instead of skipping.
+    /// Called when the flow is presented: decides whether it opens and, only when it does
+    /// (`.firstRun` or `.resume`), records that this install has begun setup — the step it is on
+    /// — so a kill before the first step change resumes instead of skipping. An install that does
+    /// not open setup (a finished setup, an upgrade, a signed-in user) writes nothing.
     @discardableResult
-    static func willPresent(defaults: UserDefaults) -> SetupLaunch {
+    static func willPresent(defaults: UserDefaults,
+                            firstRunRequested: Bool,
+                            isSignedIn: Bool) -> SetupLaunch {
+        let launch = decision(defaults: defaults, firstRunRequested: firstRunRequested, isSignedIn: isSignedIn)
+        guard launch != .none else { return launch }
         var flow = SetupFlowModel(defaults: defaults)
         flow.recordStarted()
-        return decision(defaults: defaults, firstRunRequested: false)
+        return launch
     }
 
+    /// One answer to "does setup open, and where": presentation and the gate's
+    /// `SetupAllowsListening` both read it, so a stored step that will never be shown cannot
+    /// silence voice.
     static func decision(defaults: UserDefaults,
-                         firstRunRequested: Bool) -> SetupLaunch {
+                         firstRunRequested: Bool,
+                         isSignedIn: Bool) -> SetupLaunch {
+        // Setup is never presented to a signed-in user (`showInitialOnboardingIfNeeded` does not
+        // open it for them), so a stored, unfinished setup is not in progress either: it would
+        // otherwise keep `SetupAllowsListening` blocked for good.
+        guard !isSignedIn else { return .none }
+
         let flow = SetupFlowModel(defaults: defaults)
         guard !flow.isDone else { return .none }
 

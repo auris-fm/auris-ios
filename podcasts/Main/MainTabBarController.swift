@@ -224,18 +224,20 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
     }
 
     private func showInitialOnboardingIfNeeded() {
-        if SyncManager.isUserLoggedIn() {
-            return
-        }
-
+        let isSignedIn = SyncManager.isUserLoggedIn()
+        // Setup never opens for a signed-in user: `SetupLaunch.decision` holds that rule, the
+        // same one the voice gate reads through `SetupListening`.
         switch SetupLaunch.decision(defaults: .standard,
-                                    firstRunRequested: Settings.shouldShowInitialOnboardingFlow) {
+                                    firstRunRequested: Settings.shouldShowInitialOnboardingFlow,
+                                    isSignedIn: isSignedIn) {
         case .firstRun, .resume:
             presentInitialOnboarding()
             return
         case .none:
             break
         }
+
+        guard !isSignedIn else { return }
 
         // Recurring account-creation modal targets logged-out users who completed initial onboarding:
         // first eligible launch, then every 60 days.
@@ -259,7 +261,9 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
     }
 
     private func presentInitialOnboarding() {
-        SetupLaunch.willPresent(defaults: .standard)
+        SetupLaunch.willPresent(defaults: .standard,
+                                firstRunRequested: Settings.shouldShowInitialOnboardingFlow,
+                                isSignedIn: SyncManager.isUserLoggedIn())
 
         didPresentInitialOnboardingThisLaunch = true
         NavigationManager.shared.navigateTo(NavigationManager.onboardingFlow, data: ["flow": OnboardingFlow.Flow.initialOnboarding])
