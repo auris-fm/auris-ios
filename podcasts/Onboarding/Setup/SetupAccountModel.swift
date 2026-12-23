@@ -30,14 +30,12 @@ struct SetupAccountModel {
     let providers: [SetupSignInProvider]
 
     /// What a provider tap asked for. The screen turns it into the same sign-in call the login
-    /// landing screen makes, so every provider completes a real sign-in.
+    /// landing screen makes, so every provider completes a real sign-in. "Continue as guest"
+    /// asks for no sign-in, so it has no Action: it finishes setup on its own.
     enum Action: Equatable {
         case signIn(SetupSignInProvider)
         case email
-        case guest
     }
-
-    private(set) var lastAction: Action?
 
     init(providers: [SetupSignInProvider]) {
         self.providers = providers
@@ -59,16 +57,12 @@ struct SetupAccountModel {
     /// A provider tap only hands the sign-in off. Setup is finished when the sign-in actually
     /// succeeds: a sheet the person cancels must leave them on step 5, not past it.
     mutating func providerTapped(_ provider: SetupSignInProvider) -> Action {
-        let action = Action.signIn(provider)
-        lastAction = action
-        return action
+        Action.signIn(provider)
     }
 
     /// The email path, same rule.
     mutating func emailTapped() -> Action {
-        let action = Action.email
-        lastAction = action
-        return action
+        .email
     }
 
     /// A sign-in through step 5 came back: setup is finished, whatever the person does later with
@@ -80,7 +74,6 @@ struct SetupAccountModel {
 
     /// "Continue as guest" opens the player signed out.
     mutating func continueAsGuest(in flow: inout SetupFlowModel) {
-        lastAction = .guest
         flow.markDone()
     }
 }

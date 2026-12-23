@@ -245,8 +245,6 @@ extension LoginCoordinator: SyncSigninDelegate, CreateAccountDelegate {
         case .email:
             signInStartedFromSetup = true
             signUpTapped()
-        case .guest:
-            break
         }
     }
 

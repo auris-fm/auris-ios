@@ -78,14 +78,17 @@ final class SetupAccountSignInTests: XCTestCase {
         return SetupFlowModel(defaults: defaults)
     }
 
-    func testGuestIsRecordedAndDoesNotSignIn() {
-        var flow = SetupFlowModel(defaults: scratchDefaults())
+    /// "Continue as guest" is the one way off step 5 that asks for no sign-in: it finishes setup
+    /// (the player is reached) and hands nothing to the sign-in path, so nothing can start.
+    func testGuestFinishesSetupAndStartsNoSignIn() {
+        let defaults = scratchDefaults()
+        var flow = SetupFlowModel(defaults: defaults)
         flow.jumpTo(.account)
         var model = SetupAccountModel(providers: [.apple])
+
         model.continueAsGuest(in: &flow)
 
-        XCTAssertEqual(model.lastAction, .guest)
-        XCTAssertNil(model.lastAction?.providerArgument, "guest must not start a provider sign-in")
+        XCTAssertTrue(SetupFlowModel(defaults: defaults).isDone, "guest reaches the player: setup is finished")
     }
 
     func testTheTermsLineLinksToTheAurisPages() {

@@ -2,7 +2,7 @@ import Foundation
 import UIKit
 
 /// The opening's decision logic: whether the video (or, under reduce motion, the still
-/// lockup) has to play, and what finishing it does. Owns the flow model it starts.
+/// lockup) has to play. Owns the flow model it starts.
 struct SetupOpeningModel {
     private let reduceMotion: Bool
     private(set) var flow: SetupFlowModel
@@ -17,5 +17,4 @@ struct SetupOpeningModel {
     var shouldPlayVideo: Bool {
         flow.shouldPlayOpening && !reduceMotion
     }
-
 }
