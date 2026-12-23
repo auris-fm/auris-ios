@@ -143,9 +143,18 @@ public struct AccountApiClient {
     }
 
     /// `POST /api/v1/account/terms` — accept the current terms (`204`; an
-    /// older version answers `409 terms_outdated`).
-    public func acceptTerms() async throws {
-        _ = try await post(path: Self.termsPath, body: ["terms_version": TermsOfService.currentVersion], expect: 204)
+    /// older version answers `409 terms_outdated`). Carries the session's
+    /// access token: the person is held precisely while accepting, so the
+    /// route is exempt from the credential hold and must present its own.
+    public func acceptTerms(accessToken: String? = nil) async throws {
+        var request = try request(method: "POST", path: Self.termsPath, body: ["terms_version": TermsOfService.currentVersion])
+        if let accessToken, !accessToken.isEmpty {
+            request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        }
+        let (data, http) = try await connector.send(request: request)
+        guard http.statusCode == 204 else {
+            throw AccountAPIError.api(status: http.statusCode, code: Self.errorCode(from: data))
+        }
     }
 
     /// `POST /api/v1/account/refresh` — rotate the session.

@@ -11,24 +11,31 @@ final class TermsNoticeTests: XCTestCase {
         var accepted = false
         var error: Error?
         private(set) var calls = 0
-        func acceptTerms() async throws {
+        private(set) var lastToken: String?
+        func acceptTerms(accessToken: String) async throws {
             calls += 1
+            lastToken = accessToken
             if let error { throw error }
             accepted = true
         }
     }
 
     private var previous: Any?
+    private var previousToken: String?
     private let key = ServerConstants.UserDefaults.accountTermsCurrent
 
-    override func setUp() {
-        super.setUp()
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        try skipWithoutKeychainEntitlement()
         previous = UserDefaults.standard.object(forKey: key)
         UserDefaults.standard.removeObject(forKey: key)
+        previousToken = ServerSettings.syncingV2Token
+        ServerSettings.syncingV2Token = "held-access-token"
     }
 
     override func tearDown() {
         if let previous { UserDefaults.standard.set(previous, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+        ServerSettings.syncingV2Token = previousToken
         super.tearDown()
     }
 
@@ -47,6 +54,7 @@ final class TermsNoticeTests: XCTestCase {
         let client = StubClient()
         let outcome = await model(client).agree()
         XCTAssertEqual(client.calls, 1, "one POST /api/v1/account/terms")
+        XCTAssertEqual(client.lastToken, "held-access-token", "acceptance carries the session's access token while held")
         XCTAssertTrue(ServerSettings.accountTermsCurrent, "acceptance clears the hold")
         XCTAssertEqual(outcome, .accepted)
     }

@@ -2,12 +2,17 @@ import UIKit
 import PocketCastsServer
 import PocketCastsUtils
 
-/// What the updated-terms notice needs from the network: one acceptance call.
+/// What the updated-terms notice needs from the network: one acceptance call,
+/// with the session's access token (the route is exempt from the hold).
 protocol TermsAccepting {
-    func acceptTerms() async throws
+    func acceptTerms(accessToken: String) async throws
 }
 
-extension AccountApiClient: TermsAccepting {}
+extension AccountApiClient: TermsAccepting {
+    func acceptTerms(accessToken: String) async throws {
+        try await acceptTerms(accessToken: Optional(accessToken))
+    }
+}
 
 /// accounts.md "Terms acceptance" — the updated-terms notice. Shown when the
 /// session says `terms_current = false`: what changed, the dated Terms link,
@@ -30,7 +35,12 @@ struct TermsNoticeModel {
 
     func agree() async -> Outcome {
         do {
-            try await client.acceptTerms()
+            // The session's access token: accepting happens while held, so
+            // the request carries its own credential.
+            guard let token = ServerSettings.syncingV2Token, !token.isEmpty else {
+                return .failed("Please sign in again to accept the updated Terms.")
+            }
+            try await client.acceptTerms(accessToken: token)
             ServerSettings.accountTermsCurrent = true
             return .accepted
         } catch {

@@ -213,6 +213,53 @@ final class AccountApiClientTermsTests: XCTestCase {
     }
 
     /// `POST /api/v1/account/terms` carries the version and expects `204`.
+    func test_termsOutdatedTheHold_doesNotBlockAcceptance() async throws {
+        // accounts.md "Terms acceptance": the hold must not lock the two
+        // routes the person needs while held — acceptance and deletion — nor
+        // refresh. This test pins the exemption: a held session still gets a
+        // credential on POST /api/v1/account/terms, DELETE /api/v1/account and
+        // POST /api/v1/account/refresh; sync and uploads stay unauthenticated.
+        var previous: Any?
+        let key = ServerConstants.UserDefaults.accountTermsCurrent
+        previous = UserDefaults.standard.object(forKey: key)
+        defer {
+            if let previous { UserDefaults.standard.set(previous, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        ServerSettings.accountTermsCurrent = false
+        XCTAssertTrue(TokenHelper.maySendCredential(termsCurrent: false, forPath: "/api/v1/account/terms"),
+                      "acceptance must carry the token while held")
+        XCTAssertTrue(TokenHelper.maySendCredential(termsCurrent: false, forPath: "/api/v1/account"),
+                      "deletion must carry the token while held")
+        XCTAssertTrue(TokenHelper.maySendCredential(termsCurrent: false, forPath: "/api/v1/account/refresh"),
+                      "refresh must carry the token while held")
+        XCTAssertFalse(TokenHelper.maySendCredential(termsCurrent: false, forPath: "/api/v1/sync"),
+                       "sync is held")
+        XCTAssertFalse(TokenHelper.maySendCredential(termsCurrent: false, forPath: "/api/v1/voice-sharing/recordings"),
+                       "uploads are held")
+        XCTAssertTrue(TokenHelper.maySendCredential(termsCurrent: true, forPath: "/api/v1/sync"))
+    }
+
+    /// A held session's acceptance really does carry the token on the wire:
+    /// the account client builds the request through TokenHelper.
+    func test_acceptTerms_whileHeld_sendsTheToken() async throws {
+        var previous: Any?
+        let key = ServerConstants.UserDefaults.accountTermsCurrent
+        previous = UserDefaults.standard.object(forKey: key)
+        defer {
+            if let previous { UserDefaults.standard.set(previous, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        ServerSettings.accountTermsCurrent = false
+        let connector = TermsStubConnector()
+        connector.respond = { _ in (self.body("{}"), self.httpResponse(204)) }
+        // The terms client sends its own credential: the person is held
+        // precisely while accepting, so the route is exempt from the hold.
+        try await client(connector).acceptTerms(accessToken: "held-access-token")
+        XCTAssertEqual(connector.lastRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer held-access-token")
+        XCTAssertTrue(TokenHelper.maySendCredential(termsCurrent: false, forPath: "/api/v1/account/terms"))
+    }
+
     func test_aHeldSession_sendsNoAuthenticatedRequest() async throws {
         // accounts.md "Terms acceptance": until the user agrees, signed-in
         // requests are held on the phone. The hold is the credential gate: a
@@ -225,9 +272,9 @@ final class AccountApiClientTermsTests: XCTestCase {
             if let previous { UserDefaults.standard.set(previous, forKey: key) }
             else { UserDefaults.standard.removeObject(forKey: key) }
         }
-        XCTAssertFalse(TokenHelper.maySendCredential(termsCurrent: false),
+        XCTAssertFalse(TokenHelper.maySendCredential(termsCurrent: false, forPath: "/api/v1/sync"),
                        "a held session sends no credential")
-        XCTAssertTrue(TokenHelper.maySendCredential(termsCurrent: true))
+        XCTAssertTrue(TokenHelper.maySendCredential(termsCurrent: true, forPath: "/api/v1/sync"))
     }
 
     func test_termsDatedURL_isTheVersionedPage() {

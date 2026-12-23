@@ -85,12 +85,22 @@ class TokenHelper {
 
     /// The terms hold (accounts.md "Terms acceptance"): while the signed-in
     /// session has not accepted the current terms, signed-in requests are
-    /// held on the phone — no credential is attached to any request, so sync,
-    /// the cloud assistant and uploads all stop at the same gate, while local
-    /// listening, sign-out, deletion and turning voice sharing off (none of
-    /// which needs a token) keep working.
-    nonisolated static func maySendCredential(termsCurrent: Bool) -> Bool {
-        termsCurrent
+    /// held on the phone — no credential is attached to a request, so sync,
+    /// the cloud assistant and uploads all stop at the same gate. The routes
+    /// the person needs while held are exempt: accepting the terms, deleting
+    /// the account, and refreshing the session. Local listening, sign-out,
+    /// deletion and turning voice sharing off keep working (deletion carries
+    /// its own token; the others need none).
+    nonisolated static func maySendCredential(termsCurrent: Bool, forPath path: String?) -> Bool {
+        guard !termsCurrent else { return true }
+        guard let path, !path.isEmpty else { return false }
+        let normalized = path.hasPrefix("/") ? String(path.dropFirst()) : path
+        let exempt: Set<String> = [
+            AccountApiClient.termsPath,            // accept the current terms
+            AccountApiClient.deletePath,           // delete the account
+            AccountApiClient.refreshPath           // refresh the session
+        ]
+        return exempt.contains(normalized)
     }
 
     private func performCallSecureUrl(request: URLRequest, retryOnUnauthorized: Bool = true, completion: @escaping ((HTTPURLResponse?, Data?, Error?) -> Void)) {
@@ -98,7 +108,7 @@ class TokenHelper {
 
         // The terms hold: no credential while the account has not accepted
         // the current terms (see `maySendCredential`).
-        if isLoggedIn(), !Self.maySendCredential(termsCurrent: ServerSettings.accountTermsCurrent(defaults: .standard)) {
+        if isLoggedIn(), !Self.maySendCredential(termsCurrent: ServerSettings.accountTermsCurrent(defaults: .standard), forPath: request.url?.path) {
             FileLog.shared.addMessage("TokenHelper: terms not current — holding the request without a credential")
             urlConnection.send(request: mutableRequest) { data, response, error in
                 completion(response as? HTTPURLResponse, data, error)
