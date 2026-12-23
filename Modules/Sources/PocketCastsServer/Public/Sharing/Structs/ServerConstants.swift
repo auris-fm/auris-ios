@@ -172,6 +172,9 @@ public enum ServerConstants {
         /// Whether the signed-in session accepted the current terms
         /// (`ServerSettings.accountTermsCurrent`).
         public static let accountTermsCurrent = "AurisAccountTermsCurrent"
+        /// Wall-clock expiry (epoch seconds) of the stored Auris access token,
+        /// written at commit from `expires_in` (`TokenHelper.freshAccessToken`).
+        public static let accessTokenExpiresAt = "AurisAccessTokenExpiresAt"
         static let showWhatsNewDotNeedsSyncKey = "SJShowWhatsNewDotNeedsSync"
         static let subscriptionGiftAcknowledgementNeedsSyncKey = "SJGiftAcknowledgementNeedsSync"
         static let filesLastModifiedKey = "UserFilesLastModified"

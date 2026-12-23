@@ -6,8 +6,8 @@ import PocketCastsUtils
 /// accounts.md "Terms acceptance": while the session has not accepted the
 /// current terms a signed-in request is HELD ON THE PHONE — not sent at all,
 /// and the caller gets a local, offline-shaped error so no 401/refresh/sign-out
-/// path reacts. Acceptance, deletion and refresh are exempt and go out with
-/// the session's credential.
+/// path reacts. Acceptance, deletion and refresh never come through this gate
+/// (AccountApiClient carries its own credential).
 final class TermsHoldTests: XCTestCase {
     private var previousTerms: Any?
     private var previousToken: String?
@@ -63,15 +63,20 @@ final class TermsHoldTests: XCTestCase {
         XCTAssertTrue(nsError.isConnectivityError, "callers treat the hold like being offline, so nothing retries or signs out")
     }
 
-    func test_whileHeld_acceptanceDeletionAndRefresh_goOut_withTheToken() async throws {
+    /// The hold is one gate for EVERYTHING that goes through TokenHelper —
+    /// sync, cloud, uploads. The routes a held person needs (acceptance,
+    /// deletion, refresh) do not go through TokenHelper at all: AccountApiClient
+    /// carries its own credential, so the gate needs no exempt list.
+    func test_theHold_isOneGate_forEveryTokenHelperPath() async throws {
         ServerSettings.accountTermsCurrent = false
         let record = SendRecorder()
         let helper = helper(record)
-        for path in ["/api/v1/account/terms", "/api/v1/account", "/api/v1/account/refresh"] {
+        for path in ["/api/v1/sync", "/api/v1/account/terms", "/api/v1/account", "/api/v1/account/refresh", "/api/v1/voice-sharing/recordings"] {
             let error = await call(helper, path: path)
-            XCTAssertNil(error, "\(path) is exempt from the hold")
+            let nsError = try XCTUnwrap(error as NSError?)
+            XCTAssertTrue(nsError.isConnectivityError, "\(path) is held while the terms are not current")
         }
-        XCTAssertEqual(record.paths, ["/api/v1/account/terms", "/api/v1/account", "/api/v1/account/refresh"])
+        XCTAssertEqual(record.paths, [], "nothing leaves the device through TokenHelper while held")
     }
 
     func test_acceptance_liftsTheHold() async throws {
@@ -86,4 +91,80 @@ final class TermsHoldTests: XCTestCase {
         XCTAssertNil(error)
         XCTAssertEqual(record.paths, ["/api/v1/sync"])
     }
+}
+
+/// While held, nothing else refreshes the access token — held requests
+/// return before TokenHelper's refresh path. `freshAccessToken()` is the
+/// one path the held person's acceptance and deletion use: it returns a
+/// live token as-is and refreshes an expired one through the exempt
+/// refresh route, committing the new session.
+final class FreshAccessTokenTests: XCTestCase {
+    private var previousToken: String?
+    private var previousRefresh: String?
+    private var previousExpiry: Any?
+    private var previousUserId: String?
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        try skipWithoutKeychainEntitlement()
+        previousToken = ServerSettings.syncingV2Token
+        previousRefresh = try ServerSettings.refreshToken()
+        previousExpiry = UserDefaults.standard.object(forKey: ServerConstants.UserDefaults.accessTokenExpiresAt)
+        previousUserId = ServerSettings.userId
+    }
+
+    override func tearDown() {
+        ServerSettings.syncingV2Token = previousToken
+        ServerSettings.setRefreshToken(previousRefresh)
+        if let previousExpiry { UserDefaults.standard.set(previousExpiry, forKey: ServerConstants.UserDefaults.accessTokenExpiresAt) }
+        else { UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.accessTokenExpiresAt) }
+        ServerSettings.userId = previousUserId
+        super.tearDown()
+    }
+
+    private func helper(refresh: @escaping (String) async throws -> AuthenticationResponse) -> TokenHelper {
+        TokenHelper(urlConnection: URLConnection(mockHandler: { _ in (nil, nil) }), isLoggedIn: { true }, accountRefresh: refresh)
+    }
+
+    private func session(token: String, refresh: String, expiresIn: Int = 900) -> AuthenticationResponse {
+        AuthenticationResponse(session: AccountSession(
+            accessToken: token, refreshToken: refresh, expiresInBackground: expiresIn,
+            accountId: "uuid-1", accountEmail: "a@b.c", accountTermsCurrent: false))
+    }
+
+    func test_liveToken_isReturnedAsIs_noRefresh() async throws {
+        ServerSettings.accountTermsCurrent = false
+        ServerSettings.userId = "uuid-1"
+        ServerSettings.setSyncingEmail(email: "a@b.c")
+        let committed = session(token: "live-token", refresh: "rt-1")
+        let attempt = try XCTUnwrap(ServerSettings.beginAuthentication(email: "a@b.c"))
+        XCTAssertTrue(ServerSettings.commitAuthentication(committed, for: attempt))
+
+        var refreshes = 0
+        let token = try await helper(refresh: { _ in refreshes += 1; return self.session(token: "new", refresh: "rt-2") }).freshAccessToken()
+        XCTAssertEqual(token, "live-token")
+        XCTAssertEqual(refreshes, 0, "a live token is not refreshed")
+    }
+
+    func test_expiredToken_isRefreshedThroughTheRefreshRoute_thenReturned() async throws {
+        ServerSettings.accountTermsCurrent = false
+        ServerSettings.userId = "uuid-1"
+        ServerSettings.setSyncingEmail(email: "a@b.c")
+        // The session was committed with a 15-minute expiry; age it by moving the expiry into the past.
+        let committed = session(token: "expired-token", refresh: "rt-1")
+        let attempt = try XCTUnwrap(ServerSettings.beginAuthentication(email: "a@b.c"))
+        XCTAssertTrue(ServerSettings.commitAuthentication(committed, for: attempt))
+        UserDefaults.standard.set(Date().addingTimeInterval(-60).timeIntervalSince1970, forKey: ServerConstants.UserDefaults.accessTokenExpiresAt)
+
+        var presentedRefresh: String?
+        let token = try await helper(refresh: { refresh in
+            presentedRefresh = refresh
+            return self.session(token: "fresh-token", refresh: "rt-2")
+        }).freshAccessToken()
+        XCTAssertEqual(presentedRefresh, "rt-1", "refresh presents the stored refresh token")
+        XCTAssertEqual(token, "fresh-token", "the expired token is refreshed while held")
+        XCTAssertEqual(ServerSettings.syncingV2Token, "fresh-token", "the new session is committed")
+        XCTAssertFalse(TokenHelper.accessTokenIsExpired(), "and its expiry is recorded from expires_in")
+    }
+
 }

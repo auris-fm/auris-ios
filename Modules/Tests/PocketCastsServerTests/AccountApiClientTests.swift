@@ -213,33 +213,6 @@ final class AccountApiClientTermsTests: XCTestCase {
     }
 
     /// `POST /api/v1/account/terms` carries the version and expects `204`.
-    func test_termsOutdatedTheHold_doesNotBlockAcceptance() async throws {
-        // accounts.md "Terms acceptance": the hold must not lock the two
-        // routes the person needs while held — acceptance and deletion — nor
-        // refresh. This test pins the exemption: a held session still gets a
-        // credential on POST /api/v1/account/terms, DELETE /api/v1/account and
-        // POST /api/v1/account/refresh; sync and uploads stay unauthenticated.
-        var previous: Any?
-        let key = ServerConstants.UserDefaults.accountTermsCurrent
-        previous = UserDefaults.standard.object(forKey: key)
-        defer {
-            if let previous { UserDefaults.standard.set(previous, forKey: key) }
-            else { UserDefaults.standard.removeObject(forKey: key) }
-        }
-        ServerSettings.accountTermsCurrent = false
-        XCTAssertTrue(TokenHelper.maySendCredential(termsCurrent: false, forPath: "/api/v1/account/terms"),
-                      "acceptance must carry the token while held")
-        XCTAssertTrue(TokenHelper.maySendCredential(termsCurrent: false, forPath: "/api/v1/account"),
-                      "deletion must carry the token while held")
-        XCTAssertTrue(TokenHelper.maySendCredential(termsCurrent: false, forPath: "/api/v1/account/refresh"),
-                      "refresh must carry the token while held")
-        XCTAssertFalse(TokenHelper.maySendCredential(termsCurrent: false, forPath: "/api/v1/sync"),
-                       "sync is held")
-        XCTAssertFalse(TokenHelper.maySendCredential(termsCurrent: false, forPath: "/api/v1/voice-sharing/recordings"),
-                       "uploads are held")
-        XCTAssertTrue(TokenHelper.maySendCredential(termsCurrent: true, forPath: "/api/v1/sync"))
-    }
-
     /// A held session's acceptance really does carry the token on the wire:
     /// the account client builds the request through TokenHelper.
     /// The routes the person needs while held carry their own credential: the
@@ -253,6 +226,23 @@ final class AccountApiClientTermsTests: XCTestCase {
         XCTAssertEqual(connector.lastRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer held-access-token")
         try await client.deleteAccount(accessToken: "held-access-token")
         XCTAssertEqual(connector.lastRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer held-access-token")
+    }
+
+    /// Deletion refreshes an expired access token first (while the terms are
+    /// not current the hold means nothing else refreshes it) and carries the
+    /// refreshed token on DELETE /api/v1/account.
+    func test_deleteAccount_usesTheRefreshedToken() async throws {
+        let connector = TermsStubConnector()
+        connector.respond = { _ in (nil, self.httpResponse(204)) }
+        var asked = 0
+        try await AurisAccountSession.deleteAccount(using: client(connector), freshToken: {
+            asked += 1
+            return "refreshed-token"
+        })
+        XCTAssertEqual(asked, 1, "deletion asks for a fresh token")
+        XCTAssertEqual(connector.lastRequest?.httpMethod, "DELETE")
+        XCTAssertEqual(connector.lastRequest?.url?.path, "/api/v1/account")
+        XCTAssertEqual(connector.lastRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer refreshed-token")
     }
 
     func test_termsDatedURL_isTheVersionedPage() {

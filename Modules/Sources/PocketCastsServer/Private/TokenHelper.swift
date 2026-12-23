@@ -84,23 +84,14 @@ class TokenHelper {
     }
 
     /// The terms hold (accounts.md "Terms acceptance"): while the signed-in
-    /// session has not accepted the current terms, signed-in requests are
+    /// session has not accepted the current terms, a signed-in request is
     /// held on the phone — NOT SENT AT ALL, so sync, the cloud assistant and
     /// uploads stop before they leave and no 401/refresh/sign-out path can
-    /// react to a held call. The routes the person needs while held are
-    /// exempt: accepting the terms, deleting the account, and refreshing the
-    /// session (each carries its own credential on the account client, which
-    /// does not go through this seam).
-    nonisolated static func maySendCredential(termsCurrent: Bool, forPath path: String?) -> Bool {
-        guard !termsCurrent else { return true }
-        guard let path, !path.isEmpty else { return false }
-        let normalized = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        let exempt: Set<String> = [
-            AccountApiClient.termsPath,            // accept the current terms
-            AccountApiClient.deletePath,           // delete the account
-            AccountApiClient.refreshPath           // refresh the session
-        ]
-        return exempt.contains(normalized)
+    /// react to a held call. The routes the person needs while held
+    /// (acceptance, deletion, refresh) go through `AccountApiClient` with
+    /// their own credential and never reach this gate.
+    nonisolated static func maySendCredential(termsCurrent: Bool) -> Bool {
+        termsCurrent
     }
 
     /// The local error a held request comes back with, so its caller treats
@@ -118,7 +109,7 @@ class TokenHelper {
         // terms, a signed-in request is held on the phone — not sent at all,
         // answered locally like offline so no caller's 401/refresh/sign-out
         // path can react to it (see `maySendCredential`).
-        if isLoggedIn(), !Self.maySendCredential(termsCurrent: ServerSettings.accountTermsCurrent(defaults: .standard), forPath: request.url?.path) {
+        if isLoggedIn(), !Self.maySendCredential(termsCurrent: ServerSettings.accountTermsCurrent(defaults: .standard)) {
             FileLog.shared.addMessage("TokenHelper: terms not current — request held on the phone: \(request.url?.path ?? "unknown")")
             completion(nil, nil, Self.termsHoldError)
             return
@@ -290,6 +281,53 @@ class TokenHelper {
             throw APIError.TOKEN_DEAUTH
         }
         return try await accountRefresh(refreshToken)
+    }
+
+    /// The access token for the routes a held person still needs — accepting
+    /// the updated terms and deleting the account. While the terms are not
+    /// current, held requests never reach the refresh path, so nothing would
+    /// renew an expired token and "Agree" would 401 forever. This returns
+    /// the stored token if it is still valid, otherwise refreshes through
+    /// `/api/v1/account/refresh` (which needs no token) and commits the new
+    /// session, exactly as the normal refresh path does.
+    ///
+    /// One serialized path (the same `renewalLock` acquireToken uses), so a
+    /// refresh and a commit cannot interleave.
+    func freshAccessToken() async throws -> String {
+        if let token = ServerSettings.syncingV2Token, !token.isEmpty, !Self.accessTokenIsExpired() {
+            return token
+        }
+        Self.renewalLock.lock()
+        defer { Self.renewalLock.unlock() }
+        // Re-read under the lock: another caller may have just refreshed.
+        if let token = ServerSettings.syncingV2Token, !token.isEmpty, !Self.accessTokenIsExpired() {
+            return token
+        }
+        guard let attempt = ServerSettings.beginAuthentication(explicit: false) else {
+            throw APIError.UNKNOWN
+        }
+        defer { ServerSettings.finishAuthentication(attempt) }
+        let response: AuthenticationResponse
+        do {
+            response = try await acquireIdentityToken()
+        } catch let error as AccountAPIError {
+            throw APIError(accountError: error)
+        }
+        guard let token = response.token, !token.isEmpty,
+              ServerSettings.commitAuthentication(response, for: attempt) else {
+            throw APIError.TOKEN_DEAUTH
+        }
+        return token
+    }
+
+    /// Whether the stored access token is known to have expired. No stored
+    /// expiry (a session committed before expiry was recorded) reads as
+    /// expired: refreshing is the safe answer.
+    nonisolated static func accessTokenIsExpired(now: Date = Date(), defaults: UserDefaults = .standard) -> Bool {
+        guard let expiresAt = defaults.object(forKey: ServerConstants.UserDefaults.accessTokenExpiresAt) as? Double else {
+            return true
+        }
+        return now.timeIntervalSince1970 >= expiresAt
     }
 
     // MARK: Cleanup

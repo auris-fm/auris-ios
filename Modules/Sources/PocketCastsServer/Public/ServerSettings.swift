@@ -600,6 +600,12 @@ public extension ServerSettings {
             if let termsCurrent = response.accountTermsCurrent {
                 setAccountTermsCurrent(termsCurrent, defaults: defaults)
             }
+            if let expiresIn = response.expiresIn, expiresIn > 0 {
+                defaults.set(Date().addingTimeInterval(TimeInterval(expiresIn)).timeIntervalSince1970,
+                             forKey: ServerConstants.UserDefaults.accessTokenExpiresAt)
+            } else {
+                defaults.removeObject(forKey: ServerConstants.UserDefaults.accessTokenExpiresAt)
+            }
             if attempt.explicit {
                 defaults.set(uuid, forKey: ServerConstants.UserDefaults.userId)
                 // An explicit commit is a real sign-in: the session is an
@@ -762,6 +768,7 @@ public extension ServerSettings {
             }
             if cleared { defaults.set(false, forKey: incompleteCredentialWriteKey) }
             clearAccountTermsCurrent(defaults: defaults)
+            defaults.removeObject(forKey: ServerConstants.UserDefaults.accessTokenExpiresAt)
         }
     }
 

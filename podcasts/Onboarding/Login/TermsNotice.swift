@@ -27,6 +27,7 @@ struct TermsNoticeModel {
     }
 
     let client: TermsAccepting
+    var freshToken: () async throws -> String = { try await AurisAccountSession.freshAccessToken() }
 
     /// Whether the notice is due: the session has not accepted the current terms.
     static func shouldPresent() -> Bool {
@@ -36,13 +37,14 @@ struct TermsNoticeModel {
     func agree() async -> Outcome {
         do {
             // The session's access token: accepting happens while held, so
-            // the request carries its own credential.
-            guard let token = ServerSettings.syncingV2Token, !token.isEmpty else {
-                return .failed(L10n.aurisTermsNoticeNoSession)
-            }
+            // the request carries its own credential, and while held nothing
+            // refreshes an expired token — freshAccessToken() refreshes it.
+            let token = try await freshToken()
             try await client.acceptTerms(accessToken: token)
             ServerSettings.accountTermsCurrent = true
             return .accepted
+        } catch let error as APIError where error == .TOKEN_DEAUTH {
+            return .failed(L10n.aurisTermsNoticeNoSession)
         } catch {
             return .failed(Self.message(for: error))
         }

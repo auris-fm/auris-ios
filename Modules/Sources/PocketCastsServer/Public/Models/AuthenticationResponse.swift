@@ -6,7 +6,11 @@ public struct AuthenticationResponse: Codable {
     /// refresh into the commit so `ServerSettings.accountTermsCurrent` always
     /// describes the session in hand. Nil from legacy responses.
     public var accountTermsCurrent: Bool? = nil
-    private enum CodingKeys: String, CodingKey { case token, uuid, email, refreshToken, isNewAccount, accountTermsCurrent }
+    /// The session's `expires_in` in seconds (Auris sessions only): the
+    /// commit stores an absolute expiry from it so a held session can tell a
+    /// live access token from an expired one (`TokenHelper.freshAccessToken`).
+    public var expiresIn: Int? = nil
+    private enum CodingKeys: String, CodingKey { case token, uuid, email, refreshToken, isNewAccount, accountTermsCurrent, expiresIn }
     public let token: String?
     public let uuid: String?
     public let email: String?
@@ -62,5 +66,6 @@ public struct AuthenticationResponse: Codable {
         refreshToken = session.refreshToken
         isNewAccount = false
         accountTermsCurrent = session.accountTermsCurrent
+        expiresIn = session.expiresInBackground
     }
 }

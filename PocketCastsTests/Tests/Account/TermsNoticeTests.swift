@@ -39,8 +39,8 @@ final class TermsNoticeTests: XCTestCase {
         super.tearDown()
     }
 
-    private func model(_ client: StubClient) -> TermsNoticeModel {
-        TermsNoticeModel(client: client)
+    private func model(_ client: StubClient, freshToken: @escaping () async throws -> String = { "held-access-token" }) -> TermsNoticeModel {
+        TermsNoticeModel(client: client, freshToken: freshToken)
     }
 
     func test_theNoticeIsOnlyShownWhenTheTermsAreNotCurrent() {
@@ -66,6 +66,41 @@ final class TermsNoticeTests: XCTestCase {
         let outcome = await model(client).agree()
         XCTAssertFalse(ServerSettings.accountTermsCurrent, "a failed acceptance leaves the hold in place")
         guard case .failed = outcome else { return XCTFail("a failure must be reported: \(outcome)") }
+    }
+
+    func test_agree_usesTheFreshToken_soAnExpiredAccessTokenIsRefreshedFirst() async {
+        ServerSettings.accountTermsCurrent = false
+        let client = StubClient()
+        var refreshes = 0
+        let outcome = await model(client, freshToken: { refreshes += 1; return "refreshed-access-token" }).agree()
+        XCTAssertEqual(refreshes, 1, "the acceptance path asks for a fresh token")
+        XCTAssertEqual(client.lastToken, "refreshed-access-token")
+        XCTAssertEqual(outcome, .accepted)
+    }
+
+    func test_agree_whenTheSessionCannotBeRefreshed_reportsSignedInAgain() async {
+        ServerSettings.accountTermsCurrent = false
+        let client = StubClient()
+        let outcome = await model(client, freshToken: { throw APIError.TOKEN_DEAUTH }).agree()
+        XCTAssertEqual(client.calls, 0, "no anonymous acceptance is attempted")
+        XCTAssertEqual(outcome, .failed(L10n.aurisTermsNoticeNoSession))
+    }
+
+    /// The reviewer's blocking case: while held, nothing else refreshes an
+    /// expired access token, so agree() asks freshToken() for one and carries
+    /// it — the person who has been held past expiry can still accept.
+    func test_agreeAfterExpiry_usesTheRefreshedToken() async {
+        ServerSettings.accountTermsCurrent = false
+        let client = StubClient()
+        var refreshes = 0
+        let outcome = await model(client, freshToken: {
+            refreshes += 1
+            return "fresh-after-refresh"
+        }).agree()
+        XCTAssertEqual(refreshes, 1)
+        XCTAssertEqual(client.lastToken, "fresh-after-refresh")
+        XCTAssertEqual(outcome, .accepted)
+        XCTAssertTrue(ServerSettings.accountTermsCurrent)
     }
 
     func test_notNow_leavesTheHoldUntouched() async {
