@@ -12,6 +12,10 @@ protocol CaptureAudioSession: AnyObject {
     func restorePlaybackCategory()
     /// Activate or deactivate the session.
     func setActive(_ active: Bool, notifyOthers: Bool) throws
+    /// The shared session's current hardware sample rate. Logged at capture
+    /// start next to the node format so a mislabelled route is visible in a
+    /// device log (a mismatch means the buffers' format lies).
+    var currentSampleRate: Double { get }
 }
 
 /// The microphone source the ASR engine consumes.
@@ -72,6 +76,8 @@ final class RealCaptureAudioSession: CaptureAudioSession {
             try session.setActive(active)
         }
     }
+
+    var currentSampleRate: Double { session.sampleRate }
 }
 
 class NativeAudioCapture: AudioCaptureSource {
@@ -172,6 +178,11 @@ class NativeAudioCapture: AudioCaptureSource {
         // One accumulator per installed tap: queued blocks from a previous tap can never
         // interleave with this tap's counters (see the telemetry note above).
         var tapTelemetry = CaptureTelemetry()
+        // One monitor per installed tap, captured by this tap's closure — the same
+        // ownership as `tapTelemetry`. A fresh monitor per install holds by
+        // construction: a queued block from an older tap can only ever feed the
+        // older tap's monitor, never this one's cadence.
+        let tapRateMonitor = CaptureRateMonitor()
         inputNode.installTap(onBus: 0, bufferSize: bufferSize, format: nil) { [weak self] buf, when in
             guard let self else { return }
             let frameLength = Int(buf.frameLength)
@@ -203,12 +214,15 @@ class NativeAudioCapture: AudioCaptureSource {
 
             processingQueue.async { [weak self] in
                 guard let self else { return }
-                let converted: [Float]
-                if nativeRate == self.sampleRate {
-                    converted = rawSamples
-                } else {
-                    converted = self.resample(rawSamples, from: nativeRate, to: self.sampleRate)
-                }
+                // The per-buffer conversion step, shared with the tests: the tap reads
+                // the label and the host-time stamp and this decides which rate the
+                // resampler treats as the source.
+                let converted = self.convertBuffer(
+                    rawSamples,
+                    labeledRate: nativeRate,
+                    hostTime: when.isHostTimeValid ? when.hostTime : 0,
+                    monitor: tapRateMonitor
+                )
                 // Log first buffer to confirm tap is delivering audio
                 if !self.energyLogged {
                     self.energyLogged = true
@@ -239,7 +253,7 @@ class NativeAudioCapture: AudioCaptureSource {
         registerInterruptionObservers()
         engine.prepare()
         try engine.start()
-        FileLog.shared.addMessage("[VoicePipeline] Audio engine started (input: \(formatDescription) → \(sampleRate)Hz)")
+        FileLog.shared.addMessage("[VoicePipeline] Audio engine started (input: \(formatDescription) → \(sampleRate)Hz; session sampleRate \(session.currentSampleRate))")
     }
 
     /// `keepSession` leaves the audio session input-capable and active: the
@@ -350,5 +364,36 @@ class NativeAudioCapture: AudioCaptureSource {
             result[i] = a + (b - a) * frac
         }
         return result
+    }
+}
+
+extension NativeAudioCapture {
+    /// The tap's per-buffer conversion step: label + stamp + frames → the
+    /// samples delivered at 16 kHz. `CaptureRateMonitorTests` calls this exact
+    /// function so the tests exercise the production wiring (rate decision and
+    /// resample branch), not a copy of it.
+    ///
+    /// - Parameters:
+    ///   - rawSamples: one buffer's samples at the buffer's own (possibly
+    ///     mislabelled) rate.
+    ///   - labeledRate: the rate the buffer's format claims.
+    ///   - hostTime: the buffer's capture stamp; 0 when host time is invalid.
+    ///   - monitor: the installed tap's monitor (one per tap install).
+    /// - Returns: samples at `sampleRate` (16 kHz).
+    func convertBuffer(
+        _ rawSamples: [Float],
+        labeledRate: Double,
+        hostTime: UInt64,
+        monitor: CaptureRateMonitor
+    ) -> [Float] {
+        let sourceRate = monitor.effectiveRate(
+            frameCount: rawSamples.count,
+            labeledRate: labeledRate,
+            hostTime: hostTime
+        )
+        if abs(sourceRate - sampleRate) < 1 {
+            return rawSamples
+        }
+        return resample(rawSamples, from: sourceRate, to: sampleRate)
     }
 }
