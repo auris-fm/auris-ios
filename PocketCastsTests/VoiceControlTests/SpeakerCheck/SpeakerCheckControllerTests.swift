@@ -272,7 +272,7 @@ final class SpeakerCheckControllerTests: XCTestCase {
         // The consumer is now INSIDE the holding check's embedding (the pass
         // blocks every embedding after the opener's), so the next check has not
         // taken its turn.
-        pollUntil { gated.embeddingCalls == 2 }
+        await awaitCondition("the consumer did not enter the holding check's embedding") { gated.embeddingCalls == 2 }
         let before = gated.embeddingCalls
         // Cancelled before its turn: discarded, so it never starts an
         // embedding. An answer already given would stand.
@@ -342,16 +342,6 @@ final class SpeakerCheckControllerTests: XCTestCase {
 
 // MARK: - Fakes
 
-/// Waits until `condition` holds, without asserting anything about the
-/// controller's internals: the queue is drained when the work it applies has had
-/// its effect.
-private func pollUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) {
-    let deadline = Date().addingTimeInterval(timeout)
-    while Date() < deadline, !condition() {
-        usleep(5_000)
-    }
-}
-
 /// Waits until the controller has applied the work submitted before this. A
 /// probe check is queued behind that work, and its answer is read the way
 /// production reads answers: through `Answer.read()`, never through queue
@@ -360,7 +350,7 @@ private func pollUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) {
 private func settle(_ controller: SpeakerCheckController) async {
     let probe = Answer()
     controller.submit(.check(speechSeconds: 0, audio: [], threshold: 0, answer: probe))
-    pollUntil { probe.read() != nil }
+    await awaitAnswer(probe)
     XCTAssertNotNil(probe.read(), "the controller did not finish the work submitted to it")
 }
 
@@ -378,7 +368,7 @@ private func check(
         speechSeconds: speechSeconds, audio: audio, threshold: threshold, answer: answer))
     // Production reads the answer without waiting, at the deadline; the test
     // waits, which is what makes the reader's timing not matter.
-    pollUntil { answer.read() != nil }
+    await awaitAnswer(answer)
     return answer.read() ?? .error
 }
 
@@ -509,6 +499,18 @@ final class Started: @unchecked Sendable {
                 lock.unlock()
             }
         }
+    }
+
+    /// The signal, or a failed test when the deadline runs out: a wait that
+    /// never ends would hang the suite, and what was awaited never arriving is a
+    /// failure of the test.
+    func wait(within seconds: TimeInterval) async {
+        await awaitCondition("the signal did not arrive", within: seconds) { self.isSignalled }
+    }
+
+    private var isSignalled: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return signalled
     }
 }
 

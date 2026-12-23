@@ -52,22 +52,6 @@ private final class StubAsrBackend: AsrBackend {
     func release() {}
 }
 
-/// Waits for an answer the controller's consumer records — a probe's — and fails
-/// only when a generous wall-clock deadline runs out. NOT a count of yields: on a
-/// loaded host a yield loop can be spent in a few milliseconds while the consumer
-/// has not been scheduled yet — a timing failure of exactly the kind this wait is
-/// here to remove. Sleeps between reads, so the consumer gets the CPU.
-private func awaitAnswer(_ probe: Answer, within seconds: TimeInterval = 10) async {
-    let deadline = Date().addingTimeInterval(seconds)
-    while probe.read() == nil {
-        if Date() >= deadline {
-            XCTFail("the same-speaker check had not answered within \(Int(seconds)) s")
-            return
-        }
-        try? await Task.sleep(nanoseconds: 1_000_000)
-    }
-}
-
 /// The engine wiring of the same-speaker check: a wake-negative grace follow-up
 /// is compared with the opener BEFORE anything routes, and a different speaker
 /// is dropped silently — no routing, no unroutable earcon, no grace reset.
@@ -220,9 +204,10 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
                                 audio: [Float](repeating: 0.1, count: FixedScoreModel.referenceLength))
         // ASR completes as soon as the check has entered its follow-up pass —
         // never after it has answered (it is held there): the check is provably
-        // still running at the deadline.
+        // still running at the deadline. The wait is timed: a check that never
+        // enters fails the test instead of hanging the suite.
         let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false,
-                                     beforeCompleting: { await entered.wait() })
+                                     beforeCompleting: { await entered.wait(within: speakerCheckWait) })
         let engine = makeEngine(backend: backend, controller: controller)
         var routed: [String] = []
         var checks: [Bool] = []
