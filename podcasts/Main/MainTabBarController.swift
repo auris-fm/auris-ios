@@ -1079,6 +1079,10 @@ private extension MainTabBarController {
             showEndOfYearPromptIfNeeded()
         }
 
+        // accounts.md "Terms acceptance": a session whose terms are not
+        // current sees the updated-terms notice once the main screen is up.
+        TermsNoticePresenter.presentFromKeyWindow()
+
         showInitialOnboardingIfNeeded()
 
         if DataManager.loginAgain {

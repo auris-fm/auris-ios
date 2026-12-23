@@ -85,12 +85,12 @@ class TokenHelper {
 
     /// The terms hold (accounts.md "Terms acceptance"): while the signed-in
     /// session has not accepted the current terms, signed-in requests are
-    /// held on the phone — no credential is attached to a request, so sync,
-    /// the cloud assistant and uploads all stop at the same gate. The routes
-    /// the person needs while held are exempt: accepting the terms, deleting
-    /// the account, and refreshing the session. Local listening, sign-out,
-    /// deletion and turning voice sharing off keep working (deletion carries
-    /// its own token; the others need none).
+    /// held on the phone — NOT SENT AT ALL, so sync, the cloud assistant and
+    /// uploads stop before they leave and no 401/refresh/sign-out path can
+    /// react to a held call. The routes the person needs while held are
+    /// exempt: accepting the terms, deleting the account, and refreshing the
+    /// session (each carries its own credential on the account client, which
+    /// does not go through this seam).
     nonisolated static func maySendCredential(termsCurrent: Bool, forPath path: String?) -> Bool {
         guard !termsCurrent else { return true }
         guard let path, !path.isEmpty else { return false }
@@ -103,16 +103,24 @@ class TokenHelper {
         return exempt.contains(normalized)
     }
 
+    /// The local error a held request comes back with, so its caller treats
+    /// it like "not now" (the same path as offline) without any bytes leaving
+    /// the device.
+    nonisolated static var termsHoldError: Error {
+        NSError(domain: NSURLErrorDomain, code: URLError.notConnectedToInternet.rawValue,
+                userInfo: [NSLocalizedDescriptionKey: "Terms not accepted: request held on the phone"])
+    }
+
     private func performCallSecureUrl(request: URLRequest, retryOnUnauthorized: Bool = true, completion: @escaping ((HTTPURLResponse?, Data?, Error?) -> Void)) {
         var mutableRequest = request
 
-        // The terms hold: no credential while the account has not accepted
-        // the current terms (see `maySendCredential`).
+        // The terms hold: while the account has not accepted the current
+        // terms, a signed-in request is held on the phone — not sent at all,
+        // answered locally like offline so no caller's 401/refresh/sign-out
+        // path can react to it (see `maySendCredential`).
         if isLoggedIn(), !Self.maySendCredential(termsCurrent: ServerSettings.accountTermsCurrent(defaults: .standard), forPath: request.url?.path) {
-            FileLog.shared.addMessage("TokenHelper: terms not current — holding the request without a credential")
-            urlConnection.send(request: mutableRequest) { data, response, error in
-                completion(response as? HTTPURLResponse, data, error)
-            }
+            FileLog.shared.addMessage("TokenHelper: terms not current — request held on the phone: \(request.url?.path ?? "unknown")")
+            completion(nil, nil, Self.termsHoldError)
             return
         }
 

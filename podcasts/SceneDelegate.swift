@@ -19,13 +19,10 @@ class SceneDelegate: UIResponder, UISceneDelegate, UIWindowSceneDelegate {
 
         window.makeKeyAndVisible()
 
-        // accounts.md "Terms acceptance": a returning session whose terms are
-        // not current sees the updated-terms notice as soon as the app knows.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak window] in
-            if let root = window?.rootViewController?.topMostPresentedOrSelf() {
-                TermsNoticePresenter.presentIfNeeded(from: root)
-            }
-        }
+        // accounts.md "Terms acceptance": the notice is due whenever the
+        // session's terms are not current — the fact turning false during a
+        // refresh is observed, and the main screen's appearance checks it.
+        TermsNoticePresenter.observeFactChanges()
 
         if let shortcutItem = connectionOptions.shortcutItem {
             appDelegate()?.handleShortcutItem(shortcutItem)

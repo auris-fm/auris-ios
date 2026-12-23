@@ -424,7 +424,15 @@ public extension ServerSettings {
     }
 
     class func setAccountTermsCurrent(_ current: Bool, defaults: UserDefaults = .standard) {
+        let wasCurrent = accountTermsCurrent(defaults: defaults)
         defaults.set(current, forKey: ServerConstants.UserDefaults.accountTermsCurrent)
+        // A refresh that flips the fact to false (accounts.md: after a
+        // refresh, not only sign-in) is a change the notice must hear about.
+        if wasCurrent, !current, defaults === UserDefaults.standard {
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .accountTermsNotCurrent, object: nil)
+            }
+        }
     }
 
     class func clearAccountTermsCurrent(defaults: UserDefaults = .standard) {

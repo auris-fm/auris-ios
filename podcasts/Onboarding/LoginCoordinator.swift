@@ -251,13 +251,11 @@ extension LoginCoordinator: SyncSigninDelegate {
         let afterDismiss: () -> Void = {
             DispatchQueue.main.async {
                 OnboardingFlow.shared.reset()
-                // accounts.md "Terms acceptance": signing in to an existing
-                // account on older terms shows the notice right after.
-                if let root = UIApplication.shared.connectedScenes
-                    .compactMap({ ($0 as? UIWindowScene)?.keyWindow?.rootViewController })
-                    .first {
-                    TermsNoticePresenter.presentIfNeeded(from: root.topMostPresentedOrSelf())
-                }
+            }
+            // accounts.md "Terms acceptance": signing in to an existing
+            // account on older terms shows the notice right after.
+            DispatchQueue.main.async {
+                TermsNoticePresenter.presentFromKeyWindow()
             }
         }
         if OnboardingFlow.shared.currentFlow == .promoCode {

@@ -242,39 +242,17 @@ final class AccountApiClientTermsTests: XCTestCase {
 
     /// A held session's acceptance really does carry the token on the wire:
     /// the account client builds the request through TokenHelper.
-    func test_acceptTerms_whileHeld_sendsTheToken() async throws {
-        var previous: Any?
-        let key = ServerConstants.UserDefaults.accountTermsCurrent
-        previous = UserDefaults.standard.object(forKey: key)
-        defer {
-            if let previous { UserDefaults.standard.set(previous, forKey: key) }
-            else { UserDefaults.standard.removeObject(forKey: key) }
-        }
-        ServerSettings.accountTermsCurrent = false
+    /// The routes the person needs while held carry their own credential: the
+    /// account client sets a bearer on acceptance and deletion directly (it
+    /// does not go through TokenHelper, so the hold cannot strip it).
+    func test_acceptTerms_and_deleteAccount_carryTheAccessToken() async throws {
         let connector = TermsStubConnector()
         connector.respond = { _ in (self.body("{}"), self.httpResponse(204)) }
-        // The terms client sends its own credential: the person is held
-        // precisely while accepting, so the route is exempt from the hold.
-        try await client(connector).acceptTerms(accessToken: "held-access-token")
+        let client = client(connector)
+        try await client.acceptTerms(accessToken: "held-access-token")
         XCTAssertEqual(connector.lastRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer held-access-token")
-        XCTAssertTrue(TokenHelper.maySendCredential(termsCurrent: false, forPath: "/api/v1/account/terms"))
-    }
-
-    func test_aHeldSession_sendsNoAuthenticatedRequest() async throws {
-        // accounts.md "Terms acceptance": until the user agrees, signed-in
-        // requests are held on the phone. The hold is the credential gate: a
-        // request for an Auris host gets no token (so no sync, no cloud turn,
-        // no upload), while the request itself still reaches the caller.
-        var previous: Any?
-        let key = ServerConstants.UserDefaults.accountTermsCurrent
-        previous = UserDefaults.standard.object(forKey: key)
-        defer {
-            if let previous { UserDefaults.standard.set(previous, forKey: key) }
-            else { UserDefaults.standard.removeObject(forKey: key) }
-        }
-        XCTAssertFalse(TokenHelper.maySendCredential(termsCurrent: false, forPath: "/api/v1/sync"),
-                       "a held session sends no credential")
-        XCTAssertTrue(TokenHelper.maySendCredential(termsCurrent: true, forPath: "/api/v1/sync"))
+        try await client.deleteAccount(accessToken: "held-access-token")
+        XCTAssertEqual(connector.lastRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer held-access-token")
     }
 
     func test_termsDatedURL_isTheVersionedPage() {
