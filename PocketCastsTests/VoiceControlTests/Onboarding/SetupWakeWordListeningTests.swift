@@ -3,9 +3,8 @@ import XCTest
 @testable import podcasts
 
 /// Step 3's miss clock is fed whether capture is actually running. The voice service is a weak
-/// shared reference that can be built after the step is up (AppDelegate builds it on the
-/// language-chosen signal when it could not at launch), so the listening follows the service as
-/// it appears.
+/// shared reference that can be built after the step is up (AppDelegate assigns it later and posts
+/// `.voiceControlServiceDidAppear`), so the listening follows the service as it appears.
 @MainActor
 final class SetupWakeWordListeningTests: XCTestCase {
     func testAServiceAppearingAfterTheStepIsUpStillDrivesTheCount() {
@@ -15,7 +14,7 @@ final class SetupWakeWordListeningTests: XCTestCase {
         var service: CaptureRunningReporting?
         let listening = SetupWakeWordListening(
             service: { service },
-            serviceAppears: center.publisher(for: .onboardingVoiceLanguageChosen)
+            serviceAppears: center.publisher(for: .voiceControlServiceDidAppear)
                 .map { _ in () }
                 .eraseToAnyPublisher()
         )
@@ -28,7 +27,7 @@ final class SetupWakeWordListeningTests: XCTestCase {
 
         // The service appears after the step is up.
         service = FakeCaptureService(listening: true)
-        center.post(name: .onboardingVoiceLanguageChosen, object: nil)
+        center.post(name: .voiceControlServiceDidAppear, object: nil)
 
         clock.advance(by: 8)
         model.tick()

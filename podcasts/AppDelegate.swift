@@ -268,6 +268,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             if let service = VoiceControlAssembly().buildVoiceControlService(ttsEngine: AVSpeechTtsEngine()) {
                 voiceControlService = service
                 VoiceControlService.shared = service
+                NotificationCenter.default.post(name: .voiceControlServiceDidAppear, object: nil)
             } else {
                 FileLog.shared.addMessage("[VoicePipeline] Assembly could not build service (unsupported locale or wake-word manifest/models not ready)")
             }

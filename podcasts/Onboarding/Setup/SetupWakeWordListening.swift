@@ -13,21 +13,22 @@ extension VoiceControlService: CaptureRunningReporting {
 /// Feeds step 3's miss clock whether capture is actually running.
 ///
 /// The voice service is a weak shared reference and can be built after the step is up: AppDelegate
-/// builds it on `.onboardingVoiceLanguageChosen` when it could not at launch. So this follows the
+/// assigns `VoiceControlService.shared` at launch, or later when it builds one after a voice
+/// language was chosen, and posts `.voiceControlServiceDidAppear` right after. So this follows the
 /// service as it appears instead of reading `VoiceControlService.shared` once: it subscribes to
-/// the current service's listening state, and subscribes to the new one when a service appears.
+/// the current service's listening state, and to the new one on that event.
 @MainActor
 final class SetupWakeWordListening {
     /// The voice service right now, nil until one is built.
     private let service: () -> CaptureRunningReporting?
-    /// Fires when the app builds a service again (its language-chosen signal).
+    /// Fires right after a voice service is assigned to `VoiceControlService.shared`.
     private let serviceAppears: AnyPublisher<Void, Never>
     private var appearance: AnyCancellable?
     private var currentService: AnyCancellable?
 
     init(service: @escaping () -> CaptureRunningReporting? = { VoiceControlService.shared },
          serviceAppears: AnyPublisher<Void, Never> = NotificationCenter.default
-             .publisher(for: .onboardingVoiceLanguageChosen)
+             .publisher(for: .voiceControlServiceDidAppear)
              .map { _ in () }
              .eraseToAnyPublisher()) {
         self.service = service
