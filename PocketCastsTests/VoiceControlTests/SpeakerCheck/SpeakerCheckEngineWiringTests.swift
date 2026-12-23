@@ -52,6 +52,22 @@ private final class StubAsrBackend: AsrBackend {
     func release() {}
 }
 
+/// Waits for an answer the controller's consumer records — a probe's — and fails
+/// only when a generous wall-clock deadline runs out. NOT a count of yields: on a
+/// loaded host a yield loop can be spent in a few milliseconds while the consumer
+/// has not been scheduled yet — a timing failure of exactly the kind this wait is
+/// here to remove. Sleeps between reads, so the consumer gets the CPU.
+private func awaitAnswer(_ probe: Answer, within seconds: TimeInterval = 10) async {
+    let deadline = Date().addingTimeInterval(seconds)
+    while probe.read() == nil {
+        if Date() >= deadline {
+            XCTFail("the same-speaker check had not answered within \(Int(seconds)) s")
+            return
+        }
+        try? await Task.sleep(nanoseconds: 1_000_000)
+    }
+}
+
 /// The engine wiring of the same-speaker check: a wake-negative grace follow-up
 /// is compared with the opener BEFORE anything routes, and a different speaker
 /// is dropped silently — no routing, no unroutable earcon, no grace reset.
@@ -105,10 +121,7 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         // chunk and zero seconds, changing nothing a later check reads).
         let probe = Answer()
         controller.submit(.check(speechSeconds: 0, audio: [], threshold: 0, answer: probe))
-        for _ in 0..<4_000 {
-            await Task.yield()
-            if probe.read() != nil { break }
-        }
+        await awaitAnswer(probe)
         return controller
     }
 
@@ -123,11 +136,7 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         { [controller] in
             let probe = Answer()
             controller.submit(.check(speechSeconds: 0, audio: [], threshold: 0, answer: probe))
-            for _ in 0..<10_000 {
-                if probe.read() != nil { return }
-                await Task.yield()
-            }
-            XCTFail("the same-speaker check had not answered before ASR completed")
+            await awaitAnswer(probe)
         }
     }
 
@@ -279,10 +288,7 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         // would accept the same utterance unchecked.
         let probe = Answer()
         controller.submit(.check(speechSeconds: 0, audio: [], threshold: 0, answer: probe))
-        for _ in 0..<4_000 {
-            await Task.yield()
-            if probe.read() != nil { break }
-        }
+        await awaitAnswer(probe)
         let check = SpeakerCheckKickoff.start(
             enabled: true, speechSeconds: 2.0, audio: utterance(), controller: controller)
         // `decisionAtDeadline()` CANCELS the check when it reads no answer, so it is
@@ -291,10 +297,7 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         // answer is in (a busy CI host would otherwise flake on a poll).
         let settled = Answer()
         controller.submit(.check(speechSeconds: 0, audio: [], threshold: 0, answer: settled))
-        for _ in 0..<4_000 {
-            await Task.yield()
-            if settled.read() != nil { break }
-        }
+        await awaitAnswer(settled)
         let verdict = check?.decisionAtDeadline() ?? .error
         XCTAssertEqual(verdict, .differentSpeaker, "the wiring never touched the reference")
         check?.cancel()
