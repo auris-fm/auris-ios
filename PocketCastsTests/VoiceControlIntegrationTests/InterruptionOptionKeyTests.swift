@@ -81,6 +81,13 @@ final class InterruptionOptionKeyTests: XCTestCase {
 
         XCTAssertTrue(manager.isInterruptionInProgress,
                       "a notification with no type is not an ended interruption, so it changes nothing")
+
+        // Leave the shared managers as the test found them: a real ended
+        // interruption (both keys present) clears the in-progress flag for the
+        // playback handler and the voice handler alike.
+        endInterruption()
+        XCTAssertFalse(manager.isInterruptionInProgress,
+                       "teardown: the ended notification cleared the flag again")
     }
 
     /// A began interruption with no reason, which is what the system posts when
@@ -92,6 +99,20 @@ final class InterruptionOptionKeyTests: XCTestCase {
             object: nil,
             userInfo: [
                 AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue
+            ]
+        )
+    }
+
+    /// A fully-formed ended interruption — both keys, as the system posts it —
+    /// used by tests that end mid-interruption so the shared playback and
+    /// voice managers are left with the interruption cleared.
+    private func endInterruption() {
+        NotificationCenter.default.post(
+            name: AVAudioSession.interruptionNotification,
+            object: nil,
+            userInfo: [
+                AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue,
+                AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue
             ]
         )
     }
