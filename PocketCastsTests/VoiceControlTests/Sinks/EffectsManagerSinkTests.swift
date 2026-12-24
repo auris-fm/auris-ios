@@ -18,7 +18,7 @@ final class EffectsManagerSinkTests: XCTestCase {
             return XCTFail("Expected spoken response, got \(response)")
         }
         XCTAssertFalse(text.isEmpty)
-        XCTAssertEqual(PlaybackManager.shared.effects().playbackSpeed, 1.5)
+        XCTAssertEqual(PlaybackManager.shared.effects.playbackSpeed, 1.5)
     }
 
     func test_setSpeed_clampsToMinimum() {
@@ -28,7 +28,7 @@ final class EffectsManagerSinkTests: XCTestCase {
             return XCTFail("Expected spoken response, got \(response)")
         }
         XCTAssertFalse(text.isEmpty)
-        XCTAssertEqual(PlaybackManager.shared.effects().playbackSpeed, 0.5,
+        XCTAssertEqual(PlaybackManager.shared.effects.playbackSpeed, 0.5,
                        "a speed below the minimum is clamped to it")
     }
 
@@ -44,7 +44,7 @@ final class EffectsManagerSinkTests: XCTestCase {
             return XCTFail("Expected a spoken response, got \(response)")
         }
         XCTAssertFalse(text.isEmpty, "a spoken response must say something")
-        XCTAssertEqual(PlaybackManager.shared.effects().playbackSpeed, 3.0,
+        XCTAssertEqual(PlaybackManager.shared.effects.playbackSpeed, 3.0,
                        "a speed above the maximum is clamped to it")
     }
 

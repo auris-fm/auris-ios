@@ -8,40 +8,36 @@ import Translation
 ///
 /// `Locale.Language`/`LanguageAvailability` are available from iOS 17.4, the
 /// `TranslationSession` API from iOS 18, and the `TranslationSession(installedSource:target:)`
-/// convenience initializer from **iOS 26**. On iOS 17.4–25.x a `TranslationSession` is normally
-/// provided by a SwiftUI `translationTask` host, which is not yet wired here. Until a session
-/// can be obtained, `ensureReady` fails and `translate` returns the input unchanged; the ASR
-/// engine treats fail/blank/no-op notes as ERROR + drop (no native CJK forwarded to LFM).
+/// convenience initializer from **iOS 26**. `isReady` answers from
+/// `LanguageAvailability.status` without ever downloading; `startDownload` is a
+/// deliberate no-op (Apple manages its own downloads). On iOS 17.4–25.x no
+/// `TranslationSession` can be obtained (a SwiftUI `translationTask` host is not
+/// wired), so `isReady` answers false; the ASR engine treats an unready model as
+/// ERROR + drop (no native CJK forwarded to LFM).
 final class AppleTranslationTranslator: TranslationStage {
 
-    func ensureReady(sourceLanguage: String) async -> Result<Void, Error> {
+    func isReady(sourceLanguage: String) async -> Bool {
         #if canImport(Translation)
         guard #available(iOS 26, *) else {
-            return .failure(TranslationError.sessionUnavailable)
+            return false
         }
         guard let source = makeLanguage(sourceLanguage) else {
-            return .failure(TranslationError.unsupportedSource(sourceLanguage))
+            return false
         }
-        do {
-            let availability = LanguageAvailability()
-            let status = await availability.status(from: source, to: Locale.Language(identifier: "en"))
-            guard status == .installed else {
-                return .failure(TranslationError.unavailable(sourceLanguage))
-            }
-            let session = TranslationSession(
-                installedSource: source,
-                target: Locale.Language(identifier: "en")
-            )
-            try await session.prepareTranslation()
-            FileLog.shared.addMessage("[AppleTranslation] model ready for \(sourceLanguage)")
-            return .success(())
-        } catch {
-            FileLog.shared.addMessage("[AppleTranslation] model prepare failed for \(sourceLanguage): \(error)")
-            return .failure(error)
-        }
+        let availability = LanguageAvailability()
+        let status = await availability.status(from: source, to: Locale.Language(identifier: "en"))
+        return status == .installed
         #else
-        return .failure(TranslationError.translationUnavailable)
+        return false
         #endif
+    }
+
+    func startDownload(sourceLanguage: String) {
+        // Apple's Translation framework manages its own model downloads; there
+        // is no API to force one from here, so this is a deliberate no-op: the
+        // next utterance re-checks `isReady`, and a model the platform installs
+        // in the meantime becomes usable then.
+        FileLog.shared.addMessage("[AppleTranslation] download requested for \(sourceLanguage) (no-op on this platform)")
     }
 
     func translate(text: String, sourceLanguage: String) async -> String {

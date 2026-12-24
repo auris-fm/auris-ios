@@ -17,10 +17,31 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# A stub fastlane: present on PATH, does nothing.
+# A stub fastlane: present on PATH, does nothing. A stub `security` too: the
+# early --check cases have no keychain of their own, and the keychain guard
+# must not depend on the runner's real default. Same contract as the $TMP/up
+# stub in make_upload_repo.
 mkdir -p "$TMP/bin"
 printf '#!/bin/sh\nexit 0\n' > "$TMP/bin/fastlane"
-chmod +x "$TMP/bin/fastlane"
+cat > "$TMP/bin/security" <<'SEC'
+#!/bin/sh
+LOGIN="$HOME/Library/Keychains/login.keychain-db"
+if [ "$1$2" = "default-keychain-s" ]; then
+  [ -n "${FAKE_SET_FAILS:-}" ] && exit 1
+  printf '%s\n' "$3" > "$FAKE_DEFAULT_FILE"; exit 0
+fi
+if [ "$1" = "default-keychain" ]; then
+  # The real command prints the path indented and quoted; emit that shape so
+  # the script's extraction is exercised against it.
+  if [ -n "${FAKE_DEFAULT_FILE:-}" ] && [ -s "$FAKE_DEFAULT_FILE" ]; then printf '    "%s"\n' "$(cat "$FAKE_DEFAULT_FILE")"; else printf '    "%s"\n' "$LOGIN"; fi
+  exit 0
+fi
+if [ "$1" = "delete-keychain" ]; then
+  rm -f "$2" "$2-db"; exit 0
+fi
+exit 0
+SEC
+chmod +x "$TMP/bin/fastlane" "$TMP/bin/security"
 
 # Every preflight fixture must genuinely be ON MAIN, or the provenance refusal
 # fires first and the case stops testing the condition it names. This makes a
@@ -34,8 +55,10 @@ make_on_main_repo() { # $1 = repo dir
     cd "$d"
     git config user.email t@t; git config user.name t
     git config commit.gpgsign false
-    mkdir -p .buildkite/commands
+    mkdir -p .buildkite/commands .buildkite/lib config
     cp "$CMD" .buildkite/commands/
+    cp "$ROOT/.buildkite/lib/release-artifact-check.sh" "$ROOT/.buildkite/lib/write-faithful-archive.sh" .buildkite/lib/
+    cp "$ROOT/config/PocketCasts.base.xcconfig" config/
     git add -A >/dev/null 2>&1
     git commit --quiet -m base
     git branch -M main
@@ -96,8 +119,10 @@ provenance_case() { # $1 = on-main|off-main ; $2 = expect-pass|expect-refuse
     cd "$TMP/prov"
     git config user.email t@t; git config user.name t
     git config commit.gpgsign false
-    mkdir -p .buildkite/commands ThirdParty/llama-cpp-build/ios-device/lfm
+    mkdir -p .buildkite/commands .buildkite/lib config ThirdParty/llama-cpp-build/ios-device/lfm
     cp "$CMD" .buildkite/commands/
+    cp "$ROOT/.buildkite/lib/release-artifact-check.sh" "$ROOT/.buildkite/lib/write-faithful-archive.sh" .buildkite/lib/
+    cp "$ROOT/config/PocketCasts.base.xcconfig" config/
     git add -A >/dev/null 2>&1
     git commit --quiet -m base
     git branch -M main
@@ -137,6 +162,10 @@ provenance_case() { # $1 = on-main|off-main ; $2 = expect-pass|expect-refuse
 provenance_unreachable() {
   make_on_main_repo "$TMP/prov"
   ( cd "$TMP/prov" && git remote set-url origin "$TMP/does-not-exist.git" ) >/dev/null 2>&1
+  # The retry path pauses between attempts; stub the pause so a refusal costs
+  # no wall clock (the pattern itself is asserted in the stub-git cases).
+  printf '#!/bin/sh\necho "$*" >> "%s/unreach_sleep_calls"\n' "$TMP" > "$TMP/bin/sleep"
+  chmod +x "$TMP/bin/sleep"
   local out rc
   out=$(env -i PATH="$TMP/bin:/usr/bin:/bin" HOME="$TMP" \
         APP_STORE_CONNECT_API_KEY_KEY_ID=k APP_STORE_CONNECT_API_KEY_ISSUER_ID=i \
@@ -147,6 +176,9 @@ provenance_unreachable() {
   else
     fail "an unverifiable checkout was NOT refused (rc=$rc, got: $out)"
   fi
+  [[ "$(cat "$TMP/unreach_sleep_calls")" == "5
+5" ]] || fail "unreachable-origin retry paused the wrong number of times"
+  rm -f "$TMP/bin/sleep" "$TMP/unreach_sleep_calls"
 }
 
 provenance_case off-main expect-refuse
@@ -168,13 +200,56 @@ make_upload_repo() {
   # ON MAIN, like a real upload job: otherwise the provenance refusal fires
   # first and every gate case below would pass for the wrong reason.
   make_on_main_repo "$TMP/up"
-  mkdir -p "$TMP/up/ThirdParty/llama-cpp-build/ios-device/lfm" "$TMP/up/bin" "$TMP/up/podcasts/Credentials"
+  mkdir -p "$TMP/up/ThirdParty/llama-cpp-build/ios-device/lfm" "$TMP/up/bin" "$TMP/up/podcasts/Credentials" "$TMP/up/config"
   cp "$ROOT/.ruby-version" "$ROOT/.xcode-version" "$TMP/up/"
+  cp "$ROOT/config/PocketCasts.base.xcconfig" "$TMP/up/config/"
   mkdir -p "$TMP/up/fastlane/lib"
   cp "$ROOT/fastlane/Fastfile" "$TMP/up/fastlane/Fastfile"
   cp "$ROOT/fastlane/lib/helpers.rb" "$TMP/up/fastlane/lib/helpers.rb"
+  cp "$ROOT/podcasts/Credentials/ApiCredentials.tpl" "$TMP/up/podcasts/Credentials/ApiCredentials.tpl"
   sed 's/%{[^}]*}/real-value/g' "$ROOT/podcasts/Credentials/ApiCredentials.tpl" > "$TMP/up/podcasts/Credentials/LocalApiCredentials.swift"
-  printf '#!/bin/sh\necho "$@" >> "%s/lanes.txt"\nexit 0\n' "$TMP/up" > "$TMP/up/bin/bundle"
+  # The stub also records the secrets-dir env the script derived, so a case can
+  # assert the run resolved the same directory the preflight vetted.
+  # The archive lane writes a faithful xcarchive: the release gate the step runs
+  # checks it for real, exactly as on a production run.
+  cat > "$TMP/up/bin/bundle" <<'BUNDLE'
+#!/bin/sh
+UPTMP=__UPTMP__
+echo "$@" >> "$UPTMP/lanes.txt"
+echo "${BETA_SECRETS_DIR:-unset}" > "$UPTMP/secrets_dir.txt"
+echo "${BUNDLE_APP_CONFIG:-unset}" > "$UPTMP/bundle_app_config.txt"
+echo "${BUNDLE_PATH:-unset}" > "$UPTMP/bundle_path.txt"
+case " $* " in
+  *" auris_beta_build "*)
+    bash "$UPTMP/.buildkite/lib/write-faithful-archive.sh" "$UPTMP/artifacts" "${FAKE_APP_GROUP:-}"
+    ;;
+esac
+exit 0
+BUNDLE
+  sed -i '' "s|__UPTMP__|$TMP/up|" "$TMP/up/bin/bundle"
+
+  # A stub `security`: the default keychain it reports lives in
+  # $FAKE_DEFAULT_FILE (a sensible login default when unset), and
+  # `security default-keychain -s` rewrites that file, so a case can observe
+  # the step restoring the default and can change the default mid-run.
+  cat > "$TMP/up/bin/security" <<'SEC'
+#!/bin/sh
+LOGIN="$HOME/Library/Keychains/login.keychain-db"
+if [ "$1$2" = "default-keychain-s" ]; then
+  [ -n "${FAKE_SET_FAILS:-}" ] && exit 1
+  printf '%s\n' "$3" > "$FAKE_DEFAULT_FILE"; exit 0
+fi
+if [ "$1" = "default-keychain" ]; then
+  # The real command prints the path indented and quoted; emit that shape so
+  # the script's extraction is exercised against it.
+  if [ -n "${FAKE_DEFAULT_FILE:-}" ] && [ -s "$FAKE_DEFAULT_FILE" ]; then printf '    "%s"\n' "$(cat "$FAKE_DEFAULT_FILE")"; else printf '    "%s"\n' "$LOGIN"; fi
+  exit 0
+fi
+if [ "$1" = "delete-keychain" ]; then
+  rm -f "$2" "$2-db"; exit 0
+fi
+exit 0
+SEC
   printf '#!/bin/sh\nif [ "$1" = "-version" ]; then echo "Xcode %s"; exit 0; fi\nexit 0\n' "$(sed -E 's/^~> ?//' "$ROOT/.xcode-version")" > "$TMP/up/bin/xcodebuild"
   printf '#!/bin/sh\necho "ruby %s"\n' "$(cat "$ROOT/.ruby-version")" > "$TMP/up/bin/ruby"
   chmod +x "$TMP/up/bin/"*
@@ -203,6 +278,17 @@ run_upload
 [[ "$(lanes_run)" == *"auris_beta_upload"* ]] || fail "plain run did not upload (lanes: $(lanes_run))"
 report "a plain run archives then uploads; no flag gates the upload"
 
+# The gate must STOP a bad bundle before anything is uploaded: the step exits
+# non-zero, names the gate's finding, and the upload lane never runs.
+make_upload_repo
+rm -f "$TMP/up/lanes.txt"
+run_upload FAKE_APP_GROUP=group.fm.auris.debug
+[[ "$status" != 0 ]] || fail "a bad app group in the archive was NOT rejected (got: $out)"
+[[ "$out" == *"release artifact check FAILED"* ]] || fail "the step stopped for another reason than the gate (got: $out)"
+[[ "$(lanes_run)" == *"auris_beta_build"* ]] || fail "the bad bundle was never archived (lanes: $(lanes_run))"
+[[ "$(lanes_run)" != *"auris_beta_upload"* ]] || fail "the upload lane ran despite the rejected archive (lanes: $(lanes_run))"
+report "a bad bundle stops the run before upload"
+
 # 2. A missing key: fail closed BEFORE archiving. An upload that cannot
 #    authenticate must not burn a device archive first.
 make_upload_repo
@@ -212,57 +298,62 @@ run_upload APP_STORE_CONNECT_API_KEY_KEY=
 [[ "$(lanes_run)" != *"auris_beta_build"* ]] || fail "archived despite a missing key (lanes: $(lanes_run))"
 report "a missing key fails closed before archiving"
 
-# 7. A beta run with no configure key must not fail. Upstream's `before_all`
-#    decrypts Pocket Casts' secrets with Automattic's key, which we do not
-#    have and do not need: the auris lanes take credentials from the local
-#    file the preflight already shape-checked.
-#
-#    This case drives the REAL Fastfile and the REAL helper together — what
-#    is pinned is their joint decision, so a broken helper cannot hide behind
-#    a stub. fastlane sets FASTLANE_LANE_NAME just before it runs `before_all`;
-#    the stub bundle does the same, loads `fastlane/lib/helpers.rb`, defines
-#    only what `before_all` calls but fastlane would otherwise provide
-#    (`configure_apply`, `setup_ci`, `Dotenv`, the env-file path constant),
-#    and evaluates the Fastfile's own `before_all` block. `configure_apply`
-#    prints a marker, so a run that decrypts is visible in the output.
+# 9. One definition of the secrets directory, resolved the way the build
+#    resolves it. The script derives the directory from the xcconfig's
+#    SECRETS_DIR line against THIS run's HOME — no override exists — and the
+#    preflight shape-checks the JSON at exactly that path (no local Swift
+#    credentials here, so the JSON route is the one exercised). A temporary
+#    HOME proves the chain follows $(HOME), not a hard-coded path.
 make_upload_repo
-cat > "$TMP/up/bin/bundle" <<STUB
-#!/bin/sh
-echo "\$@" >> "$TMP/up/lanes.txt"
-case "\$*" in
-  *auris_*) ;;
-  *) exit 0 ;;
-esac
-exec "$(command -v ruby)" -e '
-  def configure_apply; puts "CONFIGURE_APPLY_RAN"; end
-  def setup_ci; end
-  module Dotenv; def self.load(*) = nil; end
-  USER_ENV_FILE_PATH = "/dev/null"
-  ENV["FASTLANE_LANE_NAME"] = "auris_beta_build"
-  load ARGV[1]
-  eval(File.read(ARGV[0])[/before_all do\n(.*?)\nend/m, 1])
-' "$TMP/up/fastlane/Fastfile" "$TMP/up/fastlane/lib/helpers.rb"
-STUB
-chmod +x "$TMP/up/bin/bundle"
-run_upload
-[[ "$status" == 0 ]] || fail "beta run failed with no configure key (got: $out)"
+rm "$TMP/up/podcasts/Credentials/LocalApiCredentials.swift"
+mkdir -p "$TMP/auris-home/.configure/pocketcasts-ios/secrets"
+python3 - "$TMP/auris-home/.configure/pocketcasts-ios/secrets/pocket_casts_credentials.json" "$ROOT/podcasts/Credentials/ApiCredentials.tpl" <<'PYJSON'
+import json, re, sys
+keys = sorted(re.findall(r'%\{([A-Za-z0-9_]+)\}', open(sys.argv[2]).read()))
+json.dump({k: 'real-value' for k in keys}, open(sys.argv[1], 'w'))
+PYJSON
+echo '{"fake": "plist"}' > "$TMP/auris-home/.configure/pocketcasts-ios/secrets/GoogleService-Info.plist"
+rm -f "$TMP/up/lanes.txt"
+out=$(env -i PATH="$TMP/up/bin:/usr/bin:/bin" HOME="$TMP/auris-home" \
+  BUILDKITE_BUILD_NUMBER=4242 \
+  APP_STORE_CONNECT_API_KEY_KEY_ID=k \
+  APP_STORE_CONNECT_API_KEY_ISSUER_ID=i \
+  APP_STORE_CONNECT_API_KEY_KEY=secret \
+  bash -c "cd '$TMP/up/.buildkite/commands' && ./auris-beta-upload.sh" 2>&1)
+status=$?
+[[ "$status" == 0 ]] || fail "run with a custom HOME failed (got: $out)"
 [[ "$(lanes_run)" == *"auris_beta_build"* ]] || fail "archive did not run (lanes: $(lanes_run))"
-[[ "$out" != *"CONFIGURE_APPLY_RAN"* ]] || fail "the beta run decrypted upstream secrets (got: $out)"
-report "an auris lane runs with no configure key: before_all skips the decryption"
+[[ "$(cat "$TMP/up/secrets_dir.txt")" == "$TMP/auris-home/.configure/pocketcasts-ios/secrets" ]] || fail "the run did not resolve the secrets dir from the xcconfig against HOME (got: $(cat "$TMP/up/secrets_dir.txt"))"
+report "the preflight and the archive read the same secrets dir, resolved from the xcconfig against HOME"
 
-# 8. The lane-name rule in the real helper, read directly: every `auris_`
-#    lane skips the decryption, and every other lane — including an unset
-#    lane name — still decrypts (upstream's own lanes need it).
+# 10. The same resolution is what the preflight refuses on: with the resolved
+#     directory EMPTY (no JSON, no local credentials) the refusal must name
+#     THAT path — a preflight reading a different file than the build is how
+#     the beta would break at archive time instead.
 make_upload_repo
-helper_verdict() { # $1 = lane name (may be empty)
-  env -i PATH="/usr/bin:/bin:/opt/homebrew/bin" FASTLANE_LANE_NAME="$1" \
-    ruby -e 'load ARGV[0]; print skip_secret_decryption?' "$TMP/up/fastlane/lib/helpers.rb"
-}
-[[ "$(helper_verdict auris_beta_build)" == "true" ]] || fail "auris_beta_build would decrypt"
-[[ "$(helper_verdict auris_beta_upload)" == "true" ]] || fail "auris_beta_upload would decrypt"
-[[ "$(helper_verdict test)" == "false" ]] || fail "upstream lane 'test' would skip the decryption"
-[[ "$(helper_verdict '')" == "false" ]] || fail "no lane name would skip the decryption"
-report "only auris_ lanes skip the decryption; every other lane still decrypts"
+rm "$TMP/up/podcasts/Credentials/LocalApiCredentials.swift"
+mkdir -p "$TMP/empty-home/.configure/pocketcasts-ios/secrets"
+out=$(env -i PATH="$TMP/up/bin:/usr/bin:/bin" HOME="$TMP/empty-home" \
+  BUILDKITE_BUILD_NUMBER=4242 \
+  APP_STORE_CONNECT_API_KEY_KEY_ID=k \
+  APP_STORE_CONNECT_API_KEY_ISSUER_ID=i \
+  APP_STORE_CONNECT_API_KEY_KEY=secret \
+  bash -c "cd '$TMP/up/.buildkite/commands' && ./auris-beta-upload.sh" 2>&1)
+status=$?
+[[ "$status" != 0 ]] || fail "a run with an empty secrets dir succeeded"
+[[ "$out" == *"$TMP/empty-home/.configure/pocketcasts-ios/secrets/pocket_casts_credentials.json"* ]] || fail "the refusal did not name the secrets dir the build reads (got: $out)"
+[[ "$(lanes_run)" != *"auris_beta_build"* ]] || fail "archived despite unvettable credentials (lanes: $(lanes_run))"
+report "the preflight refuses at the same path the archive would read"
+
+# 10b. A SECRETS_DIR line the script cannot parse stops the run with a message
+#      naming the xcconfig, instead of quietly resolving against bare $HOME.
+make_upload_repo
+sed -i '' 's|^SECRETS_DIR = .*|SECRETS_DIR = something-else|' "$TMP/up/config/PocketCasts.base.xcconfig"
+run_upload
+[[ "$status" != 0 ]] || fail "an unparseable SECRETS_DIR line succeeded"
+[[ "$out" == *"SECRETS_DIR in config/PocketCasts.base.xcconfig"* ]] || fail "the unparseable-line refusal did not name the xcconfig (got: $out)"
+[[ "$(lanes_run)" != *"auris_beta_build"* ]] || fail "archived despite an unparseable secrets line (lanes: $(lanes_run))"
+report "an unparseable SECRETS_DIR line stops the run and names the xcconfig"
 
 # ---------------------------------------------------------------------------
 # Environment parity with the sibling build-and-test step. Each case removes
@@ -275,14 +366,18 @@ report "only auris_ lanes skip the decryption; every other lane still decrypts"
 make_env_repo() {
   # ON MAIN, so these cases test the environment rather than provenance.
   make_on_main_repo "$TMP/env"
-  mkdir -p "$TMP/env/bin" "$TMP/env/podcasts/Credentials"
+  mkdir -p "$TMP/env/bin" "$TMP/env/podcasts/Credentials" "$TMP/env/config"
   cp "$ROOT/.ruby-version" "$ROOT/.xcode-version" "$TMP/env/"
+  cp "$ROOT/config/PocketCasts.base.xcconfig" "$TMP/env/config/"
   cp "$ROOT/podcasts/Credentials/ApiCredentials.tpl" "$TMP/env/podcasts/Credentials/"
   sed 's/%{[^}]*}/real-value/g' "$ROOT/podcasts/Credentials/ApiCredentials.tpl" > "$TMP/env/podcasts/Credentials/LocalApiCredentials.swift"
+  # A faithful xcarchive, because the step now runs the release gate on the
+  # archive before upload: these environment cases must pass it for real.
+  bash "$ROOT/.buildkite/lib/write-faithful-archive.sh" "$TMP/env/artifacts"
   # bundle: records the invocation, and `bundle check` reports missing gems.
   cat > "$TMP/env/bin/bundle" <<STUB
 #!/bin/sh
-echo "bundle \$@ BUNDLE_PATH=\$BUNDLE_PATH" >> "$TMP/env/calls.txt"
+echo "bundle \$@ BUNDLE_PATH=\$BUNDLE_PATH BUNDLE_APP_CONFIG=\${BUNDLE_APP_CONFIG:-unset}" >> "$TMP/env/calls.txt"
 echo "\${LC_ALL:-\${LANG:-unset}}" > "$TMP/env/locale.txt"
 if [ "\$1" = "check" ]; then exit \${BUNDLE_CHECK_EXIT:-1}; fi
 exit 0
@@ -312,6 +407,7 @@ if [ "\$1" = "-version" ]; then echo "Xcode \${FAKE_XCODE:-$(sed -E 's/^~> ?//' 
 exit 0
 STUB
   chmod +x "$TMP/env/bin/"*
+  cp "$TMP/up/bin/security" "$TMP/env/bin/security"
 }
 
 run_env() { # $1.. = extra env assignments
@@ -375,11 +471,45 @@ report "bundle install shows its progress (no --quiet)"
 #     re-fetching them on every build; the default keeps local runs in-repo.
 make_env_repo
 run_env AURIS_BUNDLE_PATH=/opt/homebrew/var/buildkite-agent/cache/gems
-[[ "$(env_calls)" == *"BUNDLE_PATH=/opt/homebrew/var/buildkite-agent/cache/gems"* ]] || fail "AURIS_BUNDLE_PATH not honoured (calls: $(env_calls))"
+[[ "$(env_calls)" == *"BUNDLE_APP_CONFIG=/opt/homebrew/var/buildkite-agent/cache/gems-config"* ]] || fail "AURIS_BUNDLE_PATH not honoured via BUNDLE_APP_CONFIG (calls: $(env_calls))"
 make_env_repo
 run_env
 [[ "$(env_calls)" == *"BUNDLE_PATH=vendor/bundle"* ]] || fail "default bundle path not repo-local (calls: $(env_calls))"
 report "AURIS_BUNDLE_PATH overrides; default stays vendor/bundle"
+
+# 7d. The persistent path WINS over the repo's `.bundle/config`. That file
+#     ships a `BUNDLE_PATH: "vendor/bundle"` line, and a repo-local config
+#     beats the `BUNDLE_APP_CONFIG`-less env var — so on main the step
+#     installed into the checkout and wiped it every build. Red first: with
+#     the repo's real `.bundle/config` present and AURIS_BUNDLE_PATH set,
+#     REAL `bundle config get path` must resolve to the persistent
+#     directory. On main's script (env var only) it still resolves to
+#     vendor/bundle and this case fails.
+make_upload_repo
+mkdir -p "$TMP/up/.bundle"
+cp "$ROOT/.bundle/config" "$TMP/up/.bundle/config"
+run_upload AURIS_BUNDLE_PATH="$TMP/persist"
+[[ "$status" == 0 ]] || fail "run with AURIS_BUNDLE_PATH failed (got: $out)"
+[[ "$(cat "$TMP/up/bundle_app_config.txt")" == "$TMP/persist-config" ]] || fail "the step did not point BUNDLE_APP_CONFIG at the persistent config dir (got: $(cat "$TMP/up/bundle_app_config.txt"))"
+[[ -f "$TMP/persist-config/config" ]] || fail "the persistent config dir holds no config file"
+grep -q "BUNDLE_PATH: \"$TMP/persist\"" "$TMP/persist-config/config" || fail "the persistent config does not set the persistent path"
+# Every setting the repo's file carries except BUNDLE_PATH must carry over
+# UNCHANGED: CI runs what developers run, not a hand-maintained copy. A new
+# or changed line in .bundle/config that fails to carry over fails here.
+while IFS= read -r line; do
+  [[ "$line" =~ ^BUNDLE_PATH: ]] && continue
+  [[ -z "$line" ]] && continue
+  grep -Fqx -e "$line" "$TMP/persist-config/config" || fail "the persistent config dropped or altered the repo setting: $line"
+done < "$TMP/up/.bundle/config"
+# The precedence proof, with real Bundler in the SAME repo and env the step
+# produced: the top 'path' value must be the persistent directory, not the
+# repo-local vendor/bundle. (The red premise — without BUNDLE_APP_CONFIG the
+# repo file wins — is what main's script ships; running this case against
+# main fails right here.)
+bac="$(cat "$TMP/up/bundle_app_config.txt")"
+resolved="$(cd "$TMP/up" && PATH="/opt/homebrew/bin:/usr/bin:/bin" BUNDLE_APP_CONFIG="$bac" HOME="$TMP" bundle config get path 2>/dev/null | sed -n 's/^Set for your local app[^:]*: //p' | head -1 | tr -d '"')"
+[[ "$resolved" == "$TMP/persist" ]] || fail "real bundle config path did not resolve to the persistent dir (got: '$resolved')"
+report "the persistent bundle path beats the repo's .bundle/config (real bundle config path)"
 
 
 # 8. Gems already present: no reinstall. Pins that the check is a check, not
@@ -524,7 +654,7 @@ report "archives internal secrets whose keys hold empty values"
 #      name the key. Mutant: checking only the keys that happen to be present.
 make_env_repo
 rm -f "$TMP/env/podcasts/Credentials/LocalApiCredentials.swift"
-write_secrets real-value zendesk_url
+write_secrets real-value sentry_dsn
 run_env
 [[ "$status" != 0 ]] || fail "accepted internal secrets missing a template key"
 [[ "$out" == *"$(cat "$TMP/.configure/pocketcasts-ios/secrets/pocket_casts_credentials.json.missing")"* ]] \
@@ -550,7 +680,7 @@ rm -f "$TMP/env/podcasts/Credentials/LocalApiCredentials.swift"
 write_secrets
 python3 - "$TMP/.configure/pocketcasts-ios/secrets/pocket_casts_credentials.json" <<'PYJSON'
 import json,sys
-d=json.load(open(sys.argv[1])); d['sentry_dsn']=None; d['zendesk_url']=False
+d=json.load(open(sys.argv[1])); d["encrypted_log_key"]=None; d["dotcom_secret"]=False
 json.dump(d, open(sys.argv[1],'w'))
 PYJSON
 run_env
@@ -765,5 +895,312 @@ app_identity_check() {
 }
 
 app_identity_check || fail "app identity check failed on the working tree"
+
+# ---------------------------------------------------------------------------
+# Keychain guard. fastlane's setup_ci creates a temporary keychain and makes
+# it the user's DEFAULT keychain; after_all/error teardown never runs when a
+# job is cancelled or killed, so a leaked default outlives the step and
+# breaks later signing. The step must refuse a leaked default BEFORE it
+# starts, restore the recorded default no matter how the step exits, and
+# fail the step when the default changed under it.
+# ---------------------------------------------------------------------------
+
+# A leaked default is refused before anything runs.
+make_upload_repo
+printf '%s\n' "$TMP/Library/Keychains/fastlane_tmp_keychain-db" > "$TMP/fake-default"
+mkdir -p "$TMP/Library/Keychains"
+: > "$TMP/Library/Keychains/fastlane_tmp_keychain-db"
+run_upload FAKE_DEFAULT_FILE="$TMP/fake-default"
+[[ "$status" != 0 ]] || fail "the step ran with fastlane's leftover keychain as the default"
+[[ "$out" == *"refusing to run: the default keychain is fastlane's leftover temporary keychain"* ]] || fail "refusal did not name the leaked default (got: $out)"
+[[ -e "$TMP/Library/Keychains/fastlane_tmp_keychain-db" ]] || fail "the refusal deleted the leaked keychain file and left no default keychain behind"
+report "a leaked fastlane temp default keychain is refused before the step starts, leaving the machine as it was"
+
+# A leftover temporary keychain FILE that is not the default (the trap
+# restored the default but its delete failed, or the default was reset by
+# hand) must not survive the start either: setup_ci would find it, unlock it
+# with the wrong password, and fail with exit 51. The step removes it and
+# carries on.
+make_upload_repo
+mkdir -p "$TMP/Library/Keychains"
+printf '%s\n' "$TMP/Library/Keychains/login.keychain-db" > "$TMP/fake-default"
+: > "$TMP/Library/Keychains/fastlane_tmp_keychain-db"
+run_upload FAKE_DEFAULT_FILE="$TMP/fake-default"
+[[ "$status" == 0 ]] || fail "a leftover temp keychain file stopped a clean run (got: $out)"
+[[ ! -e "$TMP/Library/Keychains/fastlane_tmp_keychain-db" ]] || fail "the leftover temp keychain file survived the run"
+[[ "$out" == *"removed fastlane's leftover temporary keychain"* ]] || fail "the removal was not reported (got: $out)"
+[[ "$(lanes_run)" == *"auris_beta_upload"* ]] || fail "the cleanup broke the plain run (lanes: $(lanes_run))"
+report "a leftover temp keychain file (default intact) is removed at start and the run proceeds"
+
+# A default keychain that changes DURING the step is restored and the step
+# fails: silence would let the next step sign against a throwaway keychain.
+make_upload_repo
+printf '%s\n' "$TMP/Library/Keychains/login.keychain-db" > "$TMP/fake-default"
+printf '#!/bin/sh\nif [ "$1 $2" = "exec fastlane" ]; then printf "%%s\\n" "$HOME/Library/Keychains/fastlane_tmp_keychain-db" > "$FAKE_DEFAULT_FILE"\nfi\necho "$@" >> "$FAKE_LANES_FILE"\nexit 0\n' > "$TMP/up/bin/bundle"
+chmod +x "$TMP/up/bin/bundle"
+FAKE_LANES_FILE="$TMP/up/lanes.txt" run_upload FAKE_DEFAULT_FILE="$TMP/fake-default"
+[[ "$status" != 0 ]] || fail "a mid-run default keychain change did not fail the step"
+[[ "$out" == *"the default keychain changed during this step"* ]] || fail "the change was not reported (got: $out)"
+[[ "$(cat "$TMP/fake-default")" == "$TMP/Library/Keychains/login.keychain-db" ]] || fail "the recorded default was not restored (got: $(cat "$TMP/fake-default"))"
+report "a mid-run default keychain change is restored and fails the step"
+
+# An unchanged default leaves the step green and the default untouched.
+make_upload_repo
+printf '%s\n' "$TMP/Library/Keychains/login.keychain-db" > "$TMP/fake-default"
+run_upload FAKE_DEFAULT_FILE="$TMP/fake-default"
+[[ "$status" == 0 ]] || fail "a clean run failed under the keychain guard (got: $out)"
+[[ "$(cat "$TMP/fake-default")" == "$TMP/Library/Keychains/login.keychain-db" ]] || fail "a clean run touched the default keychain"
+[[ "$(lanes_run)" == *"auris_beta_upload"* ]] || fail "the guard broke the plain run (lanes: $(lanes_run))"
+report "an unchanged default keychain leaves the run green"
+# ---------------------------------------------------------------------------
+# Fastfile keychain teardown. fastlane's setup_ci makes its temporary keychain
+# the machine's DEFAULT keychain; the Fastfile must undo that on the lane
+# exits it controls (after_all, error). The helper is exercised for real:
+# loaded standalone with a stubbed Fastlane shell, it must restore the
+# recorded default and delete the temporary keychain, must refuse to restore
+# a recorded "original" that is itself the leaked temporary keychain, and
+# must do nothing when no temporary keychain was set up. Static checks pin
+# the Fastfile hooks to the helper.
+# ---------------------------------------------------------------------------
+fastfile_teardown_check() {
+  grep -q 'after_all do' "$ROOT/fastlane/Fastfile" || { echo "FAIL: no after_all hook in the Fastfile"; return 1; }
+  grep -q 'error do' "$ROOT/fastlane/Fastfile" || { echo "FAIL: no error hook in the Fastfile"; return 1; }
+  grep -q 'teardown_fastlane_keychain!' "$ROOT/fastlane/Fastfile" || { echo "FAIL: Fastfile hooks do not call teardown_fastlane_keychain!"; return 1; }
+  HOME="$TMP/teardown-home" ruby - "$ROOT/fastlane/lib/helpers.rb" <<'RUBY'
+require 'shellwords'
+require 'fileutils'
+
+module Fastlane
+  module Actions
+    module SharedValues
+      ORIGINAL_DEFAULT_KEYCHAIN = :ORIGINAL_DEFAULT_KEYCHAIN
+    end
+    def self.lane_context
+      @lane_context ||= {}
+    end
+    def self.commands
+      @commands ||= []
+    end
+    def self.sh(*args)
+      commands << args.first
+      ""
+    end
+  end
+end
+
+home = ENV['HOME']
+login = File.join(home, 'Library/Keychains/login.keychain-db')
+tmp_db = File.join(home, 'Library/Keychains/fastlane_tmp_keychain-db')
+tmp_delete_target = File.join(home, 'Library/Keychains/fastlane_tmp_keychain')
+FileUtils.mkdir_p(File.dirname(login))
+FileUtils.touch(login)
+FileUtils.touch(tmp_db)
+load ARGV[0]
+restore = "security default-keychain -s #{login.shellescape}"
+delete = "security delete-keychain #{tmp_delete_target.shellescape}"
+
+# 1. A clean run: restore the recorded original, then delete the temp keychain.
+ENV['MATCH_KEYCHAIN_NAME'] = 'fastlane_tmp_keychain'
+Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT_KEYCHAIN] = "    \"#{login}\""
+teardown_fastlane_keychain!
+raise "expected restore+delete, got #{Fastlane::Actions.commands}" unless Fastlane::Actions.commands == [restore, delete]
+
+# 2. A leaked original: a run that started with the temp keychain already the
+#    default must NOT "restore" the leak; it falls back to the login keychain.
+Fastlane::Actions.commands.clear
+Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT_KEYCHAIN] = "    \"#{tmp_db}\""
+teardown_fastlane_keychain!
+raise "leaked original was restored: #{Fastlane::Actions.commands}" if Fastlane::Actions.commands.any? { |c| c.include?('fastlane_tmp_keychain-db') }
+raise "expected fallback restore, got #{Fastlane::Actions.commands}" unless Fastlane::Actions.commands.first == restore
+
+# 2b. A MATCH_KEYCHAIN_NAME set by something other than setup_ci (for
+#     example a Dotenv file on a local run) names a REAL keychain: the
+#     helper must not delete or restore it.
+ENV['MATCH_KEYCHAIN_NAME'] = 'signing'
+Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT_KEYCHAIN] = "    \"#{login}\""
+Fastlane::Actions.commands.clear
+teardown_fastlane_keychain!
+raise "touched a non-setup_ci keychain: #{Fastlane::Actions.commands}" unless Fastlane::Actions.commands.empty?
+
+# 3. No temporary keychain (local run, MATCH_KEYCHAIN_NAME unset): no-op.
+Fastlane::Actions.commands.clear
+ENV.delete('MATCH_KEYCHAIN_NAME')
+teardown_fastlane_keychain!
+raise "commands issued without a temp keychain: #{Fastlane::Actions.commands}" unless Fastlane::Actions.commands.empty?
+
+# 4. The keychain file already gone (after_all ran, then something raised and
+#    the error handler runs this too): the delete must be skipped, not raise
+#    and hide the lane's real failure.
+ENV['MATCH_KEYCHAIN_NAME'] = 'fastlane_tmp_keychain'
+Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT_KEYCHAIN] = "    \"#{login}\""
+File.delete(tmp_db)
+Fastlane::Actions.commands.clear
+teardown_fastlane_keychain!
+raise "delete issued for an absent keychain: #{Fastlane::Actions.commands}" if Fastlane::Actions.commands.any? { |c| c.include?('delete-keychain') }
+raise "expected only the restore, got #{Fastlane::Actions.commands}" unless Fastlane::Actions.commands == [restore]
+puts 'ruby teardown helper checks passed'
+RUBY
+}
+fastfile_teardown_check || fail "Fastfile keychain teardown check failed"
+report "the Fastfile teardown restores the recorded default, refuses a leaked one, and is a no-op without setup_ci"
+
+# A cancelled job: the step is killed with SIGTERM mid-run while fastlane's
+# temporary keychain exists and is the default. The EXIT trap must restore
+# the recorded default AND remove the leftover temporary keychain, or the
+# next run's setup_ci finds it, unlocks it with the wrong password, and
+# fails with exit 51 again - the exact leak this fix exists to stop.
+make_upload_repo
+printf '%s\n' "$TMP/Library/Keychains/login.keychain-db" > "$TMP/fake-default"
+mkdir -p "$TMP/Library/Keychains"
+: > "$TMP/Library/Keychains/fastlane_tmp_keychain-db"
+# The stub archive flips the default to the temp keychain (as setup_ci does)
+# and then sleeps, so the step is mid-flight when the TERM arrives.
+printf '#!/bin/sh\nif [ "$1" = "check" ]; then exit 0; fi\nprintf "%%s\\n" "$HOME/Library/Keychains/fastlane_tmp_keychain-db" > "$FAKE_DEFAULT_FILE"\nexec sleep 30\n' > "$TMP/up/bin/bundle"
+chmod +x "$TMP/up/bin/bundle"
+env -i PATH="$TMP/up/bin:/usr/bin:/bin" HOME="$TMP" \
+  BUILDKITE_BUILD_NUMBER=4242 \
+  APP_STORE_CONNECT_API_KEY_KEY_ID=k APP_STORE_CONNECT_API_KEY_ISSUER_ID=i APP_STORE_CONNECT_API_KEY_KEY=secret \
+  FAKE_DEFAULT_FILE="$TMP/fake-default" \
+  bash -c "cd '$TMP/up/.buildkite/commands' && exec ./auris-beta-upload.sh" > "$TMP/term-out" 2>&1 &
+steppid=$!
+# Wait until the stub archive has flipped the default, so the TERM lands on a
+# mid-flight step rather than racing the preflight.
+flip=''
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  if grep -q fastlane_tmp_keychain "$TMP/fake-default" 2>/dev/null; then flip=1; break; fi
+  sleep 0.5
+done
+[[ -n "$flip" ]] || fail "the stub archive never flipped the default; the case tested nothing"
+kill -TERM "$steppid" 2>/dev/null
+# The stub bundle replaced itself with sleep; waking it lets the script's
+# pending EXIT trap run instead of waiting out the sleep.
+pkill -TERM -P "$steppid" 2>/dev/null
+wait "$steppid"; termstatus=$?
+[[ "$termstatus" != 0 ]] || fail "a SIGTERM'd step exited green (got: $(cat "$TMP/term-out"))"
+[[ "$(cat "$TMP/fake-default")" == "$TMP/Library/Keychains/login.keychain-db" ]] || fail "the SIGTERM run left the default keychain flipped (got: $(cat "$TMP/fake-default"))"
+[[ ! -e "$TMP/Library/Keychains/fastlane_tmp_keychain-db" ]] || fail "the SIGTERM run left the temporary keychain behind"
+grep -q "the default keychain changed during this step" "$TMP/term-out" || fail "the SIGTERM run did not report the restore (got: $(cat "$TMP/term-out"))"
+report "a cancelled (SIGTERM) run restores the default and removes the leftover temporary keychain"
+
+# A restore that itself fails must be reported as a failure, not logged as a
+# success: silence would let the next step sign against whatever this one
+# left as the default.
+make_upload_repo
+mkdir -p "$TMP/Library/Keychains"
+printf '%s\n' "$TMP/Library/Keychains/login.keychain-db" > "$TMP/fake-default"
+: > "$TMP/Library/Keychains/fastlane_tmp_keychain-db"
+printf '#!/bin/sh\nif [ "$1" = "check" ]; then exit 0; fi\nprintf "%%s\\n" "$HOME/Library/Keychains/fastlane_tmp_keychain-db" > "$FAKE_DEFAULT_FILE"\n: > "$HOME/Library/Keychains/fastlane_tmp_keychain-db"\nexit 0\n' > "$TMP/up/bin/bundle"
+chmod +x "$TMP/up/bin/bundle"
+run_upload FAKE_DEFAULT_FILE="$TMP/fake-default" FAKE_SET_FAILS=1
+[[ "$status" != 0 ]] || fail "a failed restore did not fail the step"
+[[ "$out" == *"could not restore the default keychain"* ]] || fail "the failed restore was not reported (got: $out)"
+[[ "$out" != *"restored "* ]] || fail "the failed restore was logged as a success"
+# The temporary keychain is still the default after the failed restore, so
+# deleting its file would leave the machine with no default keychain at all.
+[[ -e "$TMP/Library/Keychains/fastlane_tmp_keychain-db" ]] || fail "the leftover file was deleted while it was still the default keychain"
+[[ "$out" == *"leaving fastlane's temporary keychain in place"* ]] || fail "the kept leftover was not explained (got: $out)"
+report "a failed default-keychain restore is reported as a failure, keeps the leftover file, and fails the step"
+
+# ---------------------------------------------------------------------------
+# Fetch retry. The provenance check fetches origin/main before reading the
+# key, and a fetch failure is a refusal — so one dropped connection wasted a
+# whole upload job. The step now retries the fetch up to 3 times before
+# refusing, still failing CLOSED. Each case runs the REAL script with a stub
+# `git` that fails the fetch a set number of times and records what ran, so
+# the assertions are about attempts, logs, and the ancestry check, not strings.
+# ---------------------------------------------------------------------------
+make_fetch_stub() { # $1 = how many fetches must fail
+  rm -rf "$TMP/stubbin"; mkdir -p "$TMP/stubbin"
+  rm -f "$TMP/fetch_count" "$TMP/merge_base_calls" "$TMP/sleep_calls"
+  cat > "$TMP/stubbin/git" <<STUB
+#!/bin/sh
+first="\$1"; if [ "\$first" = "-C" ]; then first="\$3"; fi   # the script calls git -C DIR fetch ...
+if [ "\$first" = "fetch" ]; then
+  n=\$((\$(cat "$TMP/fetch_count" 2>/dev/null || echo 0)+1)); echo "\$n" > "$TMP/fetch_count"
+  if [ "\$n" -le "$1" ]; then
+    echo "fatal: could not read from remote repository (stub failure \$n)" >&2
+    echo "fatal: unable to access 'https://bot:ghp_0123456789abcdef@github.com/org/repo.git/': The requested URL returned error: 403" >&2
+    exit 128
+  fi
+  exec /usr/bin/git "\$@"
+fi
+if [ "\$first" = "merge-base" ]; then echo called >> "$TMP/merge_base_calls"; fi
+exec /usr/bin/git "\$@"
+STUB
+  # A stub sleep: records its argument, pauses nothing. The real pauses would
+  # add ~20 s to every run of this file for no test value.
+  printf '#!/bin/sh\necho "$*" >> "%s/sleep_calls"\n' "$TMP" > "$TMP/stubbin/sleep"
+  chmod +x "$TMP/stubbin/git" "$TMP/stubbin/sleep"
+}
+
+run_fetch_case() { # echoes output; sets $status
+  out=$(env -i PATH="$TMP/stubbin:$TMP/bin:/usr/bin:/bin" HOME="$TMP" \
+        APP_STORE_CONNECT_API_KEY_KEY_ID=k APP_STORE_CONNECT_API_KEY_ISSUER_ID=i \
+        APP_STORE_CONNECT_API_KEY_KEY=secret BUILDKITE_BRANCH=main \
+        bash -c "cd '$TMP/prov/.buildkite/commands' && ./auris-beta-upload.sh --check" 2>&1) && status=0 || status=$?
+}
+
+# i. Two dropped fetches, then success: the step retries, logs every failure
+#    with its attempt number and git's error, and PASSES on the fresh fetch.
+make_on_main_repo "$TMP/prov"
+make_fetch_stub 2
+# The llama build dir satisfies the later toolchain gate so --check reaches
+# its exit with the provenance result, not the device-build complaint.
+mkdir -p "$TMP/prov/ThirdParty/llama-cpp-build/ios-device/lfm"
+run_fetch_case
+[[ "$status" == 0 ]] || fail "fetch retry did not pass after 2 failures (got: $out)"
+[[ "$(cat "$TMP/fetch_count")" == 3 ]] || fail "expected 3 fetch attempts, got $(cat "$TMP/fetch_count")"
+[[ "$out" == *"attempt 1/3 failed"* && "$out" == *"attempt 2/3 failed"* ]] || fail "failed attempts not logged with numbers (got: $out)"
+[[ "$out" == *"stub failure 1"* && "$out" == *"stub failure 2"* ]] || fail "git's own error not kept in the log (got: $out)"
+[[ "$out" != *"cannot fetch origin/main"* ]] || fail "refused despite an eventually successful fetch"
+[[ "$(cat "$TMP/sleep_calls")" == "5
+5" ]] || fail "expected pauses between attempts, got: $(cat "$TMP/sleep_calls" | tr '\n' ' ')"
+report "a transient fetch failure is retried and logged; success on attempt 3 passes"
+
+# ii. All three fetches fail: the step refuses, logs all 3 numbered failures,
+#     and NEVER runs the ancestry check — a stale FETCH_HEAD from an earlier
+#     fetch must not be trusted.
+make_on_main_repo "$TMP/prov"
+make_fetch_stub 3
+# No llama-dir fixture here on purpose: the refusal fires at the fetch, before
+# any later gate, so --check exits on the provenance result alone.
+run_fetch_case
+[[ "$status" != 0 ]] || fail "three failed fetches did not refuse"
+[[ "$out" == *"cannot fetch origin/main"* ]] || fail "refusal message missing (got: $out)"
+[[ "$(cat "$TMP/fetch_count")" == 3 ]] || fail "expected exactly 3 attempts, got $(cat "$TMP/fetch_count")"
+[[ "$out" == *"attempt 3/3 failed"* ]] || fail "third failure not logged (got: $out)"
+[[ ! -e "$TMP/merge_base_calls" ]] || fail "ancestry check ran without a successful fetch (stale FETCH_HEAD risk)"
+[[ "$(cat "$TMP/sleep_calls")" == "5
+5" ]] || fail "expected pauses between the 3 failing attempts, got: $(cat "$TMP/sleep_calls" | tr '\n' ' ')"
+report "three failed fetches refuse, log every attempt, and never trust a stale FETCH_HEAD"
+
+# ii+1. A failed fetch whose git stderr carries a token URL: the token must
+#       never reach the log; the redacted URL shape stays legible.
+make_on_main_repo "$TMP/prov"
+make_fetch_stub 3
+run_fetch_case
+[[ "$status" != 0 ]] || fail "fetch failure case did not refuse"
+[[ "$out" == *"https://***@github.com/org/repo.git/"* ]] || fail "token URL not redacted in the log (got: $out)"
+[[ "$out" != *"ghp_0123456789abcdef"* ]] || fail "token LEAKED into the log"
+report "a token URL in git's stderr is redacted before it reaches the log"
+
+# iii. A clean fetch on an off-main checkout: the ancestry check runs exactly
+#      once against the fresh FETCH_HEAD, and the refusal still fires before
+#      the key is read.
+make_on_main_repo "$TMP/prov"
+make_fetch_stub 0
+mkdir -p "$TMP/prov/ThirdParty/llama-cpp-build/ios-device/lfm"
+# A commit that exists only in the checkout: local main has diverged from
+# origin/main, which is what a PR build's checkout looks like.
+( cd "$TMP/prov" && echo unreviewed > extra.txt && git add -A >/dev/null 2>&1 \
+    && git -c commit.gpgsign=false commit --quiet -m "not on main" ) >/dev/null 2>&1
+rm -f "$TMP/merge_base_calls"
+run_fetch_case
+[[ "$status" != 0 ]] || fail "an off-main checkout passed with stubbed fetch (got: $out)"
+[[ "$out" == *"this checkout is not on main"* ]] || fail "off-main refusal message missing (got: $out)"
+[[ "$(cat "$TMP/merge_base_calls" 2>/dev/null)" == "called" ]] || fail "expected exactly one ancestry check after the clean fetch, got: $(cat "$TMP/merge_base_calls" 2>/dev/null | tr '\n' ' ')"
+[[ ! -e "$TMP/sleep_calls" ]] || fail "slept between attempts although every fetch succeeded ($(cat "$TMP/sleep_calls" | tr '\n' ' '))"
+report "a clean fetch runs the ancestry check once, and an off-main HEAD is still refused"
+
 
 echo "all auris-beta-upload self-tests passed"

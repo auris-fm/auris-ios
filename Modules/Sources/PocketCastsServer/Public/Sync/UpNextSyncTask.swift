@@ -36,23 +36,26 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
         // Skip sync when protected data is unavailable to prevent reading incorrect
         // UserDefaults values (which may return defaults instead of actual stored values)
         // This can happen when the app launches in background before first unlock after reboot
-        if FeatureFlag.skipSyncWhenProtectedDataUnavailable.enabled {
-            if let isAvailable = UserDefaults.isProtectedDataAvailable(), !isAvailable {
-                FileLog.shared.addMessage("UpNextSyncTask: Skipped - protected data not available")
-                return
-            }
+        if Self.shouldSkipSync() {
+            FileLog.shared.addMessage("UpNextSyncTask: Skipped - protected data not available")
+            return
         }
 
         logProtectedDataAvailable()
         super.main()
     }
 
-    override func apiTokenAcquired(token: String) {
-        let trace = TraceManager.shared.beginTracing(eventName: "SERVER_UP_NEXT_SYNC")
-        defer { TraceManager.shared.endTracing(trace: trace) }
+    static func shouldSkipSync(isProtectedDataAvailable: Bool? = UserDefaults.isProtectedDataAvailable(), defaults: UserDefaults = .standard) -> Bool {
+        guard FeatureFlag.skipSyncWhenProtectedDataUnavailable.enabled, isProtectedDataAvailable == false else {
+            return false
+        }
+        // nil = first sync with this account: the server_modified is per account.
+        return SyncAccountState.upNextServerModified(defaults: defaults) == nil
+    }
 
+    override func apiTokenAcquired(token: String) {
         let (syncRequest, latestActionTime) = createUpNextSyncRequest()
-        let url = ServerConstants.Urls.api() + "up_next/sync"
+        let url = ServerConstants.Urls.api() + "api/v1/sync/up-next"
         do {
             let data = try syncRequest.serializedData()
             let (response, httpStatus) = postToServer(url: url, token: token, data: data)
@@ -88,7 +91,7 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
     }
 
     func createUpNextUrlRequest(token: String) -> (urlRequest: URLRequest, latestActionTime: Int64)? {
-        guard let url = URL(string: ServerConstants.Urls.api() + "up_next/sync") else { return nil }
+        guard let url = URL(string: ServerConstants.Urls.api() + "api/v1/sync/up-next") else { return nil }
 
         let protoRequest = createUpNextSyncRequest()
         do {
@@ -126,7 +129,7 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
         // up next queue and attempt to merge the changes later in the "applyServerChanges" call.
         if SyncManager.syncReason != .login {
             // replace action
-            if let replaceAction = DataManager.sharedManager.findReplaceAction() {
+            if let replaceAction = DataManager.shared.findReplaceAction() {
                 if replaceAction.utcTime > latestActionTime {
                     latestActionTime = replaceAction.utcTime
                 }
@@ -136,7 +139,7 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
             }
 
             // all other add/remove actions
-            let actions = DataManager.sharedManager.findUpdateActions()
+            let actions = DataManager.shared.findUpdateActions()
             if !actions.isEmpty {
                 for action in actions {
                     if action.utcTime > latestActionTime {
@@ -170,7 +173,7 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
             applyServerChanges(episodes: response.episodes)
 
             // save the server last modified so we can send it back next time. For legacy compatibility this is stored as a string
-            UserDefaults.standard.set("\(response.serverModified)", forKey: ServerConstants.UserDefaults.upNextServerLastModified)
+            SyncAccountState.setUpNextServerModified("\(response.serverModified)")
 
             clearSyncedData(latestActionTime: latestActionTime)
         } catch {
@@ -214,7 +217,7 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
             }
         }
 
-        DataManager.sharedManager.snapshotUpNext()
+        DataManager.shared.snapshotUpNext()
 
         let modifiedList = addPlayingEpisode(list: episodes)
         FileLog.shared.addMessage("UpNextSyncTask: server sent \(episodes.count) episodes, we have \(modifiedList.count), making changes")
@@ -227,13 +230,13 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
 
                 // if the episode exists in the queue already
                 // move it to a new position if it's not already there
-                if let existingEpisode = DataManager.sharedManager.findPlaylistEpisode(uuid: episodeInfo.uuid) {
+                if let existingEpisode = DataManager.shared.findPlaylistEpisode(uuid: episodeInfo.uuid) {
                     FileLog.shared.addMessage("UpNextSyncTask: Found episode \(episodeInfo.uuid) in the queue already at position \(existingEpisode.episodePosition)")
 
                     if existingEpisode.episodePosition != Int32(index) {
                         FileLog.shared.addMessage("UpNextSyncTask: Moving existing episode \(episodeInfo.uuid) from \(existingEpisode.episodePosition) to \(index)")
                         existingEpisode.episodePosition = Int32(index)
-                        DataManager.sharedManager.save(playlistEpisode: existingEpisode)
+                        DataManager.shared.save(playlistEpisode: existingEpisode)
                     }
                 } else {
                     FileLog.shared.addMessage("UpNextSyncTask: Incoming episode not found \(episodeInfo.uuid) in the devices queue.")
@@ -246,7 +249,7 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
                     // The code below adds each missing episode to the queue using one of 3 checks:
 
                     // 1. If the new episode exists in the local database already, then just add it to the queue
-                    if let localEpisode = DataManager.sharedManager.findBaseEpisode(uuid: episodeInfo.uuid) {
+                    if let localEpisode = DataManager.shared.findBaseEpisode(uuid: episodeInfo.uuid) {
                         FileLog.shared.addMessage("UpNextSyncTask: Episode \(localEpisode.displayableTitle()) exists in local DB, adding to the queue")
                         // The server may carry the HLS stream in the episode's alternate enclosures; pick it
                         // up here so synced episodes can stream HLS without waiting for a full feed refresh.
@@ -254,7 +257,7 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
                         // we already have this episode, so all good save the Up Next item
                         newEpisode.podcastUuid = localEpisode.parentIdentifier()
                         newEpisode.title = localEpisode.displayableTitle()
-                        DataManager.sharedManager.save(playlistEpisode: newEpisode)
+                        DataManager.shared.save(playlistEpisode: newEpisode)
                     }
                     // 2. If the episode is a custom episode..
                     else if episodeInfo.podcast == DataConstants.userEpisodeFakePodcastId {
@@ -263,7 +266,7 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
                         // handle this here by adding it to our Up Next
                         newEpisode.podcastUuid = DataConstants.userEpisodeFakePodcastId
                         newEpisode.title = episodeInfo.title
-                        DataManager.sharedManager.save(playlistEpisode: newEpisode)
+                        DataManager.shared.save(playlistEpisode: newEpisode)
                     }
                     // 3. The episode is not in the local database, and is not custom so it will attempt to retrieve the episode from
                     // the server. And will only add the episode if that succeeds.
@@ -281,7 +284,7 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
 
                                 newEpisode.podcastUuid = episodeInfo.podcast
                                 newEpisode.title = episodeInfo.title
-                                DataManager.sharedManager.save(playlistEpisode: newEpisode)
+                                DataManager.shared.save(playlistEpisode: newEpisode)
                             } else {
                                 FileLog.shared.addMessage("UpNextSyncTask [EpisodeServerFetch]: Episode (UUID: \(episodeInfo.uuid) - Title: \(episodeInfo.title)) NOT FOUND. It will not be added to the queue")
                             }
@@ -358,7 +361,7 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
         }
 
         // Remove any episodes that no longer need to be in the queue.
-        DataManager.sharedManager.deleteAllUpNextEpisodesNotIn(uuids: uuids)
+        DataManager.shared.deleteAllUpNextEpisodesNotIn(uuids: uuids)
 
         // Apply the new changes if needed.
         if didMerge {
@@ -412,7 +415,7 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
     }
 
     private func clearSyncedData(latestActionTime: Int64) {
-        DataManager.sharedManager.deleteChangesOlderThan(utcTime: latestActionTime)
+        DataManager.shared.deleteChangesOlderThan(utcTime: latestActionTime)
     }
 
     /// Populates an episode's `hlsUrl` from the alternate enclosures in an Up Next sync response.
@@ -429,7 +432,7 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
             return
         }
         episode.hlsUrl = hlsUrl
-        DataManager.sharedManager.save(episode: episode)
+        DataManager.shared.save(episode: episode)
     }
 
     private func convertToProto(action: UpNextChanges) -> Api_UpNextChanges.Change? {
@@ -443,7 +446,7 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
             let uuidArr = uuids.components(separatedBy: ",")
             var episodes = [Api_UpNextEpisodeRequest]()
             for uuid in uuidArr {
-                if let episode = DataManager.sharedManager.findBaseEpisode(uuid: uuid) {
+                if let episode = DataManager.shared.findBaseEpisode(uuid: uuid) {
                     var episodeInfo = Api_UpNextEpisodeRequest()
                     episodeInfo.title = episode.displayableTitle()
                     episodeInfo.url = episode.downloadUrl ?? ""
@@ -469,7 +472,7 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
         change.action = action.type
         change.modified = action.utcTime
 
-        if let episode = DataManager.sharedManager.findBaseEpisode(uuid: uuid) {
+        if let episode = DataManager.shared.findBaseEpisode(uuid: uuid) {
             change.title = episode.displayableTitle()
             if episode is Episode, let url = episode.downloadUrl {
                 change.url = url
@@ -484,10 +487,7 @@ class UpNextSyncTask: ApiBaseTask, @unchecked Sendable {
     }
 
     private func upNextServerModified() -> Int64? {
-        if let modifiedStr = UserDefaults.standard.string(forKey: ServerConstants.UserDefaults.upNextServerLastModified), !modifiedStr.isEmpty {
-            return Int64(modifiedStr)
-        }
-
-        return nil
+        // Per account (sync.md): a first sync with an account sends none.
+        SyncAccountState.upNextServerModified().flatMap(Int64.init)
     }
 }

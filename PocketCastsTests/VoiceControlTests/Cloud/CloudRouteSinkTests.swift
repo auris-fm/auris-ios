@@ -766,6 +766,173 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         XCTAssertEqual(playback.calls.last, .resume)
     }
 
+    /// A pause the user makes WHILE the answer hold is active is the user's own:
+    /// the hold's release must not resume over it. The production observer only
+    /// reports events after the hold's own pause, so anything it reports is a
+    /// pause the turn did not cause. (pause-dont-duck, cloud-assistant PR 350.)
+    func testUserPauseDuringTheAnswerStaysPausedAtDone() async {
+        self.pendingFixture =
+            """
+            event: token
+            data: {"text":"Answer."}
+
+            event: done
+            data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+            """
+        // Arms its callback at `start`: models a user pause arriving during the answer.
+        let observer = ArmedHostPauseObserver()
+        let sink = makeSink(hostPauseObserver: observer)
+
+        _ = await sink.routeToCloud(
+            request: "summarize",
+            tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-4a")
+
+        XCTAssertEqual(observer.startCount, 1, "premise: the hold registered the pause listener")
+        XCTAssertFalse(playback.calls.contains(.resume), "the user paused mid-answer; the release must not resume")
+        XCTAssertEqual(observer.stopCount, 1, "the observation window ends with the hold")
+    }
+
+    /// Control for the case above: with no user pause during the answer, the
+    /// hold releases as before.
+    func testHoldWithoutUserPauseStillResumesAtDone() async {
+        self.pendingFixture =
+            """
+            event: token
+            data: {"text":"Answer."}
+
+            event: done
+            data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+            """
+        let observer = ArmedHostPauseObserver()
+        observer.armed = false
+        let sink = makeSink(hostPauseObserver: observer)
+
+        _ = await sink.routeToCloud(
+            request: "summarize",
+            tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-4b")
+
+        XCTAssertEqual(observer.startCount, 1)
+        XCTAssertTrue(playback.calls.contains(.resume), "no user pause: the hold releases as before")
+    }
+
+    /// THE ORDERING the gate relies on, pinned with the REAL observer: PlaybackManager posts
+    /// `playbackPaused` synchronously from inside its own pause, so the hold's own pause posts
+    /// BEFORE the sink registers the observer. If that ever moved later (an async post, KVO),
+    /// every answer would stop resuming — this test fails the day that happens.
+    func testTheHoldPauseItselfIsNeverCountedAsAUserPause() async {
+        self.pendingFixture =
+            """
+            event: token
+            data: {"text":"Answer."}
+
+            event: done
+            data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+            """
+        playback.postsPlaybackPausedNotificationOn = [.pause]
+        let sink = makeSink(hostPauseObserver: HostPauseNotificationObserver())
+
+        _ = await sink.routeToCloud(
+            request: "summarize",
+            tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-4c")
+
+        XCTAssertTrue(playback.calls.contains(.resume), "the hold's own pause posted before the observer registered; the release must resume")
+    }
+
+    /// The same real observer, a pause that genuinely lands mid-answer: a synchronous
+    /// `playbackPaused` post from inside the turn (here, from the seek call, the way a
+    /// remote/headset pause arrives mid-stream) must survive the release.
+    func testUserPauseWithTheRealNotificationObserverStaysPaused() async {
+        self.pendingFixture =
+            """
+            event: action
+            data: {"tool":"playback","action":"seek_to","params":{"position_seconds":95}}
+
+            event: token
+            data: {"text":"Answer."}
+
+            event: done
+            data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+            """
+        playback.postsPlaybackPausedNotificationOn = [.seekTo(95)]
+        let sink = makeSink(hostPauseObserver: HostPauseNotificationObserver())
+
+        _ = await sink.routeToCloud(
+            request: "skip ahead",
+            tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-4d")
+
+        XCTAssertTrue(playback.calls.contains(.seekTo(95)), "premise: the mid-answer call ran")
+        XCTAssertFalse(playback.calls.contains(.resume), "a user pause mid-answer must survive the release; calls=\(playback.calls)")
+    }
+
+    /// Rule 3, lost connection: a stream that dies before `done` releases the hold at once —
+    /// by the time `routeToCloud` returns, playback is restored.
+    func testLostConnectionReleasesTheHoldAtOnce() async {
+        self.pendingFixture =
+            """
+            event: token
+            data: {"text":"partial"}
+
+            """
+        let result = await makeSink().routeToCloud(
+            request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-4e")
+
+        XCTAssertNotEqual(result.outcome, .completed, "premise: the turn did not complete")
+        XCTAssertTrue(playback.calls.contains(.resume), "a lost connection releases the pause at once")
+        XCTAssertEqual(playback.calls.last, .resume)
+    }
+
+    /// Rule 3, server refusal: an `error` terminal is a real refusal, not a stale drop.
+    /// Playing, hold taken, the server answers `error` — the hold releases at once.
+    func testServerErrorReleasesTheHoldAtOnce() async {
+        self.pendingFixture =
+            """
+            event: token
+            data: {"text":"partial"}
+
+            event: error
+            data: {"code":"provider_error","message":"upstream failed"}
+
+            """
+        let result = await makeSink().routeToCloud(
+            request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-4g")
+
+        XCTAssertNotEqual(result.outcome, .completed, "premise: the turn failed")
+        XCTAssertEqual(playback.calls.first, .pause, "premise: the turn held (paused) before the error")
+        XCTAssertTrue(playback.calls.contains(.resume), "a server refusal releases the pause at once")
+        XCTAssertEqual(playback.calls.last, .resume)
+    }
+
+    /// Rule 3, refusal after the hold: a turn dropped for supersession AFTER it took its
+    /// pause releases that pause through the settler, at once.
+    func testRefusalAfterTheHoldReleasesThePauseAtOnce() async {
+        self.pendingFixture =
+            """
+            event: token
+            data: {"text":"Answer."}
+
+            event: done
+            data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+            """
+        let result = await makeSink(staleBySupersession: true).routeToCloud(
+            request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-4f")
+
+        // The auth-boundary refusal is classified as an early close (the stream never
+        // committed); the rule is about the PAUSE, which must be released.
+        XCTAssertNotEqual(result.outcome, .completed, "premise: the turn did not complete")
+        XCTAssertEqual(playback.calls.first, .pause, "premise: the turn held (paused) before its refusal")
+        XCTAssertTrue(playback.calls.contains(.resume), "a refusal releases the pause at once")
+        XCTAssertEqual(playback.calls.last, .resume)
+    }
+
     func testPlayQuoteAndStopQuoteRestorePosition() async {
         self.pendingFixture =
             """
@@ -2418,7 +2585,17 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         fatalError("expected an owner disposition")
     }
 
-    private func makeSinkWithConsumer(_ consumer: CloudOperationResultConsuming = RecordingResultConsumer(), conversationManager: CloudConversationManager? = nil, operationJournal: OperationJournal? = nil, audioPayloads: [Data] = [], episodeAvailable: (() -> Bool)? = nil, playbackManager: PlaybackManager? = nil, seekCorrectionScheduler: ((TimeInterval, @escaping () -> Void) -> Any?)? = nil, seekCorrectionTickCanceller: ((Any?) -> Void)? = nil, seekCorrectionNow: (() -> TimeInterval)? = nil, seekCorrectionEpisodeId: (() -> String?)? = nil, audioPlayer: CloudAudioPlayer? = nil) -> CloudRouteSink {
+    /// A tiny thread-safe stand-in for the engine's latest-started speech slot.
+    final class EpochBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var valueStorage: UInt64 = 0
+        var value: UInt64 {
+            get { lock.lock(); defer { lock.unlock() }; return valueStorage }
+            set { lock.lock(); valueStorage = newValue; lock.unlock() }
+        }
+    }
+
+    private func makeSinkWithConsumer(_ consumer: CloudOperationResultConsuming = RecordingResultConsumer(), conversationManager: CloudConversationManager? = nil, operationJournal: OperationJournal? = nil, audioPayloads: [Data] = [], episodeAvailable: (() -> Bool)? = nil, playbackManager: PlaybackManager? = nil, seekCorrectionScheduler: ((TimeInterval, @escaping () -> Void) -> Any?)? = nil, seekCorrectionTickCanceller: ((Any?) -> Void)? = nil, seekCorrectionNow: (() -> TimeInterval)? = nil, seekCorrectionEpisodeId: (() -> String?)? = nil, audioPlayer: CloudAudioPlayer? = nil, speechEpochOfSpeechInFlight: (() -> UInt64)? = nil) -> CloudRouteSink {
         let cloudConfig = CloudConfig(defaults: defaults)
         let producerHold = pendingProducerHold
         pendingProducerHold = nil
@@ -2478,7 +2655,9 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             seekCorrectionScheduler: seekCorrectionScheduler,
             seekCorrectionTickCanceller: seekCorrectionTickCanceller,
             seekCorrectionNow: seekCorrectionNow,
-            seekCorrectionEpisodeId: seekCorrectionEpisodeId
+            seekCorrectionEpisodeId: seekCorrectionEpisodeId,
+            speechEpochOfSpeechInFlight: speechEpochOfSpeechInFlight,
+            hostPauseObserver: NoHostPauseObserving()
         )
     }
 
@@ -3332,6 +3511,85 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     }
 
 
+    // MARK: - Terms-not-current questions (accounts.md "Updated terms")
+
+    private func makeTermsHoldSink(
+        isTermsCurrent: @escaping () -> Bool,
+        onTermsNotCurrent: @escaping () -> Void
+    ) -> (sink: CloudRouteSink, creations: () -> Int) {
+        let cloudConfig = CloudConfig(defaults: defaults)
+        var creations = 0
+        let sink = CloudRouteSink(
+            clientFactory: {
+                creations += 1
+                let built = CloudRouteClient.stubbed(
+                    baseURL: cloudConfig.baseUrl,
+                    fixture: Self.injectOperationIdentity(self.nextFixture())
+                )
+                self.capturedTask = built.task
+                return built.client
+            },
+            isConfigured: { !cloudConfig.baseUrl.isEmpty },
+            isTermsCurrent: isTermsCurrent,
+            onTermsNotCurrent: onTermsNotCurrent,
+            audioPlayer: nil,
+            playbackSink: playback,
+            fingerprintMapper: mapper,
+            playbackPositionMs: { self.playback.positionMs },
+            cloudPlaybackContextState: contextState,
+            analytics: voiceAnalytics,
+            conversationManager: testConversationManager(),
+            hostPauseObserver: NoHostPauseObserving()
+        )
+        return (sink, { creations })
+    }
+
+    /// While `terms_current` is false a cloud question is HELD on the phone (accounts.md
+    /// "Updated terms"): no client is created and no socket dials, the interim cloud-error
+    /// line is spoken in the user's locale, the notice hook fires once, and the turn is refused.
+    func test_termsNotCurrentQuestion_isHeldLocally_speaksTheLine_callsTheNoticeHook_andNeverDials() async {
+        var hookCount = 0
+        let (sink, creations) = makeTermsHoldSink(
+            isTermsCurrent: { false }, onTermsNotCurrent: { hookCount += 1 })
+
+        let result = await sink.routeToCloud(
+            request: "how long does a habit take to stick", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-terms-1")
+
+        let interim = SpokenTemplateResolver().resolveForUserLocale("cloud_error_internal_error")
+        let expected: VoiceResponse = interim.isEmpty ? .earcon(.error) : .spoken(interim)
+        XCTAssertEqual(result.response, expected, "the interim cloud-error line is spoken")
+        XCTAssertEqual(result.outcome, .refused)
+        XCTAssertEqual(hookCount, 1, "the notice opens again, once per held question")
+        XCTAssertEqual(creations(), 0, "a held question must not create a client or touch the wire")
+    }
+
+    /// Trailing silence opens the early connection without an utterance id: the hold must live
+    /// there too, or a held question opens a socket the question-time refusal never sends on.
+    func test_termsNotCurrent_opensNoEarlyConnection() async {
+        let (sink, creations) = makeTermsHoldSink(isTermsCurrent: { false }, onTermsNotCurrent: {})
+
+        let tag = await sink.beginEarlyConnection(tag: CloudRouteSink.mintEarlyConnectionTag())
+
+        XCTAssertNil(tag, "held, trailing silence must not open an early connection")
+        XCTAssertEqual(creations(), 0, "held, no client may be created for an early connection")
+    }
+
+    /// A question while the terms are current dispatches normally: no hook, the wire is used.
+    func test_termsCurrentQuestion_dispatchesNormally() async {
+        var hookCount = 0
+        let (sink, creations) = makeTermsHoldSink(
+            isTermsCurrent: { true }, onTermsNotCurrent: { hookCount += 1 })
+
+        let result = await sink.routeToCloud(
+            request: "how long does a habit take to stick", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-terms-2")
+
+        XCTAssertNotEqual(result.outcome, .refused, "a question with current terms must not be held")
+        XCTAssertEqual(hookCount, 0)
+        XCTAssertGreaterThan(creations(), 0, "the question must reach the wire")
+    }
+
     private func makeSink(
         rendersStructuredResults: Bool = false,
         routeHint: CloudRouteHint? = nil,
@@ -3339,9 +3597,19 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         seekCorrectionTickCanceller: ((Any?) -> Void)? = nil,
         seekCorrectionNow: (() -> TimeInterval)? = nil,
         seekCorrectionEpisodeId: (() -> String?)? = nil,
-        audioPlayer: CloudAudioPlayer? = nil
+        audioPlayer: CloudAudioPlayer? = nil,
+        hostPauseObserver: HostPauseObserving? = nil,
+        staleBySupersession: Bool = false
     ) -> CloudRouteSink {
         let cloudConfig = CloudConfig(defaults: defaults)
+        // When `staleBySupersession` is set, the authority turns stale exactly when the
+        // turn's hold pause is recorded — so the refusal lands AFTER the hold, at the send
+        // boundary, not at the pre-hold checks.
+        let staleAuthority = GracePeriodSignal.AdmittedWorkAuthority(
+            isAdmittedWork: { _, _ in true },
+            hasAdmittedWork: { _ in true },
+            isStaleBySupersession: { _, _ in staleBySupersession && self.playback.calls.contains(.pause) }
+        )
         return CloudRouteSink(
             clientFactory: {
                 let built = CloudRouteClient.stubbed(
@@ -3364,7 +3632,9 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             seekCorrectionScheduler: seekCorrectionScheduler,
             seekCorrectionTickCanceller: seekCorrectionTickCanceller,
             seekCorrectionNow: seekCorrectionNow,
-            seekCorrectionEpisodeId: seekCorrectionEpisodeId
+            seekCorrectionEpisodeId: seekCorrectionEpisodeId,
+            admittedWorkAuthority: staleBySupersession ? { staleAuthority } : nil,
+            hostPauseObserver: hostPauseObserver ?? NoHostPauseObserving()
         )
     }
 
@@ -3468,7 +3738,8 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             analytics: voiceAnalytics,
             rendersStructuredResults: false,
             routeHintProvider: { nil },
-            conversationManager: testConversationManager()
+            conversationManager: testConversationManager(),
+            hostPauseObserver: NoHostPauseObserving()
         )
         let result = await sink.routeToCloud(
             request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-42")
@@ -3968,6 +4239,341 @@ func testOwnerTaskCancelDuringIdentifiedOperationEffectOnceAndRecoveryByRecordSt
             "the successor's own transport carries no interrupt frame")
     }
 
+    /// ONSET INTERRUPT WITH NO UTTERANCE, THEN THE INTERRUPTED TURN'S OWN ERROR TERMINAL: the
+    /// onset never became an utterance, so NO successor holds a follow-up waiting on this turn's
+    /// terminal - nobody else owns the failure report, and the interrupted turn's own error
+    /// renders as it always did. Silencing it (as the discard rule does) would leave the user
+    /// with no sound at all for a genuinely failed turn.
+    @MainActor
+    func testSpeechOnsetWithNoUtteranceThenAnErrorTerminalStillRendersTheError() async throws {
+        let controls = CloudAudioPlayerControls()
+        let probe = CloudAudioPlayerProbe()
+        let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true }, observer: probe, controls: controls)
+        // Audio frames then an `internal_error` terminal, with the transport parked between
+        // them so the socket is OPEN with audible output when the onset lands.
+        self.pendingFixture = """
+        event: connected
+        data: {"codec":"pcm_s16le@24k"}
+
+        event: error
+        data: {"code":"internal_error","message":""}
+
+        """
+        let latch = HoldLatch()
+        pendingDeclaredPark = latch
+        pendingDeclaredParkAfterFrames = 9
+        let sink = makeSinkWithConsumer(
+            RecordingResultConsumer(),
+            audioPayloads: (0..<8).map { _ in Data(repeating: 0x10, count: 4_800) },
+            audioPlayer: hookedPlayer
+        )
+        let prior = Task {
+            await sink.routeToCloud(
+                request: "prior question", tier: .free, context: self.sampleContext(),
+                origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-onset")
+        }
+        var owned = false
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            let live = await MainActor.run {
+                sink.activeResultSocketForTesting?.boundIdentity != nil
+                    && probe.lastBuffered > 0
+            }
+            if live { owned = true; break }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertTrue(owned, "premise: a live registered socket AND audible output before the onset")
+
+        // THE ONSET - and no utterance ever follows it: no hold is taken against this turn.
+        await sink.stopOutputForSpeechOnset()
+
+        // The interrupt frame went out on the OPEN socket (the onset's own obligation).
+        func sentFrames() -> [[String: Any]] {
+            (capturedTask?.sentTextFrames ?? []).compactMap { text -> [String: Any]? in
+                guard let data = text.data(using: .utf8) else { return nil }
+                return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            }
+        }
+        var interruptFrame: [String: Any]?
+        let frameDeadline = Date().addingTimeInterval(5)
+        while Date() < frameDeadline && interruptFrame == nil {
+            interruptFrame = sentFrames().first { ($0["type"] as? String) == "interrupt" }
+            if interruptFrame == nil { try await Task.sleep(nanoseconds: 5_000_000) }
+        }
+        let frame = try XCTUnwrap(interruptFrame, "premise: the onset's interrupt frame must be sent")
+        XCTAssertEqual(frame["request_id"] as? String, "u-onset")
+
+        // The terminal lands on a turn NOBODY is waiting to discard for: its own error renders.
+        latch.release()
+        let priorResult = await prior.value
+        XCTAssertEqual(priorResult.outcome, .failed(code: "internal_error"),
+            "the turn ends with its genuine failure")
+        let spoken = SpokenTemplateResolver().resolveForUserLocale("cloud_error_internal_error")
+        let expected: VoiceResponse = spoken.isEmpty ? .earcon(.error) : .spoken(spoken)
+        XCTAssertEqual(priorResult.response, expected,
+            "with no successor holding a follow-up, the interrupted turn's own error renders")
+
+        // Nothing was discarded: there was never a held utterance.
+        let discarded = await MainActor.run { sink.takeReleasedInterruptionFollowUp() }
+        XCTAssertNil(discarded)
+    }
+
+    /// FIRST REPORT WINS: an onset interrupt with no utterance, the interrupted turn's error
+    /// terminal renders (its own report), and an utterance that completes AFTERWARDS for that
+    /// supersession is discarded silently - never submitted, and no second interrupt frame goes
+    /// out for an answer the user has already heard fail.
+    @MainActor
+    func testAnUtteranceCompletingAfterTheInterruptedTurnsErrorIsDiscardedSilently() async throws {
+        let controls = CloudAudioPlayerControls()
+        let probe = CloudAudioPlayerProbe()
+        let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true }, observer: probe, controls: controls)
+        // Audio frames then the interrupted turn's own `internal_error` terminal, parked between
+        // them so the socket is OPEN with audible output when the onset lands.
+        self.pendingFixture = """
+        event: connected
+        data: {"codec":"pcm_s16le@24k"}
+
+        event: error
+        data: {"code":"internal_error","message":""}
+
+        """
+        let latch = HoldLatch()
+        pendingDeclaredPark = latch
+        pendingDeclaredParkAfterFrames = 9
+        let onsetEngineEpochBox = EpochBox()
+        let sink = makeSinkWithConsumer(
+            RecordingResultConsumer(),
+            audioPayloads: (0..<8).map { _ in Data(repeating: 0x10, count: 4_800) },
+            audioPlayer: hookedPlayer,
+            speechEpochOfSpeechInFlight: { onsetEngineEpochBox.value }
+        )
+        let prior = Task {
+            await sink.routeToCloud(
+                request: "prior question", tier: .free, context: self.sampleContext(),
+                origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-onset")
+        }
+        var owned = false
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            let live = await MainActor.run {
+                sink.activeResultSocketForTesting?.boundIdentity != nil
+                    && probe.lastBuffered > 0
+            }
+            if live { owned = true; break }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertTrue(owned, "premise: a live registered socket AND audible output before the onset")
+
+        // THE ONSET - no utterance follows it before the terminal. The epoch travels with the
+        // onset, so the utterance later completing from THIS capture is identifiable.
+        let onsetCaptureEpoch: UInt64 = 42
+        // The sink reads the ENGINE's latest-started epoch at render (production injects the
+        // engine's slot); the box stands in for it and is set to the onset's epoch.
+        onsetEngineEpochBox.value = onsetCaptureEpoch
+        await sink.stopOutputForSpeechOnset(captureEpoch: onsetCaptureEpoch)
+
+        func sentFrames() -> [[String: Any]] {
+            (capturedTask?.sentTextFrames ?? []).compactMap { text -> [String: Any]? in
+                guard let data = text.data(using: .utf8) else { return nil }
+                return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            }
+        }
+        var interruptFrame: [String: Any]?
+        let frameDeadline = Date().addingTimeInterval(5)
+        while Date() < frameDeadline && interruptFrame == nil {
+            interruptFrame = sentFrames().first { ($0["type"] as? String) == "interrupt" }
+            if interruptFrame == nil { try await Task.sleep(nanoseconds: 5_000_000) }
+        }
+        let frame = try XCTUnwrap(interruptFrame, "premise: the onset's interrupt frame must be sent")
+        XCTAssertEqual(frame["request_id"] as? String, "u-onset")
+
+        // THE TERMINAL: the interrupted turn renders its own error (first report).
+        latch.release()
+        let priorResult = await prior.value
+        XCTAssertEqual(priorResult.outcome, .failed(code: "internal_error"),
+            "premise: the interrupted turn ends with its genuine failure")
+        XCTAssertNotEqual(priorResult.response, .silent,
+            "premise: the interrupted turn's own error RENDERS (first report wins)")
+        // ANY ERROR TERMINAL drops the pending interruption report (cloud-assistant.md, spec
+        // 77427663): an error terminal says nothing about whether the exchange was stored.
+        let pendingReportAfterTerminal = await MainActor.run {
+            sink.interruptionStateForTesting.hasPendingReport
+        }
+        XCTAssertFalse(
+            pendingReportAfterTerminal,
+            "the error terminal must drop the pending interruption report")
+
+        // A FRESH COMPLETING FIXTURE for the straggler's transport: if it submitted, it would
+        // authenticate against this stream.
+        self.pendingFixture = """
+        event: connected
+        data: {"codec":"pcm_s16le@24k"}
+
+        event: done
+        data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+        """
+        // The straggler dispatches with the ONSET's capture epoch: the same speech, completing
+        // after the report.
+        let straggler = Task {
+            await sink.routeToCloud(
+                request: "too late", tier: .free, context: self.sampleContext(),
+                origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-late",
+                captureEpoch: onsetCaptureEpoch)
+        }
+        let stragglerResult = await straggler.value
+        XCTAssertEqual(
+            stragglerResult.outcome, .refused,
+            "a straggler for a supersession whose failure already rendered is discarded")
+        XCTAssertEqual(
+            stragglerResult.response, .silent,
+            "FIRST REPORT WINS: the straggler is discarded silently, no second failure sound")
+        let auths = sentFrames().filter {
+            ($0["type"] as? String) == "authenticate" && ($0["request_id"] as? String) == "u-late"
+        }
+        XCTAssertTrue(
+            auths.isEmpty,
+            "the straggler must never be submitted")
+        let interrupts = sentFrames().filter { ($0["type"] as? String) == "interrupt" }
+        XCTAssertEqual(
+            interrupts.count, 1,
+            "no second interrupt frame for an answer the user already heard fail")
+        let discarded = await MainActor.run { sink.takeReleasedInterruptionFollowUp() }
+        XCTAssertNil(discarded)
+
+        // REVERSE: speech that starts AFTER the terminal is a fresh question - a new capture
+        // epoch - and must submit normally.
+        let fresh = Task {
+            await sink.routeToCloud(
+                request: "a genuinely new question", tier: .free, context: self.sampleContext(),
+                origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-fresh",
+                captureEpoch: onsetCaptureEpoch + 1)
+        }
+        let freshResult = await fresh.value
+        XCTAssertEqual(
+            freshResult.outcome, .completed,
+            "speech after the terminal is a fresh question: it submits normally")
+        let freshAuths = sentFrames().filter {
+            ($0["type"] as? String) == "authenticate" && ($0["request_id"] as? String) == "u-fresh"
+        }
+        XCTAssertEqual(
+            freshAuths.count, 1,
+            "the fresh question authenticates exactly once")
+    }
+
+    /// THE STRAGGLER DISCARD SETTLES WHAT THE EXECUTOR ADMITTED: the executor obtains its
+    /// ownership TOKEN (beginDispatch) before routing, so when the entry straggler discard
+    /// refuses the utterance before the ownership switch, the admitted record must still be
+    /// settled — otherwise it sits unsettled in the live map until the window changes.
+    @MainActor
+    func testTheStragglerDiscardSettlesTheDispatchRecordTheExecutorAdmitted() async throws {
+        let controls = CloudAudioPlayerControls()
+        let probe = CloudAudioPlayerProbe()
+        let hookedPlayer = CloudAudioPlayer(
+            outputIsAvailable: { true }, observer: probe, controls: controls)
+        // Audio frames then the interrupted turn's own `internal_error` terminal, parked between
+        // them so the socket is OPEN with audible output when the onset lands.
+        self.pendingFixture = """
+        event: connected
+        data: {"codec":"pcm_s16le@24k"}
+
+        event: error
+        data: {"code":"internal_error","message":""}
+
+        """
+        let latch = HoldLatch()
+        pendingDeclaredPark = latch
+        pendingDeclaredParkAfterFrames = 9
+        let onsetEngineEpochBox = EpochBox()
+        onsetEngineEpochBox.value = 42
+        let sink = makeSinkWithConsumer(
+            RecordingResultConsumer(),
+            audioPayloads: (0..<8).map { _ in Data(repeating: 0x10, count: 4_800) },
+            audioPlayer: hookedPlayer,
+            speechEpochOfSpeechInFlight: { onsetEngineEpochBox.value }
+        )
+        let prior = Task {
+            await sink.routeToCloud(
+                request: "prior question", tier: .free, context: self.sampleContext(),
+                origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-onset")
+        }
+        var owned = false
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            let live = await MainActor.run {
+                sink.activeResultSocketForTesting?.boundIdentity != nil
+                    && probe.lastBuffered > 0
+            }
+            if live { owned = true; break }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertTrue(owned, "premise: a live registered socket AND audible output before the onset")
+
+        // THE ONSET - no utterance follows it; the render arms the window with the box's epoch.
+        await sink.stopOutputForSpeechOnset()
+
+        func sentFrames() -> [[String: Any]] {
+            (capturedTask?.sentTextFrames ?? []).compactMap { text -> [String: Any]? in
+                guard let data = text.data(using: .utf8) else { return nil }
+                return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            }
+        }
+        var interruptFrame: [String: Any]?
+        let frameDeadline = Date().addingTimeInterval(5)
+        while Date() < frameDeadline && interruptFrame == nil {
+            interruptFrame = sentFrames().first { ($0["type"] as? String) == "interrupt" }
+            if interruptFrame == nil { try await Task.sleep(nanoseconds: 5_000_000) }
+        }
+        XCTAssertNotNil(interruptFrame, "premise: the onset's interrupt frame must be sent")
+
+        // The terminal renders: the interrupted turn's own error is the first report, and the
+        // window is armed with the box's epoch.
+        latch.release()
+        let priorResult = await prior.value
+        XCTAssertEqual(priorResult.outcome, .failed(code: "internal_error"),
+            "premise: the interrupted turn ends with its genuine failure")
+        XCTAssertNotEqual(priorResult.response, .silent,
+            "premise: the interrupted turn's own error RENDERS (first report wins)")
+
+        // The executor ADMITS the straggler's dispatch BEFORE routing, then routes with the
+        // token. The capture epoch (42, at or below the armed window) makes it a straggler: the
+        // entry discard refuses it BEFORE the ownership switch.
+        let ownership = sink.beginDispatch(utteranceId: "u-late", origin: cloudTestOrigin)
+        guard case let .owner(token) = ownership else {
+            XCTFail("premise: admission must own the first dispatch; got \(ownership)")
+            return
+        }
+        // A FRESH COMPLETING FIXTURE for the straggler's transport: if it submitted, it would
+        // authenticate against this stream.
+        self.pendingFixture = """
+        event: connected
+        data: {"codec":"pcm_s16le@24k"}
+
+        event: done
+        data: {"usage":{"input_tokens":1,"output_tokens":1}}
+
+        """
+        let straggler = await sink.routeToCloud(
+            request: "too late", tier: .free, context: self.sampleContext(),
+            origin: cloudTestOrigin, selection: .followUp, utteranceId: "u-late",
+            captureEpoch: 42, ownership: ownership)
+        XCTAssertEqual(
+            straggler.outcome, .refused,
+            "a straggler for a supersession whose failure already rendered is discarded")
+        XCTAssertEqual(
+            straggler.response, .silent,
+            "FIRST REPORT WINS: the straggler is discarded silently")
+        XCTAssertFalse(
+            sentFrames().contains { ($0["type"] as? String) == "authenticate" && ($0["request_id"] as? String) == "u-late" },
+            "the straggler must never be submitted")
+        XCTAssertNotNil(
+            sink.terminalResultForTesting(token: token),
+            "the discard must settle the admitted dispatch record: the executor's token cannot "
+            + "be left pointing at an unsettled record in the live map")
+    }
+
     /// (b) ONSET OVER BUFFERED PLAYBACK (socket already closed after `done`): no frame, the
     /// pending report is created at the onset, and the NEXT cloud turn's auth frame carries it.
     @MainActor
@@ -4353,6 +4959,25 @@ private final class NotificationCaptureBox {
 /// after a read and the same assertion then saw 1 or 0 across identical runs. Everything below is
 /// behind one lock, and `awaitResume()` waits on the lock rather than polling a copied array, so a
 /// test observes the state the double actually holds.
+private final class ArmedHostPauseObserver: HostPauseObserving {
+    /// When true, `start` fires its callback once: a user pause arriving right
+    /// after the hold registered its listener.
+    var armed = true
+    private(set) var startCount = 0
+    private(set) var stopCount = 0
+
+    func start(onHostPaused: @escaping () -> Void) {
+        startCount += 1
+        if armed {
+            onHostPaused()
+        }
+    }
+
+    func stop() {
+        stopCount += 1
+    }
+}
+
 private final class RecordingPlaybackSink: VoicePlaybackSink, @unchecked Sendable {
     /// Host playing at the moment the turn reads it. `pause()` and `resume()`
     /// keep it true to playback: a constant `true` hides a lost hold, because a
@@ -4404,6 +5029,16 @@ private final class RecordingPlaybackSink: VoicePlaybackSink, @unchecked Sendabl
     /// With `postsSeekEventOnSeekTo`, posts THIS target instead of the seek destination —
     /// a user seek landing in the same instant as the sink's own seek.
     var seekEventOverrideTarget: Int?
+    /// When set, the sink records the notification PlaybackManager posts for a real pause
+    /// (`playbackPaused`, synchronously, the way the production path does) at each call in
+    /// this list. With `.pause` it pins the ordering property the gate relies on: the hold's
+    /// own pause posts BEFORE the observer registers, so it must not count as a user pause.
+    var postsPlaybackPausedNotificationOn: [Call] = []
+
+    private func notePostedNotification(for call: Call) {
+        guard postsPlaybackPausedNotificationOn.contains(call) else { return }
+        NotificationCenter.postOnMainThread(notification: Constants.Notifications.playbackPaused)
+    }
 
     func clearCalls() {
         lock.lock(); storedCalls = []; lock.unlock()
@@ -4429,6 +5064,7 @@ private final class RecordingPlaybackSink: VoicePlaybackSink, @unchecked Sendabl
         storedCalls.append(.pause)
         storedIsPlaying = false
         lock.unlock()
+        notePostedNotification(for: .pause)
         return .earcon(.success)
     }
 
@@ -4452,6 +5088,7 @@ private final class RecordingPlaybackSink: VoicePlaybackSink, @unchecked Sendabl
 
     func seekTo(positionSeconds: Int) -> VoiceResponse {
         record(.seekTo(positionSeconds))
+        notePostedNotification(for: .seekTo(positionSeconds))
         return .silent
     }
 
@@ -4460,6 +5097,7 @@ private final class RecordingPlaybackSink: VoicePlaybackSink, @unchecked Sendabl
     /// caller handed one over — exactly what the correction clamps must never do.
     func seekTo(positionSeconds: Int, episodeDurationSeconds: Int) -> VoiceResponse {
         record(.seekTo(positionSeconds))
+        notePostedNotification(for: .seekTo(positionSeconds))
         // Models the REAL path: PlaybackManagerSink's seek lands in
         // PlaybackManager.seekTo, which posts the seek event from inside the call.
         if postsSeekEventOnSeekTo {
@@ -6380,7 +7018,7 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         XCTAssertTrue(closed, "the superseded turn's socket is closed")
     }
 
-    func testSupersededTurnDoesNotExecuteLateActions() async {
+    func testSupersededTurnDoesNotExecuteLateActions() async throws {
         // Turn A: its action arrives only after it has already been superseded.
         self.nextTurnFixture =
             """
@@ -6393,17 +7031,31 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             """
         let gate = holdNextTurn()
         let sink = makeSink()
-        let slow = Task { await sink.routeToCloud(request: "first", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-74") }
-        try? await Task.sleep(nanoseconds: 200_000_000)
-        gate.release()
-
+        // DETERMINISTIC ORDER (replaces the old 200 ms sleep): A parks in its hold FIRST
+        // (the arming below waits for the registered continuation), B then supersedes A while
+        // A is parked, and only THEN the gate releases A's buffered action+done. The old
+        // structure released BEFORE B started, so A's drain raced B's supersession admission:
+        // usually B won and the late action was refused, occasionally A drained first and the
+        // action ran — the intermittent red. Here supersession always precedes the drain.
+        guard let (slow, parked) = await armHeldTurn(sink, request: "first", utteranceId: "u-74") else { return }
         self.nextTurnFixture =
             """
             event: done
             data: {"usage":{"input_tokens":1,"output_tokens":0}}
 
             """
-        _ = await sink.routeToCloud(request: "second", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-75")
+        // B supersedes A through the REAL interruption path: A's live, unclaimed
+        // result socket makes B's admission send the interrupt on A's socket —
+        // which closes A's effects — and park B on A's terminal. Await the
+        // interrupt BEFORE releasing the hold, so A's buffered action+done drain
+        // with `effectsClosed` already set and hit the sink's refusal
+        // deterministically. (Cancelling A outright — the plain-supersession path
+        // — would throw out of A's parked wait and the action would never drain,
+        // proving nothing about the refusal.)
+        let winner = Task { await sink.routeToCloud(request: "second", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-75") }
+        try await waitUntil("B's interrupt closed A's effects", timeout: 5) { parked.sentInterrupt }
+        gate.release()
+        _ = await winner.value
         _ = await slow.value
 
         let seeks = playback.calls.filter { if case .seekTo = $0 { return true }; return false }
@@ -6624,6 +7276,12 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
     /// the interrupting utterance must never authenticate.
     func testUndeliveredInterruptWithNoTerminalSubmitsNothing() async throws {
         self.nextTurnFixture = Self.doneOnlyFixture
+        // HOLD A'S AUTHENTICATION SEND at the recorded-seam park (after the send was invoked,
+        // before the frame is recorded), so the window the premise asserts about — registration
+        // present, auth frame not yet sent — exists DETERMINISTICALLY, not on scheduler luck.
+        // The premise below then releases the hold and waits for the frame itself.
+        let authHold = (gate: Gate(), entered: Promise<Void>())
+        self.holdNextAuthenticationSend = authHold
         let gate = holdNextTurn()
         addTeardownBlock { gate.release() }
         let state = CloudInterruptionState()
@@ -6650,6 +7308,31 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             try? await Task.sleep(nanoseconds: 1_000_000)
         }
         XCTAssertTrue(registered, "premise: turn A's transport must be REGISTERED before it is retired")
+        // The producer is now parked INSIDE the auth send: registration is set and the frame is
+        // provably absent. This is the exact window the immediate assert used to sample — a race
+        // it lost whenever registration won the race to the assertion (measured on builds 571
+        // and 587: the premise failed in 0.025 s).
+        await authHold.entered.value()
+        let parkedSocket = await MainActor.run { sink.activeResultSocketForTesting }
+        XCTAssertTrue(parkedSocket?.boundIdentity != nil, "premise: A is registered while its auth send is still parked")
+        let priorTask = try XCTUnwrap(capturedTask)
+        XCTAssertFalse(priorTask.sentInterrupt, "premise: no interrupt has been sent yet")
+        // THE FIX: release the hold and WAIT FOR THE AUTH FRAME. Registration and the auth send
+        // are two independent steps on the producer's task, so asserting the frame the moment
+        // registration appears samples a window the test does not control — the exact race that
+        // failed builds 571 and 587 (0.025 s). The bounded wait observes the frame itself.
+        authHold.gate.release()
+        var authenticated = false
+        let authDeadline = Date().addingTimeInterval(5)
+        while Date() < authDeadline {
+            if priorTask.sentTextFrames.contains(where: { $0.contains("u-turn-a") }) { authenticated = true; break }
+            try? await Task.sleep(nanoseconds: 1_000_000)
+        }
+        XCTAssertTrue(
+            authenticated,
+            "premise: A HAS authenticated — this is the auth-sent arm, not the pre-registration one; "
+            + "frames=\(priorTask.sentTextFrames)"
+        )
         let observedSocket = await MainActor.run { sink.activeResultSocketForTesting }
         let priorSocket = try XCTUnwrap(observedSocket)
         // The premise is the TRANSPORT's registration, not the sink's binding: the binding is
@@ -6658,15 +7341,6 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
         // existed yet — a different scenario from the retirement it means to test. `boundIdentity`
         // is stamped BY registration, so requiring it already pins the stronger fact.
         let priorIdentity = try XCTUnwrap(priorSocket.boundIdentity)
-        let priorTask = try XCTUnwrap(capturedTask)
-        // A is UNSETTLED and un-interrupted: its terminal is withheld by the park, so no
-        // acknowledgement of any kind has been recorded. That is what separates "the transport
-        // went away mid-turn" from "the turn had already ended", and the disposition differs.
-        XCTAssertFalse(priorTask.sentInterrupt, "premise: no interrupt has been sent yet")
-        XCTAssertTrue(
-            priorTask.sentTextFrames.contains { $0.contains("u-turn-a") },
-            "premise: A HAS authenticated — this is the auth-sent arm, not the pre-registration one"
-        )
 
         // RETIRE THE REGISTRATION exactly as a consumer close does. The sink's binding and token
         // are untouched, so its barge-in gate still sees a live predecessor — the production window.
@@ -7537,7 +8211,8 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             onGracePlaybackHoldEnd: withHoldCounters ? { token in
                 self.holdCounters?.end.bump()
                 if let token { self.holdLedger?.end(token) }
-            } : nil
+            } : nil,
+            hostPauseObserver: NoHostPauseObserving()
         )
         return built
     }
@@ -7808,6 +8483,43 @@ final class CloudRouteSupersedeTests: SocketCapturingTestCase {
             try? await Task.sleep(nanoseconds: 2_000_000)
         }
         return nil
+    }
+
+    /// Sleep-free arming for a `holdNextTurn()` case: build the sink, start the held turn, and
+    /// return once the hold is genuinely PARKED — its continuation registered in the gate —
+    /// instead of after a fixed sleep. The old 200 ms sleep lost exactly this race: released
+    /// before the hold registered, the latch opened unobserved, the turn ran unimpeded, and the
+    /// supersession the case exists to exercise never happened. A lost wait fails promptly
+    /// instead of hanging.
+    private func armHeldTurn(
+        _ sink: CloudRouteSink,
+        request: String,
+        utteranceId: String,
+        timeout: TimeInterval = 2
+    ) async -> (Task<Void, Never>, StubWebSocketTask)? {
+        let turn: Task<Void, Never> = Task { await sink.routeToCloud(request: request, tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: utteranceId) }
+        guard let held = await waitForHeldTurn(timeout: timeout) else {
+            XCTFail("the held turn never reached the transport")
+            return nil
+        }
+        let gate = held.gate
+        let parked = await waitUntilTrue(timeout: timeout) { gate.hasWaiters }
+        guard parked else {
+            XCTFail("the held turn's receive never parked in its hold")
+            return nil
+        }
+        return (turn, held.task)
+    }
+
+    /// Bounded poll for a synchronous condition. Not a sleep stand-in: the condition is an
+    /// observable state transition, and the timeout only bounds a lost race as a failure.
+    private func waitUntilTrue(timeout: TimeInterval = 2, _ condition: () -> Bool) async -> Bool {
+        let deadline = Date(timeIntervalSinceNow: timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            try? await Task.sleep(nanoseconds: 2_000_000)
+        }
+        return false
     }
 
     /// Polls `condition` until it holds: an EXPLICIT BARRIER, not an elapsed sleep.
@@ -9134,7 +9846,8 @@ final class CloudRouteSinkErrorLocalizationTests: SocketCapturingTestCase {
             fingerprintMapper: RecordingFingerprintMapper(),
             playbackPositionMs: { 0 },
             cloudPlaybackContextState: CloudPlaybackContextState(),
-            conversationManager: testConversationManager()
+            conversationManager: testConversationManager(),
+            hostPauseObserver: NoHostPauseObserving()
         )
     }
 
@@ -9181,7 +9894,8 @@ final class CloudRouteSinkLocaleRuleTests: SocketCapturingTestCase {
             playbackPositionMs: { 0 },
             cloudPlaybackContextState: CloudPlaybackContextState(),
             spokenTemplates: SpokenTemplateResolver(localeBundle: localeBundle),
-            conversationManager: testConversationManager()
+            conversationManager: testConversationManager(),
+            hostPauseObserver: NoHostPauseObserving()
         )
     }
 
@@ -9270,7 +9984,8 @@ final class CloudRouteSinkLimitExceededFeedbackTests: SocketCapturingTestCase {
             playbackPositionMs: { 0 },
             cloudPlaybackContextState: CloudPlaybackContextState(),
             spokenTemplates: SpokenTemplateResolver(localeBundle: enBundle),
-            conversationManager: testConversationManager()
+            conversationManager: testConversationManager(),
+            hostPauseObserver: NoHostPauseObserving()
         )
     }
 
@@ -9618,7 +10333,8 @@ final class CloudRequiredErrorGapRecordingTests: SocketCapturingTestCase {
             playbackPositionMs: { 0 },
             cloudPlaybackContextState: CloudPlaybackContextState(),
             spokenTemplates: SpokenTemplateResolver(localeBundle: localeBundle),
-            conversationManager: testConversationManager()
+            conversationManager: testConversationManager(),
+            hostPauseObserver: NoHostPauseObserving()
         )
     }
 
@@ -9978,7 +10694,8 @@ final class CloudRouteSinkWhitespaceMessageTests: SocketCapturingTestCase {
             fingerprintMapper: RecordingFingerprintMapper(),
             playbackPositionMs: { 0 },
             cloudPlaybackContextState: CloudPlaybackContextState(),
-            conversationManager: testConversationManager()
+            conversationManager: testConversationManager(),
+            hostPauseObserver: NoHostPauseObserving()
         )
         let context = PlaybackContext(episodeId: "ep", podcastId: "pod", referencePositionMs: 1_000, clientPositionMs: 1_100, recentReferencePositions: [], previousReferencePositionMs: nil)
 
@@ -10655,6 +11372,7 @@ private final class NoOpCloudPlaybackQuerySink: VoicePlaybackQuerySink {
     func episodeDescription() -> VoiceResponse { .silent }
     func downloadStatus() -> VoiceResponse { .silent }
     func episodeTitle() -> VoiceResponse { .silent }
+    func currentPodcast() -> VoiceResponse { .silent }
 }
 
 private final class NoOpCloudStatsQuerySink: VoiceStatsQuerySink {
@@ -11031,7 +11749,8 @@ final class CloudRouteExpiredConversationTests: SocketCapturingTestCase {
             cloudPlaybackContextState: CloudPlaybackContextState(),
             analytics: VoiceAnalytics(analytics: analytics),
             conversationManager: manager,
-            admittedWorkAuthority: admittedWorkAuthority
+            admittedWorkAuthority: admittedWorkAuthority,
+            hostPauseObserver: NoHostPauseObserving()
         )
     }
 

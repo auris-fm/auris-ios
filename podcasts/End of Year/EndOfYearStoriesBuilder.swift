@@ -9,15 +9,9 @@ class EndOfYearStoriesBuilder {
 
     private var model: StoryModel
 
-    private var hasActiveSubscription: () -> Bool
-
-    private let sync: ((Int) -> Bool)?
-
-    init(dataManager: DataManager = DataManager.sharedManager, model: StoryModel, sync: ((Int) -> Bool)? = YearListeningHistory.sync, hasActiveSubscription: @escaping () -> Bool = SubscriptionHelper.hasActiveSubscription) {
+    init(dataManager: DataManager = DataManager.shared, model: StoryModel) {
         self.dataManager = dataManager
         self.model = model
-        self.sync = sync
-        self.hasActiveSubscription = hasActiveSubscription
     }
 
     /// Call this method to build the list of stories and the data provider
@@ -26,21 +20,8 @@ class EndOfYearStoriesBuilder {
 
             let modelType = type(of: model)
 
-            // Check if the user has the full listening history for this year
-            if SyncManager.isUserLoggedIn(),
-               !Settings.hasSyncedEpisodesForPlayback(year: modelType.year) ||
-                (Settings.hasSyncedEpisodesForPlayback(year: modelType.year) && Settings.hasSyncedEpisodesForPlaybackAsPlusUser(year: modelType.year) != hasActiveSubscription()) || model.shouldLoadData(in: dataManager) {
-                let syncedWithSuccess = sync?(modelType.year)
-
-                if syncedWithSuccess == true {
-                    Settings.setHasSyncedEpisodesForPlayback(true, year: modelType.year)
-                    Settings.setHasSyncedEpisodesForPlaybackAsPlusUser(hasActiveSubscription(), year: modelType.year)
-                } else {
-                    continuation.resume()
-                    return
-                }
-            }
-
+            // `history/*` has no Auris route (sync plan): there is no server
+            // listening history to sync, so the stories build from local data.
             model.populate(with: dataManager)
 
             continuation.resume()

@@ -23,16 +23,6 @@ APP_STORE_METADATA_LIMITS = {
   'keywords.txt' => { max_size: 100, budget: 95 }
 }.freeze
 
-# Whether `before_all`'s secret decryption must be skipped.
-#
-# `configure_apply` decrypts upstream Pocket Casts' secrets with Automattic's
-# key, which the auris lanes do not have and do not need: they take their
-# credentials from the local file the beta command's preflight shape-checks.
-# Running it there only fails, so the auris lanes skip it.
-def skip_secret_decryption?
-  ENV.fetch('FASTLANE_LANE_NAME', '').start_with?('auris_')
-end
-
 # Use this to ensure all env vars a lane requires are set.
 #
 # The best place to call this is at the start of a lane, to fail early.
@@ -115,4 +105,45 @@ def tvos_testflight_changelog(release_notes)
   end.join("\n")
 
   filtered_notes.empty? ? +'Minor changes.' : filtered_notes
+end
+
+# Undo `setup_ci`'s keychain. Its temporary keychain is created — or, on a
+# machine a previous interrupted run already leaked it onto, found — and made
+# the machine's DEFAULT keychain; whatever this run leaves behind outlives it
+# and breaks every later signing step there. Restore the default first (a
+# deleted keychain that is still the default leaves no default at all), then
+# delete the temporary keychain. The recorded "original" is trusted only when
+# it is a real keychain that is not the temporary one itself: a run that
+# started on an already-leaked machine must not restore the leak, and falls
+# back to the login keychain instead. `after_all` and `error` cover the exits
+# that run Ruby; the beta-upload step's shell guard covers the ones that do
+# not (cancel, timeout, kill).
+def teardown_fastlane_keychain!
+  require 'shellwords'
+
+  name = ENV['MATCH_KEYCHAIN_NAME']
+  return if name.to_s.empty?
+
+  keychain_path = File.expand_path("~/Library/Keychains/#{name}")
+  # Only ever touch the keychain setup_ci itself creates. MATCH_KEYCHAIN_NAME
+  # can also be set by something else (for example a Dotenv file on a local
+  # run); deleting that keychain would drop a real one's certificates.
+  return unless File.basename(keychain_path) == 'fastlane_tmp_keychain'
+  return if keychain_path == File.expand_path('~')
+  default_db = keychain_path.end_with?('-db') ? keychain_path : "#{keychain_path}-db"
+
+  original = Fastlane::Actions.lane_context[Fastlane::Actions::SharedValues::ORIGINAL_DEFAULT_KEYCHAIN].to_s.tr('"', '').strip
+  original = nil if original.empty? || original.include?(name) || !File.exist?(original.end_with?('-db') ? original : "#{original}-db")
+  original ||= File.expand_path('~/Library/Keychains/login.keychain-db')
+
+  Fastlane::Actions.sh("security default-keychain -s #{original.shellescape}", log: false) if File.exist?(original)
+  # The error handler calls this too: a missing keychain (for example after
+  # after_all already tore it down) must not raise from inside the handler
+  # and hide the lane's real failure.
+  return unless File.exist?(keychain_path) || File.exist?(default_db)
+  begin
+    Fastlane::Actions.sh("security delete-keychain #{keychain_path.shellescape}", log: false)
+  rescue StandardError => e
+    warn "could not delete the temporary keychain #{keychain_path}: #{e.message}"
+  end
 end

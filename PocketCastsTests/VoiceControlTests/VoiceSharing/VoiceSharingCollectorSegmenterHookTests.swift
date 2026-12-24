@@ -1,4 +1,5 @@
 import XCTest
+import AVFAudio
 @testable import podcasts
 
 /// Task 3, part 1: the observe-only hooks the contribution collector needs on the real segmenter.
@@ -38,6 +39,37 @@ final class VoiceSharingCollectorSegmenterHookTests: XCTestCase {
         segmenter.process(speech)
         segmenter.process(speech)
         XCTAssertEqual(starts, 1, "start is edge-triggered, not per-frame")
+    }
+
+    /// A reset between sessions must not leak the previous utterance's onset measurement.
+    ///
+    /// `reset()` empties the pre-roll buffer. If it leaves `preRollLeadingNonSpeechSamples` set, the
+    /// next utterance that opens DIRECTLY with speech frames never passes the non-speech branch that
+    /// re-anchors the tally, so the stale prefix is reported and the sharing path drops up to half a
+    /// second of real speech from the front of the clip.
+    func test_reset_doesNotLeakThePreviousUtterancesOnsetMeasurement() {
+        let segmenter = NativeVadSegmenter(threshold: 0.5, silenceTimeoutMs: -1, minSpeechFrames: 3)
+        var inserted: [Int] = []
+        segmenter.onPreRollInserted = { inserted.append($0) }
+
+        // Utterance 1: silence, then a run too short to confirm, then silence again — an ABANDONED
+        // candidate. That is the state that leaves a non-zero tally behind, because the interrupted
+        // run is absorbed as pre-roll and the confirming branch that would zero it never runs.
+        segmenter.process(silence)
+        segmenter.process(silence)
+        segmenter.process(speech)      // one of the three needed: not confirmed
+        segmenter.process(silence)     // the run is interrupted; pre-roll is re-anchored
+        XCTAssertTrue(inserted.isEmpty, "an abandoned candidate never confirms")
+
+        segmenter.reset()
+        inserted.removeAll()
+
+        // Utterance 2 opens with speech and NO silence ahead of it: nothing precedes it, so the
+        // reported leading non-speech run is zero.
+        for _ in 0..<3 { segmenter.process(speech) }
+        XCTAssertEqual(inserted.last, 0,
+                       "after reset the tally starts empty; stale silence must not be attributed "
+                     + "to an utterance that began with speech")
     }
 
     /// Incremental admission is what bounds long speech before completion. It reports how many samples are
@@ -177,7 +209,7 @@ final class VoiceSharingCollectorSegmenterHookTests: XCTestCase {
         )
         let collector = VoiceSharingCollector(isCollectionPermitted: { true }, outcomeWaitLimit: .init(milliseconds: 60_000, ceilingMilliseconds: 60_000), membership: { enrolled },
                                               epochProvider: { "epoch-1" },
-                                              sessionIdentity: { "gen-A" })
+                                              sessionIdentity: { "gen-A" }, selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) })
         collector.deliversSynchronouslyForTesting = true
 
         segmenter.process(speech1)

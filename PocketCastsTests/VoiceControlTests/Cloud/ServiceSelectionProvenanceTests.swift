@@ -17,11 +17,12 @@ final class ConstantSpeechClassifier: SpeechFrameClassifier {
 /// a buffer as the real capture would.
 final class FakeAudioCapture: AudioCaptureSource {
     var onCapturedSamples: (([Float], MonotonicTime?, Int) -> Void)?
+    var onCaptureInterrupted: ((String, Int) -> Void)?
     var tapSession: Int = 0
     private(set) var startCount = 0
     private(set) var stopCount = 0
     func start() throws { startCount += 1 }
-    func stop() { stopCount += 1 }
+    func stop(keepSession: Bool) { stopCount += 1 }
     func emit(samples: [Float], at time: MonotonicTime? = nil) {
         onCapturedSamples?(samples, time, tapSession)
     }
@@ -128,7 +129,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let modelManager = ModelManager(storageDir: FileManager.default.temporaryDirectory.appendingPathComponent("lfm_seed_\(UUID().uuidString)"))
         seedLfmAssetsForTestingForPositive(manager: modelManager)
         let capture = FakeAudioCapture()
-        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { FakeAsrBackend() }) else {
+        guard let service = VoiceControlAssembly().buildVoiceControlService(ttsEngine: StubTtsEngine(), audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { FakeAsrBackend() }) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
@@ -169,7 +170,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         seedLfmAssetsForTestingForPositive(manager: modelManager)
         let backend = TranscribingAsrBackend(text: "what did the host mean by that remark")
         let capture = FakeAudioCapture()
-        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { backend }, injectedSpeechClassifier: ConstantSpeechClassifier()) else {
+        guard let service = VoiceControlAssembly().buildVoiceControlService(ttsEngine: StubTtsEngine(), audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { backend }, injectedSpeechClassifier: ConstantSpeechClassifier()) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
@@ -276,7 +277,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let modelManager = ModelManager(storageDir: FileManager.default.temporaryDirectory.appendingPathComponent("lfm_seed_\(UUID().uuidString)"))
         seedLfmAssetsForTestingForPositive(manager: modelManager)
         let capture = FakeAudioCapture()
-        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { FakeAsrBackend() }) else {
+        guard let service = VoiceControlAssembly().buildVoiceControlService(ttsEngine: StubTtsEngine(), audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { FakeAsrBackend() }) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
@@ -326,7 +327,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let modelManager = ModelManager(storageDir: FileManager.default.temporaryDirectory.appendingPathComponent("lfm_seed_\(UUID().uuidString)"))
         seedLfmAssetsForTestingForPositive(manager: modelManager)
         let capture = FakeAudioCapture()
-        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { FakeAsrBackend() }) else {
+        guard let service = VoiceControlAssembly().buildVoiceControlService(ttsEngine: StubTtsEngine(), audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: inference, modelManager: modelManager, clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { FakeAsrBackend() }) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
@@ -381,7 +382,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let capture = FakeAudioCapture()
         let fakeBackend = FakeAsrBackend()
 
-        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { fakeBackend }) else {
+        guard let service = VoiceControlAssembly().buildVoiceControlService(ttsEngine: StubTtsEngine(), audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { fakeBackend }) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
@@ -408,7 +409,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let capture = FakeAudioCapture()
         let fakeBackend = FakeAsrBackend()
 
-        guard let service = VoiceControlAssembly().buildVoiceControlService(audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { fakeBackend }) else {
+        guard let service = VoiceControlAssembly().buildVoiceControlService(ttsEngine: StubTtsEngine(), audioSession: provenanceAudioSession(), conditionMonitor: provenanceConditionMonitor(), capture: capture, inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") }, asrBackend: { fakeBackend }) else {
             XCTFail("the assembly built no service, so the case proves nothing")
             return
         }
@@ -473,6 +474,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: provenanceAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: capture,
@@ -618,6 +620,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let fakeBackend = FakeAsrBackend()
 
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: provenanceAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: capture,
@@ -674,6 +677,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: provenanceAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: capture,
@@ -778,6 +782,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: provenanceAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: capture,
@@ -852,6 +857,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: provenanceAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: capture,
@@ -941,6 +947,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         var injectedTask: StubWebSocketTask?
         var factoryInvocations = 0
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: provenanceAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: capture,
@@ -1080,6 +1087,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         var factoryInvocations = 0
 
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: provenanceAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: capture,
@@ -1171,6 +1179,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: provenanceAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: capture,
@@ -1270,6 +1279,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let aFinished = AsyncStream<Void>.makeStream()
 
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: provenanceAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: capture,
@@ -1423,6 +1433,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let aFinished = AsyncStream<Void>.makeStream()
 
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: provenanceAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: capture,
@@ -1530,6 +1541,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         var turnsBuilt = 0
 
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: provenanceAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: capture,
@@ -1646,6 +1658,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let terminalWait = AsyncStream<Void>.makeStream()
 
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: provenanceAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: capture,
@@ -1858,6 +1871,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let aFinished = AsyncStream<Void>.makeStream()
 
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: provenanceAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: capture,
@@ -2030,6 +2044,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let terminalWait = AsyncStream<Void>.makeStream()
 
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: provenanceAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: capture,
@@ -2175,6 +2190,7 @@ extension ServiceSelectionProvenanceTests {
     func testGateBlockerDiagnosis_forTheProvenancePath() {
         let capture = FakeAudioCapture()
         guard let service = VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: provenanceAudioSession(),
             conditionMonitor: provenanceConditionMonitor(),
             capture: capture,

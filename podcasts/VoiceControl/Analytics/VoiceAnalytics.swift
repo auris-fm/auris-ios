@@ -28,6 +28,19 @@ class VoiceAnalytics {
     }
 
 
+    /// Same-speaker check counts (recognition-pipeline.md "Production
+    /// wake-word analytics"): `speaker_check_count` once per STARTED check —
+    /// every utterance whose check ran to a verdict or was abandoned by an
+    /// early exit — `speaker_drop_count` additionally for a different-speaker
+    /// drop.
+    /// Counts only — never a score, audio, or embedding.
+    func recordSpeakerCheck(dropped: Bool) {
+        analytics.track("speaker_check_count", properties: ["source": "voice_commands"])
+        if dropped {
+            analytics.track("speaker_drop_count", properties: ["source": "voice_commands"])
+        }
+    }
+
     /// Emits the pipeline-level `voice_recognition_latency` event defined by
     /// recognition-pipeline.md "Production Recognition Latency Metrics".
     /// No audio, transcript text, raw confidence scores, or device identifiers
@@ -169,6 +182,7 @@ class VoiceAnalytics {
         case let pq as PlaybackQueryIntent:
             switch pq {
             case .whatsPlaying: return "whats_playing"
+            case .currentPodcast: return "current_podcast"
             case .position: return "position"
             case .timeRemaining: return "time_remaining"
             case .episodeDuration: return "episode_duration"

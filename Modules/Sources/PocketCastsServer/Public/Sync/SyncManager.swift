@@ -11,11 +11,29 @@ public class SyncManager {
         return false
     }
 
+    /// Discards a stored Pocket Casts session at launch (accounts plan): there
+    /// is no compatibility with Pocket Casts sessions. A session created before
+    /// this build's first explicit Auris sign-in is legacy — clear its tokens
+    /// and show the signed-out state; local data stays. Runs once: after the
+    /// first Auris sign-in the flag marks the session as ours and this is a
+    /// no-op. Safe to call every launch.
+    public class func discardLegacySessionIfNeeded() {
+        guard !UserDefaults.standard.bool(forKey: ServerSettings.aurisSessionCreatedKey) else { return }
+        guard isUserLoggedIn() else {
+            UserDefaults.standard.set(true, forKey: ServerSettings.aurisSessionCreatedKey)
+            return
+        }
+        FileLog.shared.addMessage("Discarding legacy Pocket Casts session at launch")
+        signout()
+        UserDefaults.standard.set(true, forKey: ServerSettings.aurisSessionCreatedKey)
+    }
+
     public class func isFirstSyncInProgress() -> Bool {
         let lastSyncStartDate = UserDefaults.standard.string(forKey: ServerConstants.UserDefaults.lastSyncStartDate)
-        let lastModifiedServerDate = UserDefaults.standard.string(forKey: ServerConstants.UserDefaults.lastModifiedServerDate)
 
-        return (lastSyncStartDate != nil && lastModifiedServerDate == nil)
+        // The sync cursor is per account now; nil means the first sync with
+        // this account has not stored one yet.
+        return (lastSyncStartDate != nil && SyncAccountState.syncCursor() == nil)
     }
 
     public class func isRefreshInProgress() -> Bool {
@@ -74,6 +92,7 @@ public class SyncManager {
         UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.marketingOptInKey)
         UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.audioOnlyNeedsSyncKey)
         UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.audioOnlyKey)
+        ServerSettings.resetShowWhatsNewDot()
         UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.subscriptionGiftAcknowledgementNeedsSyncKey)
         UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.subscriptionGiftAcknowledgement)
         UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.subscriptionPodcasts)
@@ -82,6 +101,8 @@ public class SyncManager {
         UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.subscriptionCreateDate)
         ServerSettings.liveAnalyticsUrl = nil
         UserDefaults.standard.synchronize()
+
+        ServerConfig.shared.syncDelegate?.cleanupCloudOnlyFiles()
     }
 
     public class func clearTokensFromKeyChain() {

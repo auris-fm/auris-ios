@@ -56,12 +56,32 @@ final class VoiceSharingEnrollmentStore {
         /// True only when the USER turned sharing off. A fresh or default-wiped store is false:
         /// unknown consent retains recordings.
         var explicitOptOut = false
+        /// The disclosure version the local choice was recorded under. A choice
+        /// saved under an OLDER version than the current copy cannot read as
+        /// consent to words the person was never shown, so it reads as off.
+        var localDisclosureVersion: String?
+        /// True while an off has been written locally but not yet answered with
+        /// a 2xx: the app resends it, with the uploader's backoff and across
+        /// restarts, until delivered, and sends a later on only after that.
+        var pendingOffToSend = false
+
+        /// THE consent answer, asked in exactly one place and shared by the switch,
+        /// collection eligibility, and enrollment. A choice counts only when it was
+        /// recorded under the CURRENT disclosure copy: an install from before the copy
+        /// changed — including one whose record predates the disclosure key entirely,
+        /// which reads nil — holds consent to words the person was never shown, so it
+        /// reads as OFF. An explicit opt-out always wins over any recorded flag.
+        var consentsUnderCurrentDisclosure: Bool {
+            !explicitOptOut
+                && localOptIn
+                && localDisclosureVersion == VoiceSharingEnrollmentStore.currentDisclosureVersion
+        }
 
         /// Enrollment requires BOTH halves. This is the property the plan states as
         /// `test_toggleRequiresDisclosureAcceptance_andBackendEpoch`: flipping a switch locally yields
         /// enrolled=false until the server publishes acceptance plus an epoch.
         var effectiveEnrolled: Bool {
-            guard localOptIn, hasAuthoritativeProjection else { return false }
+            guard hasAuthoritativeProjection, consentsUnderCurrentDisclosure else { return false }
             let m = membership
             return m.voiceSharingEnrolled
                 && m.withdrawalState == .active
@@ -90,12 +110,21 @@ final class VoiceSharingEnrollmentStore {
         static func scoped(_ base: String, _ accountScope: String) -> String { "\(base).\(accountScope)" }
         static let optIn = "VoiceSharing.localOptIn"
         static let optOut = "VoiceSharing.explicitOptOut"
+        static let pendingOff = "VoiceSharing.pendingOff"
+        static let localDisclosure = "VoiceSharing.localDisclosureVersion"
         static let enrolled = "VoiceSharing.serverEnrolled"
         static let epoch = "VoiceSharing.enrollmentEpoch"
         static let disclosure = "VoiceSharing.acceptedDisclosureVersion"
         static let withdrawal = "VoiceSharing.withdrawalState"
         static let plan = "VoiceSharing.plan"
+        static let keptDay = "VoiceSharing.keptDay"
+        static let keptCount = "VoiceSharing.keptCount"
     }
+
+    /// THE daily keep limit: at most this many recordings are kept per device-local
+    /// day, per account (spec: "up to 20 times a day", counted at KEEP time —
+    /// the moment a completed segment is persisted, not uploaded).
+    static let dailyKeepLimit = 20
 
     /// Reads the CURRENT account/session lifecycle generation. A projection is applicable only while the
     /// lifecycle it was read under is still live — the half no content comparison can supply, because
@@ -149,7 +178,8 @@ final class VoiceSharingEnrollmentStore {
     /// transient and permits; the server re-checks enrollment at accept. Never a readiness gate.
     var consentAllowsCollection: Bool {
         lock.lock(); defer { lock.unlock() }
-        return state.localOptIn
+        // A choice recorded under an older disclosure version reads as off.
+        return state.consentsUnderCurrentDisclosure
             && state.membership.withdrawalState != .withdrawn
     }
 
@@ -315,21 +345,128 @@ final class VoiceSharingEnrollmentStore {
 
     // MARK: - Local intent
 
+    /// True while a locally-written off has not yet been answered with a 2xx.
+    /// The settings model drives the resend (launch, sign-in restore, network
+    /// return — the uploader's triggers); the store only owns the durable flag.
+    var hasPendingOffToSend: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return state.pendingOffToSend
+    }
+
+    /// THE local-consent question, asked in exactly one place. A choice counts
+    /// only when it was recorded under the CURRENT disclosure copy: an install
+    static let currentDisclosureVersion = VoiceSharingDisclosure.version
+
+    /// The account-scoped local choice exactly as the switch should read it, through
+    /// the same single consent check as collection.
+    var localOptInReadsAsOn: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return state.consentsUnderCurrentDisclosure
+    }
+
+    /// The disclosure version the local choice was recorded under, for diagnostics.
+    var disclosureVersionForLocalChoice: String? {
+        lock.lock(); defer { lock.unlock() }
+        return state.localDisclosureVersion
+    }
+
     /// The user's opt-in gesture. Recording it does not enroll anyone: `effectiveEnrolled` also demands a
     /// server projection carrying an epoch and accepted disclosure. Callers must not read `true` back as
     /// permission to collect.
-    func setLocalOptIn(_ value: Bool) {
+    /// THE daily keep counter, split so the QUEUE can serialize check -> write ->
+    /// charge in its actor-isolated publish section: a slot is consumed only by a
+    /// SUCCESSFUL publication (a failed write never charges, so the next valid
+    /// clip can still take that slot), and draining the queue never restores a
+    /// charge. Both halves are per account (account-scoped keys) and survive
+    /// another account's session: when A returns the same local day, A is still
+    /// capped. A new local day rolls the count to zero.
+    /// Answers whether the account is below the limit for `day` — WITHOUT
+    /// consuming a slot and WITHOUT writing anything: the day is stamped only by
+    /// a charge, which is what makes a day's count exist.
+    /// The storing account's own keep count/charge — the account-scoped forms below are what
+    /// production uses; these exist so store tests read naturally and are the SAME account the
+    /// store currently reports, so they cannot drift from it.
+    func canKeepToday(onLocalDay day: String) -> Bool {
+        canKeepToday(forAccount: scope, onLocalDay: day)
+    }
+
+    @discardableResult
+    func chargeKeep(onLocalDay day: String) -> Bool {
+        chargeKeep(forAccount: scope, onLocalDay: day)
+    }
+
+    func keptCount(onLocalDay day: String) -> Int {
+        keptCount(forAccount: scope, onLocalDay: day)
+    }
+
+    /// The admission question asked for a CAPTURE's account rather than whatever account the store
+    /// currently reports — the queue reads the account ONCE and must not be answered for another
+    /// one midway through a publication.
+    func canKeepToday(forAccount account: String, onLocalDay day: String) -> Bool {
+        keptCount(forAccount: account, onLocalDay: day) < Self.dailyKeepLimit
+    }
+
+    /// Charges one keep to `account`. Returns whether the charge was made: `false` means the account
+    /// is no longer the store's current one (or the day is already full), and the caller must NOT
+    /// publish — the recording belongs to an account that no longer owns the store.
+    @discardableResult
+    func chargeKeep(forAccount account: String, onLocalDay day: String) -> Bool {
         lock.lock()
+        defer { lock.unlock() }
+        guard account == scope else { return false }
+        let storedDay = defaults.string(forKey: Key.scoped(Key.keptDay, account))
+        var count = defaults.integer(forKey: Key.scoped(Key.keptCount, account))
+        if storedDay != day { count = 0 }
+        guard count < Self.dailyKeepLimit else { return false }
+        // The day is stamped with the charge, not before it: a charge is the only thing that makes
+        // a day's count exist.
+        defaults.set(day, forKey: Key.scoped(Key.keptDay, account))
+        defaults.set(count + 1, forKey: Key.scoped(Key.keptCount, account))
+        return true
+    }
+
+    /// `account`'s keep count for `day`. A day that was never stamped reads zero; a count stamped
+    /// under ANOTHER day is this day's zero, not that day's number.
+    func keptCount(forAccount account: String, onLocalDay day: String) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        guard defaults.string(forKey: Key.scoped(Key.keptDay, account)) == day else { return 0 }
+        return defaults.integer(forKey: Key.scoped(Key.keptCount, account))
+    }
+
+    /// Returns ADMISSION: `false` means the store refused the gesture (a later on while
+    /// an off is still to be sent). A caller must not send a request for a gesture the
+    /// store did not record.
+    @discardableResult
+    func setLocalOptIn(_ value: Bool) -> Bool {
+        lock.lock()
+        // A pending off belongs to its account and is delivered FIRST: a later
+        // on is never recorded while an off is still to be sent.
+        if state.pendingOffToSend && value { lock.unlock(); return false }
         bumpOperationGenerationLocked()
+        // An OFF only owes a delivery when it turns OFF something: a store that
+        // never held a local on has no local choice to reverse, so recording a
+        // pending off here would block the account's first opt-in forever.
+        let hadLocalOn = state.localOptIn
         state.localOptIn = value
         defaults.set(value, forKey: Key.scoped(Key.optIn, scope))
         // EXPLICIT opt-OUT is consent loss; a never-opted-in or default-wiped
         // store is not — unknown consent must retain recordings, never authorize deleting them.
         state.explicitOptOut = !value
         defaults.set(!value, forKey: Key.scoped(Key.optOut, scope))
+        // The disclosure version travels WITH the choice: on records the current
+        // copy's token, off clears it (an off consents to nothing).
+        state.localDisclosureVersion = value ? Self.currentDisclosureVersion : nil
+        defaults.set(state.localDisclosureVersion, forKey: Key.scoped(Key.localDisclosure, scope))
+        // OFF-IS-DELETE: the local off — WITH the pending flag — is written
+        // BEFORE the request is sent, so a crash or network failure after the
+        // switch still leaves an off that will be resent until delivered.
+        state.pendingOffToSend = state.pendingOffToSend || (!value && hadLocalOn)
+        defaults.set(state.pendingOffToSend, forKey: Key.scoped(Key.pendingOff, scope))
         captureTransitionLocked()
         lock.unlock()
         notify()
+        return true
     }
 
     // MARK: - Authoritative projection
@@ -344,7 +481,12 @@ final class VoiceSharingEnrollmentStore {
     ///
     /// Returns false when refused so callers reconcile with a fresh GET rather than show stale state.
     @discardableResult
-    func apply(authoritative projection: VoiceSharingMembership, readUnder token: ProjectionToken) -> Bool {
+    /// `acknowledgingOff`: true when this projection IS the 2xx answer to a pending
+    /// off (the model's mutation path). Defaults false — an adopted GET must not
+    /// acknowledge by itself unless the read itself is delivery evidence (see the
+    /// locked transition).
+    func apply(authoritative projection: VoiceSharingMembership, readUnder token: ProjectionToken,
+               acknowledgingOff: Bool = false) -> Bool {
         lock.lock()
         guard token.lifecycleGeneration == sessionIdentityProvider(),
               token.operationGeneration == operationGeneration else {
@@ -356,6 +498,28 @@ final class VoiceSharingEnrollmentStore {
         let changed = state.membership != projection || !state.hasAuthoritativeProjection
         state.membership = projection
         state.hasAuthoritativeProjection = true
+        // THE OFF ACKNOWLEDGEMENT, inside the token-checked transition — never
+        // after the lock is released, where a stale ack could clear a NEWER
+        // pending off written in the gap. Two paths clear, and they must be told
+        // apart because they answer different questions:
+        //  - `acknowledgingOff` (a 2xx MUTATION reply to the off itself): the
+        //    server accepted the desired state, whatever withdrawal label it
+        //    attached (an account that was never enrolled reads not_enrolled).
+        //  - an ADOPTED read (GET): the account is not enrolled and the user's
+        //    own choice is still off — the first evidence that an off a previous
+        //    process sent before it was killed has landed. A not_enrolled read is
+        //    NOT evidence of delivery: it needs POSITIVE withdrawal evidence —
+        //    the account NOT enrolled AND withdrawn. An .active enrolled read
+        //    (e.g. the restart GET that finds the account still sharing) is the
+        //    opposite of delivery and must PRESERVE the pending off so the
+        //    resend path still owes it. It never clears for a stored local
+        //    opt-in: that reply is not this client's consent to spend.
+        if state.pendingOffToSend, !state.localOptIn,
+           acknowledgingOff
+               || (!projection.voiceSharingEnrolled && projection.withdrawalState == .withdrawn) {
+            state.pendingOffToSend = false
+            defaults.set(false, forKey: Key.scoped(Key.pendingOff, scope))
+        }
         authoritativeLifecycle = token.lifecycleGeneration
         persist(projection)
         // IDENTICAL replays announce nothing; a first authority in this session must publish.
@@ -442,6 +606,15 @@ final class VoiceSharingEnrollmentStore {
         )
         state.membership = projected
         defaults.set(false, forKey: Key.scoped(Key.optIn, scope))
+        // The user turned sharing off, so the local off — WITH the off still to be
+        // sent — is written here, BEFORE the request goes out. One write path for
+        // both ways a switch can move off.
+        state.explicitOptOut = true
+        defaults.set(true, forKey: Key.scoped(Key.optOut, scope))
+        state.localDisclosureVersion = nil
+        defaults.set(nil, forKey: Key.scoped(Key.localDisclosure, scope))
+        state.pendingOffToSend = true
+        defaults.set(true, forKey: Key.scoped(Key.pendingOff, scope))
         persist(projected)
         captureTransitionLocked()
         lock.unlock()
@@ -486,6 +659,27 @@ final class VoiceSharingEnrollmentStore {
         let s = scope
         state.localOptIn = defaults.bool(forKey: Key.scoped(Key.optIn, s))
         state.explicitOptOut = defaults.bool(forKey: Key.scoped(Key.optOut, s))
+        state.pendingOffToSend = defaults.bool(forKey: Key.scoped(Key.pendingOff, s))
+        state.localDisclosureVersion = defaults.string(forKey: Key.scoped(Key.localDisclosure, s))
+        // A local choice recorded under an OLDER disclosure version than the
+        // current copy cannot read as consent to words the person was never
+        // shown: it reads as off (the switch shows the current copy). The stale
+        // opt-in flag is CLEARED here and an explicit opt-out is written, so
+        // every later reader — `State.consentsUnderCurrentDisclosure` — sees the
+        // migrated state without re-deriving the version comparison.
+        // A record with NO version at all (predating the disclosure key) is stale too:
+        // consent to words never shown cannot be assumed from a bare opt-in flag.
+        if state.localOptIn, state.localDisclosureVersion != Self.currentDisclosureVersion {
+            state.localOptIn = false
+            state.explicitOptOut = true
+            defaults.set(false, forKey: Key.scoped(Key.optIn, s))
+            defaults.set(true, forKey: Key.scoped(Key.optOut, s))
+            // NO pending off here, deliberately. The old enrollments are withdrawn by a SERVER
+            // migration, so withdrawing the old consent never needs any device (spec: "withdrawn
+            // once, by a migration ... never needs a new one or any device"). A pending off from
+            // this device would be sent as a withdrawal and could withdraw a newer opt-in the
+            // person made on another device, and it blocks opt-in here until it is delivered.
+        }
         state.hasAuthoritativeProjection = false
         // Nothing persisted yet: the display state is genuinely unknown. Anything persisted at all
         // (any projection ever applied wrote every field) is restored as last known display state.

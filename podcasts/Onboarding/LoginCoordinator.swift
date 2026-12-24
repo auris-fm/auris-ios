@@ -22,10 +22,10 @@ class LoginCoordinator: NSObject, OnboardingModel {
         let maxCount = bundledImages.count
         let bundledImages = bundledImages
 
-        var randomPodcasts = DataManager.sharedManager.allPodcasts(includeUnsubscribed: true)
+        var randomPodcasts = DataManager.shared.allPodcasts(includeUnsubscribed: true)
             // Only return items we have a cached image for
             .filter {
-                ImageManager.sharedManager.hasCachedImage(for: $0.uuid, size: .grid)
+                ImageManager.shared.hasCachedImage(for: $0.uuid, size: .grid)
             }
             // Return a random-ish order
             .shuffled()
@@ -53,20 +53,44 @@ class LoginCoordinator: NSObject, OnboardingModel {
         OnboardingFlow.shared.track(.setupAccountDismissed)
     }
 
+    /// The single email path: email → 6-digit code → session. There is no
+    /// separate sign-up — a first sign-in creates the account (accounts.md).
     func loginTapped() {
         socialAuthProvider = nil
         OnboardingFlow.shared.track(.setupAccountButtonTapped, properties: ["button": "sign_in"])
-        let vc = OnboardingHostingViewController(rootView: SyncSigninView(coordinator: self, loginAgain: false, onCompleted: { self.navigationController?.presentingViewController?.dismiss(animated: true) }).environmentObject(Theme.sharedTheme))
+        let vc = OnboardingHostingViewController(rootView: AurisEmailSignInView(model: AurisEmailSignInModel(coordinator: self)).setupDefaultEnvironment())
         vc.viewModel = self
         navigationController?.pushViewController(vc, animated: true)
     }
 
-    func signUpTapped() {
-        socialAuthProvider = nil
-        OnboardingFlow.shared.track(.setupAccountButtonTapped, properties: ["button": "create_account"])
-        let controller = NewEmailViewController()
-        controller.delegate = self
-        navigationController?.pushViewController(controller, animated: true)
+    /// Runs the email-code sign-in through AuthenticationHelper and finishes
+    /// like the social paths do (progress alert, then the sync-listen handoff).
+    func signInWithEmail(email: String, code: String, completion: @escaping (Error?) -> Void) {
+        guard let navigationController else {
+            completion(nil)
+            return
+        }
+
+        Task {
+            progressAlert = SyncLoadingAlert()
+            await withUnsafeContinuation { continuation in
+                progressAlert?.showAlert(navigationController, hasProgress: false) {
+                    continuation.resume()
+                }
+            }
+
+            do {
+                _ = try await AuthenticationHelper.signInWithAurisEmail(email: email, code: code)
+                Analytics.track(.userSignedIn, properties: ["source": "email"])
+                completion(nil)
+                listenToSync()
+            } catch {
+                progressAlert?.hideAlert(false) {
+                    completion(error)
+                }
+                progressAlert = nil
+            }
+        }
     }
 
     func getStartedTapped() {
@@ -175,7 +199,7 @@ extension LoginCoordinator {
     }
 }
 
-extension LoginCoordinator: SyncSigninDelegate, CreateAccountDelegate {
+extension LoginCoordinator: SyncSigninDelegate {
     private func listenToSync() {
         NotificationCenter.default.addObserver(self, selector: #selector(syncCompleted), name: ServerNotifications.syncCompleted, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(syncCompleted), name: ServerNotifications.syncFailed, object: nil)
@@ -202,18 +226,17 @@ extension LoginCoordinator: SyncSigninDelegate, CreateAccountDelegate {
             return
         }
 
-        let shouldDismiss = OnboardingFlow.shared.currentFlow.shouldDismiss || (SubscriptionHelper.hasActiveSubscription() && continuePurchasing == nil)
-
-        if shouldDismiss {
-            handleDismiss()
-            return
-        }
-
-        goToPlus(from: .login)
+        // Plus is not offered in Auris (accounts plan): a completed sign-in
+        // simply proceeds — there is no upsell stop.
+        handleDismiss()
     }
 
     func handleAccountCreated() {
-        Analytics.track(.userAccountCreated, properties: ["source": socialAuthProvider ?? "password", "flow": OnboardingFlow.shared.currentFlow])
+        var properties: [String: Any] = ["source": socialAuthProvider ?? "email", "flow": OnboardingFlow.shared.currentFlow]
+        if let originSource = OnboardingFlow.shared.originSource {
+            properties["flow_source"] = originSource.rawValue
+        }
+        Analytics.track(.userAccountCreated, properties: properties)
         OnboardingFlow.shared.markAccountCreated()
         OnboardingFlow.shared.accountCreated?(true)
         if OnboardingFlow.shared.currentFlow.shouldDismiss {
@@ -221,18 +244,25 @@ extension LoginCoordinator: SyncSigninDelegate, CreateAccountDelegate {
             return
         }
 
-        goToPlus(from: .accountCreated)
+        handleDismiss()
     }
 
     private func handleDismiss() {
+        let afterDismiss: () -> Void = {
+            DispatchQueue.main.async {
+                OnboardingFlow.shared.reset()
+            }
+            // accounts.md "Terms acceptance": signing in to an existing
+            // account on older terms shows the notice right after.
+            DispatchQueue.main.async {
+                TermsNoticePresenter.presentFromKeyWindow()
+            }
+        }
         if OnboardingFlow.shared.currentFlow == .promoCode {
             navigationController?.popToRootViewController(animated: true)
+            afterDismiss()
         } else {
-            navigationController?.dismiss(animated: true) {
-                DispatchQueue.main.async {
-                    OnboardingFlow.shared.reset()
-                }
-            }
+            navigationController?.dismiss(animated: true, completion: afterDismiss)
         }
     }
 
@@ -245,24 +275,12 @@ extension LoginCoordinator: SyncSigninDelegate, CreateAccountDelegate {
         SJUIUtils.showAlert(title: L10n.accountSsoFailed, message: nil, from: navigationController)
     }
 
-    private func goToPlus(from source: PlusLandingViewModel.Source) {
-        // Update the flow to make sure the correct analytics source is passed on
-        OnboardingFlow.shared.updateAnalyticsSource(source == .login ? .login: .accountCreated)
-        let controller = UpgradeAccountViewModel.make(in: navigationController,
-                                                      flowSource: source,
-                                                      viewSource: .onboarding,
-                                                      plan: .plus,
-                                                      frequency: .yearly,
-                                                      )
-        controller.modalPresentationStyle = .fullScreen
-        navigationController?.setViewControllers([controller], animated: true)
-    }
 }
 
 // MARK: - Helpers
 
 extension LoginCoordinator {
-    static func make(in navigationController: UINavigationController? = nil, continuePurchasing: ProductInfo? = nil, isOnboarding: Bool = false) -> UIViewController {
+    static func make(in navigationController: UINavigationController? = nil, continuePurchasing: ProductInfo? = nil, isOnboarding: Bool = false, traitCollection: UITraitCollection) -> UIViewController {
         let coordinator = LoginCoordinator()
         coordinator.continuePurchasing = continuePurchasing
         coordinator.isOnboarding = isOnboarding
@@ -282,7 +300,7 @@ extension LoginCoordinator {
         }
 
         let navController = navigationController ?? UINavigationController(rootViewController: controller)
-        navController.modalPresentationStyle = UIDevice.current.isiPad() ? .formSheet : .fullScreen
+        navController.modalPresentationStyle = traitCollection.horizontalSizeClass == .regular && traitCollection.verticalSizeClass == .regular ? .formSheet : .fullScreen
         coordinator.navigationController = navController
 
         return (navigationController == nil) ? navController : controller

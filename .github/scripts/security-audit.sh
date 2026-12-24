@@ -15,8 +15,11 @@
 #                          dir). `unscanned.tsv` there lists what semgrep did not finish, as
 #                          `path<TAB>rule`, with `*` for a file no rule finished.
 #   AUDIT_SCANNERS         which of "secrets deps code workflows" to run (default: all four)
-#   AUDIT_ENFORCE          "true" makes high-severity findings from deps, code and workflows
-#                          fail a `pr` run. A leaked secret fails a `pr` run regardless.
+#   AUDIT_ENFORCE          "true" makes high-severity findings from EVERY scanner block the pull
+#                          request. A scanner name ("workflows") or a comma-separated list
+#                          ("secrets,workflows") enforces only those, which is how one scanner can
+#                          be made blocking before the others are trusted. A leaked secret fails a
+#                          `pr` run regardless.
 #   AUDIT_QUIET            "true" prints the count per scanner and not the findings, for a run
 #                          whose log is public. The full report is still written to AUDIT_OUT.
 #   AUDIT_HISTORY_SINCE    `full` only: scan history after this commit instead of all of it
@@ -82,6 +85,17 @@ for name in $scanners; do
   esac
 done
 
+# A misspelt scanner name here would silently enforce nothing, and a gate that enforces nothing
+# looks exactly like a gate that passes. The setting is matched whole, as `enforces()` reads it,
+# not name by name after a split: a split drops a trailing empty field, so `true,` passed as
+# `true` and then enforced nothing. `true` and `false` mean every scanner and none, so they are
+# whole settings and not members of a list. `false` and the empty string enforce nothing.
+if [ -n "${AUDIT_ENFORCE:-}" ]; then
+  scanner_name='(secrets|deps|code|workflows)'
+  [[ "$AUDIT_ENFORCE" =~ ^(true|false|$scanner_name(,$scanner_name)*)$ ]] ||
+    die "AUDIT_ENFORCE: '$AUDIT_ENFORCE' is not true, false, or a comma-separated list of secrets, deps, code, workflows"
+fi
+
 # Read by earlier versions of this script, as a list of the findings that were open. A caller
 # that still passes it expects them to be kept, and they would not be.
 [ -z "${AUDIT_PREVIOUS:-}" ] || die "AUDIT_PREVIOUS is no longer read: pass the last results as AUDIT_PREVIOUS_SARIF"
@@ -116,8 +130,26 @@ jq_message='def message: (.message.text // "") | split("\n")[0] // "" | gsub("\t
 # Rows from a SARIF file, for the scanners whose findings sit at a place in a file. A result
 # that states no level of its own has its rule's default level (semgrep writes them that way).
 # One that states no line is shown at `file:?`, not at a line made up for it.
+#
+# `place` is what tells a finding from another of the same rule, in the same file, with the
+# same message: normally the text it marks. zizmor marks the whole job, or the whole workflow,
+# when the finding is about the job or the workflow itself (a missing `permissions:` block).
+# That text changes with every edit inside it, so a pull request that added one step was told
+# that the findings were new. Those two are told apart by what they are about instead: the
+# job's id, or the workflow. zizmor states it as the path of keys to the place (`jobs`, then
+# the id); a result that carries no such path, or a longer one, keeps its text.
 sarif_rows() {
   jq -r "$jq_message"'
+    def place:
+      # `try` around the whole path: a result that states its place in some other shape
+      # gives null here and keeps its text, instead of stopping the audit.
+      (try .locations[0].logicalLocations[0].properties.symbolic.route.route catch null) as $route
+      | if ($route | type) != "array" then null
+        elif $route == [] then ["workflow"]
+        elif ($route | length) == 2 and $route[0] == { Key: "jobs" }
+          and ($route[1] | type) == "object" and ($route[1].Key | type) == "string"
+        then ["job", $route[1].Key]
+        else null end;
     .runs[]
     | ((.tool.driver.rules // [])
        | map({ key: .id, value: (.defaultConfiguration.level // "warning") }) | from_entries) as $default
@@ -126,7 +158,7 @@ sarif_rows() {
     | (.locations[0].physicalLocation // {}) as $at
     | ($at.artifactLocation.uri // "?") as $file
     | message as $message
-    | [ ([.ruleId, $file, $message, ($at.region.snippet.text // "")] | @json),
+    | [ ([.ruleId, $file, $message, (place // ($at.region.snippet.text // ""))] | @json),
         (if $level == "error" then "high" else "-" end),
         "- `\(.ruleId)` at `\($file):\($at.region.startLine // "?")`: \($message)"
       ] | @tsv' "$1"
@@ -569,6 +601,18 @@ blocking=0
 : > "$out/sections.md"
 : > "$out/counts.md"
 
+# Whether a scanner's findings may block the pull request. `false` and "" enforce nothing;
+# "true" enforces every scanner; any other value is a comma-separated list of scanner names.
+enforces() {
+  local scanner=$1 setting="${AUDIT_ENFORCE:-false}"
+  [ -n "$setting" ] || return 1
+  [ "$setting" = true ] && return 0
+  case ",$setting," in
+    *",$scanner,"*) return 0 ;;
+  esac
+  return 1
+}
+
 # Appends one scanner's section and adds its counts to the totals.
 report() {
   local name=$1 title=$2 rows="$out/$1.tsv" count high
@@ -577,7 +621,8 @@ report() {
   count=$(wc -l < "$out/$name.lines" | tr -d ' ')
   high=$(grep -c "^high$tab" "$out/$name.lines" || true)
   total=$((total + count))
-  if [ "$name" = secrets ] || [ "${AUDIT_ENFORCE:-false}" = true ]; then
+  # A leaked secret always blocks: it is exposed the moment the pull request is pushed.
+  if [ "$name" = secrets ] || enforces "$name"; then
     blocking=$((blocking + high))
   fi
   echo "- $title: $count" >> "$out/counts.md"

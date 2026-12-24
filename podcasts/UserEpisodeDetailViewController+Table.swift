@@ -1,5 +1,6 @@
 import PocketCastsDataModel
 import PocketCastsServer
+import UIKit
 
 extension UserEpisodeDetailViewController: UITableViewDelegate, UITableViewDataSource {
     func registerCells() {
@@ -37,7 +38,7 @@ extension UserEpisodeDetailViewController: UITableViewDelegate, UITableViewDataS
             cell.titleLabel.style = .primaryText01
             cell.actionImage?.image = UIImage(named: "plus_upload")
             cell.actionImage?.tintColor = ThemeColor.primaryIcon01()
-            cell.setLocked(locked: !SubscriptionHelper.hasActiveSubscription())
+            cell.setLocked(locked: !SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles))
         case .removeFromCloud:
             cell.titleLabel.text = L10n.customEpisodeRemoveUpload
             cell.titleLabel.style = .primaryText01
@@ -95,14 +96,15 @@ extension UserEpisodeDetailViewController: UITableViewDelegate, UITableViewDataS
             PlaybackActionHelper.stopDownload(episodeUuid: episode.uuid)
             close()
         case .upload:
-            if SubscriptionHelper.hasActiveSubscription() {
+            if SubscriptionHelper.pocketCastsServerPathEnabled(.cloudFiles) {
                 Analytics.track(.userFileDetailOptionTapped, properties: ["option": "upload"])
                 PlaybackActionHelper.upload(episodeUuid: episode.uuid)
                 close()
             } else {
-                Analytics.track(.userFileDetailOptionTapped, properties: ["option": "upload_upgrade_required"])
+                // Not offered: the cloud files path is off. Closing without a
+                // pitch is the whole response.
+                Analytics.track(.userFileDetailOptionTapped, properties: ["option": "upload_unavailable"])
                 close()
-                delegate?.showUpgradeRequired()
             }
         case .cancelUpload:
             PlaybackActionHelper.stopUpload(episodeUuid: episode.uuid)

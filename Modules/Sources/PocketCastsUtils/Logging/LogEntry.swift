@@ -11,6 +11,7 @@ struct LogEntry {
         "\(LogEntryFormat.timestampField(of: timestamp)) \(message)"
     }
 
+
     // MARK: - Initializers
 
     init(_ message: String, timestamp: Date) {
@@ -30,7 +31,7 @@ enum LogEntryFormat {
     /// The full timestamp field: the shared display format, then milliseconds. Both halves derive
     /// from the one `Date` so they cannot disagree.
     static func timestampField(of timestamp: Date) -> String {
-        DateFormatHelper.sharedHelper.localTimeJsonDateFormatter.string(from: timestamp)
+        DateFormatHelper.shared.localTimeJsonDateFormatter.string(from: timestamp)
             + millisecondSuffix(of: timestamp)
     }
 

@@ -33,7 +33,7 @@ class SupporterGratitudeViewController: PCViewController, SyncSigninDelegate {
         title = L10n.signIn
 
         (view as? ThemeableView)?.style = .primaryUi01
-        navigationItem.leftBarButtonItem = UIBarButtonItem(image: UIImage(named: "cancel"), style: .done, target: self, action: #selector(closeTapped))
+        navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(closeTapped))
         navigationController?.navigationBar.setValue(true, forKey: "hidesShadow")
 
         podcastArtwork.transform = CGAffineTransform(rotationAngle: CGFloat(-14).degreesToRadians)
@@ -54,10 +54,18 @@ class SupporterGratitudeViewController: PCViewController, SyncSigninDelegate {
     }
 
     @IBAction func signInTapped() {
-        let signinPage = SyncSigninViewController()
-        signinPage.delegate = self
-
-        navigationController?.pushViewController(signinPage, animated: true)
+        // Supporter unlock needs a signed-in account; route through the single
+        // sign-in screen. The completion path (signingProcessCompleted) is
+        // unchanged. Built in this screen's navigation controller: `make` hands
+        // back a bare controller when given one (a new UINavigationController
+        // cannot be pushed).
+        guard let navigationController else {
+            let controller = LoginCoordinator.make(continuePurchasing: nil, isOnboarding: false, traitCollection: traitCollection)
+            present(controller, animated: true)
+            return
+        }
+        let controller = LoginCoordinator.make(in: navigationController, continuePurchasing: nil, isOnboarding: false, traitCollection: traitCollection)
+        navigationController.pushViewController(controller, animated: true)
     }
 
     @IBAction func closeTapped(_ sender: Any) {
@@ -69,10 +77,10 @@ class SupporterGratitudeViewController: PCViewController, SyncSigninDelegate {
     func signingProcessCompleted() {
         dismiss(animated: true, completion: {
             var uuid: String? = self.bundleUuid
-            if self.bundleUuid == nil, let podcastUuid = self.podcastInfo?.uuid, let containerBundle = SubscriptionHelper.bundleSubscriptionForPodcast(podcastUuid: podcastUuid) {
+            if self.bundleUuid == nil, let podcastUuid = self.podcastInfo?.uuid, let containerBundle = SubscriptionHelper.bundleSubscription(forPodcastUuid: podcastUuid) {
                 uuid = containerBundle.bundleUuid
             }
-            NavigationManager.sharedManager.navigateTo(NavigationManager.supporterBundlePageKey, data: [NavigationManager.supporterBundleUuid: uuid as Any])
+            NavigationManager.shared.navigateTo(NavigationManager.supporterBundlePageKey, data: [NavigationManager.supporterBundleUuid: uuid as Any])
         })
     }
 

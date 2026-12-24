@@ -40,19 +40,8 @@ REQUIRED_TARGETS = [
     "PocketCastsUtilsTests",
     "PocketCastsDataModelTests",
     "PocketCastsServerTests",
-    "ModulesTests",
+    "PocketCastsAnalyticsTests",
 ]
-
-# Host-only package tests run outside the simulator plan, one runner each, and
-# are guarded with the same floor discipline. GRDBMacrosTests exercise the
-# compiler plugin, so they run on macOS via xcodebuild against the package's
-# scheme, which produces a real result bundle this toolchain's `swift test`
-# cannot (it has no --xcresult-output).
-PACKAGE_REQUIRED_TARGETS = {
-    "GRDBMacrosTests": {
-        "minimum": 21,
-    },
-}
 
 # A floor per target, not just "more than zero". A test runner that dies after one
 # test still reports that test as passing; only a count near the target's real size
@@ -63,7 +52,7 @@ MINIMUM_TESTS = {
     "PocketCastsUtilsTests": 50,
     "PocketCastsDataModelTests": 450,
     "PocketCastsServerTests": 150,
-    "ModulesTests": 1,
+    "PocketCastsAnalyticsTests": 1,
 }
 
 # A test that skips itself is not run, and a green summary does not show the
@@ -98,27 +87,18 @@ ACCESS_GROUP_SKIP_MARKER = "keychain-access-groups"
 # recording of an unsigned run can be read for what it is.
 UNSIGNED_KEYCHAIN_SKIPS = {
     "PocketCastsTests": {
-        "EndOfYearStoriesBuilderTests/testDontSyncAgainWhenSubscriptionStatusDontChange()",
-        "EndOfYearStoriesBuilderTests/testDontSyncWhenAlreadySynced()",
-        "EndOfYearStoriesBuilderTests/testSyncWhenAlreadySyncedButAsFreeUser()",
-        "EndOfYearStoriesBuilderTests/testSyncWhenNeeded()",
         "EpisodeManagerTests/testUrlForEpisodeStreamingOnlyWithUserEpisode()",
         "PodcastManagerTests/testUnsubscribeRemovesDownloadsInPlaylist()",
         "PodcastManagerTests/testUnsubscribeRemovesDownloadsNotInPlaylist()",
         "SessionAuthenticationTests/testStoredCredentialIdentityIsReadableWithoutACommit_andMatchesTheCommittedForm()",
         "TokenHelperTests/testAcquireAsyncToken()",
-        "TokenHelperTests/testAcquirePasswordToken()",
         "TokenHelperTests/testBackgroundRejectedRenewalReturnsBeforeMainCleanupAndCannotClearNewLogin()",
         "TokenHelperTests/testBackgroundSignoutAllowsNotificationObserverToReenterAuthentication()",
         "TokenHelperTests/testBackgroundSignoutCompletesCredentialClearBeforeMainAndPreservesWatchRestore()",
         "TokenHelperTests/testBackgroundSignoutImmediatelyRejectsLateLoginAndSkipsEffectsAfterNewLogin()",
         "TokenHelperTests/testCallSecureURL()",
-        "TokenHelperTests/testConcurrentPasswordMigrationIsSuppressedEvenPastTheRetryDeadline()",
         "TokenHelperTests/testFirstLaunchClearAllowsPlainAccountRegistration()",
         "TokenHelperTests/testMainThreadMigrationDoesNotWaitOnRenewalsMainThreadStateQuery()",
-        "TokenHelperTests/testPasswordMigrationBackoffIsSharedAndResetsForANewSession()",
-        "TokenHelperTests/testRejectedPasswordResponseCannotSignOutASupersedingLogin()",
-        "TokenHelperTests/testRejectedStoredPasswordSignsOutForDefinitiveAccountErrors()",
         "TokenHelperTests/testRenewalCanOmitAccountFieldsButCannotChangeTheCapturedAccount()",
         "TokenHelperTests/testSSORenewalUsesRefreshGrantAndPreservesAnOmittedRefreshToken()",
         "VoiceSharingDeletionCallbackCompositionTests/testRejectedDeletionPreservesCredentialsLeaseAndRetainedAudio()",
@@ -158,18 +138,17 @@ FLAKY_TESTS = {
 }
 
 # No target is blocked any more: the host-only macro plugin lives in the
-# ModulesMacros package now, so the DataModel and Server test bundles link for
-# the simulator and are required targets above. If a target stops linking
+# macros were removed upstream, so the DataModel and Server test bundles link
+# for the simulator and are required targets above. If a target stops linking
 # again, this list is where its absence is made visible rather than forgotten.
 BLOCKED_TARGETS = []
 
 # Skips to carry when a target returns to the plan, so it comes back with its
 # reasons rather than without them:
 #   PocketCastsDataModelTests:
-#     AutoAddCandidatesDataManagerTests/testNewQueryPerformance() — a performance
-#       measurement rather than a correctness check, too slow for CI.
-#     AutoAddCandidatesDataManagerTests/testSyncableUpNextSetting() — needs the
-#       sync server stack this plan does not stand up.
+#     AutoAddCandidatesDataManagerTests/testQueryPerformance() (was
+#       testNewQueryPerformance()) — a performance measurement rather than a
+#       correctness check, too slow for CI.
 
 # The skips that exist today, each for a stated reason. A skip absent from this
 # list fails the run, so adding one is a deliberate edit here with its reason.
@@ -178,20 +157,144 @@ EXPECTED_SKIPS = {
         # StoreKit purchase flow needs a signed build with a store configuration.
         "IAPHelperTests",
         "IAPHelperTests/testPurchase()",
+        # Upstream's retry-after-401 regression tests stub a login response with
+        # no refresh token; auris's fenced commitAuthentication refuses to commit
+        # a credential pair without one (crash-atomic token+refresh write), so
+        # re-authentication returns nil under that harness. Production logins
+        # always carry a refresh token; TokenHelperAuthFencingRetryTests covers
+        # the same flow against auris's seams.
+        "TokenHelperRetryTests",
+        # Measurement probes that start a REAL AVAudioEngine on output hardware
+        # inside the shared simulator test process. When the simulator audio
+        # server stalls, AudioToolboxCore aborts the whole runner on the audio
+        # RPC timeout (seen as a SIGABRT runner abort), failing every in-flight
+        # test. Run them on a device: PocketCastsTests/DeviceTests.xctestplan
+        # (scripts/run-device-tests.sh).
+        "ExplicitScheduleOriginProbe",
+        "SampleTimeOriginProbe",
+        "TapTimestampMappingProbe",
+        # These real-time tests schedule audio at a future host time and assert
+        # anchors advance in HOST time, so they need real-time playback (their
+        # comments say offline rendering measurably misses it). Real-time output
+        # hardware aborts the simulator runner on audio-server stalls like the
+        # probes above; run them on a device (DeviceTests.xctestplan).
+        "FeederEffectsEndToEndTests/testInstalledTapOnAnEffectsChainDeliversAdvancesAndRotates()",
+        "FeederEffectsEndToEndTests/testScheduledMarkerIsFoundOnANonSilentCarrier()",
+        "EpisodeTapLifecycleTests/testInstallRemoveInstallCycleResolvesDeliversAndRotatesMonotonically()",
+        "EpisodeTapLifecycleTests/testRepeatInstallWithoutRemoveStillDelivers()",
+        # Skipped here because it is RED by design on the default pool: the local
+        # cooperative pool grows past its nominal width under blocking, so the
+        # starvation it reproduces needs LIBDISPATCH_COOPERATIVE_POOL_STRICT=1.
+        # It runs in PocketCastsTests/VoiceResolveStarvationStrict.xctestplan (its
+        # own CI step), where the strict env var is set for that plan only.
+        "VoiceResolvePoolStarvationReproTests/test_poolSaturatedByBlockedVoiceLookups_ordinaryAsyncWorkStillRuns()",
     },
     "PocketCastsUtilsTests": set(),
     "PocketCastsDataModelTests": {
         # A performance measurement rather than a correctness check, too slow
-        # for CI.
-        "AutoAddCandidatesDataManagerTests/testNewQueryPerformance()",
-        # Needs the sync server stack this plan does not stand up.
-        "AutoAddCandidatesDataManagerTests/testSyncableUpNextSetting()",
+        # for CI (upstream renamed it from testNewQueryPerformance()).
+        "AutoAddCandidatesDataManagerTests/testQueryPerformance()",
     },
     "PocketCastsServerTests": set(),
-    "ModulesTests": set(),
 }
 
 DEFAULT_PLAN = "PocketCastsTests/UnitTests.xctestplan"
+DEVICE_PLAN = "PocketCastsTests/DeviceTests.xctestplan"
+
+# The tests that must not run inside the shared simulator process and must run on
+# a physical device (the reasons sit in EXPECTED_SKIPS above). One list, two
+# halves: the simulator plan skips exactly these and the device plan selects
+# exactly these. Every half is also resolved against the test sources, because a
+# rename makes a skip or a selection silently match nothing - the simulator then
+# runs real-output-hardware tests again, and the device plan runs less than it
+# claims, with nothing green turning red (both happened with the
+# HandoffAdmissionOrderTests -> EpisodeTapLifecycleTests split).
+DEVICE_ONLY_TESTS = {
+    "ExplicitScheduleOriginProbe",
+    "SampleTimeOriginProbe",
+    "TapTimestampMappingProbe",
+    "FeederEffectsEndToEndTests/testInstalledTapOnAnEffectsChainDeliversAdvancesAndRotates()",
+    "FeederEffectsEndToEndTests/testScheduledMarkerIsFoundOnANonSilentCarrier()",
+    "EpisodeTapLifecycleTests/testInstallRemoveInstallCycleResolvesDeliversAndRotatesMonotonically()",
+    "EpisodeTapLifecycleTests/testRepeatInstallWithoutRemoveStillDelivers()",
+}
+
+
+def check_plans(sources_root: Path) -> list:
+    """All the structural facts the two plan halves depend on, checked directly."""
+    failures = []
+
+    unit_skips = set()
+    unit_skips_by_target = plan_skips(sources_root / DEFAULT_PLAN)
+    for entries in unit_skips_by_target.values():
+        unit_skips |= entries
+    device_selected = set()
+    for entries in plan_selections(sources_root / DEVICE_PLAN).values():
+        device_selected |= entries
+
+    if device_selected != DEVICE_ONLY_TESTS:
+        failures.append(
+            f"{DEVICE_PLAN} must select exactly DEVICE_ONLY_TESTS. "
+            f"Missing: {sorted(DEVICE_ONLY_TESTS - device_selected)}. "
+            f"Extra: {sorted(device_selected - DEVICE_ONLY_TESTS)}."
+        )
+
+    missing = DEVICE_ONLY_TESTS - unit_skips
+    if missing:
+        failures.append(
+            f"{DEFAULT_PLAN} must skip every device-only test or the simulator "
+            f"runner starts real output hardware again. Missing: {sorted(missing)}."
+        )
+
+    for target in sorted(unit_skips_by_target):
+        root = sources_root_for_target(target, sources_root)
+        for entry in sorted(unit_skips_by_target[target]):
+            failures.extend(resolve_entry(entry, root))
+
+    device_targets = plan_selections(sources_root / DEVICE_PLAN)
+    for target in sorted(device_targets):
+        root = sources_root_for_target(target, sources_root)
+        for entry in sorted(device_targets[target]):
+            failures.extend(resolve_entry(entry, root))
+    return failures
+
+
+def sources_root_for_target(target: str, sources_root: Path) -> Path:
+    """Each plan entry resolves against its own target's sources: the app test
+    target keeps its sources in PocketCastsTests/, the module targets theirs in
+    Modules/Tests/<TargetName>/."""
+    if target == "PocketCastsTests":
+        return sources_root / "PocketCastsTests"
+    return sources_root / "Modules" / "Tests" / target
+
+
+def resolve_entry(entry: str, sources_root: Path) -> list:
+    """One plan entry must name a test class that exists, and, when it names a
+    method, one that exists inside that class - in the class body or in an
+    extension on it, where tests are often parked."""
+    parts = entry.split("/")
+    class_name, method = parts[0], (parts[1].rstrip("()") if len(parts) > 1 else None)
+    decl_pattern = re.compile(rf"\b(?:final )?(?:class|extension) {re.escape(class_name)}\b")
+    method_pattern = re.compile(rf"func {re.escape(method or '')}\s*\(")
+
+    class_files = [
+        path for path in sorted(sources_root.rglob("*.swift"))
+        if decl_pattern.search(path.read_text(errors="replace"))
+    ]
+    if not class_files:
+        return [f"plan entry '{entry}' does not resolve: no class {class_name} in the test sources"]
+    if method is None:
+        return []
+
+    for path in class_files:
+        body = path.read_text(errors="replace")
+        for match in decl_pattern.finditer(body):
+            start = match.start()
+            next_decl = re.search(r"\n(?:final )?(?:class|extension) ", body[start + 1:])
+            scope = body[start:start + next_decl.start() + 1] if next_decl else body[start:]
+            if method_pattern.search(scope):
+                return []
+    return [f"plan entry '{entry}' does not resolve: no func {method} in class {class_name}"]
 
 
 def read_report(bundle: str) -> dict:
@@ -581,84 +684,30 @@ def print_intermittent_outcomes(failed: set, executed: set) -> None:
         print(f"  {name}: {outcome} this run ({reason})")
 
 
-def check_package_coverage(report: dict, counts: dict) -> list:
-    """The host-only package tests, one runner each, same floor discipline.
-
-    The bundle identity is exact: the host run is produced by xcodebuild against
-    a macOS destination, and its unit-test bundle is named GRDBMacrosTests in
-    the report — the same key the floor looks up and the same key that is
-    printed, so a renamed bundle reads as missing rather than partially found.
-    """
-    failures = []
-    for target, spec in sorted(PACKAGE_REQUIRED_TARGETS.items()):
-        count = counts.get(target, 0)
-        if target not in counts:
-            failures.append(
-                f"{target} (host runner) produced no result bundle entries. A "
-                "host run that never got as far as its test bundle — a compile "
-                "failure in the package, a scheme that does not exist — leaves "
-                "nothing to count, so the missing identity itself is the failure."
-            )
-        elif count < spec["minimum"]:
-            failures.append(
-                f"{target} (host runner) executed {count} tests, expected at "
-                f"least {spec['minimum']}. A host runner that stops early — a "
-                "compile failure in the package, a crashed test process — leaves "
-                "the tests it did run passing, so a floor is what distinguishes "
-                "a complete run from a truncated one."
-            )
-    failed = bundle_failures(report)
-    if failed:
-        failures.append(
-            "host-runner package tests failed: "
-            + ", ".join(sorted(failed))
-            + ". A package test failure is a product change, not an "
-            "environment one; fix the macro or the test."
-        )
-    # The same reader the plan's skips go through, so a skip is caught however
-    # the report names it — identifier, or name alone when the record carries
-    # no identifier.
-    skipped = sorted(
-        test_id
-        for target in PACKAGE_REQUIRED_TARGETS
-        for test_id in runtime_skips(report).get(target, set())
-    )
-    if skipped:
-        failures.append(
-            "host-runner package tests skipped: "
-            + ", ".join(skipped)
-            + ". The macro tests have no environment to lack: every skip is a "
-            "test that stopped asserting. A deliberate skip is listed here, not "
-            "silent."
-        )
-    return failures
-
-
-def package_bundle_failures(package_bundle) -> list:
-    """The step must hand over a host bundle when host tests are required.
-
-    An absent bundle is not an empty run the floors happen to catch: it means
-    the host command never wrote one, which is its own failure to name.
-    """
-    if not PACKAGE_REQUIRED_TARGETS or package_bundle:
-        return []
-    return [
-        "package tests are required but no package result bundle was given; "
-        "the step must run xcodebuild test for the ModulesMacros package on "
-        "the macOS host and pass its -resultBundlePath here"
-    ]
-
-
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("bundle")
+    parser.add_argument("bundle", nargs="?", default=None)
     parser.add_argument("--plan", default=DEFAULT_PLAN)
     parser.add_argument("--log", default="artifacts/test.log")
     parser.add_argument(
         "--package-bundle",
         help="result bundle of the host-runner package tests (xcodebuild test of ModulesMacros)",
     )
+    parser.add_argument("--check-plans", action="store_true",
+                        help="check the plan halves against each other and the test "
+                             "sources, without a result bundle")
     args = parser.parse_args()
+
+    if args.check_plans:
+        failures = check_plans(Path(__file__).resolve().parents[2])
+        if failures:
+            print("Plan checks failed:")
+            for failure in failures:
+                print(f"  {failure}")
+            return 1
+        print(f"Plan checks pass: {len(DEVICE_ONLY_TESTS)} device-only tests skip in the "
+              f"simulator plan, select in the device plan, and all resolve in the sources.")
+        return 0
 
     try:
         report = read_report(args.bundle)
@@ -692,22 +741,6 @@ def main() -> int:
         counts, Path(args.plan), skips, reasons,
         signed=SIGNED_HOST,
     )
-    failures += package_bundle_failures(args.package_bundle)
-    if args.package_bundle:
-        try:
-                package_report = read_report(args.package_bundle)
-                package_counts = count_tests(package_report)
-        except subprocess.CalledProcessError as error:
-            print(f"cannot read the package result bundle: {error.stderr.strip()}", file=sys.stderr)
-            package_counts = {}
-            package_report = {}
-        except json.JSONDecodeError as error:
-            print(f"package result bundle report is not JSON: {error}", file=sys.stderr)
-            package_counts = {}
-            package_report = {}
-        for target in sorted(PACKAGE_REQUIRED_TARGETS):
-            print(f"{target} (host runner): {package_counts.get(target, 0)} tests executed")
-        failures += check_package_coverage(package_report, package_counts)
     # Failures come from both places. The log names the tests that reported a
     # failure; the bundle also marks the ones that were killed at their execution
     # time allowance, which print no result line and so appear in no log list.
@@ -735,8 +768,6 @@ def main() -> int:
     print("\nCoverage check passed: every buildable target ran, no unexpected skips.")
     if BLOCKED_TARGETS:
         print(f"Still blocked: {', '.join(BLOCKED_TARGETS)}")
-    if PACKAGE_REQUIRED_TARGETS:
-        print(f"Host-runner package targets: {', '.join(sorted(PACKAGE_REQUIRED_TARGETS))}")
     return exit_code(failures, failed)
 
 

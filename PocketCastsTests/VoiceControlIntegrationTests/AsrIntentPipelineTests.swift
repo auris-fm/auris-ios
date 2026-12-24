@@ -41,7 +41,7 @@ final class AsrIntentPipelineTests: XCTestCase {
             gracePeriodSignal: GracePeriodSignal()
         )
         // Engine should not be running by default
-        engine.stop() // Should not crash
+        engine.stop(keepSession: false) // Should not crash
     }
 
     func test_toolCallMapper_roundTrip() {

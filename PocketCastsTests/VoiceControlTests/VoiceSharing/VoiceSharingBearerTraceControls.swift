@@ -1,4 +1,5 @@
 import XCTest
+import AVFAudio
 
 @testable import PocketCastsServer
 @testable import PocketCastsUtils
@@ -76,24 +77,9 @@ final class VoiceSharingBearerTraceControls: XCTestCase {
             StubServer.lock.lock()
             StubServer.requests.append(.init(method: method, path: path, bearer: bearer))
             let accepted = StubServer.acceptedBearer
-            let exchangeStatus = StubServer.exchangeStatus
-            let staleExchangeServed = StubServer.serveStaleExchange
             StubServer.lock.unlock()
 
             switch path {
-            case CloudAuthTokenProvider.tokenPath:
-                if exchangeStatus == 200 {
-                    reply(200, ["access_token": staleExchangeServed ? "tok-from-exchange"
-                                                                     : "tok-from-refresh",
-                                                 "refresh_token": "chain-1",
-                                                 "expires_in": 900, "token_type": "Bearer"])
-                } else {
-                    reply(exchangeStatus, [:])
-                }
-            case CloudAuthTokenProvider.refreshPath:
-                reply(200, ["access_token": "tok-from-refresh",
-                                             "refresh_token": "chain-2",
-                                             "expires_in": 900, "token_type": "Bearer"])
             case VoiceSharingAccountClient.projectionPath:
                 if let bearer, bearer == accepted {
                     reply(200, [
@@ -116,13 +102,10 @@ final class VoiceSharingBearerTraceControls: XCTestCase {
         }
         static var requests: [Request] = []
         static var acceptedBearer: String?
-        static var exchangeStatus = 200
-        /// When false, the exchange mints the RECOVERED credential (the steady state after recovery).
-        static var serveStaleExchange = true
 
         static func reset() {
             lock.lock()
-            requests = []; acceptedBearer = nil; exchangeStatus = 200; serveStaleExchange = true
+            requests = []; acceptedBearer = nil
             lock.unlock()
         }
         static func snapshot() -> [Request] {
@@ -132,9 +115,6 @@ final class VoiceSharingBearerTraceControls: XCTestCase {
         static func setAccepted(_ bearer: String?) {
             lock.lock(); acceptedBearer = bearer; lock.unlock()
         }
-        static func setStaleExchange(_ stale: Bool) {
-            lock.lock(); serveStaleExchange = stale; lock.unlock()
-        }
     }
 
     private func makeSession() -> URLSession {
@@ -143,12 +123,22 @@ final class VoiceSharingBearerTraceControls: XCTestCase {
         return URLSession(configuration: configuration)
     }
 
-    private func makeProvider() -> CloudAuthTokenProvider {
-        CloudAuthTokenProvider(
-            authBaseURLProvider: { "https://auth.unit.test" },
-            credentialProvider: { "account-credential" },
-            identityProvider: { "acct-1" },
-            session: makeSession())
+    /// The token "stored" in the session; the provider reads, clears and
+    /// reacquires it exactly as the production closures do against
+    /// ServerSettings / the account refresh.
+    private var storedToken: String?
+
+    private func makeProvider() -> CloudSyncSessionTokenProvider {
+        CloudSyncSessionTokenProvider(
+            tokenReader: { [weak self] in self?.storedToken },
+            invalidate: { [weak self] rejected in
+                if rejected == self?.storedToken { self?.storedToken = nil }
+            },
+            acquire: { [weak self] in
+                // The renewed session token, as /api/v1/account/refresh mints it.
+                self?.storedToken = "tok-from-refresh"
+                return self?.storedToken
+            })
     }
 
     private func makeStore() -> VoiceSharingEnrollmentStore {
@@ -165,7 +155,7 @@ final class VoiceSharingBearerTraceControls: XCTestCase {
         let event = VoiceSharingCollector.SegmentEvent(
             kind: .completed, captureID: UUID(),
             enrollmentEpoch: "epoch-1", authorizationSession: "sess-1",
-            retainedSamples: samples.count, truncated: false, droppedSpans: [],
+            retainedSamples: samples.count,
             originalSampleCount: nil, audio: samples, isGateControl: false)
         let provenance = VoiceSharingContributionEncoder.Provenance(
             platform: "ios", appVersion: "9.0", build: "1000", captureSessionID: "sess-1",
@@ -190,8 +180,9 @@ final class VoiceSharingBearerTraceControls: XCTestCase {
         defer { ServerSettings.userId = nil }
         StubServer.reset()
         StubServer.setAccepted("tok-from-refresh")
+        storedToken = "tok-from-exchange"
         let provider = makeProvider()
-        // Initial exchange: proves the trace starts with a token exchange by design.
+        // The session token is what the provider serves, by design.
         let initial = await provider.token()
         XCTAssertEqual(initial, "tok-from-exchange")
 
@@ -202,9 +193,10 @@ final class VoiceSharingBearerTraceControls: XCTestCase {
         let firstRead = await client.fetchProjection()
         XCTAssertNil(firstRead, "the stale bearer is refused by the server")
 
-        // THE actual retry, after the provider recovered through its real refresh path. From here the
-        // auth endpoint mints the recovered credential, as it does for every later acquisition.
-        StubServer.setStaleExchange(false)
+        // THE actual retry, after the provider recovered: the 401 reported the
+        // stale token, the provider cleared it and reacquired through the
+        // account refresh (the acquire stub above).
+        await provider.handleUnauthorized(rejectedToken: "tok-from-exchange")
         let retried = await client.fetchProjection()
         let fetched = try XCTUnwrap(retried, "the retried read succeeds with the recovered bearer")
 
@@ -212,12 +204,11 @@ final class VoiceSharingBearerTraceControls: XCTestCase {
         XCTAssertEqual(reads.map(\.bearer), ["tok-from-exchange", "tok-from-refresh"],
                        "the retry carries the recovered credential, not the stale one")
 
-        // Recovery segment only: after the refused read, no further exchange happened.
-        let recoveryPaths = Array(StubServer.snapshot().map(\.path))
-        XCTAssertTrue(recoveryPaths.contains(CloudAuthTokenProvider.refreshPath),
-                      "recovery went through /auth/refresh: \(recoveryPaths)")
-        XCTAssertEqual(recoveryPaths.filter { $0 == CloudAuthTokenProvider.tokenPath }.count, 1,
-                       "the account credential was exchanged exactly once (at the start): \(recoveryPaths)")
+        // There IS no exchange any more: every request on the wire is the
+        // account read itself.
+        let wirePaths = Array(StubServer.snapshot().map(\.path))
+        XCTAssertTrue(wirePaths.allSatisfy { $0 == VoiceSharingAccountClient.projectionPath },
+                      "no token-exchange calls exist: \(wirePaths)")
 
         // APPLIED, not merely fetched: post-recovery membership is the claim.
         // A fence belongs to ONE store instance, so this store issued the read it applies.
@@ -229,7 +220,6 @@ final class VoiceSharingBearerTraceControls: XCTestCase {
         store.setLocalOptIn(true)
         StubServer.reset()
         StubServer.setAccepted("tok-from-refresh")
-        StubServer.setStaleExchange(false)
         let storeFetch = await clientForStore.fetchProjection()
         let storeProjection = try XCTUnwrap(storeFetch, "the store's own read succeeds")
         let applied = store.apply(authoritative: storeProjection.membership,
@@ -242,12 +232,19 @@ final class VoiceSharingBearerTraceControls: XCTestCase {
 
     /// FAIL closed: a failed upstream exchange yields no credential, so the account read is never
     /// dialled — no fallback to another credential class.
-    func test_failedExchangeYieldsNoBearerAndNoAccountCall() async throws {
+    func test_failedAcquireYieldsNoBearerAndNoAccountCall() async throws {
         StubServer.reset()
-        StubServer.lock.lock(); StubServer.exchangeStatus = 500; StubServer.lock.unlock()
-        let provider = makeProvider()
+        // No session token and an acquire that cannot get one (a failing
+        // refresh): the provider fails closed.
+        storedToken = nil
+        let provider = CloudSyncSessionTokenProvider(
+            tokenReader: { [weak self] in self?.storedToken },
+            invalidate: { [weak self] rejected in
+                if rejected == self?.storedToken { self?.storedToken = nil }
+            },
+            acquire: { nil })
         let failed = await provider.token()
-        XCTAssertNil(failed, "a failed exchange never produces a credential")
+        XCTAssertNil(failed, "a failed refresh never produces a credential")
 
         let client = VoiceSharingAccountClient(
             baseURLProvider: { "https://unit.test" }, tokenProvider: provider,
@@ -258,7 +255,7 @@ final class VoiceSharingBearerTraceControls: XCTestCase {
         XCTAssertFalse(requests.contains { $0.path == VoiceSharingAccountClient.projectionPath },
                        "no credential ⇒ no account call at all: \(requests.map(\.path))")
         XCTAssertFalse(requests.contains { $0.bearer != nil },
-                       "the auth calls carry no bearer header")
+                       "no bearer header is presented for a failed acquire")
     }
 
     /// The whole recovery runs through the REAL coordinator, at the boundary where its identity
@@ -278,7 +275,7 @@ final class VoiceSharingBearerTraceControls: XCTestCase {
 
         StubServer.reset()
         StubServer.setAccepted("tok-from-refresh")
-        StubServer.setStaleExchange(false)
+        storedToken = "tok-from-refresh"
         let store = makeStore()
         store.setLocalOptIn(true)
         XCTAssertTrue(store.apply(
@@ -298,6 +295,7 @@ final class VoiceSharingBearerTraceControls: XCTestCase {
         let collector = VoiceSharingCollector(
             isCollectionPermitted: { store.consentAllowsCollection },
             outcomeWaitLimit: .init(milliseconds: 1_000, ceilingMilliseconds: 1_000),
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { _ in })
         // THE production handler, wired to the real queue; the collector stays alive for the whole
         // control so its callbacks run too.

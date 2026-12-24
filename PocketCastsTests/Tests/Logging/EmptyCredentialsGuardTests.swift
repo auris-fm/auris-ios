@@ -90,11 +90,42 @@ final class EmptyCredentialsGuardTests: XCTestCase {
         FileLog.shared.addMessage("empty-credentials control: marker before upload attempt")
         FileLog.shared.forceFlush()
 
-        let result = await FileLog.shared.encryptedLogUUID()
+        let result = await FileLog.shared.uploadDebugLog(timeout: 5)
 
-        XCTAssertEqual(result, FileLog.genericErrorMessage, "an unusable key must report the generic error")
+        XCTAssertNil(result, "an unusable key must refuse the upload")
         XCTAssertFalse(FileManager.default.fileExists(atPath: merged.path),
                        "the log was generated even though the upload was refused")
+    }
+
+    /// Same refusal, watch path: the watch must not even be asked for its log when the key can
+    /// never seal an upload — the request is the generation this build could never upload.
+    /// Red: without the refusal, the spy runs (the watch is asked) before any check.
+    func test_unusableKeyRefusesBeforeAskingTheWatchForItsLog() async throws {
+        try XCTSkipIf(LogUploadCredentials.isUsableEncryptionKey(ApiCredentials.loggingEncryptionKey),
+                      "this build has a usable key, so there is nothing to refuse")
+
+        let watchAsked = LockedFlag()
+        let uploader = WatchLogUploader(
+            requestLog: {
+                watchAsked.set()
+                return nil
+            },
+            encryptionKey: { ApiCredentials.loggingEncryptionKey }
+        )
+
+        let outcome = await uploader.upload(timeout: 5)
+
+        guard case .refused = outcome else {
+            return XCTFail("an unusable key must refuse the watch upload, got: \(outcome)")
+        }
+        XCTAssertFalse(watchAsked.get(), "the watch was asked for its log even though the upload was refused")
+    }
+
+    private final class LockedFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        func set() { lock.lock(); value = true; lock.unlock() }
+        func get() -> Bool { lock.withLock { value } }
     }
 
     // MARK: - Google sign-in availability

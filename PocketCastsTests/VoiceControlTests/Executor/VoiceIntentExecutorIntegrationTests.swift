@@ -253,6 +253,7 @@ private final class LimitRefusalCloudRouteSink: VoiceCloudRouteSink {
         request: String, tier: CloudTier, context: PlaybackContext, origin: Int?,
         selection: CloudConversationSelection?,
         utteranceId: String?,
+        captureEpoch: UInt64?,
         preparedObserver: CloudRouteSink.PreparedObserver?,
         sourceTranscript: String?, sourceLanguage: String?,
         latency: LatencyHandle,
@@ -277,6 +278,7 @@ private final class IntegrationCloudRouteSink: VoiceCloudRouteSink {
         request: String, tier: CloudTier, context: PlaybackContext, origin: Int?,
         selection: CloudConversationSelection?,
         utteranceId: String?,
+        captureEpoch: UInt64?,
         preparedObserver: CloudRouteSink.PreparedObserver?,
         sourceTranscript: String?, sourceLanguage: String?,
         latency: LatencyHandle,
@@ -372,6 +374,7 @@ private final class NoOpPlaybackQuerySink: VoicePlaybackQuerySink {
     func episodeDescription() -> VoiceResponse { .silent }
     func downloadStatus() -> VoiceResponse { .silent }
     func episodeTitle() -> VoiceResponse { .silent }
+    func currentPodcast() -> VoiceResponse { .silent }
 }
 
 private final class NoOpStatsQuerySink: VoiceStatsQuerySink {

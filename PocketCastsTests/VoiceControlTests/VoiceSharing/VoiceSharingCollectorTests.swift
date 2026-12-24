@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import podcasts
 
@@ -53,6 +54,30 @@ final class VoiceSharingCollectorTests: XCTestCase {
     /// toggle `gateOpen` instead of driving the deleted policy snapshot.
     var gateOpen = true
 
+    /// The selected input port the collector's route rule reads. Defaults to a
+    /// KEPT external port so the pre-existing controls keep their meaning; the
+    /// route-rule controls override it per case.
+    var selectedInputPort: VoiceSharingCollector.SelectedInput? = VoiceSharingCollectorTests.headset
+
+    /// Every capture these controls open reports a wake DETECTED, which is the spec's
+    /// first keep condition — a segment whose detector found no wake is discarded.
+    private func detectWake(_ collector: VoiceSharingCollector,
+                            context: VoiceSharingCollector.CaptureContext?) {
+        collector.engineReported(
+            stage: "wake",
+            outcome: .init(state: "completed", reason: nil, decision: "detected"),
+            context: context)
+    }
+
+    /// Starts a capture AND reports the wake detection, the shape production has for a
+    /// segment that may be kept.
+    @discardableResult
+    private func startDetected(_ collector: VoiceSharingCollector) -> VoiceSharingCollector.CaptureContext? {
+        let ctx = collector.speechStarted(confirmationFrameSamples: 320)
+        detectWake(collector, context: ctx ?? collector.currentCaptureContextForTesting)
+        return ctx
+    }
+
     private func makeCollector(sink: ((VoiceSharingCollector.SegmentEvent) -> Void)? = nil) -> VoiceSharingCollector {
         let collector = VoiceSharingCollector(
             isCollectionPermitted: { [weak self] in self?.gateOpen ?? false },
@@ -60,6 +85,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { [weak self] in self?.session },
+            selectedInputPort: { [weak self] in self?.selectedInputPort },
             sink: sink ?? { [weak self] e in self?.record(e) }
         )
         collector.deliversSynchronouslyForTesting = true
@@ -79,6 +105,10 @@ final class VoiceSharingCollectorTests: XCTestCase {
 
     private func enrolledState(_ enrolled: Bool) {
         storeState.localOptIn = enrolled
+        // The consent half of `effectiveEnrolled` demands the CURRENT disclosure
+        // version on the recorded choice — set it so the premise holds.
+        storeState.localDisclosureVersion = enrolled
+            ? VoiceSharingEnrollmentStore.currentDisclosureVersion : nil
         storeState.hasAuthoritativeProjection = true
         storeState.membership = VoiceSharingMembership(
             plan: .pro,
@@ -98,9 +128,162 @@ final class VoiceSharingCollectorTests: XCTestCase {
         XCTAssertEqual(epoch, "epoch-1", "premise: epoch present", file: file, line: line)
     }
 
+    static let headset = VoiceSharingCollector.SelectedInput(
+        port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil)
+
+    static func input(_ port: AVAudioSession.Port, uid: String? = "device-1") -> VoiceSharingCollector.SelectedInput {
+        VoiceSharingCollector.SelectedInput(port: port.rawValue, uid: uid, outputPort: nil)
+    }
+
     // MARK: - Zero retention (each with a control half)
 
-    func test_policyOff_retainsZeroSamplesAndEvents() {
+    // MARK: - Route gate: recordings are kept only from an external microphone
+
+    func test_builtInMic_producesNoCaptureAtAll() {
+        let collector = makeCollector()
+        enrolledState(true)
+        selectedInputPort = Self.input(.builtInMic)
+
+        collector.speechStarted(confirmationFrameSamples: 320)
+        let samples = [Float](repeating: 0.5, count: 1_600)
+        collector.appendSamples(samples, reportedTotal: samples.count)
+        collector.speechCompleted(samples, context: collector.currentCaptureContextForTesting)
+
+        XCTAssertTrue(collector.currentCaptureContextForTesting == nil,
+                      "the built-in microphone must never open a capture")
+        XCTAssertEqual(snapshot(), [], "a built-in-mic segment is discarded on the phone, before anything is written")
+    }
+
+    func test_unidentifiableInput_producesNoCapture() {
+        let collector = makeCollector()
+        enrolledState(true)
+        selectedInputPort = nil
+
+        collector.speechStarted(confirmationFrameSamples: 320)
+        XCTAssertNil(collector.currentCaptureContextForTesting,
+                     "an input the app cannot identify is discarded")
+        XCTAssertEqual(snapshot(), [])
+    }
+
+    func test_usbInput_producesNoCapture() {
+        let collector = makeCollector()
+        enrolledState(true)
+        selectedInputPort = Self.input(.usbAudio)
+
+        collector.speechStarted(confirmationFrameSamples: 320)
+        XCTAssertNil(collector.currentCaptureContextForTesting,
+                     "no USB input is kept: the listening gate never starts capture on a USB route")
+        XCTAssertEqual(snapshot(), [])
+    }
+
+    func test_headsetMicAndBluetoothAndCarAudio_openCaptures() {
+        enrolledState(true)
+        for port in [AVAudioSession.Port.headsetMic.rawValue,
+                     AVAudioSession.Port.bluetoothHFP.rawValue,
+                     AVAudioSession.Port.bluetoothLE.rawValue,
+                     AVAudioSession.Port.carAudio.rawValue] {
+            let collector = makeCollector()
+            selectedInputPort = VoiceSharingCollector.SelectedInput(port: port, uid: "device-\(port)", outputPort: nil)
+            clearEvents(collector)
+            collector.speechStarted(confirmationFrameSamples: 320)
+            XCTAssertNotNil(collector.currentCaptureContextForTesting, "\(port) is a kept input")
+        }
+    }
+
+    func test_inputChangedMidSpeech_discardsTheSegment() {
+        let collector = makeCollector()
+        enrolledState(true)
+        selectedInputPort = Self.input(.headsetMic)
+        collector.speechStarted(confirmationFrameSamples: 320)
+        XCTAssertNotNil(collector.currentCaptureContextForTesting, "premise: the capture opened on the headset mic")
+        let samples = [Float](repeating: 0.5, count: 1_600)
+        collector.appendSamples(samples, reportedTotal: samples.count)
+
+        // The route changed while the person was speaking.
+        selectedInputPort = Self.input(.builtInMic)
+        collector.speechCompleted(samples, context: collector.currentCaptureContextForTesting)
+
+        XCTAssertFalse(snapshot().contains { $0.kind == .completed && $0.retainedSamples > 0 },
+                       "a segment whose selected input changed mid-speech is discarded")
+    }
+
+    /// Two devices of the SAME port type are two different inputs: the type
+    /// alone cannot tell them apart, so the identity is tracked too.
+    func test_secondDeviceOfTheSameType_midSpeechDiscardsTheSegment() {
+        let collector = makeCollector()
+        enrolledState(true)
+        selectedInputPort = VoiceSharingCollector.SelectedInput(
+            port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-A", outputPort: nil)
+        collector.speechStarted(confirmationFrameSamples: 320)
+        XCTAssertNotNil(collector.currentCaptureContextForTesting, "premise: the capture opened on headset A")
+        let samples = [Float](repeating: 0.5, count: 1_600)
+        collector.appendSamples(samples, reportedTotal: samples.count)
+
+        // A DIFFERENT headset of the same type takes over the route.
+        selectedInputPort = VoiceSharingCollector.SelectedInput(
+            port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-B", outputPort: nil)
+        collector.speechCompleted(samples, context: collector.currentCaptureContextForTesting)
+
+        XCTAssertFalse(snapshot().contains { $0.kind == .completed && $0.retainedSamples > 0 },
+                       "a segment spoken across two same-type inputs is discarded")
+    }
+
+    /// A→B→A within ONE live capture: the route leaves the opening device and
+    /// comes back before the person stops speaking. The ENDS compare equal, so
+    /// only the mid-capture observation — the production route-change path —
+    /// catches it. One start, intermediate B, return to A, one completion with
+    /// the ORIGINAL context; no second start.
+    func test_routeLeavesAndReturns_withinOneLiveCapture_discardsTheSegment() {
+        let collector = makeCollector()
+        enrolledState(true)
+        let headsetA = VoiceSharingCollector.SelectedInput(
+            port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-A", outputPort: nil)
+        let headsetB = VoiceSharingCollector.SelectedInput(
+            port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-B", outputPort: nil)
+        selectedInputPort = headsetA
+        collector.speechStarted(confirmationFrameSamples: 320)
+        let context = collector.currentCaptureContextForTesting
+        XCTAssertNotNil(context, "premise: one capture opened on headset A")
+        let samples = [Float](repeating: 0.5, count: 1_600)
+        collector.appendSamples(samples, reportedTotal: samples.count)
+
+        // The route moves to B: the production route-change path fires.
+        selectedInputPort = headsetB
+        collector.routeDidChange()
+        // ...and returns to A before the person stops.
+        selectedInputPort = headsetA
+        collector.routeDidChange()
+        collector.speechCompleted(samples, context: context)
+
+        XCTAssertFalse(snapshot().contains { $0.kind == .completed && $0.retainedSamples > 0 },
+                       "an A->B->A route inside one capture is a change even though the ends match")
+    }
+
+    /// The production path reaches a live capture through `routeDidChange`, so a
+    /// change observed mid-speech (B while A was the opening input) discards the
+    /// segment at its ordinary end — no second start, no replaced capture.
+    func test_midCaptureRouteChange_discardsAtTheOrdinaryEnd() {
+        let collector = makeCollector()
+        enrolledState(true)
+        selectedInputPort = VoiceSharingCollector.SelectedInput(
+            port: AVAudioSession.Port.bluetoothHFP.rawValue, uid: "headset-A", outputPort: nil)
+        collector.speechStarted(confirmationFrameSamples: 320)
+        let context = collector.currentCaptureContextForTesting
+        let samples = [Float](repeating: 0.5, count: 1_600)
+        collector.appendSamples(samples, reportedTotal: samples.count)
+        selectedInputPort = VoiceSharingCollector.SelectedInput(
+            port: AVAudioSession.Port.headsetMic.rawValue, uid: "wired-1", outputPort: nil)
+        collector.routeDidChange()
+        collector.speechCompleted(samples, context: context)
+        XCTAssertFalse(snapshot().contains { $0.kind == .completed && $0.retainedSamples > 0 },
+                       "a route observed mid-capture discards the segment")
+    }
+
+    /// The DAILY KEEP LIMIT no longer lives in the collector: it is checked,
+    /// written and charged inside the queue's publish (see VoiceSharingQueueTests).
+    /// A discarded segment — route, wake, bleed or bound — never reaches the queue,
+    /// so it neither reaches disk nor consumes quota.
+        func test_policyOff_retainsZeroSamplesAndEvents() {
         let collector = makeCollector()
         enrolledState(true)                       // membership fine; CONSENT gate closed
         gateOpen = false
@@ -201,14 +384,17 @@ final class VoiceSharingCollectorTests: XCTestCase {
         XCTAssertEqual(collector.retainedSampleCountForTesting, ceiling,
                        "the collector must not hold one sample past the ceiling")
 
+        // THE KEEP CONDITION: retention past the ceiling is never truncated into shape.
+        // Over-length audio is DISCARDED, so the ceiling control asserts the discard and
+        // the drop accounting that accompanies it.
         collector.speechCompleted([Float](repeating: 0.5, count: ceiling + 10_000), context: ctx)
         let done = snapshot().last!
-        XCTAssertEqual(done.kind, .completed)
-        XCTAssertEqual(done.retainedSamples, ceiling, "the event reports what was ACTUALLY retained")
-        XCTAssertTrue(done.truncated)
-        XCTAssertEqual(done.droppedSpans.count, 1)
-        XCTAssertEqual(done.droppedSpans[0].end - done.droppedSpans[0].start, 10_000,
-                       "the dropped span length matches what was refused")
+        XCTAssertEqual(done.kind, .cancelled,
+                       "audio past the five-second ceiling is discarded, never truncated")
+        XCTAssertTrue(done.audio.isEmpty, "a discarded segment carries no audio with it")
+        XCTAssertEqual(done.retainedSamples, ceiling,
+                       "the discarded record still states what had been retained")
+        XCTAssertEqual(collector.retainedSampleCountForTesting, 0)
         XCTAssertEqual(done.originalSampleCount, ceiling + 10_000,
                        "original duration is stated, not fabricated from the retained length")
     }
@@ -223,7 +409,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
         enrolledState(true)
         assertPremisesOpen()
 
-        collector.speechStarted(confirmationFrameSamples: 320)
+        startDetected(collector)
         collector.appendSamples(original, reportedTotal: original.count)
         collector.speechCompleted(original, context: collector.currentCaptureContextForTesting)
         XCTAssertLessThanOrEqual(collector.retainedSampleCountForTesting, ceiling)
@@ -242,7 +428,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
         assertPremisesOpen()
 
         let ceiling = VoiceSharingCollector.maxRetainedSamples
-        collector.speechStarted(confirmationFrameSamples: 320)
+        startDetected(collector)
         // Breach delivered the way production does: real PCM through appendSamples. The bound holds DURING
         // the utterance (verified by the held count); the drop bookkeeping reaches the uploader on the
         // terminal event, proving it was captured live rather than reconstructed at completion.
@@ -252,8 +438,8 @@ final class VoiceSharingCollectorTests: XCTestCase {
                        "the ceiling holds DURING the utterance, not only at completion")
 
         collector.speechCompleted([Float](repeating: 0.5, count: 0), context: collector.currentCaptureContextForTesting)
-        XCTAssertTrue(snapshot().last!.truncated,
-                      "the breach recorded mid-utterance reaches the uploader")
+        XCTAssertEqual(snapshot().last!.kind, .cancelled,
+                       "a segment over the bound is discarded, never shortened for the uploader")
     }
 
     // MARK: - Bounded non-blocking handoff (blocker 2)
@@ -278,6 +464,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { [weak self] in self?.session },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { e in
                 deliverLock.lock(); delivered.append(e); deliverLock.unlock()
                 if e.kind == .started { entered.signal(); release.wait() }   // hold the worker on event #1
@@ -285,7 +472,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
         )
 
         let started = Date()
-        collector.speechStarted(confirmationFrameSamples: 320)
+        startDetected(collector)
         XCTAssertEqual(entered.wait(timeout: .now() + 2), .success, "sink should have been reached")
 
         // Everything from here happens while the sink is parked. Each call must return immediately.
@@ -341,13 +528,14 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { "gen-A" },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { e in
                 deliverLock.lock(); delivered.append(e); deliverLock.unlock()
                 if e.kind == .started { entered.signal(); hold.wait() }   // park the worker on the start event
             }
         )
 
-        collector.speechStarted(confirmationFrameSamples: 320)
+        startDetected(collector)
         XCTAssertEqual(entered.wait(timeout: .now() + 2), .success, "premise: start event is parked in the sink")
 
         // Complete the segment WHILE the sink is held, so its completion queues behind it.
@@ -432,7 +620,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
         XCTAssertEqual(collector.ringDropCountForTesting, 0,
                              "inline delivery leaves the ring unsaturated: nothing is dropped")
         // And the collector still works after all that pruning:
-        collector.speechStarted(confirmationFrameSamples: 320)
+        startDetected(collector)
         let ctx = collector.currentCaptureContextForTesting
         collector.speechCompleted([Float](repeating: 1, count: 320), context: ctx)
         XCTAssertTrue(snapshot().contains { $0.kind == .completed },
@@ -487,6 +675,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { "gen-A" },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { e in
                 deliverLock.lock(); delivered.append(e); deliverLock.unlock()
                 if e.kind == .started { entered.signal(); hold.wait() }
@@ -543,6 +732,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { "gen-A" },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { e in
                 deliverLock.lock(); delivered.append(e); deliverLock.unlock()
                 if e.kind == .started { entered.signal(); hold.wait() }
@@ -597,7 +787,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
         enrolledState(true)
         assertPremisesOpen()
         let collector = makeCollector()
-        let context = collector.speechStarted(confirmationFrameSamples: 320)
+        let context = startDetected(collector)
         collector.appendSamples([Float](repeating: 1, count: 640), reportedTotal: 640)
         collector.speechCompleted([Float](repeating: 1, count: 640), context: context)
         let completed = snapshot().filter { $0.kind == .completed }
@@ -812,6 +1002,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { [weak self] in self?.session },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { _ in occupied.signal(); hold.wait() }
         )
         collector.speechStarted(confirmationFrameSamples: 320)
@@ -884,7 +1075,9 @@ final class VoiceSharingCollectorTests: XCTestCase {
         clearEvents(collector)
         collector.segmentRejected(kind: .rejectedWake, samples: 8_000,
                                   context: collector.currentCaptureContextForTesting)
-        XCTAssertEqual(snapshot().map(\.kind), [.rejectedWake])
+        // The rejection resolves B (and only B) — and, being a rejection, it is discarded rather
+        // than published: attribution is visible in what it did NOT disturb.
+        XCTAssertEqual(snapshot().map(\.kind), [.cancelled])
         XCTAssertEqual(snapshot().last!.captureID, secondID)
     }
 
@@ -927,7 +1120,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
         enrolledState(true)
         assertPremisesOpen()
 
-        collector.speechStarted(confirmationFrameSamples: 320)
+        startDetected(collector)
         let ctx = collector.currentCaptureContextForTesting
         epoch = "epoch-rotated"
         collector.speechCompleted([Float](repeating: 1, count: 640), context: ctx)
@@ -943,7 +1136,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
         enrolledState(true)
         assertPremisesOpen()
 
-        collector.speechStarted(confirmationFrameSamples: 320)
+        startDetected(collector)
         collector.appendSamples([Float](repeating: 1, count: 320), reportedTotal: 320)
         collector.appendSamples([Float](repeating: 1, count: 320), reportedTotal: 640)
         // Completion carries NO audio — deltas already delivered every sample. It finalizes only.
@@ -955,13 +1148,14 @@ final class VoiceSharingCollectorTests: XCTestCase {
         XCTAssertEqual(got[1].retainedSamples, 640, "both deltas were retained")
         XCTAssertEqual(got[1].audio.count, 640, "and the event carries the audio itself")
         XCTAssertEqual(got[1].originalSampleCount, 640)
-        XCTAssertFalse(got[1].truncated)
         XCTAssertNil(collector.currentCaptureIDForTesting, "the capture is released at completion")
     }
 
-    /// Wake-negative and bleed-rejected segments are collectable, carrying their observed decision — the whole
-    /// reason this is an observer rather than a stage inside recognition.
-    func test_rejectedSegments_areCollected_withObservedDecision() {
+    /// NO rejection is collectable: a bleed-rejected or wake-negative segment fails the
+    /// spec's keep conditions, so it is DISCARDED on the phone and never reaches the sink,
+    /// disk or the day's twenty keeps. The refusal is named in the collector's log, which is
+    /// where the observation stays.
+    func test_rejectedSegments_areDiscarded_notCollected() {
         activateLease()
         let collector = makeCollector()
         enrolledState(true)
@@ -976,8 +1170,11 @@ final class VoiceSharingCollectorTests: XCTestCase {
         let b = ctxB?.id
         collector.segmentRejected(kind: .rejectedWake, samples: 7_000, context: ctxB)
 
-        XCTAssertEqual(snapshot().map(\.kind), [.started, .rejectedBleed, .started, .rejectedWake])
-        XCTAssertEqual(snapshot()[1].retainedSamples, 0, "nothing was appended for A, so nothing is claimed")
+        XCTAssertEqual(snapshot().map(\.kind), [.started, .cancelled, .started, .cancelled],
+                       "a signal rejection is a discard, never a published record")
+        for event in snapshot() where event.kind == .cancelled {
+            XCTAssertTrue(event.audio.isEmpty, "a discard carries no audio")
+        }
         XCTAssertNotEqual(a!, b!)
     }
 
@@ -1254,6 +1451,7 @@ final class VoiceSharingCollectorTests: XCTestCase {
             membership: { [weak self] in self?.storeState ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { [weak self] in self?.epoch },
             sessionIdentity: { [weak self] in self?.session },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: { [weak self] e in self?.record(e) }
         )
         collector.deliversSynchronouslyForTesting = true

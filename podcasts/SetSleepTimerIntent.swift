@@ -10,7 +10,7 @@ struct SetSleepTimerIntent: AudioPlaybackIntent {
     static var description = IntentDescription(
         LocalizedStringResource(
             "siri_shortcut_set_sleep_timer_description",
-            defaultValue: "Sets the sleep timer to a chosen duration, or the duration selected in Pocket Casts when none is provided.",
+            defaultValue: "Sets the sleep timer to a chosen duration, or the duration selected in Auris when none is provided.",
             table: "AppIntents"
         )
     )
@@ -40,7 +40,7 @@ struct SetSleepTimerIntent: AudioPlaybackIntent {
     func perform() async throws -> some IntentResult {
         let duration = SleepTimerIntentDuration.resolvedValue(
             duration,
-            defaultDuration: Settings.customSleepTime()
+            defaultDuration: Settings.customSleepTime
         )
         _ = SiriShortcutsManager.shared.setSleepTimer(duration: duration)
 

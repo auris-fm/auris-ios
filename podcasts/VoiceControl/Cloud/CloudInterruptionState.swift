@@ -146,6 +146,36 @@ final class CloudInterruptionState: @unchecked Sendable {
 
     // MARK: - Holding the follow-up
 
+    /// Request ids of turns for which a successor EVER held a follow-up. Sticky: the hold's
+    /// release (suppression or submission) does not unmark it, so the interrupted turn's own
+    /// late error terminal can still see that a successor owned its failure report.
+    private var everHeldForRequestIds: Set<String> = []
+
+    /// Whether a successor held (or is holding) a follow-up waiting on THIS turn's terminal.
+    /// That successor owns the failure report for the supersession - the interrupted turn's
+    /// own error terminal renders nothing. A false speech onset that never became an utterance
+    /// holds nothing, so the interrupted turn's error still renders.
+    func wasEverHeldByASuccessor(forRequestId requestId: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return everHeldForRequestIds.contains(requestId)
+    }
+
+    /// Request ids of interrupted turns whose OWN error terminal already rendered (no successor
+    /// held the report, so the turn spoke for itself). FIRST REPORT WINS: a later utterance for
+    /// that supersession is discarded silently and never submitted, and no second interrupt
+    /// frame is sent for an answer the user has already heard fail.
+    private var errorReportedRequestIds: Set<String> = []
+
+    func markErrorReported(forRequestId requestId: String) {
+        lock.lock(); defer { lock.unlock() }
+        errorReportedRequestIds.insert(requestId)
+    }
+
+    func errorAlreadyReported(forRequestId requestId: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return errorReportedRequestIds.contains(requestId)
+    }
+
     /// Hold `request` as the follow-up for the interrupted turn `interruptedRequestId`.
     ///
     /// A second hold for the SAME interrupted turn replaces the first (the user may speak again
@@ -178,6 +208,7 @@ final class CloudInterruptionState: @unchecked Sendable {
             latency: latency,
             interruptedRequestId: interruptedRequestId
         )
+        everHeldForRequestIds.insert(interruptedRequestId)
         return true
     }
 

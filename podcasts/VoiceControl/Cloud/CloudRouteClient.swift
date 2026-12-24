@@ -1,7 +1,8 @@
 import Foundation
+import QuartzCore
 import PocketCastsUtils
 
-/// WebSocket client for `GET /api/v1/cloud/route`.
+/// WebSocket client for `GET /api/v1/assistant/turn`.
 ///
 /// Sends an authentication frame, then streams binary audio frames and JSON
 /// text events (`connected`, `action`, `token`, `result`, `done`, `error`) until
@@ -18,7 +19,7 @@ import PocketCastsUtils
 /// failure with a visible error, never a silent fallback. (The legacy SSE path
 /// was retired — no back compatibility is maintained.)
 final class CloudRouteClient {
-    static let routePath = "/api/v1/cloud/route"
+    static let routePath = "/api/v1/assistant/turn"
     /// Must sit above the server's 5s first-event budget (cloud-assistant.md).
     static let defaultTimeoutSeconds: TimeInterval = 15
 

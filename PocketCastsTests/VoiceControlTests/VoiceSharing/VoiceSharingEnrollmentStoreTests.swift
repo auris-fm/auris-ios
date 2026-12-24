@@ -38,6 +38,177 @@ final class VoiceSharingEnrollmentStoreTests: XCTestCase {
     ///: `consentGoneForPurge` is TRUE only for explicit consent loss — local
     /// opt-out or server withdrawal. Unknown/no-projection states are TRANSIENT (launch, network)
     /// and must not authorize purging durable recordings.
+    // MARK: - Off-is-delete: the pending off belongs to its account
+
+    func test_turningOff_persistsAPendingOff_acrossARestart() throws {
+        let store = makeStore()
+        store.setLocalOptIn(true)
+        XCTAssertFalse(store.hasPendingOffToSend, "premise: no off is pending before the user turns sharing off")
+
+        // Turning sharing off writes the local off — WITH the pending flag —
+        // before any request is sent.
+        store.setLocalOptIn(false)
+        XCTAssertTrue(store.hasPendingOffToSend)
+
+        // The flag belongs to the account and survives a restart (a fresh store
+        // over the same defaults and scope).
+        let reloaded = makeStore()
+        XCTAssertTrue(reloaded.hasPendingOffToSend,
+                      "the off is resent across restarts until it is answered with a 2xx")
+    }
+
+    func test_pendingOff_clearedOnlyByDelivery() throws {
+        let store = makeStore()
+        // A pending off is owed only when an off turns OFF something real.
+        store.setLocalOptIn(true)
+        store.setLocalOptIn(false)
+        XCTAssertTrue(store.hasPendingOffToSend)
+        // Only a delivered off (2xx) clears it: apply, acknowledging the off.
+        let offProjection = VoiceSharingMembership(plan: .pro, voiceSharingEnrolled: false,
+            enrollmentEpoch: nil, acceptedDisclosureVersion: nil, withdrawalState: .withdrawn)
+        XCTAssertTrue(store.apply(authoritative: offProjection, readUnder: store.projectionToken()!,
+                                  acknowledgingOff: true))
+        XCTAssertFalse(store.hasPendingOffToSend)
+    }
+
+    func test_pendingOff_blocksALaterOptIn_untilTheOffIsDelivered() throws {
+        let store = makeStore()
+        store.setLocalOptIn(true)
+        store.setLocalOptIn(false)          // pending off recorded
+        store.setLocalOptIn(true)           // a later ON
+        XCTAssertFalse(store.localOptInReadsAsOn,
+                       "a later on is sent only after the pending off is delivered")
+        let offProjection = VoiceSharingMembership(plan: .pro, voiceSharingEnrolled: false,
+            enrollmentEpoch: nil, acceptedDisclosureVersion: nil, withdrawalState: .withdrawn)
+        _ = store.apply(authoritative: offProjection, readUnder: store.projectionToken()!,
+                        acknowledgingOff: true)
+        store.setLocalOptIn(true)
+        XCTAssertTrue(store.localOptInReadsAsOn, "after delivery, the user can opt in again")
+    }
+
+    func test_pendingOff_isScopedToItsAccount() throws {
+        let store = makeStore()
+        store.setLocalOptIn(true)
+        store.setLocalOptIn(false)
+        XCTAssertTrue(store.hasPendingOffToSend)
+        scope = "account-B"
+        defer { scope = "account-A" }
+        let other = makeStore()
+        XCTAssertFalse(other.hasPendingOffToSend,
+                       "a pending off belongs to the account that turned sharing off")
+    }
+
+    /// A STALE off acknowledgement (a reply issued before a newer local intent
+    /// bumped the fence) must not clear the NEWER pending off: the ack rides the
+    /// token-checked apply transition, so the refusal happens before any state moves.
+    func test_staleOffAcknowledgement_cannotClearANewerPendingOff() throws {
+        let store = makeStore()
+        store.setLocalOptIn(true)
+        store.setLocalOptIn(false)          // pending off #1, fence bumped
+        let staleToken = store.projectionToken()
+        XCTAssertNotNil(staleToken)
+        // A NEWER local intent: off again (fence bumps past the stale reply).
+        store.setLocalOptIn(true)           // refused while pending -- no bump, no state change
+        XCTAssertFalse(store.localOptInReadsAsOn, "premise: later on refused while pending")
+        // Make the fence genuinely move: a local withdrawal records intent under a new generation.
+        _ = store.withdrawLocally(acceptedServerProjectionAfterward: false)
+        let offProjection = VoiceSharingMembership(plan: .pro, voiceSharingEnrolled: false,
+            enrollmentEpoch: nil, acceptedDisclosureVersion: nil, withdrawalState: .withdrawn)
+        XCTAssertFalse(store.apply(authoritative: offProjection, readUnder: staleToken!,
+                                   acknowledgingOff: true),
+                       "a stale reply is refused")
+        XCTAssertTrue(store.hasPendingOffToSend,
+                      "the newer pending off survives the stale acknowledgement")
+    }
+
+    /// THE daily keep counter, per account: A caps at 20, B's session does not
+    /// lift A's cap, and A returning the same local day is still capped. A new
+    /// local day rolls the count to zero.
+    func test_dailyKeepLimit_isPerAccount_andSurvivesAnotherAccount() throws {
+        let store = makeStore()
+        for _ in 0..<VoiceSharingEnrollmentStore.dailyKeepLimit {
+            XCTAssertTrue(store.canKeepToday(onLocalDay: "2026-12-20"),
+                          "keeps 1..20 are below the limit")
+            store.chargeKeep(onLocalDay: "2026-12-20")
+        }
+        XCTAssertEqual(store.keptCount(onLocalDay: "2026-12-20"),
+                       VoiceSharingEnrollmentStore.dailyKeepLimit)
+        XCTAssertFalse(store.canKeepToday(onLocalDay: "2026-12-20"),
+                       "keep 21 is refused: at most 20 today")
+        // B keeps one on ITS account; A's counter is untouched.
+        scope = "account-B"
+        let other = makeStore()
+        XCTAssertTrue(other.canKeepToday(onLocalDay: "2026-12-20"),
+                      "B's own counter starts at zero")
+        scope = "account-A"
+        XCTAssertFalse(store.canKeepToday(onLocalDay: "2026-12-20"),
+                       "A returning the same local day is still capped")
+        // A new local day rolls A's count to zero.
+        XCTAssertTrue(store.canKeepToday(onLocalDay: "2026-12-21"),
+                      "the next local day rolls the count to zero")
+        XCTAssertEqual(store.keptCount(onLocalDay: "2026-12-21"), 0)
+    }
+
+    /// A restart GET that finds the account STILL ENROLLED and .active is the
+    /// opposite of delivery: it must PRESERVE the pending off so the resend path
+    /// still owes it, and resend must stay available.
+    func test_activeEnrolledGet_preservesPendingOff_andResendStillOwed() throws {
+        let store = makeStore()
+        store.setLocalOptIn(true)
+        store.setLocalOptIn(false)
+        XCTAssertTrue(store.hasPendingOffToSend, "premise: pending off recorded")
+        // The restart GET: the server still says the account is enrolled and active.
+        let stillEnrolled = VoiceSharingMembership(plan: .pro, voiceSharingEnrolled: true,
+            enrollmentEpoch: "epoch-1", acceptedDisclosureVersion: "voice-sharing-v2",
+            withdrawalState: .active)
+        XCTAssertTrue(store.apply(authoritative: stillEnrolled, readUnder: store.projectionToken()!),
+                      "premise: the GET itself is accepted")
+        XCTAssertTrue(store.hasPendingOffToSend,
+                      "an active, enrolled GET must NOT acknowledge the off")
+        // The resend that follows is exercised end-to-end in the account-client
+        // control (`test_pendingOff_isResentWithoutFurtherUserAction_untilDelivered`).
+    }
+
+    /// A store that never held a local on owes no off: its off would block the
+    /// account's first opt-in forever.
+    func test_freshStoreOff_owesNoPendingOff() throws {
+        let store = makeStore()
+        store.setLocalOptIn(false)
+        XCTAssertFalse(store.hasPendingOffToSend,
+                       "turning off sharing on a never-opted-in account owes no delivery")
+        // and the first opt-in is therefore admitted
+        XCTAssertTrue(store.setLocalOptIn(true), "a fresh account's first opt-in is admitted")
+    }
+
+    func test_localChoiceWithAnOlderDisclosureVersion_readsAsOff() throws {
+        // A choice saved under an older disclosure version cannot read as
+        // consent to the current copy: it reads as off.
+        defaults.set(true, forKey: "VoiceSharing.localOptIn.account-A")
+        defaults.set("voice-sharing-v1", forKey: "VoiceSharing.localDisclosureVersion.account-A")
+        let store = makeStore()
+        XCTAssertFalse(store.localOptInReadsAsOn,
+                       "an older-version local choice reads as off")
+        XCTAssertEqual(store.disclosureVersionForLocalChoice, "voice-sharing-v1",
+                       "the switch still shows the current copy from the DISCLOSURE, not the stale record")
+    }
+
+    /// A migrated v1 opt-in is NOT an off this device owes the server.
+    ///
+    /// The old enrollments are withdrawn by a server migration, so withdrawing the old consent
+    /// never needs any device. If the client also queued a pending off, it would be sent as a
+    /// withdrawal and could withdraw a NEWER opt-in the person made on another device — and
+    /// until delivered it blocks opting in on this one. The local change is only: clear the
+    /// opt-in, write the explicit opt-out.
+    func test_aMigratedOlderChoice_owesNoOffToTheServer() throws {
+        defaults.set(true, forKey: "VoiceSharing.localOptIn.account-A")
+        defaults.set("voice-sharing-v1", forKey: "VoiceSharing.localDisclosureVersion.account-A")
+        let store = makeStore()
+        XCTAssertFalse(store.localOptInReadsAsOn, "the migrated choice reads as off")
+        XCTAssertFalse(store.hasPendingOffToSend,
+                       "the server migration withdraws old enrollments; this device must not "
+                     + "withdraw on its own and risk undoing a newer opt-in made elsewhere")
+    }
+
     func test_consentGoneForPurge_onlyTrueForExplicitConsentLoss() throws {
         let store = makeStore()
         // Fresh store: no opt-in, no projection — transient, not purge-worthy.
@@ -47,7 +218,15 @@ final class VoiceSharingEnrollmentStoreTests: XCTestCase {
         XCTAssertFalse(store.consentGoneForPurge)
         store.setLocalOptIn(false)
         XCTAssertTrue(store.consentGoneForPurge, "local opt-out is explicit consent loss")
+        // Re-opting in requires the pending off to be delivered first.
+        _ = store.apply(authoritative: VoiceSharingMembership(plan: .pro, voiceSharingEnrolled: false,
+            enrollmentEpoch: nil, acceptedDisclosureVersion: nil, withdrawalState: .withdrawn), readUnder: store.projectionToken()!, acknowledgingOff: true)
         store.setLocalOptIn(true)
+        // The re-enroll's server projection replaces the withdrawn membership the
+        // off reply left behind (a real flow never stays on the off's projection).
+        _ = store.apply(authoritative: .init(plan: .pro, voiceSharingEnrolled: true,
+            enrollmentEpoch: "e0", acceptedDisclosureVersion: "2026-09",
+            withdrawalState: .active), readUnder: store.projectionToken()!)
         XCTAssertFalse(store.consentGoneForPurge)
         // Server withdrawal flips the projection's withdrawal state.
         guard let t = store.projectionToken() else { return XCTFail("projection token") }

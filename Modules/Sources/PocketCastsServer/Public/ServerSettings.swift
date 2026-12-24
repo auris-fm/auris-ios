@@ -184,6 +184,40 @@ public class ServerSettings {
         UserDefaults.standard.set(false, forKey: ServerConstants.UserDefaults.disableAiChaptersNeedsSyncKey)
     }
 
+    // MARK: Show What's New Dot
+
+    public class func setShowWhatsNewDot(_ value: Bool, syncChange: Bool = true) {
+        let hasChanged = value != showWhatsNewDot()
+        UserDefaults.standard.set(value, forKey: ServerConstants.UserDefaults.showWhatsNewDotKey)
+        if syncChange {
+            UserDefaults.standard.set(true, forKey: ServerConstants.UserDefaults.showWhatsNewDotNeedsSyncKey)
+        }
+        if hasChanged {
+            NotificationCenter.default.post(name: ServerNotifications.showWhatsNewDotChanged, object: nil)
+        }
+    }
+
+    public class func showWhatsNewDot() -> Bool {
+        UserDefaults.standard.object(forKey: ServerConstants.UserDefaults.showWhatsNewDotKey) as? Bool ?? true
+    }
+
+    public class func showWhatsNewDotNeedsSyncing() -> Bool {
+        UserDefaults.standard.bool(forKey: ServerConstants.UserDefaults.showWhatsNewDotNeedsSyncKey)
+    }
+
+    public class func showWhatsNewDotSynced() {
+        UserDefaults.standard.set(false, forKey: ServerConstants.UserDefaults.showWhatsNewDotNeedsSyncKey)
+    }
+
+    public class func resetShowWhatsNewDot() {
+        let oldValue = showWhatsNewDot()
+        UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.showWhatsNewDotKey)
+        UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.showWhatsNewDotNeedsSyncKey)
+        if showWhatsNewDot() != oldValue {
+            NotificationCenter.default.post(name: ServerNotifications.showWhatsNewDotChanged, object: nil)
+        }
+    }
+
     // MARK: Date of Latest UnsentSubscription Purchase Receipt
 
     private static let iapUnverifiedPurchaseReceipDatetKey = "SJIapDateUnverifiedPurchaseReceipt"
@@ -210,14 +244,6 @@ public class ServerSettings {
     }
 
     private static let filesUsageLastModifiedKey = "UserFilesUsageLastModified"
-
-    public class func setFilesUsageLastModified(_ value: String) {
-        UserDefaults.standard.set(value, forKey: filesUsageLastModifiedKey)
-    }
-
-    public class func filesUsageLastModified() -> String? {
-        UserDefaults.standard.string(forKey: filesUsageLastModifiedKey)
-    }
 
     public class func removeFilesUsageLastModifiedKey() {
         UserDefaults.standard.removeObject(forKey: filesUsageLastModifiedKey)
@@ -360,7 +386,7 @@ public class ServerSettings {
     }
 
     public class func syncSettings() {
-        guard SyncManager.isUserLoggedIn(), ServerSettings.marketingOptInNeedsSyncing() || ServerSettings.audioOnlyNeedsSyncing() || ServerSettings.disableAiChaptersNeedsSyncing() || SubscriptionHelper.subscriptionGiftAcknowledgementNeedsSyncing() else { return }
+        guard SyncManager.isUserLoggedIn(), ServerSettings.marketingOptInNeedsSyncing() || ServerSettings.audioOnlyNeedsSyncing() || ServerSettings.disableAiChaptersNeedsSyncing() || ServerSettings.showWhatsNewDotNeedsSyncing() || SubscriptionHelper.subscriptionGiftAcknowledgementNeedsSyncing() else { return }
 
         ApiServerHandler.shared.syncSettings()
     }
@@ -377,6 +403,43 @@ public extension ServerSettings {
         set {
             UserDefaults.standard.set(newValue, forKey: ServerConstants.UserDefaults.userId)
         }
+    }
+
+    /// Whether the signed-in session has accepted the CURRENT terms
+    /// (accounts.md "Terms acceptance"). The one stored fact the upload gate
+    /// reads: written from the session's `terms_current` on commit and cleared
+    /// when a session ends, so it cannot outlive the account it described.
+    /// Defaults to true: a session that never reported the field, or one
+    /// predating the terms flow, is never locked out.
+    class var accountTermsCurrent: Bool {
+        get { accountTermsCurrent() }
+        set { setAccountTermsCurrent(newValue) }
+    }
+
+    /// Reads the fact from a given defaults domain — the commit and the clear
+    /// take an injected `defaults`, so the fact must land where they put
+    /// userId and the tokens.
+    class func accountTermsCurrent(defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: ServerConstants.UserDefaults.accountTermsCurrent) as? Bool ?? true
+    }
+
+    class func setAccountTermsCurrent(_ current: Bool, defaults: UserDefaults = .standard) {
+        let wasCurrent = accountTermsCurrent(defaults: defaults)
+        defaults.set(current, forKey: ServerConstants.UserDefaults.accountTermsCurrent)
+        // A refresh that flips the fact to false (accounts.md: after a
+        // refresh, not only sign-in) is a change the notice must hear about.
+        // The post carries the domain it was written to as its object: the
+        // app's observer filters for `.standard`, so another domain is not the
+        // app's session — and a test observes its own suite as the object.
+        if wasCurrent, !current {
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .accountTermsNotCurrent, object: defaults)
+            }
+        }
+    }
+
+    class func clearAccountTermsCurrent(defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: ServerConstants.UserDefaults.accountTermsCurrent)
     }
 
     class var syncingV2Token: String? {
@@ -446,29 +509,10 @@ public extension ServerSettings {
     /// same session look like a different account).
     private static var committedAccount: String?
     private static let incompleteCredentialWriteKey = "AurisIncompleteCredentialWrite"
-
-    private static var passwordSessionMigration: (generation: Int, retryAfter: Date, inFlight: Bool)?
-
-    /// Shared across credential-provider instances. The first attempt remains synchronous;
-    /// failed or concurrent lookups cannot repeat that network wait for the same session.
-    static func refreshPasswordSessionIfNeeded(now: Date = Date(), acquire: (() -> Void)? = nil) {
-        let generation: Int? = authenticationLock.withLock {
-            guard (try? refreshToken()) == nil, syncingEmail() != nil, syncingPassword() != nil else { return nil }
-            if let previous = passwordSessionMigration, previous.generation == authenticationGeneration,
-               previous.inFlight || now < previous.retryAfter { return nil }
-            passwordSessionMigration = (authenticationGeneration, now.addingTimeInterval(60), true)
-            return authenticationGeneration
-        }
-        guard let generation else { return }
-        defer {
-            authenticationLock.withLock {
-                if passwordSessionMigration?.generation == generation { passwordSessionMigration?.inFlight = false }
-            }
-        }
-        // Main-state lookup and networking must never run under authenticationLock.
-        if let acquire { acquire() }
-        else { _ = TokenHelper.shared.acquireToken(onlyIfMissingRefresh: true) }
-    }
+    /// Set by an explicit (sign-in) credential commit: the stored session is an
+    /// Auris account session. Absent ⇒ any stored session is a legacy Pocket
+    /// Casts one, discarded at launch.
+    static let aurisSessionCreatedKey = "AurisSessionCreated"
 
     static func beginAuthentication(email: String? = nil, explicit: Bool = true) -> AuthenticationAttempt? {
         authenticationLock.withLock {
@@ -533,7 +577,22 @@ public extension ServerSettings {
                     return false
                 }
             }
-            if attempt.explicit { defaults.set(uuid, forKey: ServerConstants.UserDefaults.userId) }
+            if let termsCurrent = response.accountTermsCurrent {
+                setAccountTermsCurrent(termsCurrent, defaults: defaults)
+            }
+            if let expiresIn = response.expiresIn, expiresIn > 0 {
+                defaults.set(Date().addingTimeInterval(TimeInterval(expiresIn)).timeIntervalSince1970,
+                             forKey: ServerConstants.UserDefaults.accessTokenExpiresAt)
+            } else {
+                defaults.removeObject(forKey: ServerConstants.UserDefaults.accessTokenExpiresAt)
+            }
+            if attempt.explicit {
+                defaults.set(uuid, forKey: ServerConstants.UserDefaults.userId)
+                // An explicit commit is a real sign-in: the session is an
+                // Auris account session, not a legacy Pocket Casts one (the
+                // launch-time legacy discard never touches it).
+                defaults.set(true, forKey:aurisSessionCreatedKey)
+            }
             // Captured from what this commit WROTE, not re-read afterwards.
             committedAccount = Self.accountKey(uuid: uuid, email: email)
             defaults.set(false, forKey: incompleteCredentialWriteKey)
@@ -688,6 +747,8 @@ public extension ServerSettings {
                 if !remove(key) { cleared = false }
             }
             if cleared { defaults.set(false, forKey: incompleteCredentialWriteKey) }
+            clearAccountTermsCurrent(defaults: defaults)
+            defaults.removeObject(forKey: ServerConstants.UserDefaults.accessTokenExpiresAt)
         }
     }
 

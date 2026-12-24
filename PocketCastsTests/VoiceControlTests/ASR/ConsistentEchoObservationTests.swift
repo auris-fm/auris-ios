@@ -195,7 +195,7 @@ final class ConsistentEchoObservationTests: XCTestCase {
         engine.setEchoReference(reference)
         engine.installCaptureCallbacksForTesting()
         var onsets = 0
-        engine.onGenuineSpeechOnset = { onsets += 1 }
+        engine.onGenuineSpeechOnset = { _ in onsets += 1 }
 
         // The mic confirms speech whose content is the answer itself (echo of the speaker),
         // and keeps hearing only the answer for the whole segment.
@@ -226,7 +226,7 @@ final class ConsistentEchoObservationTests: XCTestCase {
         engine.setEchoReference(reference)
         engine.installCaptureCallbacksForTesting()
         var onsets = 0
-        engine.onGenuineSpeechOnset = { onsets += 1 }
+        engine.onGenuineSpeechOnset = { _ in onsets += 1 }
 
         // The mic confirms speech that does not match the answer anywhere, sustained past the
         // run bound.
@@ -246,7 +246,7 @@ final class ConsistentEchoObservationTests: XCTestCase {
         }
         let (segmenter, engine, _) = gateEngine(referenceSamples: referenceSamples)
         var onsets = 0
-        engine.onGenuineSpeechOnset = { onsets += 1 }
+        engine.onGenuineSpeechOnset = { _ in onsets += 1 }
 
         // Near-end speech at HALF the echo's RMS, uncorrelated with it. The reviewer's red
         // condition: the OLD normalized-correlation verdict would have accepted this frame as
@@ -288,7 +288,7 @@ final class ConsistentEchoObservationTests: XCTestCase {
         }
         let (segmenter, engine, reference) = gateEngine(referenceSamples: referenceSamples)
         var onsets = 0
-        engine.onGenuineSpeechOnset = { onsets += 1 }
+        engine.onGenuineSpeechOnset = { _ in onsets += 1 }
 
         // Near-end speech, uncorrelated with the answer and of different shape than the echo.
         let voice = (0..<320).map { i -> Float in
@@ -334,7 +334,7 @@ final class ConsistentEchoObservationTests: XCTestCase {
         let (segmenter, engine, retained) = gateEngine(
             referenceSamples: [], route: .external, routeDelay: 0.15)
         var onsets = 0
-        engine.onGenuineSpeechOnset = { onsets += 1 }
+        engine.onGenuineSpeechOnset = { _ in onsets += 1 }
         let reference = retained!
 
         // Nonrepeating answer PCM: a chirping sinusoid whose phase never repeats within the
@@ -394,7 +394,7 @@ final class ConsistentEchoObservationTests: XCTestCase {
         let (segmenter, engine, retained) = gateEngine(
             referenceSamples: [], route: .external, routeDelay: 0.15)
         var onsets = 0
-        engine.onGenuineSpeechOnset = { onsets += 1 }
+        engine.onGenuineSpeechOnset = { _ in onsets += 1 }
         let reference = retained!
 
         // Deterministic nonperiodic PCM: a LINEAR CHIRP (instantaneous frequency sweeping
@@ -492,7 +492,7 @@ final class ConsistentEchoObservationTests: XCTestCase {
                 renderedFrames: Double(played), sourceSampleRate: 16_000, hostTime: clock))
         }
         var onsets = 0
-        engine.onGenuineSpeechOnset = { onsets += 1 }
+        engine.onGenuineSpeechOnset = { _ in onsets += 1 }
 
         func feed(_ frame: [Float]) {
             segmenter.process(frame, capturedAt: MonotonicTime(clock - 0.02))
@@ -538,7 +538,7 @@ final class ConsistentEchoObservationTests: XCTestCase {
         let (segmenter, engine, _) = gateEngine(
             referenceSamples: [Float](repeating: 0, count: 16_000 / 2))
         var onsets = 0
-        engine.onGenuineSpeechOnset = { onsets += 1 }
+        engine.onGenuineSpeechOnset = { _ in onsets += 1 }
 
         // Pure near-end speech, fitting the live reference at no lag.
         let voice = (0..<320).map { i -> Float in
@@ -556,7 +556,7 @@ final class ConsistentEchoObservationTests: XCTestCase {
     func testOnsetWithNoPlaybackReferenceFiresImmediately() {
         let (segmenter, engine, _) = gateEngine(referenceSamples: nil)
         var onsets = 0
-        engine.onGenuineSpeechOnset = { onsets += 1 }
+        engine.onGenuineSpeechOnset = { _ in onsets += 1 }
 
         let voice = (0..<320).map { Float($0 % 2 == 0 ? 0.5 : -0.5) }
         feed(segmenter, (0..<2).map { _ in voice })

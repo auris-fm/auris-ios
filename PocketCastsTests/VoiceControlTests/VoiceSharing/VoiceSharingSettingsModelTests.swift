@@ -10,7 +10,6 @@ import XCTest
 final class VoiceSharingSettingsModelTests: XCTestCase {
     private var root: URL!
     private var queue: VoiceSharingQueue!
-
     override func setUpWithError() throws {
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("vssettings-\(UUID().uuidString)")
@@ -29,24 +28,6 @@ final class VoiceSharingSettingsModelTests: XCTestCase {
                                   isAccountEnrolled: { nil },
                                   isLocallyOptedIn: { nil },
                                   coherenceAccount: { "account-a" })
-    }
-
-    /// The surface's availability is a BUILD-CONFIGURATION fact, so the assertion has to match the
-    /// condition the source is compiled under (`#if STAGING`) rather than assert one fixed value.
-    /// The earlier version hard-coded `false` and failed whenever the tests were built in the
-    /// configuration where the surface is intentionally ON. What must hold in BOTH configurations:
-    /// the model reports exactly what the build compiled, and nothing else can flip it.
-    /// Enabling the surface in a shipped build remains an owner decision.
-    func test_surfaceIsCompiledOff() async {
-        #if STAGING
-        XCTAssertTrue(VoiceSharingSettingsModel.surfaceEnabled,
-                      "a STAGING build compiles the surface ON")
-        #else
-        XCTAssertFalse(VoiceSharingSettingsModel.surfaceEnabled,
-                       "a non-STAGING build compiles the surface OFF")
-        #endif
-        XCTAssertEqual(model().isSurfaceEnabled, VoiceSharingSettingsModel.surfaceEnabled,
-                       "the model reports exactly what the build compiled — no runtime override")
     }
 
     /// No settings control may enable collection: the reported value is exactly the live sharing decision's.
@@ -215,7 +196,7 @@ final class VoiceSharingSettingsModelTests: XCTestCase {
     /// The compiled bounds line is derived from the queue's constants.
     func test_compiledBoundsDescriptionMatchesTheQueueConstants() async {
         let text = model().compiledBoundsDescription
-        XCTAssertTrue(text.contains("\(VoiceSharingQueue.capacity) recordings"))
+        XCTAssertTrue(text.contains("At most 5 seconds per recording"))
         //: the bound is stated in DAYS, and the copy must match the constant.
         XCTAssertTrue(text.contains("\(Int(VoiceSharingQueue.maxEntryAge / (24 * 60 * 60))) days"))
     }
@@ -229,7 +210,7 @@ enum VoiceSharingSettingsFixture {
         let event = VoiceSharingCollector.SegmentEvent(
             kind: .completed, captureID: UUID(),
             enrollmentEpoch: "epoch-1", authorizationSession: "sess-1",
-            retainedSamples: samples.count, truncated: false, droppedSpans: [],
+            retainedSamples: samples.count,
             originalSampleCount: nil, audio: samples, isGateControl: false)
         let provenance = VoiceSharingContributionEncoder.Provenance(
             platform: "ios", appVersion: "9.0", build: "1",
@@ -342,7 +323,8 @@ final class VoiceSharingSettingsSubscriptionTests: XCTestCase {
         let store = VoiceSharingEnrollmentStore(
             defaults: UserDefaults(suiteName: "vs-sub-\(UUID().uuidString)")!,
             accountScopeProvider: { "account-a" })
-        store.setLocalOptIn(false)
+        // A FRESH store has no off pending; setLocalOptIn(false) would record one, and the
+        // pending off then refuses the later opt-in this control drives (off-is-delete).
         let model = VoiceSharingSettingsModel(
             queue: queue,
             isCollectionPermitted: { false },

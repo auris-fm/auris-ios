@@ -46,7 +46,7 @@ final class LogEntryTimestampPrecisionTests: XCTestCase {
     func test_existingSecondResolutionPrefixIsUnchanged() {
         let base = Date(timeIntervalSince1970: 1_760_000_000)
         let line = LogEntry("anything", timestamp: base).formattedForLog
-        let expectedPrefix = DateFormatHelper.sharedHelper.localTimeJsonDateFormatter.string(from: base)
+        let expectedPrefix = DateFormatHelper.shared.localTimeJsonDateFormatter.string(from: base)
         XCTAssertTrue(line.hasPrefix(expectedPrefix),
                       "the existing `yyyy-MM-dd HH:mm:ss` prefix must remain a prefix: \(line)")
     }

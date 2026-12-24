@@ -17,6 +17,17 @@
 import XCTest
 import PocketCastsServer
 
+/// The projection a delivered off answers with.
+private func offProjection() -> VoiceSharingMembership {
+    // .notEnrolled: an off the server accepts may legitimately read not_enrolled,
+    // and the ack path (acknowledgingOff) clears the pending flag whatever label
+    // the reply carries. Using .withdrawn here would ALSO drag the membership
+    // into consent-gone, which these controls must not do.
+    VoiceSharingMembership(plan: .pro, voiceSharingEnrolled: false,
+        enrollmentEpoch: nil, acceptedDisclosureVersion: nil, withdrawalState: .notEnrolled)
+}
+
+
 @testable import podcasts
 
 final class VoiceSharingGateLossScopeControls: XCTestCase {
@@ -204,12 +215,12 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         // genuinely inside the transfer path — not the pre-entry gate, which ran before drainOnce.
         let reached = XCTestExpectation(description: "drain reached credential acquisition")
         let released = GateFlag()
-        // A bounded spin on a flag: an expectation may only be awaited once, and a hard sleep would
-        // hide a real hang behind a timeout.
+        // PARK on the flag (bounded): an expectation may only be awaited once, and a hard sleep
+        // would hide a real hang behind a timeout. Parking instead of spinning keeps this thread
+        // off the scheduler so the drain it suspends can reach the flag.
         let gate = {
             reached.fulfill()
-            let deadline = Date().addingTimeInterval(10)
-            while !released.isSet && Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
+            XCTAssertTrue(released.wait(timeout: 10), "premise: the gate was released within 10 s")
         }
         let trigger = VoiceControlAssembly().makeVoiceSharingUploadTrigger(
             queue: queue,
@@ -266,12 +277,12 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         // genuinely inside the transfer path — not the pre-entry gate, which ran before drainOnce.
         let reached = XCTestExpectation(description: "drain reached credential acquisition")
         let released = GateFlag()
-        // A bounded spin on a flag: an expectation may only be awaited once, and a hard sleep would
-        // hide a real hang behind a timeout.
+        // PARK on the flag (bounded): an expectation may only be awaited once, and a hard sleep
+        // would hide a real hang behind a timeout. Parking instead of spinning keeps this thread
+        // off the scheduler so the drain it suspends can reach the flag.
         let gate = {
             reached.fulfill()
-            let deadline = Date().addingTimeInterval(10)
-            while !released.isSet && Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
+            XCTAssertTrue(released.wait(timeout: 10), "premise: the gate was released within 10 s")
         }
         let trigger = VoiceControlAssembly().makeVoiceSharingUploadTrigger(
             queue: queue,
@@ -336,10 +347,26 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         let racer = Thread {
             started.signal()
             while !stopRacer.isSet {
+                // Deliver any off first: the store refuses a later opt-in while an off is still
+                // to be sent (off-is-delete), so the pair below needs a clean slate each cycle.
+                self.store.apply(authoritative: offProjection(), readUnder: self.store.projectionToken()!, acknowledgingOff: true)
                 self.store.setLocalOptIn(true)
                 self.store.setLocalOptIn(false)
+                // BREATHE: without a pause the mutation rate outruns the test thread's synchronous
+                // drain of the backlog it must swallow at registration, and the lock convoy can
+                // starve the drainer (measured: allowance of 10 minutes expired intermittently).
+                // A 1 ms breath keeps several withdrawal cycles per construction window alive —
+                // the racing premise — while the queue drains at the rate it fills.
+                Thread.sleep(forTimeInterval: 0.001)
             }
         }
+        // USER-INITIATED, deliberately one class BELOW the test thread: the racer's tight mutation
+        // loop drains its own transitions inline, so a helper at the test thread's class starves
+        // the test thread's own synchronous drain (measured: at userInteractive the allowance of
+        // 10 minutes expired in 10 of 20 runs). userInitiated kills the inversion the original
+        // default-QoS helper produced (measured "User-interactive waiting on Default") without
+        // starving the drainer.
+        racer.qualityOfService = .userInitiated
         racer.start()
         started.wait()
 
@@ -358,19 +385,25 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
                                     "a withdrawal racing construction must be reported, not absorbed")
     }
 
-    /// THE lost-OPT-OUT window, DETERMINISTICALLY.
+    /// THE queued-behind-a-mid-mutation-OPT-OUT control (re-scoped per spec, #ios:#12).
     ///
-    /// The old mutators released the state lock and only THEN captured the snapshot, so an opt-out
-    /// that paused there could be overtaken by an opt-in: both captures then read "permitted" and
-    /// the loss was never announced. This control halts the opt-out EXACTLY inside its mutation —
-    /// `accountScopeProvider` is invoked there under the store's own lock — lets a competing opt-in
-    /// and opt-out complete on another thread, then releases it. Every withdrawal must be announced
-    /// exactly once, however the two interleave.
+    /// The original version of this control claimed to let a competing opt-in and opt-out complete
+    /// while the opt-out was halted inside its mutation. That interleaving is NOT reachable: the
+    /// seam (`accountScopeProvider`) is invoked under the store's own lock, after the state write
+    /// and before `captureTransitionLocked()`, so no other mutation can land between the scope read
+    /// and the transition capture — the lock itself structurally prevents the "overtaken mid-mutation"
+    /// window. The old code issued the competing mutations on the main thread anyway, which deadlocked
+    /// behind the lock and passed ONLY because its 10 s spin deadline broke the deadlock (measured:
+    /// 10.04 s every run, and the parked-wait version fails the release assertion).
     ///
-    /// The competitor runs on ITS own thread and is awaited. Issuing it from inside the provider
-    /// would re-enter the store's non-recursive lock and deadlock — the failure my earlier attempt
-    /// produced, which is why this design avoids it entirely.
-    func test_iAWithdrawalOvertakenByAnotherMutationIsStillReported() throws {
+    /// Re-scoped to what the lock-held seam can actually express, deterministically: the opt-out is
+    /// halted exactly inside its mutation, a competing opt-in and opt-out queue BEHIND the lock on
+    /// another thread, and after the opt-out resumes and completes, the queued mutations run — every
+    /// withdrawal still announced, consent ends withdrawn. The serialization itself (no interleave)
+    /// is the guarded behavior; the store would regress if the scope read and the capture ever moved
+    /// out from under one lock, and a future seam change would make this control's premise check fail
+    /// loudly instead of passing vacuously.
+    func test_iAWithdrawalQueuedMutationsLandAfterAMidMutationOptOutAndTheLossIsStillReported() throws {
         store.transitionToAccount(signedIn: true)
         store.setLocalOptIn(true)
         store.apply(
@@ -390,24 +423,61 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         let resume = GateFlag()
         armScopeSeam { 
             paused.signal()
-            let deadline = Date().addingTimeInterval(10)
-            while !resume.isSet && Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
+            XCTAssertTrue(resume.wait(timeout: 10), "premise: the seam was released within 10 s")
         }
 
-        let optOut = Thread { self.store.setLocalOptIn(false) }
+        let optOutDone = GateExpectation()
+        let optOut = Thread {
+            self.store.setLocalOptIn(false)
+            optOutDone.signal()
+        }
+        optOut.qualityOfService = .userInitiated
         optOut.start()
         XCTAssertEqual(paused.wait(timeout: .now() + 10), .success,
                        "premise: the opt-out reached its mutation")
 
-        // COMPETING mutations, on this thread, while the opt-out is held mid-flight.
-        store.setLocalOptIn(true)
-        store.setLocalOptIn(false)
+        // COMPETING mutations, on their OWN thread: they queue behind the store lock the paused
+        // opt-out holds, and can only land after it resumes and completes. (Issuing them on the
+        // main thread deadlocked behind the lock — the old version escaped via its spin deadline.)
+        let entering = GateExpectation()
+        let competitorDone = GateExpectation()
+        let competitor = Thread {
+            // Signal at the DOOR of the first mutation: reaching here proves the thread is
+            // scheduled; completing despite the held lock would prove the seam left it.
+            entering.signal()
+            // A delivered off first: the store refuses a later opt-in while an off is still to
+            // be sent (off-is-delete), so without this the competitor's opt-out would be the only
+            // mutation and the sequence under test would not happen.
+            self.store.apply(authoritative: offProjection(), readUnder: self.store.projectionToken()!, acknowledgingOff: true)
+            self.store.setLocalOptIn(true)
+            self.store.setLocalOptIn(false)
+            competitorDone.signal()
+        }
+        competitor.qualityOfService = .userInitiated
+        competitor.start()
+        XCTAssertEqual(entering.wait(timeout: .now() + 10), .success,
+                       "premise: the competitor reached its first mutation")
+        // The 0.2 s below is a NEGATIVE check, not a settle: while the parked opt-out holds the
+        // lock, the competitor must still be parked behind it. If the scope seam ever moved out
+        // from under the lock, the competitor would finish inside this window and this goes red.
+        XCTAssertEqual(competitorDone.wait(timeout: .now() + 0.2), .timedOut,
+                       "premise: the competitor stayed queued behind the held lock")
         resume.set()
-        while !optOut.isFinished { Thread.sleep(forTimeInterval: 0.01) }
+        // Deterministic join, no polling: the opt-out thread owns the drain pass and leaves
+        // drain() only once the queue it observed is empty, so optOutDone means its own withdrawal
+        // (and anything queued into its pass) has been delivered. A withdrawal the competitor
+        // queues after that pass is delivered by the competitor's own drain() before
+        // competitorDone. With both joined, every delivery has happened, so count is exact.
+        XCTAssertEqual(optOutDone.wait(timeout: .now() + 10), .success,
+                       "premise: the opt-out's mutation and its drain finished")
+        XCTAssertEqual(competitorDone.wait(timeout: .now() + 10), .success,
+                       "premise: the queued mutations landed after the release")
 
         XCTAssertFalse(store.consentAllowsCollection, "premise: consent really left")
-        XCTAssertGreaterThanOrEqual(counter.count, 1,
-                                    "a withdrawal overtaken by other mutations must still be reported")
+        // Each withdrawal reported ONCE, in sequence: the opt-out's, then the competitor's after it
+        // lands. The intervening opt-in reports nothing.
+        XCTAssertEqual(counter.count, 2,
+                       "each withdrawal must be reported exactly once, in sequence")
     }
 
     /// SUBSCRIPTION while history is still blocked. An existing observer holds
@@ -424,35 +494,54 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
                 withdrawalState: .active),
             readUnder: try XCTUnwrap(store.projectionToken()))
 
-        // A blocker registered first takes the drainer and stops mid-delivery, so history piles up
-        // behind it: a withdrawal and a re-opt-in that the newcomer must never be shown.
+        // A blocker registered first, but its park is armed only AFTER addObserver returns: the
+        // baseline it delivers synchronously must pass through untouched, or the park would swallow
+        // the test thread inside addObserver (the first attempt did exactly that and burned a 10 s
+        // deadline there, measured). From then on the FIRST delivery parks, whatever it is.
         let insideBlocker = GateExpectation()
         let releaseBlocker = GateFlag()
+        let parkLatch = ParkLatch()
         let blocker = store.addObserver { transition in
-            guard transition.state.localOptIn else { return }
+            guard parkLatch.take() else { return }
             insideBlocker.signal()
-            let deadline = Date().addingTimeInterval(10)
-            while !releaseBlocker.isSet && Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
+            XCTAssertTrue(releaseBlocker.wait(timeout: 10), "premise: the blocker was released within 10 s")
         }
         defer { store.removeObserver(blocker) }
+        parkLatch.arm()
 
-        // THE withdrawal is made durable before the newcomer exists, so the newcomer's baseline is
-        // the post-loss state and it has no loss of its own to report. The blocker is released only
-        // afterwards, which is when the queued history would be replayed to it.
-        store.setLocalOptIn(false)
-        store.setLocalOptIn(true)
+        // THE mutation that parks, on a SECOND thread: delivery runs in the handler with no lock
+        // held, so this thread owns the drainer and sits inside it. (Issuing it on the test thread
+        // would park the test thread inside the notification and leave the rest unreachable.)
+        let parkedDone = GateExpectation()
+        let parker = Thread {
+            self.store.setLocalOptIn(true)
+            parkedDone.signal()
+        }
+        parker.qualityOfService = .userInitiated
+        parker.start()
         XCTAssertEqual(insideBlocker.wait(timeout: .now() + 10), .success,
                        "premise: the blocker holds the drainer")
 
-        // THE newcomer subscribes while delivery is blocked.
+        // THE queued history is issued from the test thread while the drainer is held; all three
+        // mutations queue at once. The FIRST transition must be consent-TRUE: the coordinator starts
+        // with lastConsentTruth == false, so a "not permitted" first sight would fire the counter
+        // zero times and the final assertion would pass vacuously.
+        store.setLocalOptIn(true)
+        store.setLocalOptIn(false)
+        store.setLocalOptIn(true)
+
+        // THE newcomer subscribes while delivery is blocked. Its baseline is queued last, addressed
+        // to it alone; the queued withdrawals — captured before it existed — must never reach it.
         let coordinator = VoiceSharingCoordinator(enrollmentStore: store)
         let counter = FanOutCounter()
         let subscription = coordinator.registerGateLostHandler { counter.count += 1 }
         defer { _ = subscription }
 
+        // Release, then wait for the parked drainer to finish: the fan-out is synchronous in the
+        // handler, so once it returns the queue is empty and no settle sleep is needed.
         releaseBlocker.set()
-        // Settle: nothing more changes, so any further fan-out would come from replayed history.
-        Thread.sleep(forTimeInterval: 0.1)
+        XCTAssertEqual(parkedDone.wait(timeout: .now() + 10), .success,
+                       "premise: the parked drainer finished within 10 s")
 
         XCTAssertEqual(counter.count, 0,
                        "a subscriber must never be shown history from before it registered")
@@ -493,6 +582,10 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
                 self.store.setLocalOptIn(toggleBox.flip())
             }
         }
+        // USER-INITIATED, deliberately one class below the test thread (the test joins this
+        // thread): the userInteractive variant measured starvation of the test thread's drain
+        // (10 of 20 allowance expiries), while the original default produced a measured inversion.
+        producer.qualityOfService = .userInitiated
         producer.start()
         Thread.sleep(forTimeInterval: 0.4)
         stop.set()
@@ -569,8 +662,38 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
     private final class GateFlag {
         private let lock = NSLock()
         private var set_ = false
+        /// Signalled by `set()`, so a waiter can PARK instead of spinning.
+        private let signal = DispatchSemaphore(value: 0)
         var isSet: Bool { lock.lock(); defer { lock.unlock() }; return set_ }
-        func set() { lock.lock(); set_ = true; lock.unlock() }
+        func set() {
+            lock.lock(); set_ = true; lock.unlock()
+            signal.signal()
+        }
+        /// Parks until the flag is set or the timeout lapses. The previous bounded
+        /// `Thread.sleep(5 ms)` spins kept the waiter runnable for the whole window,
+        /// which under CI load produced a measured priority inversion (a
+        /// user-interactive thread waiting on a default-QoS helper) and pushed these
+        /// controls past the runner's 1-minute per-test limit. Parking lets the
+        /// scheduler run the thread this flag is actually waiting for.
+        func wait(timeout: TimeInterval) -> Bool {
+            guard !isSet else { return true }
+            _ = signal.wait(timeout: .now() + timeout)
+            return isSet
+        }
+    }
+
+    /// A park latch that is DISARMED at first (so a synchronous baseline passes through), armed
+    /// once after registration, and answers true to exactly one later `take()`.
+    private final class ParkLatch {
+        private let lock = NSLock()
+        private var armed = false
+        private var available = false
+        func arm() { lock.lock(); armed = true; available = true; lock.unlock() }
+        func take() -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if armed, available { available = false; return true }
+            return false
+        }
     }
 
     private final class FanOutCounter { var count = 0 }
@@ -662,7 +785,7 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
         let event = VoiceSharingCollector.SegmentEvent(
             kind: .completed, captureID: UUID(),
             enrollmentEpoch: "epoch-1", authorizationSession: "sess-1",
-            retainedSamples: samples.count, truncated: false, droppedSpans: [],
+            retainedSamples: samples.count,
             originalSampleCount: nil, audio: samples, isGateControl: false)
         let provenance = VoiceSharingContributionEncoder.Provenance(
             platform: "ios", appVersion: "9.0", build: "1000", captureSessionID: "sess-1",
@@ -701,10 +824,7 @@ private final class GateLossWire: URLProtocol {
             .replacingOccurrences(of: "Bearer ", with: "")
         var status = 200
         var body: [String: Any] = [:]
-        if path == CloudAuthTokenProvider.tokenPath {
-            body = ["access_token": "tok-\(bearer ?? "none")", "refresh_token": "chain",
-                    "expires_in": 900, "token_type": "Bearer"]
-        } else if path == VoiceSharingAttemptedIdentity.uploadPath {
+        if path == VoiceSharingAttemptedIdentity.uploadPath {
             GateLossWire.lock.lock(); GateLossWire.uploads += 1; GateLossWire.lock.unlock()
             // A refusal, so acceptance is not this control's subject: only the wire is.
             status = 503

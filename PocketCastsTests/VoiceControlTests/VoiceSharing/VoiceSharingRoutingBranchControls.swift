@@ -2,6 +2,17 @@ import AVFoundation
 import Network
 import XCTest
 
+/// The projection a delivered off answers with.
+private func offProjection() -> VoiceSharingMembership {
+    // .notEnrolled: an off the server accepts may legitimately read not_enrolled,
+    // and the ack path (acknowledgingOff) clears the pending flag whatever label
+    // the reply carries. Using .withdrawn here would ALSO drag the membership
+    // into consent-gone, which these controls must not do.
+    VoiceSharingMembership(plan: .pro, voiceSharingEnrolled: false,
+        enrollmentEpoch: nil, acceptedDisclosureVersion: nil, withdrawalState: .notEnrolled)
+}
+
+
 @testable import podcasts
 
 /// Drives `VoiceControlService.handleRoutingInput` with an INJECTED classifier and executor, so the REAL
@@ -85,7 +96,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
 
         // The REAL lookup path, assembled as the app assembles it. Traps if the optional member
         // is ever replaced by a downcast again.
-        let service = VoiceControlAssembly().buildVoiceControlService(injectedExecutor: plain)
+        let service = VoiceControlAssembly().buildVoiceControlService(ttsEngine: StubTtsEngine(), injectedExecutor: plain)
         XCTAssertNotNil(service, "the assembly must build a service around a conformer with no sink")
         XCTAssertNil(service?.cloudRouteSink,
                      "the service must read the sink through the protocol member, not a downcast")
@@ -161,8 +172,12 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
         func event(_ kind: VoiceSharingCollector.SignalKind) -> VoiceSharingCollector.SegmentEvent {
             VoiceSharingCollector.SegmentEvent(
                 kind: kind, captureID: UUID(), enrollmentEpoch: "epoch-1",
-                authorizationSession: "sess-1", retainedSamples: audio.count, truncated: false,
-                droppedSpans: [], originalSampleCount: nil, audio: audio, isGateControl: false)
+                authorizationSession: "sess-1", retainedSamples: audio.count, originalSampleCount: nil, audio: audio, isGateControl: false,
+                // THE keep conditions: the detector's verdict is `detected`, and no bleed.
+                reportedStages: [
+                    "wake": .init(state: "completed", reason: nil, decision: "detected"),
+                    "bleed": .init(state: "completed", reason: nil, decision: "clean"),
+                ])
         }
         for kind in [VoiceSharingCollector.SignalKind.started, .cancelled] {
             await sink.handle(event(kind))
@@ -170,12 +185,19 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
             XCTAssertTrue(published.isEmpty,
                           "\(kind) must not be published: it carries no recording to upload")
         }
-        for kind in [VoiceSharingCollector.SignalKind.completed, .rejectedBleed, .rejectedWake] {
+        // A rejection is NOT a keepable segment: the spec keeps a segment only when the
+        // detector decided `detected` and the signal filter did not reject it, so neither a
+        // wake-negative nor a bleed-rejected segment may be published either.
+        for kind in [VoiceSharingCollector.SignalKind.rejectedBleed, .rejectedWake] {
             let before = await queue.count()
             await sink.handle(event(kind))
             let after = await queue.count()
-            XCTAssertEqual(after, before + 1, "\(kind) carries a real recording and must be published")
+            XCTAssertEqual(after, before, "\(kind) is not keepable and must not be published")
         }
+        let before = await queue.count()
+        await sink.handle(event(.completed))
+        let after = await queue.count()
+        XCTAssertEqual(after, before + 1, "a completed segment carries a real recording and is published")
     }
 
     private var provenance: VoiceSharingContributionEncoder.Provenance {
@@ -202,6 +224,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
             membership: { [weak self] in self?.state ?? VoiceSharingEnrollmentStore.State() },
             epochProvider: { "epoch-1" },
             sessionIdentity: { "gen-A" },
+            selectedInputPort: { VoiceSharingCollector.SelectedInput(port: AVAudioSession.Port.headsetMic.rawValue, uid: "headset-1", outputPort: nil) },
             sink: sink ?? { [weak self] event in self?.collected.append(event) })
         collector.deliversSynchronouslyForTesting = true
         return collector
@@ -275,7 +298,10 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
         let suite = "sharing-lifetime-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let store = VoiceSharingEnrollmentStore(defaults: defaults, accountScopeProvider: { "account-a" })
+        // A session identity is required: without one `projectionToken()` is nil and the
+        // off-delivery seam below cannot carry the token it must be fenced by.
+        let store = VoiceSharingEnrollmentStore(defaults: defaults, accountScopeProvider: { "account-a" },
+                                                sessionIdentityProvider: { "session-A" })
         store.setLocalOptIn(false)
         let collector = makeCollector()
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("sharing-lifetime-\(UUID().uuidString)")
@@ -319,16 +345,11 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
         XCTAssertNotNil(weakModel)
         XCTAssertNotNil(weakTrigger)
         XCTAssertNotNil(weakLifetime)
-        // The surface flag follows the BUILD condition — a
-        // STAGING build compiles it ON. Asserting one fixed value here contradicted the staging
-        // configuration this suite runs under; the lifecycle claims below do not depend on the
-        // surface either way, so the premise only pins the compilation condition.
-        #if STAGING
-        XCTAssertTrue(VoiceSharingSettingsModel.surfaceEnabled,
-                      "premise: this suite runs under a STAGING build")
-        #else
-        XCTAssertFalse(VoiceSharingSettingsModel.surfaceEnabled)
-        #endif
+        // Any off left pending by an earlier mutation in this control is delivered first: the
+        // store refuses a later opt-in while an off is still to be sent (off-is-delete).
+        if let token = store.projectionToken() {
+            store.apply(authoritative: offProjection(), readUnder: token, acknowledgingOff: true)
+        }
         store.setLocalOptIn(true)
         // The enrollment observer refreshes from a Task, so the publication is OWED rather than
         // synchronous. Waiting for it is the control; asserting straight after the mutation measured
@@ -376,8 +397,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
         let samples: [Float] = [0, 0.25, -0.5, 0.5]
         let event = { VoiceSharingCollector.SegmentEvent(
             kind: .completed, captureID: UUID(), enrollmentEpoch: "epoch-1",
-            authorizationSession: "gen-A", retainedSamples: samples.count,
-            truncated: false, droppedSpans: [], originalSampleCount: nil,
+            authorizationSession: "gen-A", retainedSamples: samples.count, originalSampleCount: nil,
             audio: samples, isGateControl: false) }
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("routing-lifetime-\(UUID().uuidString)")
@@ -413,7 +433,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
                 sharingEnabled: { [weak self] in self?.gateOpen ?? false },
                 now: Date.init)
             let t = VoiceSharingUploadTrigger(
-                uploader: uploader, surfaceEnabled: { true },
+                uploader: uploader,
                 isAuthorized: { [weak self] in self?.gateOpen ?? false })
             trigger = t
             weakTrigger = t
@@ -557,8 +577,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
             weakAssembly = assembly
             let trigger = assembly.makeVoiceSharingUploadTrigger(
                 queue: queue, isAuthorized: { [weak self] in self?.gateOpen ?? false }, currentIdentity: identity,
-                baseURLProvider: { endpoint }, tokenProvider: tokens, session: session, clock: { now },
-                surfaceEnabled: { true })
+                baseURLProvider: { endpoint }, tokenProvider: tokens, session: session, clock: { now })
             weakTrigger = trigger
             let model = VoiceSharingSettingsModel(
                 queue: queue, isCollectionPermitted: { [weak self] in self?.gateOpen ?? false },
@@ -656,8 +675,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
         XCTAssertTrue(entriesAfterWithdrawal.isEmpty,
                       "a recording refused for lack of consent is not retained")
         service = nil
-        // `surfaceEnabled` follows the BUILD condition (a staging build compiles the surface ON), so
-        // it says nothing about this control's subject. The claims above are about the upload path.
+
     }
 
     /// Waits for a condition that work OFF the calling thread is going to satisfy. The production
@@ -694,6 +712,12 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
         guard let context = harness.collector.speechStarted(confirmationFrameSamples: 640) else {
             return nil
         }
+        // THE keep condition these controls must satisfy: a segment is kept only when the
+        // detector's decision was `detected`, and these are about what a KEPT record carries.
+        harness.collector.engineReported(
+            stage: "wake",
+            outcome: .init(state: "completed", reason: nil, decision: "detected"),
+            context: context)
         return context
     }
 

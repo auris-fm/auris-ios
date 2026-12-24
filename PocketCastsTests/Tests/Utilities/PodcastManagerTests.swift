@@ -16,11 +16,12 @@ final class PodcastManagerTests: DBTestCase {
         LoopbackDownloadServer.shared.armGate()
         let (podcastManager, task) = try await setUpQueuedDownload()
 
-        // Create a predicate + expectation to check when task state is completed
-        let predicate = NSPredicate(block: { _, _ -> Bool in
-            return task.state == .completed
-        })
-        let publishExpectation = XCTNSPredicateExpectation(predicate: predicate, object: task)
+        // Create an expectation to check when task state is completed
+        let publishExpectation = XCTKVOExpectation(
+            keyPath: #keyPath(URLSessionTask.state),
+            object: task,
+            expectedValue: URLSessionTask.State.completed.rawValue
+        )
 
         // This should delete the podcast given the mock data
         await podcastManager.deletePodcastIfUnused(podcast)
@@ -54,7 +55,7 @@ final class PodcastManagerTests: DBTestCase {
 
         let refreshedEpisode = try XCTUnwrap(dataManager.findEpisode(uuid: episode.uuid))
         XCTAssertEqual(refreshedEpisode.episodeStatus, DownloadStatus.downloaded.rawValue)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: DownloadManager.shared.pathForEpisode(refreshedEpisode)))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: DownloadManager.shared.path(for: refreshedEpisode)))
     }
 
     func testCleanupKeepsDownloadsNotInPlaylist() async throws {
@@ -68,7 +69,7 @@ final class PodcastManagerTests: DBTestCase {
 
         let refreshedEpisode = try XCTUnwrap(dataManager.findEpisode(uuid: episode.uuid))
         XCTAssertEqual(refreshedEpisode.episodeStatus, DownloadStatus.downloaded.rawValue)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: DownloadManager.shared.pathForEpisode(refreshedEpisode)))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: DownloadManager.shared.path(for: refreshedEpisode)))
     }
 
     func testUnsubscribeRemovesDownloadsInPlaylist() throws {
@@ -89,7 +90,7 @@ final class PodcastManagerTests: DBTestCase {
 
         let refreshedEpisode = try XCTUnwrap(dataManager.findEpisode(uuid: episode.uuid))
         XCTAssertEqual(refreshedEpisode.episodeStatus, DownloadStatus.notDownloaded.rawValue)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: DownloadManager.shared.pathForEpisode(refreshedEpisode)))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: DownloadManager.shared.path(for: refreshedEpisode)))
     }
 
     func testUnsubscribeRemovesDownloadsNotInPlaylist() throws {
@@ -104,7 +105,7 @@ final class PodcastManagerTests: DBTestCase {
 
         let refreshedEpisode = try XCTUnwrap(dataManager.findEpisode(uuid: episode.uuid))
         XCTAssertEqual(refreshedEpisode.episodeStatus, DownloadStatus.notDownloaded.rawValue)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: DownloadManager.shared.pathForEpisode(refreshedEpisode)))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: DownloadManager.shared.path(for: refreshedEpisode)))
     }
 
     func testDeleteOrphanedEpisodesIfNeededRepointsInteractedOrphanAndDropsStaleLiveRow() throws {
@@ -175,7 +176,7 @@ final class PodcastManagerTests: DBTestCase {
     }
 
     private func createDownloadedFile(for episode: Episode) {
-        let path = DownloadManager.shared.pathForEpisode(episode)
+        let path = DownloadManager.shared.path(for: episode)
         let directory = (path as NSString).deletingLastPathComponent
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         FileManager.default.createFile(atPath: path, contents: Data())

@@ -3,9 +3,13 @@
 # per recipe rather than via .SHELLFLAGS because macOS ships GNU Make 3.81, which ignores it.
 SHELL := /bin/bash
 
+# SwiftLint is pinned by BuildTools/Package.resolved, which takes its version
+# from `swiftlint_version` in .swiftlint.yml. Run the resolved binary directly:
+# `swift package plugin` adds ~0.4s of startup to every invocation.
+SWIFTLINT_BIN=BuildTools/.build/artifacts/swiftlintplugins/SwiftLintBinary/SwiftLintBinary.artifactbundle/macos/swiftlint
 # Explicit --config prevents SwiftLint from picking up nested configs in
 # BuildTools/.build/checkouts/ (e.g., SwiftGenPlugin's .swiftlint.yml).
-SWIFTLINT_FROM_BUILDTOOLS=swiftlint lint --working-directory .. --config .swiftlint.yml --quiet
+SWIFTLINT=$(SWIFTLINT_BIN) lint --config .swiftlint.yml --quiet
 # Parse the human-readable output of simctl
 SIMULATOR_NAME = $(shell xcrun simctl list devices available \
 	| grep "iPhone" \
@@ -39,7 +43,8 @@ FAST_ENV = SKIP_LINT=1
 # behind instead of being swallowed by a `| grep | tail` pipeline.
 LOG_DIR = artifacts
 
-.PHONY: help build clean test lint lint_lenient format install_dependencies build_mac launch_mac debug debug_all build_fast test_fast
+.PHONY: help build clean test lint lint_changed lint_lenient format install_dependencies build_mac launch_mac debug debug_all build_fast test_fast
+
 
 define run_in_buildtools
 	@pushd BuildTools && \
@@ -63,11 +68,23 @@ generate_colors: ## Generate colors and themes based on themes.csv
 generate_code:
 	$(call run_in_buildtools,generate-code-for-resources --config ../swiftgen.yml)
 
-lint: ## Lint the codebase
-	$(call run_in_buildtools,$(SWIFTLINT_FROM_BUILDTOOLS))
+# Downloads the pinned SwiftLint artifact bundle on a fresh checkout, and
+# re-resolves when the pin changes so a version bump takes effect.
+$(SWIFTLINT_BIN): BuildTools/Package.resolved .swiftlint.yml
+	@cd BuildTools && SDKROOT=$$(xcrun --sdk macosx --show-sdk-path) swift package --manifest-cache none resolve
+	@test -x $@ || { echo "error: swiftlint not found at $@ after resolving BuildTools" >&2; exit 1; }
+	@touch $@
 
-lint_lenient:
-	$(call run_in_buildtools,$(SWIFTLINT_FROM_BUILDTOOLS) --lenient)
+lint: $(SWIFTLINT_BIN) ## Lint the codebase
+	@$(SWIFTLINT)
+
+lint_changed: $(SWIFTLINT_BIN) ## Lint Swift files changed since the branch forked from trunk
+	@{ git diff --name-only -z --diff-filter=d $$(git merge-base HEAD origin/trunk 2>/dev/null || echo HEAD) -- '*.swift'; \
+		git ls-files -z --others --exclude-standard -- '*.swift'; } \
+		| xargs -0 $(SWIFTLINT) --force-exclude
+
+lint_lenient: $(SWIFTLINT_BIN)
+	@$(SWIFTLINT) --lenient
 
 build: ensure_llama_ios ## Builds the Debug configuration using Xcode
 	set -o pipefail; mkdir -p $(LOG_DIR) && xcodebuild -project podcasts.xcodeproj \
@@ -93,6 +110,22 @@ test: ensure_llama_ios ## Build and run the PocketCastsTests target with Unit Te
         $(SIM_ARCH) \
         -destination 'platform=iOS Simulator,name=$(SIMULATOR_NAME),OS=latest' \
         2>&1 | tee $(LOG_DIR)/test.log
+
+# Runs the device-only test plan (PocketCastsTests/DeviceTests.xctestplan) on a
+# physical device; scripts/run-device-tests.sh wraps this. DEVICE_UDID comes from
+# `xcrun devicectl list devices`.
+DEVICE_UDID ?=
+
+test_device: ensure_llama_ios ## Build and run the device-only test plan on a physical device (DEVICE_UDID required)
+ifndef DEVICE_UDID
+	$(error DEVICE_UDID is required: find it with `xcrun devicectl list devices`)
+endif
+	set -o pipefail; mkdir -p $(LOG_DIR) && xcodebuild test -project podcasts.xcodeproj \
+	    -scheme pocketcasts \
+	    -testPlan DeviceTests \
+	    $(TEST_TIMEOUT_FLAGS) \
+	    -destination 'platform=iOS,id=$(DEVICE_UDID)' \
+	    2>&1 | tee $(LOG_DIR)/test_device.log
 
 build_staging: build ## Build the Debug app using the staging gateway
 
@@ -158,11 +191,11 @@ debug: launch_mac ## Builds, launches, and streams VoicePipeline app logs
 debug_all: launch_mac ## Builds, launches, and streams all process logs
 	log stream --process podcasts --level debug --style compact
 
-format: ## Lint and autocorrect linter errors
-	$(call run_in_buildtools,$(SWIFTLINT_FROM_BUILDTOOLS) --autocorrect)
+format: $(SWIFTLINT_BIN) ## Lint and autocorrect linter errors
+	@$(SWIFTLINT) --autocorrect
 
 upload_dsyms: ## Upload dSYMs
-	./scripts/upload-symbols -gsp $(HOME)/.configure/pocketcasts-ios/secrets/GoogleService-Info.plist -p ios ./podcasts.app.dSYM.zip
+	./scripts/upload-symbols -gsp "$$(a8c-secrets which GoogleService-Info.plist)" -p ios ./podcasts.app.dSYM.zip
 
 install_dependencies: ## Install dependencies to run this project
 	bundle install

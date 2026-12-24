@@ -8,26 +8,33 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
     enum TableRow: String {
         case general, notifications, appearance, storageAndDataUse
         case autoArchive, autoDownload, autoAddToUpNext, siriShortcuts
-        case watch, customFiles, importSteps, opml
+        case watch, importSteps, opml
         case about, pocketCastsPlus, privacy
         case upNextHistory, foldersHistory
         case headphoneControls
         case voiceControl
         case developer, beta
 
-        /// Whether the section should be displayed or not
-        var visible: Bool {
+        /// Whether the section should be displayed or not. The locale is injected so
+        /// tests can pin row visibility without depending on the device language.
+        func isVisible(locale: Locale = .current) -> Bool {
             switch self {
             case .watch:
                 return WCSession.isSupported()
 
+            case .voiceControl:
+                // The screen can only work where the ASR language matrix has a backend;
+                // hide the row otherwise instead of showing one that taps through to a
+                // silent return. Same check `AsrBackendSelector.select` applies, so the
+                // two cannot drift apart.
+                return AsrBackendSelector.supports(locale: locale)
+
             case .pocketCastsPlus:
                 return !SubscriptionHelper.hasActiveSubscription()
 
-            case .voiceControl:
-                // Same compile-time surface gate the sharing screen uses: no entry rather than a
-                // dead row when the feature is not built in.
-                return VoiceSharingSettingsModel.surfaceEnabled
+            // The Voice Control row opens the whole Voice Control screen (enable, models,
+            // status), so it shows in every build. Voice sharing keeps its own consent and
+            // server-side eligibility checks inside the screen.
 
             default:
                 return true
@@ -60,8 +67,6 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
                 return (L10n.settingsAbout, UIImage(named: "settings_about"))
             case .siriShortcuts:
                 return (L10n.settingsSiriShortcuts, UIImage(named: "settings_shortcuts"))
-            case .customFiles:
-                return (L10n.files, UIImage(named: "profile_files"))
             case .watch:
                 return (L10n.appleWatch, UIImage(named: "settings_watch"))
             case .pocketCastsPlus:
@@ -97,7 +102,7 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
             [.pocketCastsPlus],
             [.general, .voiceControl, .notifications, .appearance],
             [.autoArchive, .autoDownload, .autoAddToUpNext],
-            [.storageAndDataUse, .siriShortcuts, .headphoneControls, .watch, .customFiles],
+            [.storageAndDataUse, .siriShortcuts, .headphoneControls, .watch],
             [.importSteps, .opml],
             [.upNextHistory, .foldersHistory],
             [.privacy, .about]
@@ -142,7 +147,7 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: settingsCellId, for: indexPath) as! TopLevelSettingsCell
-        cell.plusIndicator.isHidden = true
+        cell.showsPlusIndicator = false
 
         let tableRow = tableData[indexPath.section][indexPath.row]
         cell.settingsLabel.text = tableRow.display.text
@@ -150,8 +155,8 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
         cell.settingsImage.image = tableRow.display.image
 
         switch tableRow {
-        case .appearance, .customFiles, .watch:
-            cell.plusIndicator.isHidden = SubscriptionHelper.hasActiveSubscription()
+        case .appearance, .watch:
+            cell.showsPlusIndicator = !SubscriptionHelper.hasActiveSubscription()
         default:
             break
         }
@@ -203,22 +208,21 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
             Analytics.track(.settingsAboutShown)
 
             let aboutView = AboutView()
-                .environmentObject(Theme.sharedTheme)
+                .environmentObject(Theme.shared)
             let hostingController = PCHostingController(rootView: aboutView)
 
             navigationController?.present(hostingController, animated: true, completion: nil)
         case .siriShortcuts:
             navigationController?.pushViewController(SiriSettingsViewController(), animated: true)
-        case .customFiles:
-            navigationController?.pushViewController(UploadedSettingsViewController(), animated: true)
         case .watch:
             navigationController?.pushViewController(WatchSettingsViewController(), animated: true)
         case .pocketCastsPlus:
-                navigationController?.present(OnboardingFlow.shared.begin(flow: .plusUpsell, source: .settings), animated: true)
+                navigationController?.present(OnboardingFlow.shared.begin(flow: .plusUpsell, source: .settings, traitCollection: traitCollection), animated: true)
         case .privacy:
             navigationController?.pushViewController(PrivacySettingsViewController(), animated: true)
         case .developer:
             let hostingController = UIHostingController(rootView: DeveloperMenu().setupDefaultEnvironment())
+            hostingController.title = "Developer"
             navigationController?.pushViewController(hostingController, animated: true)
         case .beta:
             let hostingController = UIHostingController(rootView: BetaMenu().setupDefaultEnvironment())
@@ -241,7 +245,7 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
 
     private func reloadTable() {
         tableData = allSections.compactMap {
-            $0.filter(\.visible).nilIfEmpty()
+            $0.filter { $0.isVisible() }.nilIfEmpty()
         }
 
         settingsTable.reloadData()

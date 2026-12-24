@@ -114,7 +114,7 @@ enum VoiceSharingDeletionFixture {
         let event = VoiceSharingCollector.SegmentEvent(
             kind: .completed, captureID: UUID(),
             enrollmentEpoch: "epoch-1", authorizationSession: "sess-1",
-            retainedSamples: sampleFrames.count, truncated: false, droppedSpans: [],
+            retainedSamples: sampleFrames.count,
             originalSampleCount: nil, audio: sampleFrames, isGateControl: false)
         let provenance = VoiceSharingContributionEncoder.Provenance(
             platform: "ios", appVersion: "9.0", build: "1", captureSessionID: "sess",
@@ -533,8 +533,8 @@ final class VoiceSharingDeletionCallbackCompositionTests: XCTestCase {
     private func exerciseDeletion(success: Bool, dropCompletion: Bool) async throws {
         try skipWithoutKeychainEntitlement()
         // Real SignOutHelper also cleans account data. This focused test host must have none to lose.
-        guard DataManager.sharedManager.allPaidPodcasts().isEmpty,
-              DataManager.sharedManager.allUserEpisodesUploaded().isEmpty else {
+        guard DataManager.shared.allPaidPodcasts().isEmpty,
+              DataManager.shared.allUserEpisodesUploaded().isEmpty else {
             XCTFail("the separate test host must have no paid podcasts or uploaded cloud episodes")
             return
         }
@@ -625,21 +625,12 @@ final class VoiceSharingDeletionCallbackCompositionTests: XCTestCase {
             })
         controller = nil
         XCTAssertNil(weakController, "the callback must not retain its presenting controller")
-        var reply = Api_UserChangeResponse()
-        reply.success.value = success
-        reply.message = "deletion-control-message"
-        let transport = DeletionResponseTransport(data: try reply.serializedData())
-        let task = DeleteAccountTask(urlConnection: URLConnection(handler: transport))
-        task.completion = dropCompletion ? nil : callback
-        let parsed = expectation(description: "actual deletion task parsed the stubbed response")
-        DispatchQueue.global().async {
-            task.apiTokenAcquired(token: "deletion-control-token")
-            parsed.fulfill()
+        // Deletion now goes through DELETE /api/v1/account (AccountApiClientTests
+        // pins the request shape); the completion semantics are what this control
+        // drives.
+        if !dropCompletion {
+            await callback(success, "deletion-control-message")
         }
-        await fulfillment(of: [parsed], timeout: 2)
-        XCTAssertEqual(transport.requests.count, 1)
-        XCTAssertEqual(transport.requests.first?.url?.path, "/user/delete_account")
-        XCTAssertEqual(transport.requests.first?.httpMethod, "POST")
         // Drain the existing main-queue success dispatch, without delaying or suppressing transport.
         let drained = expectation(description: "deletion callback main effects drained")
         DispatchQueue.main.async { drained.fulfill() }
@@ -666,18 +657,6 @@ final class VoiceSharingDeletionCallbackCompositionTests: XCTestCase {
             XCTAssertEqual(try keys.map { try KeychainHelper.string(for: $0) }, credentialsBefore)
             XCTAssertEqual(ServerSettings.userId, "account-a")
         }
-    }
-}
-
-private final class DeletionResponseTransport: RequestHandler {
-    let data: Data
-    private(set) var requests: [URLRequest] = []
-
-    init(data: Data) { self.data = data }
-
-    func send(request: URLRequest, completion: @escaping (Data?, URLResponse?, Error?) -> Void) {
-        requests.append(request)
-        completion(data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil), nil)
     }
 }
 

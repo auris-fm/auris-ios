@@ -29,14 +29,20 @@
     <string>Annuler la sélection multiple</string>
     <key>accessibility_close_dialog</key>
     <string>Fermer la boîte</string>
+    <key>accessibility_close_player</key>
+    <string>Fermer le lecteur</string>
     <key>accessibility_deselect_episode</key>
     <string>Désélectionner un épisode</string>
     <key>accessibility_disabled</key>
     <string>Désactivé</string>
     <key>accessibility_dismiss</key>
     <string>Ignorer</string>
+    <key>accessibility_episode_actions</key>
+    <string>Actions sur l’épisode</string>
     <key>accessibility_episode_playback</key>
     <string>Lecture de l’épisode</string>
+    <key>accessibility_follow_podcast</key>
+    <string>Suivre %1$@</string>
     <key>accessibility_hide_filter_details</key>
     <string>Appuyer pour masquer les détails du filtre</string>
     <key>accessibility_hint_player_navigate_to_podcast_label</key>
@@ -45,6 +51,10 @@
     <string>Appuyer deux fois pour ajouter l’épisode dans les favoris</string>
     <key>accessibility_hint_unstar</key>
     <string>Appuyer deux fois pour retirer l’épisode des favoris</string>
+    <key>accessibility_mini_player</key>
+    <string>Lecteur</string>
+    <key>accessibility_mini_player_hint</key>
+    <string>Appuyer pour ouvrir le lecteur grand format</string>
     <key>accessibility_more_actions</key>
     <string>Plus d’actions</string>
     <key>accessibility_patron_only</key>
@@ -63,8 +73,10 @@
     <string>Image de la liste de lecture</string>
     <key>accessibility_plus_only</key>
     <string>Verrouillé, fonctionnalité Plus</string>
+    <key>accessibility_podcast_artwork</key>
+    <string>Illustration du podcast</string>
     <key>accessibility_profile_settings</key>
-    <string>Réglages de Pocket Casts</string>
+    <string>Réglages de Auris</string>
     <key>accessibility_select_episode</key>
     <string>Sélectionner un épisode</string>
     <key>accessibility_show_filter_details</key>
@@ -73,6 +85,10 @@
     <string>Appuyer pour afficher ou configurer le compte</string>
     <key>accessibility_sort_and_options</key>
     <string>Tri et options</string>
+    <key>accessibility_unfollow_podcast</key>
+    <string>Se désabonner de %1$@</string>
+    <key>accessibility_up_next_list</key>
+    <string>Liste des éléments à venir</string>
     <key>account</key>
     <string>Compte</string>
     <key>account_change_email</key>
@@ -130,17 +146,17 @@
     <key>account_signed_out_alert_message</key>
     <string>Turns out, if you type Google into Google, you can break the internet. 🫢 
 
-Tap the button below to sign into your Pocket Casts account again.</string>
+Tap the button below to sign into your Auris account again.</string>
     <key>account_signed_out_alert_title</key>
     <string>You've been signed out.</string>
     <key>account_sso_failed</key>
     <string>La connexion a échoué. Veuillez réessayer.</string>
     <key>account_title</key>
-    <string>Compte Pocket Casts</string>
+    <string>Compte Auris</string>
     <key>account_upgraded</key>
     <string>Compte mis à niveau</string>
     <key>account_welcome</key>
-    <string>Bienvenue à Pocket Casts!</string>
+    <string>Bienvenue à Auris!</string>
     <key>account_welcome_plus</key>
     <string>Bienvenue à Pocket Casts Plus!</string>
     <key>add_bookmark</key>
@@ -185,52 +201,14 @@ Tap the button below to sign into your Pocket Casts account again.</string>
     <string>Badge de l’application</string>
     <key>app_clip_placholder_message</key>
     <string>Il a peut-être été supprimé ou le lien est cassé.
-Mais Pocket Casts en propose bien d’autres.
+Mais Auris en propose bien d’autres.
 Téléchargez l’application pour vivre pleinement l’expérience !</string>
     <key>app_clip_placholder_title</key>
     <string>Toutes nos excuses, impossible de trouver cet épisode</string>
-    <key>app_icon_classic</key>
-    <string>Classique</string>
-    <key>app_icon_dark</key>
-    <string>Sombre</string>
-    <key>app_icon_default</key>
-    <string>Par défaut</string>
-    <key>app_icon_electric_blue</key>
-    <string>Bleu électrique</string>
-    <key>app_icon_electric_pink</key>
-    <string>Rose électrique</string>
-    <key>app_icon_halloween</key>
-    <string>Halloween</string>
-    <key>app_icon_indigo</key>
-    <string>Indigo</string>
-    <key>app_icon_patron_chrome</key>
-    <string>Patron Chrome</string>
-    <key>app_icon_patron_dark</key>
-    <string>Patron Dark</string>
-    <key>app_icon_patron_glow</key>
-    <string>Patron Glow</string>
-    <key>app_icon_patron_round</key>
-    <string>Patron Round</string>
-    <key>app_icon_plus</key>
-    <string>Plus</string>
-    <key>app_icon_pocket_cats</key>
-    <string>Chats Pocket</string>
-    <key>app_icon_radioactivity</key>
-    <string>Radioactivité</string>
-    <key>app_icon_red_velvet</key>
-    <string>Rouge velours</string>
-    <key>app_icon_rose</key>
-    <string>Rosé</string>
-    <key>app_icon_round_dark</key>
-    <string>Cercle sombre</string>
-    <key>app_icon_round_light</key>
-    <string>Cercle clair</string>
     <key>app_share_text</key>
-    <string>Hé! Voici un lien pour télécharger l’application Pocket Casts. Je l’aime beaucoup et je pense que tu l’aimeras aussi.</string>
+    <string>Hé! Voici un lien pour télécharger l’application Auris. Je l’aime beaucoup et je pense que tu l’aimeras aussi.</string>
     <key>app_version</key>
     <string>Version %1$@ (%2$@)</string>
-    <key>appearance_app_icon_header</key>
-    <string>Icône de l’application</string>
     <key>appearance_artwork_header</key>
     <string>Illustration du balado</string>
     <key>appearance_dark_theme</key>
@@ -238,7 +216,7 @@ Téléchargez l’application pour vivre pleinement l’expérience !</string>
     <key>appearance_embedded_artwork</key>
     <string>Utiliser l’illustration de l’épisode</string>
     <key>appearance_embedded_artwork_subtitle</key>
-    <string>Certaines émissions ont des illustrations personnalisées pour certains épisodes. Activez cette option et Pocket Casts les affichera à la place de l’illustration de l’émission.</string>
+    <string>Certaines émissions ont des illustrations personnalisées pour certains épisodes. Activez cette option et Auris les affichera à la place de l’illustration de l’émission.</string>
     <key>appearance_light_theme</key>
     <string>Thème clair</string>
     <key>appearance_match_device_theme</key>
@@ -263,6 +241,56 @@ Téléchargez l’application pour vivre pleinement l’expérience !</string>
     <string>Archiver</string>
     <key>are_you_sure</key>
     <string>Êtes-vous certain(e)?</string>
+    <key>auris_code_field_placeholder</key>
+    <string>Code à 6 chiffres</string>
+    <key>auris_email_code_send_failed</key>
+    <string>Impossible d’envoyer le code. Vérifiez l’adresse et réessayez.</string>
+    <key>auris_email_code_subtitle</key>
+    <string>Nous avons envoyé un code à 6 chiffres à %@. Saisissez-le ci-dessous.</string>
+    <key>auris_email_code_title</key>
+    <string>Consultez vos e-mails</string>
+    <key>auris_email_field_placeholder</key>
+    <string>E-mail</string>
+    <key>auris_email_resend_code</key>
+    <string>Renvoyer le code</string>
+    <key>auris_email_send_code</key>
+    <string>Continuer</string>
+    <key>auris_email_sign_in_button</key>
+    <string>Se connecter</string>
+    <key>auris_email_sign_in_failed</key>
+    <string>Ce code n’a pas fonctionné. Veuillez réessayer.</string>
+    <key>auris_email_sign_in_subtitle</key>
+    <string>Saisissez votre adresse e-mail et nous vous enverrons un code à 6 chiffres.</string>
+    <key>auris_email_sign_in_title</key>
+    <string>Se connecter pour synchroniser</string>
+    <key>auris_signin_agreement_apple_email</key>
+    <string>Vous devez avoir 18 ans ou plus pour vous connecter. Si vous êtes nouveau, continuer avec Apple ou l’e-mail crée un compte et vaut acceptation des [Conditions d’utilisation](%@).</string>
+    <key>auris_signin_agreement_apple_google_email</key>
+    <string>Vous devez avoir 18 ans ou plus pour vous connecter. Si vous êtes nouveau, continuer avec Apple, Google ou l’e-mail crée un compte et vaut acceptation des [Conditions d’utilisation](%@).</string>
+    <key>auris_signin_agreement_email</key>
+    <string>Vous devez avoir 18 ans ou plus pour vous connecter. Si vous êtes nouveau, continuer avec l’e-mail crée un compte et vaut acceptation des [Conditions d’utilisation](%@).</string>
+    <key>auris_signin_agreement_google_email</key>
+    <string>Vous devez avoir 18 ans ou plus pour vous connecter. Si vous êtes nouveau, continuer avec Google ou l’e-mail crée un compte et vaut acceptation des [Conditions d’utilisation](%@).</string>
+    <key>auris_signin_agreement_privacy</key>
+    <string>[Politique de confidentialité](%@)</string>
+    <key>auris_terms_notice_agree</key>
+    <string>Accepter les Conditions mises à jour</string>
+    <key>auris_terms_notice_failed_message</key>
+    <string>Impossible d’enregistrer votre acceptation. Veuillez réessayer.</string>
+    <key>auris_terms_notice_failed_title</key>
+    <string>Impossible d’accepter les Conditions</string>
+    <key>auris_terms_notice_message</key>
+    <string>Nous avons mis à jour nos Conditions d’utilisation. Consultez ce qui a changé et acceptez pour continuer à utiliser Auris.</string>
+    <key>auris_terms_notice_no_session</key>
+    <string>Veuillez vous reconnecter pour accepter les Conditions mises à jour.</string>
+    <key>auris_terms_notice_not_now</key>
+    <string>Pas maintenant</string>
+    <key>auris_terms_notice_outdated_again</key>
+    <string>Les Conditions ont de nouveau été mises à jour. Veuillez rouvrir l’app pour consulter la dernière version.</string>
+    <key>auris_terms_notice_see_changes</key>
+    <string>Voir ce qui a changé</string>
+    <key>auris_terms_notice_title</key>
+    <string>Conditions d’utilisation mises à jour</string>
     <key>auto_add</key>
     <string>Ajout automatique à</string>
     <key>auto_add_to_bottom</key>
@@ -337,8 +365,12 @@ Téléchargez l’application pour vivre pleinement l’expérience !</string>
     <string>Signet</string>
     <key>bookmark_delete_warning_body</key>
     <string>Voulez-vous vraiment supprimer ces signets ? Cette opération est irréversible !</string>
+    <key>bookmark_delete_warning_body_singular</key>
+    <string>Voulez-vous vraiment supprimer ce signet ? Cette opération est irréversible !</string>
     <key>bookmark_delete_warning_title</key>
     <string>Supprimer les signets ?</string>
+    <key>bookmark_delete_warning_title_singular</key>
+    <string>Supprimer le signet ?</string>
     <key>bookmark_details_title</key>
     <string>Signet</string>
     <key>bookmark_edit_transcript_subtitle</key>
@@ -392,7 +424,7 @@ Téléchargez l’application pour vivre pleinement l’expérience !</string>
     <key>cancel_confirm_item_plus</key>
     <string>Après cette date, l’accès aux fonctionnalités Plus comme les signets, la lecture aléatoire, les objets connectés et plus encore sera supprimé.</string>
     <key>cancel_confirm_item_uploads</key>
-    <string>Tous les fichiers chargés sur votre compte Pocket Casts seront supprimés, mais les téléchargements sur vos appareils mobiles seront conservés.</string>
+    <string>Tous les fichiers chargés sur votre compte Auris seront supprimés, mais les téléchargements sur vos appareils mobiles seront conservés.</string>
     <key>cancel_confirm_sub_expiry</key>
     <string>Votre abonnement actuel restera actif jusqu’au %1$@.</string>
     <key>cancel_confirm_sub_expiry_date_fallback</key>
@@ -495,8 +527,6 @@ Laissez-nous d’abord vous aider</string>
     <string>Merci d’être à nos côtés depuis le début ! Si vous aimez utiliser notre application, nous aimerions avoir votre avis.</string>
     <key>champion_title</key>
     <string>Vous êtes un véritable soutien de Pocket Casts !</string>
-    <key>change_app_icon</key>
-    <string>Icône Changer d’application</string>
     <key>change_bookmark_subtitle</key>
     <string>Modifier le titre qui identifie ce signet</string>
     <key>change_bookmark_title</key>
@@ -586,7 +616,7 @@ Laissez-nous d’abord vous aider</string>
     <key>create_account</key>
     <string>Créer un compte</string>
     <key>create_account_app_store_error_message</key>
-    <string>Pocket Casts a de la difficulté à se connecter à l’App Store. Veuillez vérifier votre connexion Internet et réessayez.</string>
+    <string>Auris a de la difficulté à se connecter à l’App Store. Veuillez vérifier votre connexion Internet et réessayez.</string>
     <key>create_account_app_store_error_title</key>
     <string>Impossible de communiquer avec l’App Store</string>
     <key>create_account_find_out_more_plus</key>
@@ -690,6 +720,8 @@ Vous pouvez vous déconnecter à tout moment des réglages.</string>
     <string>La mise en veille a été redémarrée en raison d’une secousse de l’appareil</string>
     <key>discover</key>
     <string>Découvrir</string>
+    <key>discover_all_categories</key>
+    <string>Toutes les catégories</string>
     <key>discover_all_episodes</key>
     <string>Tous les épisodes</string>
     <key>discover_all_podcasts</key>
@@ -754,6 +786,8 @@ Vous pouvez vous déconnecter à tout moment des réglages.</string>
     <string>Télé et films</string>
     <key>discover_change_region</key>
     <string>Changer la région, actuellement %1$@</string>
+    <key>discover_clear_category</key>
+    <string>Effacer la catégorie</string>
     <key>discover_episode_fail_to_load</key>
     <string>Impossible de charger l’épisode</string>
     <key>discover_featured</key>
@@ -864,6 +898,8 @@ Vous pouvez vous déconnecter à tout moment des réglages.</string>
     <string>Échec de la recherche</string>
     <key>discover_search_failed_msg</key>
     <string>Vérifiez votre connexion Internet.</string>
+    <key>discover_select_a_category</key>
+    <string>Sélectionner une catégorie</string>
     <key>discover_select_region</key>
     <string>Sélectionner la région du contenu</string>
     <key>discover_show_all</key>
@@ -964,7 +1000,7 @@ Vous pouvez vous déconnecter à tout moment des réglages.</string>
     <string>Synchroniser entre les appareils</string>
     <key>eac_informational_view_modal_description</key>
     <string>Créez un compte ou connectez-vous pour profiter pleinement
-de Pocket Casts.</string>
+de Auris.</string>
     <key>eac_informational_view_modal_get_started_button</key>
     <string>Commencer</string>
     <key>eac_informational_view_modal_title</key>
@@ -1181,12 +1217,6 @@ que vous avez écouté était
     <string>Lisez votre file d’attente en mode aléatoire</string>
     <key>feature_marketing_watch_playback</key>
     <string>Applications pour Wear OS et Apple Watch</string>
-    <key>feature_tour_end_tour</key>
-    <string>Terminer la visite</string>
-    <key>feature_tour_new</key>
-    <string>NOUVEAU</string>
-    <key>feature_tour_step_format</key>
-    <string>%1$@ de %2$@</string>
     <key>feedback_continue_with_mail</key>
     <string>Ouvrir l’application de courriel par défaut</string>
     <key>feedback_mail_not_configured_msg</key>
@@ -1212,7 +1242,7 @@ que vous avez écouté était
     <key>file_upload_name_required</key>
     <string>Nom obligatoire</string>
     <key>file_upload_no_files_description</key>
-    <string>Chargez vos propres fichiers dans Pocket Casts et écoutez-les ou regardez-les à tout moment.</string>
+    <string>Chargez vos propres fichiers dans Auris et écoutez-les ou regardez-les à tout moment.</string>
     <key>file_upload_no_files_helper</key>
     <string>Comment dois-je m’y prendre?</string>
     <key>file_upload_no_files_title</key>
@@ -1349,6 +1379,8 @@ que vous avez écouté était
     <string>Créer un dossier</string>
     <key>folder_create_new</key>
     <string>Créer un nouveau dossier</string>
+    <key>folder_create_skip</key>
+    <string>Ignorer</string>
     <key>folder_delete</key>
     <string>Supprimer le dossier</string>
     <key>folder_delete_prompt_msg</key>
@@ -1440,7 +1472,7 @@ que vous avez écouté était
     <key>generated_transcripts_overlay_description</key>
     <string>Abonnez-vous à Plus pour y avoir accès ainsi qu’à d’autres fonctionnalités premium comme les signets et les dossiers.</string>
     <key>generated_transcripts_overlay_title</key>
-    <string>Cette transcription est générée automatiquement par Pocket Casts.</string>
+    <string>Cette transcription est générée automatiquement par Auris.</string>
     <key>go_to_discover</key>
     <string>Aller à Découvrir</string>
     <key>go_to_podcast</key>
@@ -1472,11 +1504,11 @@ que vous avez écouté était
     <key>how_to_upload_explanation</key>
     <string>Ouvrez d’abord une application qui a les fichiers audio que vous souhaitez enregistrer.</string>
     <key>how_to_upload_share_action_image_center_text</key>
-    <string>Copier dans Pocket Casts</string>
+    <string>Copier dans Auris</string>
     <key>how_to_upload_share_action_image_sides_text</key>
     <string>Autre chose</string>
     <key>how_to_upload_share_action_instruction</key>
-    <string>Dans le menu, appuyez sur « Copier vers Pocket Casts »</string>
+    <string>Dans le menu, appuyez sur « Copier vers Auris »</string>
     <key>how_to_upload_share_menu_image_background_button_text</key>
     <string>Fichier audio</string>
     <key>how_to_upload_share_menu_image_foreground_menu_option_text</key>
@@ -1500,31 +1532,31 @@ Remarque : si vous avez supprimé l’application Raccourcis, vous recevrez une
 3. Appuyez sur l’onglet « Shortcuts » (Raccourcis).
 4. Recherchez le raccourci « Apple Podcasts to Pocket Casts » (Apple Podcasts vers Pocket Casts) dans la liste.
 5. Appuyez dessus pour lancer l’importation.
-6. Une fois le raccourci exécuté, Pocket Casts se relance et termine l’importation.</string>
+6. Une fois le raccourci exécuté, Auris se relance et termine l’importation.</string>
     <key>import_instructions_breaker</key>
     <string>1. Appuyez sur le bouton « Open Breaker » (Ouvrir Breaker) ci-dessous.
 2. Appuyez sur « Settings » (Réglages) dans la barre d’onglets inférieure.
 3. Appuyez sur « Connection » (Connexion).
 4. Appuyez sur « Export subscriptions » (Exporter des abonnements).
-5. Une fois la boîte de dialogue ouverte, recherchez l’icône Pocket Casts, puis appuyez dessus.</string>
+5. Une fois la boîte de dialogue ouverte, recherchez l’icône Auris, puis appuyez dessus.</string>
     <key>import_instructions_castbox</key>
     <string>1. Appuyez sur le bouton « Open Castbox » (Ouvrir Castbox) ci-dessous.
 2. Appuyez sur l’onglet « Personal » (Personnel).
 3. Faites défiler l’écran jusqu’à l’option « Settings » (Réglages), puis appuyez dessus.
 4. Faites défiler l’écran jusqu’à l’option « OPML Export » (Exportation OPML), puis appuyez dessus.
-5. Si une invite s’affiche, appuyez sur « Open in Pocket Casts » (Ouvrir dans Pocket Casts).
+5. Si une invite s’affiche, appuyez sur « Open in Auris » (Ouvrir dans Auris).
 6. Si le fichier s’ouvre dans Safari, appuyez sur le bouton « Download » (Télécharger).
 7. Une fois le téléchargement terminé, appuyez sur l’icône de téléchargement dans la barre d’URL.
 8. Appuyez sur l’élément « Downloads » (Téléchargements).
 9. Appuyez sur le fichier « castbox_opml ». 
-10. Si nécessaire, appuyez sur l’icône de partage, puis ouvrez le fichier avec Pocket Casts.
-11. Lorsque la boîte de dialogue de partage s’ouvre, recherchez l’icône Pocket Casts, puis appuyez dessus.</string>
+10. Si nécessaire, appuyez sur l’icône de partage, puis ouvrez le fichier avec Auris.
+11. Lorsque la boîte de dialogue de partage s’ouvre, recherchez l’icône Auris, puis appuyez dessus.</string>
     <key>import_instructions_castro</key>
     <string>1. Appuyez sur le bouton « Open Castro » (Ouvrir Castro) ci-dessous.
 2. Appuyez sur l’icône en forme d’engrenage dans le coin supérieur de l’application.
 3. Faites défiler l’écran jusqu’à l’option « User Data » (Données utilisateur), puis appuyez dessus.
 4. Appuyez sur l’élément « Export Subscriptions » (Exporter des abonnements).
-5. Lorsque la boîte de dialogue de partage s’ouvre, recherchez l’icône Pocket Casts, puis appuyez dessus.</string>
+5. Lorsque la boîte de dialogue de partage s’ouvre, recherchez l’icône Auris, puis appuyez dessus.</string>
     <key>import_instructions_import_from</key>
     <string>Importer depuis %1$@</string>
     <key>import_instructions_install_shortcut</key>
@@ -1537,15 +1569,15 @@ Remarque : si vous avez supprimé l’application Raccourcis, vous recevrez une
     <string>1. Appuyez sur le bouton ci-dessous pour ouvrir Overcast.
 2. Appuyez sur l’icône en forme d’engrenage dans le coin supérieur de l’application.
 3. Faites défiler l’écran jusqu’à « Export OPML » (Exportation OPML), puis appuyez dessus.
-4. Une fois la boîte de dialogue ouverte, recherchez l’icône Pocket Casts, puis appuyez dessus.</string>
+4. Une fois la boîte de dialogue ouverte, recherchez l’icône Auris, puis appuyez dessus.</string>
     <key>import_opml_from_url</key>
     <string>Importez vos podcasts à partir d’un fichier OPML en utilisant une URL.</string>
     <key>import_podcasts_description_new</key>
-    <string>Vous pouvez importer vos podcasts dans Pocket Casts en utilisant le format OPML largement pris en charge. Exportez le fichier depuis une autre application et choisissez Ouvrir dans Pocket Casts.
+    <string>Vous pouvez importer vos podcasts dans Auris en utilisant le format OPML largement pris en charge. Exportez le fichier depuis une autre application et choisissez Ouvrir dans Auris.
 
-Remarque : vous devrez peut-être vous envoyer le fichier OPML par e-mail, appuyer longuement sur la pièce jointe et sélectionner Pocket Casts.</string>
+Remarque : vous devrez peut-être vous envoyer le fichier OPML par e-mail, appuyer longuement sur la pièce jointe et sélectionner Auris.</string>
     <key>import_podcasts_title</key>
-    <string>IMPORTER DANS POCKET CASTS</string>
+    <string>IMPORTER DANS Auris</string>
     <key>import_subtitle</key>
     <string>Vous utilisiez une autre application auparavant ? Importez vos podcasts et commencez à les écouter. Vous pourrez toujours le faire plus tard dans les paramètres.</string>
     <key>import_title</key>
@@ -1584,7 +1616,7 @@ podcasts partout avec</string>
     <key>kids_profile_submit_feedback_send_button</key>
     <string>Envoyer</string>
     <key>kids_profile_submit_feedback_title</key>
-    <string>Qu’aimeriez-vous voir dans un profil enfants sur Pocket Casts ?</string>
+    <string>Qu’aimeriez-vous voir dans un profil enfants sur Auris ?</string>
     <key>kids_profile_submit_success</key>
     <string>Merci de votre retour !</string>
     <key>kids_profile_thankyou_button_close</key>
@@ -1612,9 +1644,9 @@ podcasts partout avec</string>
     <key>login_landing_sign_up_with_email</key>
     <string>S’inscrire avec une adresse e-mail</string>
     <key>login_landing_subtitle</key>
-    <string>Vos podcasts, toujours synchronisés. Protégez votre bibliothèque et profitez de Pocket Casts sur le Web et sur votre ordinateur.</string>
+    <string>Vos podcasts, toujours synchronisés. Protégez votre bibliothèque et profitez de Auris sur le Web et sur votre ordinateur.</string>
     <key>login_landing_title</key>
-    <string>Créer votre compte Pocket Casts</string>
+    <string>Créer votre compte Auris</string>
     <key>login_subtitle</key>
     <string>Créez un compte pour synchroniser votre expérience d’écoute sur tous vos appareils.</string>
     <key>login_title</key>
@@ -1624,7 +1656,7 @@ podcasts partout avec</string>
     <key>logs_no_email_account_configured</key>
     <string>Vous devez configurer un compte de messagerie sur l’appareil pour envoyer les journaux</string>
     <key>logs_watch_os_not_available</key>
-    <string>Aucun journal watchOS disponible. Vérifiez que votre Apple Watch est connectée et que l’application Pocket Casts Watch est installée.</string>
+    <string>Aucun journal watchOS disponible. Vérifiez que votre Apple Watch est connectée et que l’application Auris Watch est installée.</string>
     <key>manage_downloads_action</key>
     <string>Gérer les téléchargements</string>
     <key>manage_downloads_detail</key>
@@ -1750,7 +1782,7 @@ podcasts partout avec</string>
     <key>not_on_wifi</key>
     <string>Vous n’êtes pas sur Wi-Fi</string>
     <key>notifications_app_clip_body</key>
-    <string>Installez Pocket Casts pour profiter de toute l’expérience avec de puissants outils de lecture et de personnalisation.</string>
+    <string>Installez Auris pour profiter de toute l’expérience avec de puissants outils de lecture et de personnalisation.</string>
     <key>notifications_app_clip_title</key>
     <string>Vous désirez écouter plus de podcasts ?</string>
     <key>notifications_daily_reminders</key>
@@ -1776,7 +1808,7 @@ podcasts partout avec</string>
     <key>notifications_onboarding_filters_title</key>
     <string>Organiser vos épisodes</string>
     <key>notifications_onboarding_import_body</key>
-    <string>Vous changez d’application ? Transférez toutes vos émissions préférées vers Pocket Casts.</string>
+    <string>Vous changez d’application ? Transférez toutes vos émissions préférées vers Auris.</string>
     <key>notifications_onboarding_import_title</key>
     <string>Importer facilement vos podcasts</string>
     <key>notifications_onboarding_newsletter_subtitle</key>
@@ -1810,7 +1842,7 @@ podcasts partout avec</string>
     <key>notifications_permissions_action</key>
     <string>Autoriser les notifications</string>
     <key>notifications_permissions_body</key>
-    <string>Les notifications sont le meilleur moyen de suivre les nouveaux épisodes, d’obtenir des recommandations de nouvelles émissions et des conseils relatifs à Pocket Casts.</string>
+    <string>Les notifications sont le meilleur moyen de suivre les nouveaux épisodes, d’obtenir des recommandations de nouvelles émissions et des conseils relatifs à Auris.</string>
     <key>notifications_permissions_needs_action</key>
     <string>Veuillez autoriser les notifications dans les réglages de votre appareil</string>
     <key>notifications_permissions_open_settings</key>
@@ -1822,7 +1854,7 @@ podcasts partout avec</string>
     <key>notifications_play_now</key>
     <string>Lire maintenant</string>
     <key>notifications_pocket_cast_offers</key>
-    <string>Offres Pocket Casts</string>
+    <string>Offres Auris</string>
     <key>notifications_recommendations_trending_body</key>
     <string>Découvrez ce que tout le monde écoute cette semaine.</string>
     <key>notifications_recommendations_trending_title</key>
@@ -1844,7 +1876,7 @@ podcasts partout avec</string>
     <key>notitifications_permission_banner_action</key>
     <string>Accéder aux réglages système</string>
     <key>notitifications_permission_banner_message</key>
-    <string>Pour recevoir des notifications de Pocket Casts, vous devez les activer dans les réglages de votre appareil.</string>
+    <string>Pour recevoir des notifications de Auris, vous devez les activer dans les réglages de votre appareil.</string>
     <key>notitifications_permission_banner_title</key>
     <string>Autoriser les notifications push</string>
     <key>now_playing</key>
@@ -1942,16 +1974,6 @@ MISES À JOUR</string>
     <string>Devenez parrain et profitez de toutes les fonctionnalités de Pocket Casts</string>
     <key>patron_subscribe_to</key>
     <string>S’abonner au programme de parrainage</string>
-    <key>patron_thank_you</key>
-    <string>Merci pour votre soutien !</string>
-    <key>patron_unlock_instructions</key>
-    <string>Maintenez le bouton débloquer ci-dessous pour recevoir certains jetons selon notre appréciation.</string>
-    <key>patron_unlock_release</key>
-    <string>Publier pour débloquer</string>
-    <key>patron_unlock_word</key>
-    <string>débloquer</string>
-    <key>patron_unlocking</key>
-    <string>Déblocage</string>
     <key>pause</key>
     <string>Suspendre</string>
     <key>paywall_dynamic_headline_banner_ad</key>
@@ -1968,6 +1990,10 @@ MISES À JOUR</string>
     <string>Écouter vos épisodes en mode aléatoire avec Pocket Casts Plus, et plus encore</string>
     <key>paywall_dynamic_headline_watch</key>
     <string>Contrôler votre écoute depuis votre montre avec Pocket Casts Plus, et plus encore</string>
+    <key>pcasts_import_message</key>
+    <string>Cela remplacera vos podcasts et vos réglages par le contenu de ce fichier, et Auris se fermera.</string>
+    <key>pcasts_import_title</key>
+    <string>Importer des podcasts et des réglages</string>
     <key>phone</key>
     <string>Téléphone</string>
     <key>play</key>
@@ -2049,7 +2075,7 @@ MISES À JOUR</string>
     <key>playback_2025_end_story_description</key>
     <string>Partagez votre Rétrospective avec vos amis et montrez aux podcasteurs qui vous ont tenu compagnie toute l’année que vous les appréciez</string>
     <key>playback_2025_end_story_title</key>
-    <string>Merci d’avoir passé votre année avec Pocket Casts</string>
+    <string>Merci d’avoir passé votre année avec Auris</string>
     <key>playback_2025_failed_to_load</key>
     <string>Impossible de charger la lecture</string>
     <key>playback_2025_feature_description</key>
@@ -2119,6 +2145,14 @@ MISES À JOUR</string>
     <string>Plus de podcasts, plus de joie</string>
     <key>playback_2025_year_over_year_comparison_up_title</key>
     <string>Par rapport à 2024, votre temps d’écoute a explosé de %1$@</string>
+    <key>playback_2026_banner_description</key>
+    <string>Découvrez vos statistiques d’écoute, le type d’auditeur que vous êtes, et plus encore.</string>
+    <key>playback_2026_banner_title</key>
+    <string>%1$@ est arrivé !</string>
+    <key>playback_2026_sheet_button</key>
+    <string>Voir mon %1$@</string>
+    <key>playback_2026_sheet_description</key>
+    <string>Ce que vous avez écouté. Les podcasts que vous avez adorés. Et ce qui vous distingue en tant qu’auditeur. Votre année dans Auris est arrivée.</string>
     <key>playback_effect_all_podcasts</key>
     <string>Tous les podcasts</string>
     <key>playback_effect_this_podcast</key>
@@ -2185,8 +2219,12 @@ MISES À JOUR</string>
     <string>Impossible de lire cet épisode.</string>
     <key>player_error_internet_connection</key>
     <string>Vérifiez votre connexion Internet et réessayez.</string>
+    <key>player_error_not_enough_storage</key>
+    <string>Votre appareil n’a plus d’espace de stockage. Faites de la place, puis réessayez.</string>
     <key>player_error_short_no_connection</key>
     <string>Vous êtes hors ligne</string>
+    <key>player_error_short_not_enough_storage</key>
+    <string>Espace de stockage insuffisant sur l’appareil</string>
     <key>player_error_short_playback_error</key>
     <string>Échec de la lecture, veuillez réessayer</string>
     <key>player_increment_time</key>
@@ -2215,6 +2253,10 @@ MISES À JOUR</string>
     <string>Erreur lors de la lecture</string>
     <key>player_user_episode_upload_error</key>
     <string>Erreur lors du téléversement</string>
+    <key>player_video_exit_full_screen</key>
+    <string>Quitter le mode plein écran</string>
+    <key>player_video_full_screen</key>
+    <string>Plein écran</string>
     <key>playlist_add_to_title</key>
     <string>Ajouter à « %@ »</string>
     <key>playlist_create_no_episodes_description</key>
@@ -2259,8 +2301,10 @@ Essayez d’ajuster les règles ou enregistrez cette playlist pour les futurs é
     <string>Parcourir les podcasts</string>
     <key>playlist_manual_create_error_message</key>
     <string>Toutes nos excuses, un problème est survenu lors de la création de votre liste de lecture.</string>
+    <key>playlist_manual_empty_state_subtitle</key>
+    <string>Choisissez des épisodes parmi les podcasts que vous suivez. Ou glissez à gauche sur n’importe quel épisode pour l’ajouter en passant</string>
     <key>playlist_manual_empty_state_subtitle_no_podcasts</key>
-    <string>Faites glisser un épisode vers la gauche pour l’ajouter à votre playlist.</string>
+    <string>Trouvez un podcast que vous aimez, puis balayez vers la gauche sur n’importe quel épisode pour l’ajouter.</string>
     <key>playlist_manual_empty_state_title</key>
     <string>Commencer à créer votre playlist</string>
     <key>playlist_manual_empty_state_title_no_podcasts</key>
@@ -2286,7 +2330,7 @@ Essayez d’ajuster les règles ou enregistrez cette playlist pour les futurs é
     <key>playlist_play_all_sheet_button_title</key>
     <string>Remplacer et lire</string>
     <key>playlist_play_all_sheet_description</key>
-    <string>Cette lecture remplacera votre file d’attente actuelle.</string>
+    <string>Lire ce contenu remplacera votre file d’attente actuelle. Enregistrez-le comme liste de lecture pour le conserver.</string>
     <key>playlist_play_all_sheet_title</key>
     <string>Remplacer votre file d’attente ?</string>
     <key>playlist_play_all_sheet_toggle</key>
@@ -2317,12 +2361,6 @@ Essayez d’ajuster les règles ou enregistrez cette playlist pour les futurs é
     <string>Tous les podcasts auxquels vous êtes abonné(e)</string>
     <key>playlist_smart_rule_save_button</key>
     <string>Enregistrer la règle intelligente</string>
-    <key>playlist_smart_rule_starred_header_subtitle_toggle_off</key>
-    <string>Les épisodes marqués d’une étoile peuvent toujours apparaître s’ils correspondent à vos autres règles.</string>
-    <key>playlist_smart_rule_starred_header_subtitle_toggle_on</key>
-    <string>Incluez uniquement les épisodes marqués d’une étoile qui correspondent à vos autres règles.</string>
-    <key>playlist_smart_rule_starred_header_title</key>
-    <string>Épisodes marqués d’une étoile</string>
     <key>playlist_smart_rules_title</key>
     <string>Règles intelligentes</string>
     <key>playlists</key>
@@ -2520,17 +2558,15 @@ Essayez d’ajuster les règles ou enregistrez cette playlist pour les futurs é
     <key>plus_yearly_frequency_pricing_format</key>
     <string>%1$@ par an</string>
     <key>pocket_casts_logo</key>
-    <string>Logo Pocket Casts</string>
+    <string>Logo Auris</string>
     <key>pocket_casts_newsletter</key>
-    <string>Bulletin d’information Pocket Casts</string>
+    <string>Bulletin d’information Auris</string>
     <key>pocket_casts_newsletter_description</key>
     <string>Recevez des nouvelles, des mises à jour de l’application, des listes de lecture thématiques, des entrevues et plus encore.</string>
     <key>pocket_casts_plus</key>
     <string>Pocket Casts Plus</string>
     <key>pocket_casts_plus_short</key>
     <string>Plus</string>
-    <key>pocket_casts_welcome_newsletter_title</key>
-    <string>Recevoir la newsletter</string>
     <key>podcast_access_ended</key>
     <string>L’accès a pris fin : %1$@</string>
     <key>podcast_access_ends</key>
@@ -2553,6 +2589,8 @@ Essayez d’ajuster les règles ou enregistrez cette playlist pour les futurs é
     <string>%1$@ épisodes archivés</string>
     <key>podcast_archived_msg</key>
     <string>Tous les %1$@ épisodes de ce balado ont été archivés.</string>
+    <key>podcast_archived_msg_singular</key>
+    <string>Le seul épisode de ce podcast a été archivé.</string>
     <key>podcast_count_plural_format</key>
     <string>%1$@ balados</string>
     <key>podcast_count_singular</key>
@@ -2746,6 +2784,14 @@ Si vous voulez obtenir des suggestions, essayez l’onglet Découvertes.</string
     <string>Nom</string>
     <key>podcasts_list</key>
     <string>Liste</string>
+    <key>podcasts_played_podcasts</key>
+    <string>Podcasts écoutés</string>
+    <key>podcasts_played_podcasts_description</key>
+    <string>Masque les podcasts qui n’ont plus rien à écouter, où chaque épisode est lu ou archivé. Ils réapparaissent lorsqu’un nouvel épisode arrive.</string>
+    <key>podcasts_played_podcasts_hide</key>
+    <string>Masquer</string>
+    <key>podcasts_played_podcasts_show</key>
+    <string>Afficher</string>
     <key>podcasts_plural</key>
     <string>Balados</string>
     <key>podcasts_share</key>
@@ -2765,7 +2811,7 @@ Si vous voulez obtenir des suggestions, essayez l’onglet Découvertes.</string
     <key>profile</key>
     <string>Profil</string>
     <key>profile_help_support</key>
-    <string>Soutenez Pocket Casts en mettant à niveau votre compte</string>
+    <string>Soutenez Auris en mettant à niveau votre compte</string>
     <key>profile_last_app_refresh</key>
     <string>Dernière actualisation de l’application %1$@</string>
     <key>profile_listening_history_empty_description</key>
@@ -2813,7 +2859,7 @@ Si vous voulez obtenir des suggestions, essayez l’onglet Découvertes.</string
     <key>rate</key>
     <string>Évaluer</string>
     <key>rate_pocket_casts</key>
-    <string>Évaluer Pocket Casts</string>
+    <string>Évaluer Auris</string>
     <key>rating_error</key>
     <string>Oups ! Une erreur est survenue.</string>
     <key>rating_listen_to_this_podcast_message</key>
@@ -3156,7 +3202,7 @@ Voici un passe invité %1$@ pour Pocket Casts Plus, mon lecteur de podcast préf
     <key>settings_custom_auto_archive_msg</key>
     <string>Voulez-vous un contrôle plus poussé? Activer les paramètres d’archivage automatique pour ce balado</string>
     <key>settings_custom_msg</key>
-    <string>Pocket Casts enregistrera vos derniers effets de lecture et les utilisera pour tous les balados. Vous pouvez activer cette fonctionnalité si vous voulez créer des effets personnalisés uniquement pour ce balado.</string>
+    <string>Auris enregistrera vos derniers effets de lecture et les utilisera pour tous les balados. Vous pouvez activer cette fonctionnalité si vous voulez créer des effets personnalisés uniquement pour ce balado.</string>
     <key>settings_episode_limit</key>
     <string>Limite d’épisodes</string>
     <key>settings_episode_limit_format</key>
@@ -3246,7 +3292,7 @@ Voici un passe invité %1$@ pour Pocket Casts Plus, mon lecteur de podcast préf
     <key>settings_general_legacy_bluetooth</key>
     <string>Prise en charge de l’ancien système Bluetooth</string>
     <key>settings_general_legacy_bluetooth_subtitle</key>
-    <string>Si vous avez un appareil Bluetooth ou une chaîne stéréo de voiture qui suspend la lecture de Pocket Casts, ou qui réinitialise la lecture à la position 0, activez ce paramètre pour régler le problème.</string>
+    <string>Si vous avez un appareil Bluetooth ou une chaîne stéréo de voiture qui suspend la lecture de Auris, ou qui réinitialise la lecture à la position 0, activez ce paramètre pour régler le problème.</string>
     <key>settings_general_lock_screen_disabled</key>
     <string>Activer la barre de navigation sur l’écran de verrouillage</string>
     <key>settings_general_multi_select_gesture</key>
@@ -3259,8 +3305,8 @@ Voici un passe invité %1$@ pour Pocket Casts Plus, mon lecteur de podcast préf
     <string>Ouvrir les liens dans un navigateur</string>
     <key>settings_general_play_back_actions</key>
     <string>Actions de lecture supplémentaires</string>
-    <key>settings_general_play_back_actions_subtitle</key>
-    <string>Ajoute une option étoile sur l’écran de verrouillage de votre téléphone.</string>
+    <key>settings_general_play_back_actions_subtitle_device</key>
+    <string>Ajoute une option étoile sur l’écran de verrouillage.</string>
     <key>settings_general_player_header</key>
     <string>LECTEUR</string>
     <key>settings_general_publish_chapter_titles</key>
@@ -3282,7 +3328,7 @@ Voici un passe invité %1$@ pour Pocket Casts Plus, mon lecteur de podcast préf
     <key>settings_general_smart_playback</key>
     <string>Reprise intelligente de la lecture</string>
     <key>settings_general_smart_playback_subtitle</key>
-    <string>Si la fonctionnalité est activée, Pocket Casts reculera un peu dans les épisodes dont vous reprenez la lecture afin de mieux vous remettre dans le contexte.</string>
+    <string>Si la fonctionnalité est activée, Auris reculera un peu dans les épisodes dont vous reprenez la lecture afin de mieux vous remettre dans le contexte.</string>
     <key>settings_general_up_next_swipe</key>
     <string>Balayage Prochains épisodes</string>
     <key>settings_general_up_next_tap</key>
@@ -3295,6 +3341,10 @@ Voici un passe invité %1$@ pour Pocket Casts Plus, mon lecteur de podcast préf
     <string>VoiceBoostN</string>
     <key>settings_general_voice_boost_n_subtitle</key>
     <string>Utilisez la fonctionnalité d’augmentation du volume mise à jour, avec des niveaux de voix plus cohérents.</string>
+    <key>settings_general_whats_new_unread_dot</key>
+    <string>Afficher le point d’état non lu</string>
+    <key>settings_general_whats_new_unread_dot_subtitle</key>
+    <string>Affichez un point d’état non lu sur le profil lorsque des messages de nouveautés sont disponibles.</string>
     <key>settings_global_settings</key>
     <string>Paramètres généraux</string>
     <key>settings_headphone_controls</key>
@@ -3406,9 +3456,9 @@ Voici un passe invité %1$@ pour Pocket Casts Plus, mon lecteur de podcast préf
     <key>settings_status_host</key>
     <string>Hébergeurs de podcasts courants</string>
     <key>settings_status_host_description</key>
-    <string>Les auteurs de podcasts hébergent les fichiers d’épisode chez divers hébergeurs non gérés par Pocket Casts.</string>
-    <key>settings_status_host_failure_message</key>
-    <string>La cause la plus courante est qu’un bloqueur de publicités est configuré sur votre téléphone ou votre réseau. Vous devrez débloquer ce domaine pour télécharger des podcasts. Veuillez noter que Pocket Casts n’héberge pas ou ne choisit pas où les podcasts sont hébergés. C’est une décision de l’auteur de l’épisode qui est hors de notre contrôle.</string>
+    <string>Les auteurs de podcasts hébergent les fichiers d’épisode chez divers hébergeurs non gérés par Auris.</string>
+    <key>settings_status_host_failure_message_device</key>
+    <string>La cause la plus courante est qu’un bloqueur de publicités est configuré sur votre appareil ou votre réseau. Vous devrez débloquer ce domaine pour télécharger des podcasts. Veuillez noter que Auris n’héberge pas ou ne choisit pas où les podcasts sont hébergés. C’est une décision de l’auteur de l’épisode qui est hors de notre contrôle.</string>
     <key>settings_status_internet</key>
     <string>Internet</string>
     <key>settings_status_internet_description</key>
@@ -3421,8 +3471,8 @@ Voici un passe invité %1$@ pour Pocket Casts Plus, mon lecteur de podcast préf
     <string>Le service utilisé pour trouver de nouveaux épisodes.</string>
     <key>settings_status_run</key>
     <string>Exécuter</string>
-    <key>settings_status_service_ad_blocker_help_singular</key>
-    <string>La cause la plus courante est qu’un bloqueur de publicités est configuré sur votre téléphone ou votre réseau. Vous devrez débloquer le domaine %1$@</string>
+    <key>settings_status_service_ad_blocker_help_singular_device</key>
+    <string>La cause la plus courante est qu’un bloqueur de publicités est configuré sur votre appareil ou votre réseau. Vous devrez débloquer le domaine %1$@</string>
     <key>settings_storage</key>
     <string>Stockage et utilisation des données</string>
     <key>settings_storage_data_warning</key>
@@ -3433,8 +3483,8 @@ Voici un passe invité %1$@ pour Pocket Casts Plus, mon lecteur de podcast préf
     <string>DONNÉES MOBILES</string>
     <key>settings_storage_usage</key>
     <string>UTILISATION</string>
-    <key>settings_storage_usage_footer</key>
-    <string>Cela peut différer de l’espace de stockage indiqué dans les réglages de votre iPhone. iOS gère les données mises en cache automatiquement et les libère si nécessaire.</string>
+    <key>settings_storage_usage_footer_device</key>
+    <string>Peut différer de l’espace de stockage indiqué dans vos réglages %1$@. Votre appareil gère automatiquement les données mises en cache et les libère en cas de besoin.</string>
     <key>settings_third_party_analytics</key>
     <string>Statistiques tierces</string>
     <key>settings_title</key>
@@ -3456,7 +3506,7 @@ Voici un passe invité %1$@ pour Pocket Casts Plus, mon lecteur de podcast préf
     <key>settings_watch_auto_download</key>
     <string>Téléchargement automatique de la file d’attente</string>
     <key>settings_watch_auto_download_off_subtitle</key>
-    <string>Définissez le nombre d’épisodes de votre file d’attente Prochains épisodes de Pocket Casts qui seront téléchargés pour une écoute hors ligne.</string>
+    <string>Définissez le nombre d’épisodes de votre file d’attente Prochains épisodes de Auris qui seront téléchargés pour une écoute hors ligne.</string>
     <key>settings_watch_delete_downloads</key>
     <string>Supprimer les téléchargements en dehors de cette limite</string>
     <key>settings_watch_delete_downloads_off_subtitle</key>
@@ -3466,15 +3516,15 @@ Voici un passe invité %1$@ pour Pocket Casts Plus, mon lecteur de podcast préf
     <key>settings_watch_episode_limit</key>
     <string>Nombre d’épisodes</string>
     <key>settings_watch_episode_limit_subtitle</key>
-    <string>Pocket Casts téléchargera les %1$@ épisodes dans le haut de votre file d’attente pour que vous puissiez les écouter hors ligne.</string>
+    <string>Auris téléchargera les %1$@ épisodes dans le haut de votre file d’attente pour que vous puissiez les écouter hors ligne.</string>
     <key>settings_watch_episode_number_option_format</key>
     <string>%1$@ épisodes du haut</string>
     <key>setup_account</key>
     <string>Configurer le compte</string>
     <key>shake_to_restart_sleep_timer</key>
     <string>Secouer pour redémarrer la mise en veille</string>
-    <key>shake_to_restart_sleep_timer_description</key>
-    <string>Si cette fonction est activée, la mise en veille redémarrera si vous secouez votre téléphone.</string>
+    <key>shake_to_restart_sleep_timer_description_device</key>
+    <string>Si cette fonction est activée, la mise en veille redémarrera si vous secouez votre appareil.</string>
     <key>share</key>
     <string>Partager</string>
     <key>share_clip</key>
@@ -3688,7 +3738,7 @@ Voici un passe invité %1$@ pour Pocket Casts Plus, mon lecteur de podcast préf
     <key>sonos_connecting</key>
     <string>CONNEXION...</string>
     <key>sonos_connection_failed_account_link</key>
-    <string>Impossible d’associer le compte Pocket Casts pour le moment. Veuillez réessayer plus tard.</string>
+    <string>Impossible d’associer le compte Auris pour le moment. Veuillez réessayer plus tard.</string>
     <key>sonos_connection_failed_app_missing</key>
     <string>Impossible d’ouvrir l’application Sonos pour terminer le processus d’association.</string>
     <key>sonos_connection_failed_title</key>
@@ -3698,7 +3748,7 @@ Voici un passe invité %1$@ pour Pocket Casts Plus, mon lecteur de podcast préf
 
 Votre adresse courriel, votre mot de passe et d’autres éléments sensibles ne sont jamais partagés.</string>
     <key>sonos_connection_sign_in_prompt</key>
-    <string>Vous devez avoir un compte Pocket Casts pour vous connecter avec Sonos.</string>
+    <string>Vous devez avoir un compte Auris pour vous connecter avec Sonos.</string>
     <key>sort_by</key>
     <string>Trier par</string>
     <key>sort_episodes</key>
@@ -3818,7 +3868,7 @@ Votre adresse courriel, votre mot de passe et d’autres éléments sensibles ne
     <key>suggested_folders_use_suggested_folders</key>
     <string>Utiliser ces dossiers</string>
     <key>support_watch_help_message</key>
-    <string>Si vous rencontrez des difficultés avec l’application Pocket Casts Watch, nous pouvons vous envoyer les journaux de votre montre afin de mieux vous aider. Pour ce faire, ouvrez Pocket Casts sur votre montre.</string>
+    <string>Si vous rencontrez des difficultés avec l’application Auris Watch, nous pouvons vous envoyer les journaux de votre montre afin de mieux vous aider. Pour ce faire, ouvrez Auris sur votre montre.</string>
     <key>support_watch_help_opened_app</key>
     <string>J’ai ouvert l’application Watch</string>
     <key>support_watch_help_send_without_log</key>
@@ -3922,7 +3972,7 @@ Votre adresse courriel, votre mot de passe et d’autres éléments sensibles ne
     <key>troubleshooting_remove_orphaned_episodes</key>
     <string>Supprimer les épisodes orphelins</string>
     <key>troubleshooting_remove_orphaned_episodes_confirm_message</key>
-    <string>Cette option supprimera les épisodes en double trouvés sur cet appareil. Cette action est irréversible, mais Pocket Casts fera le maximum pour conserver la progression de votre lecture, l’état du téléchargement et d’autres détails de l’épisode avant de procéder à la suppression.</string>
+    <string>Cette option supprimera les épisodes en double trouvés sur cet appareil. Cette action est irréversible, mais Auris fera le maximum pour conserver la progression de votre lecture, l’état du téléchargement et d’autres détails de l’épisode avant de procéder à la suppression.</string>
     <key>troubleshooting_remove_orphaned_episodes_confirm_title</key>
     <string>Supprimer les épisodes orphelins ?</string>
     <key>troubleshooting_remove_orphaned_episodes_result_none</key>
@@ -3941,7 +3991,7 @@ Votre adresse courriel, votre mot de passe et d’autres éléments sensibles ne
     <string>Essayez-la maintenant</string>
     <key>tv_account_signed_out_alert_message</key>
     <string>Un problème s’est produit, et vous avez été déconnecté(e).
-Appuyez sur le bouton ci-dessous pour vous reconnecter à votre compte Pocket Casts.</string>
+Appuyez sur le bouton ci-dessous pour vous reconnecter à votre compte Auris.</string>
     <key>tv_account_signed_out_alert_title</key>
     <string>Vous avez été déconnecté.</string>
     <key>tv_banner_create_account_action_title</key>
@@ -4027,7 +4077,7 @@ Appuyez sur le bouton ci-dessous pour vous reconnecter à votre compte Pocket Ca
     <key>tv_home_failed_to_load_title</key>
     <string>Échec du chargement de l’accueil</string>
     <key>tv_home_featured_section_title</key>
-    <string>À la une sur Pocket Casts</string>
+    <string>À la une sur Auris</string>
     <key>tv_home_keep_listening_title</key>
     <string>Reprendre au même point</string>
     <key>tv_home_new_releases</key>
@@ -4197,13 +4247,13 @@ Appuyez sur le bouton ci-dessous pour vous reconnecter à votre compte Pocket Ca
     <key>tv_sign_in_subtitle</key>
     <string>Ouvrez votre appareil photo et scannez ce code QR</string>
     <key>tv_sign_in_title</key>
-    <string>Se connecter à Pocket Casts</string>
+    <string>Se connecter à Auris</string>
     <key>tv_signing_in_subtitle</key>
     <string>Nous chargeons vos podcasts.</string>
     <key>tv_signing_in_title_new</key>
     <string>C’est bon de vous voir !</string>
     <key>tv_sponsored_podcast_section_title</key>
-    <string>Pocket Casts recommande</string>
+    <string>Auris recommande</string>
     <key>tv_starred_empty_subtitle</key>
     <string>Mettez des épisodes en favori pour les garder à portée de main, et ils apparaîtront ici</string>
     <key>tv_starred_empty_title</key>
@@ -4245,7 +4295,7 @@ Appuyez sur le bouton ci-dessous pour vous reconnecter à votre compte Pocket Ca
     <key>tv_welcome_subtitle</key>
     <string>Vos podcasts Sur grand écran. Évidemment.</string>
     <key>tv_welcome_title</key>
-    <string>Bienvenue sur Pocket Casts TV</string>
+    <string>Bienvenue sur Auris TV</string>
     <key>unarchive</key>
     <string>Désarchiver</string>
     <key>unfollow</key>
@@ -4274,6 +4324,8 @@ Appuyez sur le bouton ci-dessous pour vous reconnecter à votre compte Pocket Ca
     <string>Écoutez facilement un épisode aléatoire sans changer l’ordre dans votre file d’attente.</string>
     <key>up_next_shuffle_announcement_title</key>
     <string>Présentation de la lecture aléatoire</string>
+    <key>up_next_shuffle_button</key>
+    <string>Aléatoire</string>
     <key>up_next_shuffle_toast_message</key>
     <string>La lecture aléatoire est activée. Les épisodes seront lus de manière aléatoire.</string>
     <key>up_next_sort_duration_tooltip_body</key>
@@ -4363,7 +4415,7 @@ Usage simple ou complexe, cette application est telle que vous la souhaitez. Uti
     <key>user_satisfaction_survey_subtitle</key>
     <string>Bonjour ! Nous aimerions savoir si vous appréciez notre application.</string>
     <key>user_satisfaction_survey_title</key>
-    <string>Vous aimez Pocket Casts ?</string>
+    <string>Vous aimez Auris ?</string>
     <key>user_satisfaction_survey_yes_response</key>
     <string>Oui !</string>
     <key>view_transcript</key>
@@ -4426,26 +4478,30 @@ Impossible de se tromper. 🙂</string>
     <string>Rien dans Up Next</string>
     <key>week</key>
     <string>semaine</string>
-    <key>welcome_discover_button</key>
-    <string>Trouver mon prochain podcast</string>
-    <key>welcome_discover_description</key>
-    <string>Découvrez des podcasts tendance et d’autres passés inaperçus sur notre page des découvertes sélectionnées avec soin.</string>
-    <key>welcome_discover_title</key>
-    <string>Découvrir quelque chose de nouveau</string>
     <key>welcome_import_button</key>
     <string>Importer des podcasts</string>
-    <key>welcome_import_description</key>
-    <string>Vous utilisiez une autre application auparavant ? Emportez vos podcasts partout avec vous.</string>
-    <key>welcome_import_title</key>
-    <string>Importer vos podcasts</string>
-    <key>welcome_new_account_title</key>
-    <string>Bienvenue. Maintenant, commencez à écouter du contenu !</string>
-    <key>welcome_plus_title</key>
-    <string>Merci. Maintenant, commencez à écouter du contenu !</string>
     <key>whats_new</key>
     <string>Nouveautés</string>
     <key>whats_new_blog_more_link_text</key>
     <string>Lire la suite sur cette mise à jour sur notre blog</string>
+    <key>whats_new_category_announcement</key>
+    <string>Annonce</string>
+    <key>whats_new_category_known_issue</key>
+    <string>Problème connu</string>
+    <key>whats_new_category_new_feature</key>
+    <string>Nouvelle fonctionnalité</string>
+    <key>whats_new_category_research</key>
+    <string>Étude auprès des utilisateurs</string>
+    <key>whats_new_category_tip</key>
+    <string>Trucs et astuces</string>
+    <key>whats_new_feed_empty_description</key>
+    <string>Les nouvelles fonctionnalités, les conseils et les annonces apparaîtront ici.</string>
+    <key>whats_new_feed_empty_title</key>
+    <string>Aucun message pour l’instant</string>
+    <key>whats_new_feed_read_all</key>
+    <string>Tout marquer comme lu</string>
+    <key>whats_new_feed_unable_to_load</key>
+    <string>Impossible de charger les nouveautés</string>
     <key>whats_new_in_version</key>
     <string>Les nouveautés de la version %1$@</string>
     <key>whats_new_page_one_7_20</key>
@@ -4460,8 +4516,10 @@ Merci de votre soutien, votre écran d’accueil n’a jamais été aussi impecc
 Vous pouvez donc avoir l’esprit tranquille, sachant que le dur labeur consacré à l’agencement de votre page de podcasts est synchronisé sur votre compte.</string>
     <key>whats_new_page_two_title_7_20</key>
     <string>Synchronisation de la grille d’accueil</string>
+    <key>whats_new_poll_answered</key>
+    <string>Merci de votre retour.</string>
     <key>widgets_app_icon_description</key>
-    <string>Lancement rapide de Pocket Casts</string>
+    <string>Lancement rapide de Auris</string>
     <key>widgets_app_icon_name</key>
     <string>Icône</string>
     <key>widgets_discover_prompt_msg</key>

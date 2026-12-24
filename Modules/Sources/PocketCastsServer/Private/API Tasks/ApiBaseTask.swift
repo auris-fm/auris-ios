@@ -4,24 +4,30 @@ import PocketCastsUtils
 
 class ApiBaseTask: Operation, @unchecked Sendable {
     private let syncTimeout = 60 as TimeInterval
-    private let isoDateFormatter = ISO8601DateFormatter()
     let apiVersion = "2"
 
     let dataManager: DataManager
 
+    /// Logs how long the task took when it runs on a queue.
+    var logsDuration = false
+
     private let urlConnection: URLConnection
     private let tokenHelper: TokenHelper
 
-    init(dataManager: DataManager = .sharedManager, urlConnection: URLConnection = URLConnection(handler: URLSession.shared)) {
+    init(dataManager: DataManager = .shared, urlConnection: URLConnection = URLConnection(handler: URLSession.shared), tokenHelper: TokenHelper? = nil) {
         self.dataManager = dataManager
         self.urlConnection = urlConnection
-        self.tokenHelper = TokenHelper(urlConnection: urlConnection)
+        self.tokenHelper = tokenHelper ?? TokenHelper(urlConnection: urlConnection)
         super.init()
     }
 
     override func main() {
         autoreleasepool {
+            let startDate = Date()
             runTaskSynchronously()
+            if logsDuration {
+                FileLog.shared.addMessage("\(type(of: self)) finished in \(startDate.elapsedTimeDescription)")
+            }
         }
     }
 
@@ -33,13 +39,11 @@ class ApiBaseTask: Operation, @unchecked Sendable {
         }
     }
 
+    /// The bearer for this task's request, from the one accessor: nothing
+    /// while the terms are held, so a held sync behaves as signed out and
+    /// sends nothing.
     func acquiredToken() -> String? {
-        if let token = ServerSettings.syncingV2Token {
-            return token
-        } else if let token = tokenHelper.acquireToken() {
-            return token
-        }
-        return nil
+        tokenHelper.requestBearer()
     }
 
     func postToServer(url: String, token: String, data: Data) -> (Data?, Int) {
@@ -136,14 +140,6 @@ class ApiBaseTask: Operation, @unchecked Sendable {
         return (nil, ServerConstants.HttpConstants.serverError)
     }
 
-    func formatDate(_ date: Date?) -> String {
-        if let date {
-            return isoDateFormatter.string(from: date)
-        }
-
-        return ""
-    }
-
     func createRequest(url: URL, method: String, token: String?) -> URLRequest {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: syncTimeout)
         request.httpMethod = method
@@ -155,6 +151,10 @@ class ApiBaseTask: Operation, @unchecked Sendable {
         if let token {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
+        // Every Auris request carries a logged request id. Set here, the one
+        // place the ApiBaseTask requests are built (sync, up-next and the
+        // other API tasks), so the header is on the request itself.
+        AurisRequestID.apply(to: &request, label: String(describing: type(of: self)))
         return request
     }
 

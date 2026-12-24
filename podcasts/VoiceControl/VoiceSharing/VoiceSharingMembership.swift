@@ -61,11 +61,3 @@ enum VoiceSharingMutationOutcome: Equatable {
 }
 
 /// Deletion is its own operation with its own request identity, independent of enrollment and plan.
-enum VoiceSharingDeletionOutcome: Equatable {
-    /// `204` with an empty body: the server deleted synchronously. There is no receipt and nothing to
-    /// follow up on, so this is the one outcome that may be shown as completed.
-    case deleted
-    case refused(reason: VoiceSharingMutationOutcome.RefusalReason)
-    case unauthorized
-    case unavailableBackend
-}

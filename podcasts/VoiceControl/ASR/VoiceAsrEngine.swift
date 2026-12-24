@@ -1,4 +1,5 @@
 import AVFoundation
+import QuartzCore
 import Foundation
 import PocketCastsUtils
 import Accelerate
@@ -46,13 +47,19 @@ class VoiceAsrEngine {
                 return .builtInSpeaker
             case .headphones, .bluetoothLE:
                 return .isolated
-            case .bluetoothHFP, .bluetoothA2DP, .airPlay, .unknown:
+            case .bluetoothHFP, .bluetoothA2DP, .usbAudio, .carAudio, .airPlay, .unknown:
                 return .external
             }
         }
     }
 
     var contributionCollector: VoiceSharingCollector?
+    /// How many samples the segmenter held as PRE-ROLL ahead of speech for the current segment.
+    /// Measured ONCE, at confirmation, and then subtracted from every cumulative total the segmenter
+    /// reports — a fixed prefix, not a moving one. The sharing path keeps speech from onset, so these
+    /// frames are dropped from what the collector receives. Rewritten before each new segment's first
+    /// delivery rather than cleared, so it always describes the segment being delivered.
+    private var contributionSegmentPrefixSamples: Int?
     /// Segments that completed with NO collector attached. Zero in a healthy
     /// process; a non-zero value names the exact failure shape the incident forensics could not
     /// obtain, and the first occurrence is logged immediately.
@@ -473,7 +480,7 @@ class VoiceAsrEngine {
     private func raiseOnset(_ reason: String) {
         FileLog.shared.addMessage(
             "[VoicePipeline] speech onset passes the echo gate (\(reason)) — the answer stops")
-        onGenuineSpeechOnsetBox.call()
+        onGenuineSpeechOnsetBox.call(speechEpochOfSpeechInFlight)
     }
 
     /// Where the segment about to be examined begins within the retained reference.
@@ -597,12 +604,50 @@ class VoiceAsrEngine {
     /// the reader runs on the segmenter's thread — an unsynchronized cross-thread stored property
     /// is both a data race and an exclusivity conflict (measured: "Simultaneous accesses" fatal
     /// during a full-plan run).
-    private let onGenuineSpeechOnsetBox = CallbackBox()
-    var onGenuineSpeechOnset: (() -> Void)? {
+    private let onGenuineSpeechOnsetBox = CallbackBox<UInt64>()
+
+    /// The per-speech identity, owned by the engine: the counter is bumped at every speech
+    /// segment START (`onSpeechStarted`), and the segment's utterance carries the value its
+    /// segment ran under. Binding the stamp to the segment is what makes the identity exact
+    /// where a FIFO matched by count cannot be: onsets and recognition results are not
+    /// one-to-one - a segment can end with no utterance (an echo blip the segmenter drops),
+    /// and a result can arrive after the next segment started (recognition latency). The
+    /// slot is OVERWRITTEN at every segment start, so an abandoned segment's identity cannot
+    /// outlive its segment, and the utterance reads its value at emission, so a late result
+    /// still carries its own speech. The service reads this at the barge-in raise (the value
+    /// travels on the callback) and trusts the stamped inputs; it keeps no identity state of
+    /// its own.
+    private let speechEpochLock = NSLock()
+    private var speechEpochCounter: UInt64 = 0
+    private var speechEpochOfSpeechInFlightValue: UInt64 = 0
+
+    /// The identity of the speech segment in flight. Minted at segment start on the capture
+    /// path, read at the barge-in raise and at utterance emission; no external writer.
+    var speechEpochOfSpeechInFlight: UInt64 {
+        speechEpochLock.lock(); defer { speechEpochLock.unlock() }
+        return speechEpochOfSpeechInFlightValue
+    }
+
+    private func beginSpeechSegment() {
+        speechEpochLock.lock()
+        speechEpochCounter &+= 1
+        speechEpochOfSpeechInFlightValue = speechEpochCounter
+        speechEpochLock.unlock()
+    }
+    /// Carries the identity of the speech in flight: the engine passes the slot's value at
+    /// the raise, so the subscriber needs no setter into engine state.
+    var onGenuineSpeechOnset: ((UInt64) -> Void)? {
         get { onGenuineSpeechOnsetBox.get() }
         set { onGenuineSpeechOnsetBox.set(newValue) }
     }
 
+    /// The routing handover. Returning `true` ACCEPTS the utterance: the recognition slot's
+    /// release passes to the consumer, which MUST then call
+    /// `recognitionRoutingReturned(utteranceId: input.utteranceId)` when that input's routing
+    /// result lands (no_match, a drop, a local call after it executed, a deferral on commit, a
+    /// cloud route before the dial). Without that call the slot is never freed and every later
+    /// utterance is busy-dropped by the no-queue rule. Returning `false` refuses the input and
+    /// the engine releases the slot itself.
     var onRoutingInputWithContext: ((IntentRoutingInput, VoiceSharingCollector.CaptureContext?) -> Bool)?
     var onRoutingInput: ((IntentRoutingInput) -> Bool)? {
         get { onRoutingInputWithContext.map { consumer in { consumer($0, nil) } } }
@@ -647,6 +692,24 @@ class VoiceAsrEngine {
     /// play the `WAKE_WORD` earcon exactly once.
     var onWakeWordDetected: (() -> Void)?
 
+    /// The same-speaker check for the CURRENT grace period
+    /// (recognition-pipeline.md "Same-speaker check during grace"). The
+    /// assembly creates it only where the check is enabled
+    /// (`FeatureFlag.speakerCheck` — off in release until a threshold is
+    /// pinned) and binds it to the grace window's open/close; nil here means
+    /// the check does not exist and nothing below runs.
+    var speakerCheckController: SpeakerCheckController?
+
+    /// Same-speaker check analytics (recognition-pipeline.md "Production
+    /// wake-word analytics"): one callback per CHECKED utterance, `true` when
+    /// it was dropped as a different speaker. Not called for too-short,
+    /// error, or unchecked utterances. No score, no audio, no embeddings.
+    var onSpeakerCheck: ((_ dropped: Bool) -> Void)?
+
+    /// Placeholder until the threshold is pinned from the recording set with
+    /// the model's hash. Read only where the check is enabled (debug builds).
+    static let speakerCheckThreshold: Float = 0.3
+
     /// Called once when trailing silence begins on an utterance whose early wake score is already
     /// positive — that is, an addressed utterance the user appears to have finished speaking.
     ///
@@ -685,6 +748,14 @@ class VoiceAsrEngine {
 
     /// Announces that the surfaced fault ended, so a listener can clear the interruption.
     var onSegmentationFaultRecovered: (() -> Void)?
+
+    /// The capture engine died without a route change or user action (an
+    /// `AVAudioEngineConfigurationChange` or a media-services reset). The
+    /// argument is the capture's reason string. No particular thread; the
+    /// consumer hops itself. Reports are already fenced to the current
+    /// session here: a report queued by a stopped capture is dropped, so a
+    /// consumer can never kill the capture that replaced it.
+    var onCaptureInterrupted: ((String, Int) -> Void)?
 
     /// Surfaces that speech classification cannot run at all.
     ///
@@ -738,6 +809,16 @@ class VoiceAsrEngine {
         routeChangeObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.refreshRouteDelay() }
+        // Forward the engine-death seam behind the same session fence the
+        // buffers use: a report queued by a capture that has already been
+        // stopped and replaced must not kill the capture that replaced it.
+        capture.onCaptureInterrupted = { [weak self] reason, session in
+            guard let self, session == self.currentSession() else {
+                FileLog.shared.addMessage("[VoicePipeline] dropped capture interruption from stale tap session=\(session)")
+                return
+            }
+            self.onCaptureInterrupted?(reason, session)
+        }
     }
 
     deinit {
@@ -748,8 +829,110 @@ class VoiceAsrEngine {
         var task: Task<Result<Void, Error>, Never>?
     }
 
-    private let backendReadyBox = BackendReadyTaskBox()
+    /// The cache entry is the box itself, so the failure path can clear by
+    /// identity (`===`) even though the task value only exists after creation.
+    private var backendReadyBox: BackendReadyTaskBox?
     private let backendReadyLock = NSLock()
+
+    /// No-queue: whether one utterance's recognition is in flight, from before
+    /// the backend-ready wait (stricter than the spec's "start of ASR") until
+    /// routing returns (a local call executed, a deferral committed, no_match,
+    /// or a drop). An utterance that ends while this is set never starts ASR and
+    /// is never processed later — the user's speech moves on, so the queue must
+    /// not lag behind it. Capture, VAD, the signal filter and wake detection
+    /// never wait on this; held-turn, cloud-answer and dialog-slot waits happen
+    /// after routing returns and do not set it.
+    /// The utterance that OWNS the slot it is holding — nil while the slot is
+    /// free. The busy flag and the release key are ONE field: every claim,
+    /// release, arm and routing return compares against it, so a stale
+    /// utterance's exit or arm (a stop during recognition, a session restart)
+    /// can never free or re-arm a slot a NEW utterance has since claimed.
+    private var recognitionSlotOwner: String?
+    private let recognitionInFlightLock = NSLock()
+
+    /// The slot release for the ONE utterance whose routing is still pending.
+    /// `processUtterance` only ENQUEUES into the service's routing chain — its
+    /// exit is not routing's return — so on acceptance the release is handed to
+    /// the chain and fires on the router's terminal outcome. At most one input
+    /// can be pending (the slot is exclusive), so a single handler suffices.
+    private var routingReturnedHandler: (() -> Void)?
+
+    /// Atomically claims the single recognition slot for `owner`. Returns false —
+    /// without claiming — when another utterance's recognition is still in
+    /// flight, so the check and the claim cannot interleave across concurrent
+    /// emissions.
+    private func claimRecognitionSlot(owner: String) -> Bool {
+        recognitionInFlightLock.lock()
+        defer { recognitionInFlightLock.unlock() }
+        guard recognitionSlotOwner == nil else { return false }
+        recognitionSlotOwner = owner
+        return true
+    }
+
+    /// Releases the slot only if `owner` still holds it. Compare-and-clear, so a
+    /// stale utterance finishing after a stop cannot free the slot a successor
+    /// claimed in the meantime.
+    private func releaseRecognitionSlot(ownedBy owner: String) {
+        recognitionInFlightLock.lock()
+        if recognitionSlotOwner == owner {
+            recognitionSlotOwner = nil
+        }
+        recognitionInFlightLock.unlock()
+    }
+
+    /// Hands the slot release to the routing chain, keyed to THIS utterance: it
+    /// fires once, when the router's result arrives (the service calls
+    /// `recognitionRoutingReturned(utteranceId:)`). Armed BEFORE the input is
+    /// handed over: a synchronous return (a local call executed inside the
+    /// handover itself) must find the handler in place.
+    /// Returns false when the caller no longer owns the slot — a stop landed
+    /// after the session fence — and nothing was armed. The caller treats that
+    /// like the session-changed drop.
+    private func armRoutingReturnRelease(for utteranceId: String) -> Bool {
+        recognitionInFlightLock.lock()
+        defer { recognitionInFlightLock.unlock() }
+        guard recognitionSlotOwner == utteranceId else { return false }
+        routingReturnedHandler = { [weak self] in self?.releaseRecognitionSlot(ownedBy: utteranceId) }
+        return true
+    }
+
+    /// Disarms a handover that routing refused, so the slot releases through
+    /// this function's own defer instead of waiting for a return never coming.
+    private func disarmRoutingReturnRelease() {
+        recognitionInFlightLock.lock()
+        routingReturnedHandler = nil
+        recognitionInFlightLock.unlock()
+    }
+
+    /// The service's routing chain calls this when THIS input's routing returned
+    /// — a local call executed (before any spoken response is rendered), a
+    /// deferral committed, no_match, or a drop. The identity keys the release: a
+    /// stale chain task's terminal — a result landing after a stop, or a dialog
+    /// continuation's exit — does not match the live slot and frees nothing.
+    func recognitionRoutingReturned(utteranceId: String) {
+        recognitionInFlightLock.lock()
+        // Only the CURRENT owner's return may fire: a stale chain task's
+        // terminal — a result landing after a stop, or a dialog continuation's
+        // exit — does not match the live slot and frees nothing.
+        guard recognitionSlotOwner == utteranceId else {
+            recognitionInFlightLock.unlock()
+            return
+        }
+        let handler = routingReturnedHandler
+        routingReturnedHandler = nil
+        recognitionInFlightLock.unlock()
+        handler?()
+    }
+
+    /// A stop or session change releases the slot immediately and disarms the
+    /// pending routing return: the release belongs to the session that claimed
+    /// it, so a late router result cannot touch the next session's slot.
+    private func recognitionInterruptedBySessionChange() {
+        recognitionInFlightLock.lock()
+        recognitionSlotOwner = nil
+        routingReturnedHandler = nil
+        recognitionInFlightLock.unlock()
+    }
 
     /// Kick off SenseVoice/Canary download+init before capture starts so the
     /// first wake is not blocked behind a silent backend-ready wait.
@@ -757,21 +940,28 @@ class VoiceAsrEngine {
     /// `start` (gate restart) re-attempts `ensureReady` instead of reusing
     /// the failure forever.
     ///
-    /// Concurrency note: `preloadBackend`'s check-then-set is not atomic — two
-    /// concurrent calls can both spawn `ensureReady` (last writer wins the
-    /// cache; the identity guard still prevents stale clears). Backends must
-    /// therefore tolerate concurrent `ensureReady` calls ( SenseVoice/Canary/
-    /// Whisper all do: the call is idempotent per instance).
+    /// Concurrency note: the check, create, and register all happen under one
+    /// hold of `backendReadyLock`, so concurrent calls cannot both spawn
+    /// `ensureReady`, and the preload task cannot complete before it is
+    /// registered — its failure path's clear takes the same lock, so it waits
+    /// until registration has happened. (Before this ordering, a preload that
+    /// completed in the window between task creation and registration had its
+    /// clear refused by the stale identity guard, leaving the failure cached
+    /// until process restart — the voice backend could never recover without
+    /// a relaunch.) Backends must still tolerate concurrent `ensureReady`
+    /// calls ( SenseVoice/Canary/Whisper do: the call is idempotent per
+    /// instance), because a retry after a failure spawns a new task while an
+    /// in-flight attempt may still be running.
     func preloadBackend() {
-        backendReadyLock.lock()
-        let existing = backendReadyBox.task
-        backendReadyLock.unlock()
-        guard existing == nil else { return }
         let box = BackendReadyTaskBox()
+        backendReadyLock.lock()
+        defer { backendReadyLock.unlock() }
+        guard backendReadyBox == nil else { return }
+        backendReadyBox = box
         // Intentional box→task→box cycle: the strong capture keeps `box` alive
         // until the task completes so the failure path can always clear the
         // cache; the cycle frees itself when the task returns.
-        let task = Task { [backend, self] in
+        box.task = Task { [backend, self, box] in
             let result = await backend.ensureReady()
             switch result {
             case .success:
@@ -782,17 +972,13 @@ class VoiceAsrEngine {
             }
             return result
         }
-        box.task = task
-        backendReadyLock.lock()
-        backendReadyBox.task = task
-        backendReadyLock.unlock()
     }
 
     private func clearBackendReadyTask(_ box: BackendReadyTaskBox) {
         backendReadyLock.lock()
         defer { backendReadyLock.unlock() }
-        guard let cached = backendReadyBox.task, box.task != nil, cached == box.task else { return }
-        backendReadyBox.task = nil
+        guard backendReadyBox === box else { return }
+        backendReadyBox = nil
     }
 
     /// Current classifier availability, so a caller can refuse listening instead of presenting
@@ -817,6 +1003,11 @@ class VoiceAsrEngine {
         defer { sessionLock.unlock() }
         return sessionGeneration
     }
+
+    /// The generation the LIVE capture was registered under. The service
+    /// compares it on the main actor, at the point of action, where a stop
+    /// and restart may already have run after the report passed here.
+    var currentCaptureSession: Int { currentSession() }
 
     /// Invalidates queued work from the previous session.
     @discardableResult
@@ -902,6 +1093,15 @@ class VoiceAsrEngine {
             }
             let frozen = self.contributionCollector?.currentCaptureContext()
             self.contributionCollector?.segmentationEnded(frozen)
+            // Read HERE, at emission: the segmenter has already moved on to the next
+            // segment by the time this turn's task runs, so its "last" value is not
+            // this utterance's. It travels WITH the utterance, like the identity below,
+            // rather than through a slot the next segment could overwrite.
+            let speechSeconds = self.segmenter.lastSpeechSeconds
+            // Read the identity NOW, at emission, before the task is launched: a later
+            // segment's start overwrites the slot, and this utterance must carry its own
+            // segment's value, not whatever is in flight when the task runs.
+            let utteranceSpeechEpoch = self.speechEpochOfSpeechInFlight
             Task { [weak self] in
                 guard let self else { return }
                 // Re-check when the task actually runs: a stop can land between enqueue and
@@ -919,7 +1119,9 @@ class VoiceAsrEngine {
                     speechEndedAt: speechEndedAt,
                     // Travels WITH the utterance, captured before this task was launched: a later
                     // utterance's open cannot overwrite it, because it is not read from a slot.
-                    earlyConnectionTag: earlyConnectionTag
+                    earlyConnectionTag: earlyConnectionTag,
+                    speechEpoch: utteranceSpeechEpoch,
+                    speechSeconds: speechSeconds
                 )
             }
         }
@@ -929,6 +1131,10 @@ class VoiceAsrEngine {
             // state the speech actually began under. Wake-word mode without grace requires the wake
             // word; anything else (grace window active, continuous mode) does not.
             guard let self else { return }
+            // The segment's identity is minted FIRST: every onset this segment raises - the
+            // gated one below, or a later residual-gate one - reports this value, and the
+            // utterance this segment emits carries it.
+            self.beginSpeechSegment()
             // THE BARGE-IN SIGNAL FIRST: an onset the collector never sees (nil collector) is
             // still genuine speech over a playing answer, so delivery cannot sit behind the
             // collector's early return. But it is GATED against captured speaker echo — the
@@ -951,12 +1157,50 @@ class VoiceAsrEngine {
             let wakeRequired = listeningMode == .wakeWord && !gracePeriodSignal.isActive
             collector.speechStarted(confirmationFrameSamples: count, wakeRequired: wakeRequired)
         }
+        // THE PREFIX is what the segmenter held ahead of the utterance; it reports it directly,
+        // because the buffer also carries however many frames confirmed speech.
+        // Fires BEFORE `onSpeechStarted` for the same segment (the segmenter reports what it
+        // inserted as it confirms speech), so this cannot be cleared by the segment's opening.
+        segmenter.onPreRollInserted = { [weak self] count in
+            self?.contributionSegmentPrefixSamples = count
+        }
         segmenter.onSpeechAccumulated = { [weak self] samples, capturedAt, total in
-            self?.contributionCollector?.appendSamples(samples, reportedTotal: total)
+            // SHARING KEEPS SPEECH FROM ONSET. The first accumulated delivery carries the frames the
+            // segmenter held as pre-roll before speech was confirmed; they are ASR context for the
+            // utterance, not the segment. Dropped HERE, on the sharing path only, so the ASR
+            // utterance is unchanged and the shared clip neither contains that audio nor spends the
+            // spec's five-second bound on it.
+            let start = total - samples.count
+            guard let self else { return }
+            // The first delivery finishes the prefix measurement: whatever the buffer held beyond
+            // the confirmation frame came before speech. Measured ONCE — every later delivery is
+            // cumulative, so re-deriving it from `total` would slide the prefix forward and eat
+            // real speech.
+            // A FIXED prefix, measured once when the segmenter confirmed speech. Every later
+            // delivery is cumulative, so re-deriving it from `total` would slide it forward.
+            let prefix = self.contributionSegmentPrefixSamples ?? 0
+
+            // Everything this delivery carries lies before the prefix: nothing belongs to the
+            // segment yet, and the totals must keep counting DOWN from the fixed prefix.
+            if start + samples.count <= prefix {
+                self.contributionCollector?.appendSamples(
+                    samples.dropFirst(samples.count), reportedTotal: max(total - prefix, 0))
+            } else if start >= prefix {
+                // Entirely after the prefix: hand the slice on UNCHANGED — `dropFirst(0)` is still
+                // a different slice, and the collector's zero-copy borrowed-buffer path depends on
+                // receiving the very view the segmenter produced.
+                self.contributionCollector?.appendSamples(
+                    samples, reportedTotal: total - prefix)
+            } else {
+                // Straddles the prefix: drop the leading pre-roll only.
+                let drop = min(prefix - start, samples.count)
+                self.contributionCollector?.appendSamples(
+                    samples.dropFirst(drop), reportedTotal: total - prefix)
+            }
             // The onset gate stays live for the whole segment: speech that joins after the echo
             // opened it must still barge in. Fired-once and confirmation-replay semantics live
             // in the gate state.
-            self?.evaluateAccumulatedFrameForOnsetGate(samples: Array(samples), capturedAt: capturedAt)
+            self.evaluateAccumulatedFrameForOnsetGate(samples: Array(samples), capturedAt: capturedAt)
         }
         segmenter.onSpeechCancelled = { [weak self] in self?.contributionCollector?.speechCancelled() }
         // Early wake scoring: score the eligible prefix while the user is still speaking, so the
@@ -1102,15 +1346,22 @@ class VoiceAsrEngine {
             // Clean up a partially started capture (configure succeeded, engine
             // start failed) so teardown still restores the playback category
             // and releases a session capture owned.
-            capture.stop()
+            capture.stop(keepSession: false)
             return false
         }
     }
 
-    func stop() {
+    func stop(keepSession: Bool) {
         FileLog.shared.addMessage("[VoicePipeline] engine stopped")
-        capture.stop()
-        beginNewSession()
+        capture.stop(keepSession: keepSession)
+        _ = beginNewSession()
+        // No-queue: the in-flight utterance is stale PCM. Release the slot NOW —
+        // holding it into the next session would busy-drop the first utterance a
+        // user speaks after restart — and disarm its routing return, so a router
+        // result arriving after the stop can neither release nor hold anything in
+        // the new session. The stale utterance's own routing is fenced below by
+        // its claimed session.
+        recognitionInterruptedBySessionChange()
         // Clearing the segmenter races queued capture processing on another thread; serialize
         // against it so a stale buffer cannot mutate the segmenter while it is being reset.
         segmenterLock.lock()
@@ -1178,7 +1429,13 @@ class VoiceAsrEngine {
     /// sites attribute their observations to. Test-visible so a control can report against the same capture.
     private(set) var lastUtteranceContextForTesting: VoiceSharingCollector.CaptureContext?
 
-    func processUtterance(_ utterance: [Float], capturedAt: MonotonicTime? = nil, frozenContext: VoiceSharingCollector.CaptureContext? = nil, earlyWakeResult: WakeWordResult? = nil, speechEndedAt: MonotonicTime? = nil, earlyConnectionTag: String? = nil) async {
+    func processUtterance(_ utterance: [Float], capturedAt: MonotonicTime? = nil, frozenContext: VoiceSharingCollector.CaptureContext? = nil, earlyWakeResult: WakeWordResult? = nil, speechEndedAt: MonotonicTime? = nil, earlyConnectionTag: String? = nil, speechEpoch: UInt64 = 0, speechSeconds: Double? = nil) async {
+        // ONE identity from admission, minted FIRST: the busy check below claims the recognition
+        // slot FOR it, and every release compares against it — a stale utterance's exit can never
+        // free a successor's slot. Retries/duplicates that re-emit the SAME capture carry this
+        // id; an independent utterance has its own. It flows unchanged through trimming, router
+        // diagnostics, the prepared wire request_id and server diagnostics.
+        let turnIdentity = utteranceIdGeneratorForTesting?() ?? UUID().uuidString
         // The early result ARRIVED with this utterance, so it cannot belong to another by
         // construction. Every exit below simply stops using it.
         let earlyResult = earlyWakeResult
@@ -1200,11 +1457,12 @@ class VoiceAsrEngine {
         // endpoint admitted the utterance.
         let endpointDecisionAt: MonotonicTime? = speechEndedAt == nil ? nil : CACurrentMediaTime()
         stageTimer.mark() // VAD segment ready
-        // ONE identity from admission: the utterance is admitted HERE, so its
-        // identity is minted here — not rebuilt later. Retries/duplicates that re-emit the SAME
-        // capture carry this id; an independent utterance has its own. It flows unchanged through
-        // trimming, router diagnostics, the prepared wire request_id and server diagnostics.
-        let utteranceId = utteranceIdGeneratorForTesting?() ?? UUID().uuidString
+        // ONE identity from admission: minted BEFORE the busy check and the slot claim ABOVE
+        // (`turnIdentity`) and reused here — not rebuilt later. Retries/duplicates that re-emit
+        // the SAME capture carry this id; an independent utterance has its own. It flows
+        // unchanged through trimming, router diagnostics, the prepared wire request_id and
+        // server diagnostics.
+        let utteranceId = turnIdentity
         FileLog.shared.addMessage("[VoicePipeline] utterance admitted id=\(utteranceId)")
         // The turn's latency bookkeeping, created HERE because this is where the turn begins and
         // where its acoustic end is known. It travels on the routing input and dies with the turn,
@@ -1303,6 +1561,9 @@ class VoiceAsrEngine {
         // the current one. Read from live `isActive` instead, the two are identical — both arrive
         // with grace active — so the distinction has to come from here, where it is actually made.
         let selection: CloudConversationSelection
+        // Whether this utterance was wake-selected, kept for the no-queue drop
+        // below (the switch scopes `detected` to its `forward` case).
+        let wakePositive: Bool
         switch WakeGate.decide(result: result, listeningMode: listeningMode, graceActive: gracePeriodSignal.isActive) {
         case .discardProcessing(let errorCode):
             FileLog.shared.addMessage("[VoicePipeline] wake error \(errorCode) → drop")
@@ -1375,18 +1636,91 @@ class VoiceAsrEngine {
             }
             if detected {
                 onWakeWordDetected?()
+                // The opener's (or re-opener's) voice becomes the reference:
+                // outside grace it opens the period; during grace it replaces
+                // the reference under the same rules (a bare "Auris" makes it
+                // pending again). Which of the two applies is decided when the
+                // event is APPLIED, from the window that is open then.
+                if let controller = speakerCheckController {
+                    // The opener's own duration — the one captured with this
+                    // utterance at its emission, never the segmenter's "last".
+                    let openerSpeechSeconds = speechSeconds
+                    // Submitted HERE, synchronously: the opener's place in the
+                    // controller's order is the order its utterance closed in.
+                    if let openerSpeechSeconds {
+                        controller.openerClosed(speechSeconds: openerSpeechSeconds, audio: utterance)
+                    }
+                }
                 detectedConfidence = confidence(of: result)
                 completionSample = self.completionSample(of: result)
                 selection = .wakeWord
+                wakePositive = true
                 FileLog.shared.addMessage("[VoicePipeline] wake \(wakeCmp) → ASR (hit, mode=\(listeningMode))")
             } else {
                 detectedConfidence = nil
                 completionSample = 0
                 selection = .followUp
+                wakePositive = false
                 FileLog.shared.addMessage("[VoicePipeline] wake \(wakeCmp) → ASR (grace/continuous)")
             }
         }
 
+        // No-queue: an utterance that ends while another one's recognition is in
+        // flight never starts ASR and is never processed later. A wake-positive
+        // drop is a question we heard but could not answer in time — one ERROR,
+        // after the WAKE_WORD cue this path already played above. A wake-negative
+        // pass (grace/continuous follow-up) drops silently: nothing was asked.
+        if !claimRecognitionSlot(owner: turnIdentity) {
+            if wakePositive {
+                FileLog.shared.addMessage("[VoicePipeline] → drop (recognition busy, wake positive)")
+                onUnroutable?()
+            } else {
+                FileLog.shared.addMessage("[VoicePipeline] → drop (recognition busy, no wake)")
+            }
+            return
+        }
+        // SAME-SPEAKER CHECK (recognition-pipeline.md "Same-speaker check during
+        // grace"). STARTED here, at the end-of-speech decision, so it runs
+        // ALONGSIDE ASR rather than before it — the check takes about a tenth of
+        // a second, well inside ASR's time. The DECISION is awaited before the
+        // transcript routes, so a stranger's words never reach a provider; its
+        // deadline is ASR's completion, and a check that has not answered by
+        // then is an ERROR (it proceeds) and is never waited for afterwards.
+        // A different speaker drops silently — no earcon, no playback change, no
+        // cloud dispatch, and NO grace reset: the deadline runs from its last
+        // reset, and if that passed, grace ends at once. Every other answer
+        // (same, too short, error) proceeds.
+        // Started only now, past the no-queue gate: a dropped utterance runs no
+        // check (its defer below cancels it on every other exit too), and the
+        // duration is the one captured with THIS utterance at its emission.
+        let speakerDecisionSource: SpeakerCheckKickoff? = speechSeconds.flatMap { seconds in
+            SpeakerCheckKickoff.start(
+                enabled: !wakePositive && gracePeriodSignal.isActive && speakerCheckController != nil,
+                speechSeconds: seconds,
+                audio: utterance,
+                controller: speakerCheckController
+            )
+        }
+        defer {
+            speakerDecisionSource?.cancel()
+            // ONE COUNT per started check, at the exit every path passes: the
+            // deadline read above, or an early return (backend not ready, empty
+            // or non-content transcript, translation failure) that abandons a
+            // started check. `dropped` is true only when a consumed decision
+            // said different speaker.
+            if let source = speakerDecisionSource {
+                onSpeakerCheck?(source.concludedDrop())
+            }
+        }
+        // This function's exit is NOT routing's return — it only enqueues into
+        // the service's routing chain. On acceptance the release is handed to the
+        // chain (see `armRoutingReturnRelease`); this defer covers every path
+        // that never reaches routing: the enqueue refusal, and the engine's own
+        // drops and failures after ASR.
+        var slotOwnedByRoutingChain = false
+        defer {
+            if !slotOwnedByRoutingChain { releaseRecognitionSlot(ownedBy: turnIdentity) }
+        }
         guard !utterance.isEmpty else { return }
         // THIS turn is admitted: its window origin is settled (the wake decision above opened the
         // window for a wake-selected turn), and recognition has not begun. Recording it here is
@@ -1409,7 +1743,7 @@ class VoiceAsrEngine {
         }
         let ready: Result<Void, Error>
         backendReadyLock.lock()
-        let cachedReadyTask = backendReadyBox.task
+        let cachedReadyTask = backendReadyBox?.task
         backendReadyLock.unlock()
         if let cachedReadyTask {
             let waitStarted = Date()
@@ -1443,6 +1777,19 @@ class VoiceAsrEngine {
         let asrMs = Int(Date().timeIntervalSince(asrStartedAt) * 1000)
         stageTimer.mark() // ASR result
         emitStageTiming(detectedConfidence: detectedConfidence)
+
+        // The check's deadline is ASR's completion: whatever has not answered by
+        // now is an error, recorded once, and never consulted again.
+        if let decision = speakerDecisionSource?.decisionAtDeadline() {
+            if decision == .differentSpeaker {
+                // PRIVACY: the utterance dies here — nothing routes, and the
+                // sharing path consumes its capture instead of finalizing it, so
+                // a stranger's audio never leaves the device.
+                FileLog.shared.addMessage("[VoicePipeline] speaker check → drop (different speaker)")
+                contributionCollector?.speechCancelled(context: utteranceContext)
+                return
+            }
+        }
 
         let isWakePositive = detectedConfidence != nil
         let trimmedText = WakeTranscriptTrimmer.commandText(
@@ -1552,11 +1899,23 @@ class VoiceAsrEngine {
             translateNote: translateNote,
             selection: selection,
             utteranceId: utteranceId,
-            latency: LatencyHandle(latencyContext)
+            latency: LatencyHandle(latencyContext),
+            speechEpoch: speechEpoch
         )
+        // An owner-checked arm IS the stale-result fence: a stop (or session
+        // change) cleared the owner, so this utterance no longer owns the slot
+        // — which now (with its release obligation) belongs to the next
+        // session's first claim — and it drops here.
+        guard armRoutingReturnRelease(for: utteranceId) else {
+            FileLog.shared.addMessage("[VoicePipeline] → drop (recognition slot lost — session changed during recognition)")
+            return
+        }
         if onRoutingInputWithContext?(routingInput, utteranceContext) ?? false {
             admissionHandedToRouting = true
             captureHandedToRouting = true
+            slotOwnedByRoutingChain = true
+        } else {
+            disarmRoutingReturnRelease()
         }
     }
 
@@ -1568,8 +1927,12 @@ class VoiceAsrEngine {
         translateNote: String?,
         selection: CloudConversationSelection? = nil,
         utteranceId: String,
-        latency: LatencyHandle = LatencyHandle()
+        latency: LatencyHandle = LatencyHandle(),
+        speechEpoch: UInt64 = 0
     ) -> IntentRoutingInput {
+        // The engine's counter starts at 1 (minted at the first segment start); 0 means the
+        // utterance had no speech segment - no identity, not epoch 0.
+        let speechEpoch: UInt64? = speechEpoch == 0 ? nil : speechEpoch
         if let translateNote, translateNote.hasPrefix("translate=skip(backend)") {
             return IntentRoutingInput(
                 sourceTranscript: nil,
@@ -1578,7 +1941,8 @@ class VoiceAsrEngine {
                 translationKind: .backend,
                 selection: selection,
                 utteranceId: utteranceId,
-                latency: latency
+                latency: latency,
+                speechEpoch: speechEpoch
             )
         }
         if let translateNote,
@@ -1591,7 +1955,8 @@ class VoiceAsrEngine {
                 translationKind: .platform,
                 selection: selection,
                 utteranceId: utteranceId,
-                latency: latency
+                latency: latency,
+                speechEpoch: speechEpoch
             )
         }
         // NO FABRICATED language: an unknown LID stays nil on the input (and is omitted on the
@@ -1601,7 +1966,8 @@ class VoiceAsrEngine {
             language: source.detectedLanguage,
             selection: selection,
             utteranceId: utteranceId,
-            latency: latency
+            latency: latency,
+            speechEpoch: speechEpoch
         )
     }
 
@@ -1631,6 +1997,7 @@ class VoiceAsrEngine {
     static func isNonEnglishTranslateFailure(_ translateNote: String?) -> Bool {
         guard let translateNote else { return false }
         return translateNote.hasPrefix("translate=fail(")
+            || translateNote.hasPrefix("translate=unready(")
             || translateNote.hasPrefix("translate=blank(")
             || translateNote.hasPrefix("translate=noop(")
             || translateNote.hasPrefix("translate=skip(no stage)")
@@ -1683,9 +2050,15 @@ class VoiceAsrEngine {
             return (result, "translate=skip(no stage)")
         }
 
-        if case .failure = await translationStage.ensureReady(sourceLanguage: detected) {
+        // NEVER await a download. A model that is not installed answers isReady ==
+        // false immediately; the kick-off below serves a FUTURE utterance. The
+        // current one cannot wait on recognition, so it drops as a translate
+        // failure — which `isNonEnglishTranslateFailure` renders as one ERROR, not
+        // silence.
+        if !(await translationStage.isReady(sourceLanguage: detected)) {
+            translationStage.startDownload(sourceLanguage: detected)
             report(.init(state: "failed", reason: "provider_error"))
-            return (result, "translate=fail(\(detected))")
+            return (result, "translate=unready(\(detected))")
         }
         let translated = await translationStage.translate(text: result.text, sourceLanguage: detected)
         guard !translated.isEmpty else {
@@ -1786,10 +2159,10 @@ final class BoxedValue<T>: @unchecked Sendable {
     func get() -> T { lock.lock(); defer { lock.unlock() }; return value }
 }
 
-final class CallbackBox: @unchecked Sendable {
+final class CallbackBox<P>: @unchecked Sendable {
     private let lock = NSLock()
-    private var callback: (() -> Void)?
-    func set(_ c: (() -> Void)?) { lock.lock(); callback = c; lock.unlock() }
-    func get() -> (() -> Void)? { lock.lock(); defer { lock.unlock() }; return callback }
-    func call() { lock.lock(); let c = callback; lock.unlock(); c?() }
+    private var callback: ((P) -> Void)?
+    func set(_ c: ((P) -> Void)?) { lock.lock(); callback = c; lock.unlock() }
+    func get() -> ((P) -> Void)? { lock.lock(); defer { lock.unlock() }; return callback }
+    func call(_ p: P) { lock.lock(); let c = callback; lock.unlock(); c?(p) }
 }

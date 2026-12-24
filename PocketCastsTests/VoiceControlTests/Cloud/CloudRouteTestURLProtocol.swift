@@ -474,6 +474,15 @@ final class Gate: @unchecked Sendable {
     }
     private var waiters: [ObjectIdentifier: Ticket] = [:]
 
+    /// True once at least one `wait` has REGISTERED its continuation. A case that must release a
+    /// hold only after the holder is genuinely parked waits for this, not for a sleep: a release
+    /// that lands before registration opens the latch unobserved, and the held turn then runs
+    /// unimpeded — exactly the race the fixed 200 ms sleep used to lose.
+    var hasWaiters: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return !waiters.isEmpty
+    }
+
     /// Waits for the latch to open. Throws `CancellationError` if the waiting
     /// task is cancelled — a transport that ignores cancellation cannot be
     /// superseded, and swallowing the error here would hide that (as well as

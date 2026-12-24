@@ -29,14 +29,20 @@
     <string>取消多选</string>
     <key>accessibility_close_dialog</key>
     <string>关闭对话框</string>
+    <key>accessibility_close_player</key>
+    <string>关闭播放器</string>
     <key>accessibility_deselect_episode</key>
     <string>取消选择剧集</string>
     <key>accessibility_disabled</key>
     <string>已禁用</string>
     <key>accessibility_dismiss</key>
     <string>忽略</string>
+    <key>accessibility_episode_actions</key>
+    <string>剧集操作</string>
     <key>accessibility_episode_playback</key>
     <string>剧集回放</string>
+    <key>accessibility_follow_podcast</key>
+    <string>关注 %1$@</string>
     <key>accessibility_hide_filter_details</key>
     <string>轻点以隐藏过滤器详情</string>
     <key>accessibility_hint_player_navigate_to_podcast_label</key>
@@ -45,6 +51,10 @@
     <string>轻点两次以为剧集加星标</string>
     <key>accessibility_hint_unstar</key>
     <string>轻点两次以删除剧集的星标</string>
+    <key>accessibility_mini_player</key>
+    <string>播放器</string>
+    <key>accessibility_mini_player_hint</key>
+    <string>轻触以打开全尺寸播放器</string>
     <key>accessibility_more_actions</key>
     <string>更多操作</string>
     <key>accessibility_patron_only</key>
@@ -63,8 +73,12 @@
     <string>播放列表图片</string>
     <key>accessibility_plus_only</key>
     <string>已锁定， Plus 功能</string>
+    <key>accessibility_podcast_artwork</key>
+    <string>播客插图</string>
     <key>accessibility_profile_settings</key>
-    <string>Pocket Casts 设置</string>
+    <string>Auris 设置</string>
+    <key>accessibility_remove_recent_search</key>
+    <string>将 %1$@ 从最近搜索中移除</string>
     <key>accessibility_select_episode</key>
     <string>选择剧集</string>
     <key>accessibility_show_filter_details</key>
@@ -73,6 +87,10 @@
     <string>轻点以查看或设置账户</string>
     <key>accessibility_sort_and_options</key>
     <string>排序和选项</string>
+    <key>accessibility_unfollow_podcast</key>
+    <string>取消关注 %1$@</string>
+    <key>accessibility_up_next_list</key>
+    <string>“接下来播放”列表</string>
     <key>account</key>
     <string>帐户</string>
     <key>account_change_email</key>
@@ -130,17 +148,17 @@
     <key>account_signed_out_alert_message</key>
     <string>事实证明，如果您在 Google 中输入“Google”，会导致网络崩溃。🫢 
 
-点击下方按钮再次登录您的 Pocket Casts 账户。</string>
+点击下方按钮再次登录您的 Auris 账户。</string>
     <key>account_signed_out_alert_title</key>
     <string>您已退出。</string>
     <key>account_sso_failed</key>
     <string>登录失败。 请重试。</string>
     <key>account_title</key>
-    <string>Pocket Casts 账户</string>
+    <string>Auris 账户</string>
     <key>account_upgraded</key>
     <string>账户已升级</string>
     <key>account_welcome</key>
-    <string>欢迎使用 Pocket Casts！</string>
+    <string>欢迎使用 Auris！</string>
     <key>account_welcome_plus</key>
     <string>欢迎使用 Pocket Casts Plus！</string>
     <key>add_bookmark</key>
@@ -185,52 +203,14 @@
     <string>应用程序徽章</string>
     <key>app_clip_placholder_message</key>
     <string>它可能已被移除，或者链接已失效。
-但 Pocket Casts 还有更多功能。
+但 Auris 还有更多功能。
 下载应用程序，获取完整体验！</string>
     <key>app_clip_placholder_title</key>
     <string>很抱歉，我们找不到该剧集</string>
-    <key>app_icon_classic</key>
-    <string>Classic</string>
-    <key>app_icon_dark</key>
-    <string>Dark</string>
-    <key>app_icon_default</key>
-    <string>Default</string>
-    <key>app_icon_electric_blue</key>
-    <string>Electric Blue</string>
-    <key>app_icon_electric_pink</key>
-    <string>Electric Pink</string>
-    <key>app_icon_halloween</key>
-    <string>万圣节</string>
-    <key>app_icon_indigo</key>
-    <string>Indigo</string>
-    <key>app_icon_patron_chrome</key>
-    <string>Patron 铬黄色</string>
-    <key>app_icon_patron_dark</key>
-    <string>Patron 深色</string>
-    <key>app_icon_patron_glow</key>
-    <string>Patron 亮色</string>
-    <key>app_icon_patron_round</key>
-    <string>Patron 圆形</string>
-    <key>app_icon_plus</key>
-    <string>Plus</string>
-    <key>app_icon_pocket_cats</key>
-    <string>Pocket Cats</string>
-    <key>app_icon_radioactivity</key>
-    <string>Radioactivity</string>
-    <key>app_icon_red_velvet</key>
-    <string>Red Velvet</string>
-    <key>app_icon_rose</key>
-    <string>Rosé</string>
-    <key>app_icon_round_dark</key>
-    <string>Round Dark</string>
-    <key>app_icon_round_light</key>
-    <string>Round Light</string>
     <key>app_share_text</key>
-    <string>嘿！ 这是下载 Pocket Casts 应用的链接。我非常喜欢这个应用，希望您也喜欢。</string>
+    <string>嘿！ 这是下载 Auris 应用的链接。我非常喜欢这个应用，希望您也喜欢。</string>
     <key>app_version</key>
     <string>版本 %1$@ (%2$@)</string>
-    <key>appearance_app_icon_header</key>
-    <string>App 图标</string>
     <key>appearance_artwork_header</key>
     <string>播客插图</string>
     <key>appearance_dark_theme</key>
@@ -238,7 +218,7 @@
     <key>appearance_embedded_artwork</key>
     <string>使用剧集插图</string>
     <key>appearance_embedded_artwork_subtitle</key>
-    <string>有些节目会为特定剧集定制插图。 启用此选项后，Pocket Casts 将显示剧集的插图，而非节目的插图。</string>
+    <string>有些节目会为特定剧集定制插图。 启用此选项后，Auris 将显示剧集的插图，而非节目的插图。</string>
     <key>appearance_light_theme</key>
     <string>浅色主题</string>
     <key>appearance_match_device_theme</key>
@@ -263,6 +243,56 @@
     <string>存档</string>
     <key>are_you_sure</key>
     <string>是否确定？</string>
+    <key>auris_code_field_placeholder</key>
+    <string>6位验证码</string>
+    <key>auris_email_code_send_failed</key>
+    <string>无法发送验证码。请检查地址后重试。</string>
+    <key>auris_email_code_subtitle</key>
+    <string>我们已向 %@ 发送了一个6位验证码。请在下方输入。</string>
+    <key>auris_email_code_title</key>
+    <string>查收邮件</string>
+    <key>auris_email_field_placeholder</key>
+    <string>电子邮件</string>
+    <key>auris_email_resend_code</key>
+    <string>重新发送验证码</string>
+    <key>auris_email_send_code</key>
+    <string>继续</string>
+    <key>auris_email_sign_in_button</key>
+    <string>登录</string>
+    <key>auris_email_sign_in_failed</key>
+    <string>该验证码无效。请重试。</string>
+    <key>auris_email_sign_in_subtitle</key>
+    <string>输入您的电子邮件地址，我们会向您发送一个6位验证码。</string>
+    <key>auris_email_sign_in_title</key>
+    <string>登录以同步</string>
+    <key>auris_signin_agreement_apple_email</key>
+    <string>您必须年满18岁才能登录。如果您是新用户，通过 Apple 或电子邮件继续将创建账户，即表示您同意[服务条款](%@)。</string>
+    <key>auris_signin_agreement_apple_google_email</key>
+    <string>您必须年满18岁才能登录。如果您是新用户，通过 Apple、Google 或电子邮件继续将创建账户，即表示您同意[服务条款](%@)。</string>
+    <key>auris_signin_agreement_email</key>
+    <string>您必须年满18岁才能登录。如果您是新用户，通过电子邮件继续将创建账户，即表示您同意[服务条款](%@)。</string>
+    <key>auris_signin_agreement_google_email</key>
+    <string>您必须年满18岁才能登录。如果您是新用户，通过 Google 或电子邮件继续将创建账户，即表示您同意[服务条款](%@)。</string>
+    <key>auris_signin_agreement_privacy</key>
+    <string>[隐私政策](%@)</string>
+    <key>auris_terms_notice_agree</key>
+    <string>同意更新后的条款</string>
+    <key>auris_terms_notice_failed_message</key>
+    <string>无法记录您的同意。请重试。</string>
+    <key>auris_terms_notice_failed_title</key>
+    <string>无法同意条款</string>
+    <key>auris_terms_notice_message</key>
+    <string>我们更新了服务条款。请查看变更内容并同意，以继续使用 Auris。</string>
+    <key>auris_terms_notice_no_session</key>
+    <string>请重新登录以接受更新后的条款。</string>
+    <key>auris_terms_notice_not_now</key>
+    <string>暂不</string>
+    <key>auris_terms_notice_outdated_again</key>
+    <string>条款已再次更新。请重新打开应用以查看最新版本。</string>
+    <key>auris_terms_notice_see_changes</key>
+    <string>查看变更</string>
+    <key>auris_terms_notice_title</key>
+    <string>服务条款已更新</string>
     <key>auto_add</key>
     <string>自动添加到</string>
     <key>auto_add_to_bottom</key>
@@ -337,7 +367,11 @@
     <string>书签</string>
     <key>bookmark_delete_warning_body</key>
     <string>确定删除这些书签？书签一经删除不可恢复！</string>
+    <key>bookmark_delete_warning_body_singular</key>
+    <string>是否确定要删除此书签？此操作无法撤销！</string>
     <key>bookmark_delete_warning_title</key>
+    <string>删除书签？</string>
+    <key>bookmark_delete_warning_title_singular</key>
     <string>删除书签？</string>
     <key>bookmark_details_title</key>
     <string>书签</string>
@@ -392,7 +426,7 @@
     <key>cancel_confirm_item_plus</key>
     <string>在此日期之后，Plus 功能（如书签、随机播放、可穿戴设备等）将被停用。</string>
     <key>cancel_confirm_item_uploads</key>
-    <string>上传至您的 Pocket Casts 账户的所有文件都将删除，但您移动设备上的下载文件会保留。</string>
+    <string>上传至您的 Auris 账户的所有文件都将删除，但您移动设备上的下载文件会保留。</string>
     <key>cancel_confirm_sub_expiry</key>
     <string>您的当前订阅将保持启用状态，直到 %1$@。</string>
     <key>cancel_confirm_sub_expiry_date_fallback</key>
@@ -495,8 +529,6 @@ Pocket Casts Plus</string>
     <string>感谢您从一开始就与我们同在！ 如果您喜欢使用我们的应用程序，我们很乐意听取您的反馈意见。</string>
     <key>champion_title</key>
     <string>您是 Pocket Casts 真正的拥护者！</string>
-    <key>change_app_icon</key>
-    <string>更改应用图标</string>
     <key>change_bookmark_subtitle</key>
     <string>更改识别此书签的标题</string>
     <key>change_bookmark_title</key>
@@ -586,7 +618,7 @@ Pocket Casts Plus</string>
     <key>create_account</key>
     <string>创建账户</string>
     <key>create_account_app_store_error_message</key>
-    <string>Pocket Casts 在连接到 App Store 时遇到问题。 请检查您的连接，然后重试。</string>
+    <string>Auris 在连接到 App Store 时遇到问题。 请检查您的连接，然后重试。</string>
     <key>create_account_app_store_error_title</key>
     <string>无法联系 App Store</string>
     <key>create_account_find_out_more_plus</key>
@@ -690,6 +722,8 @@ Pocket Casts Plus</string>
     <string>摇晃设备会使睡眠计时器重新启动</string>
     <key>discover</key>
     <string>发现</string>
+    <key>discover_all_categories</key>
+    <string>所有分类</string>
     <key>discover_all_episodes</key>
     <string>所有剧集</string>
     <key>discover_all_podcasts</key>
@@ -754,6 +788,8 @@ Pocket Casts Plus</string>
     <string>电视和电影</string>
     <key>discover_change_region</key>
     <string>更改区域，当前为 %1$@</string>
+    <key>discover_clear_category</key>
+    <string>清除分类</string>
     <key>discover_episode_fail_to_load</key>
     <string>The episode couldn't be loaded</string>
     <key>discover_featured</key>
@@ -864,6 +900,8 @@ Pocket Casts Plus</string>
     <string>搜索失败</string>
     <key>discover_search_failed_msg</key>
     <string>检查您的互联网连接。</string>
+    <key>discover_select_a_category</key>
+    <string>选择分类</string>
     <key>discover_select_region</key>
     <string>选择“内容区域”</string>
     <key>discover_show_all</key>
@@ -964,7 +1002,7 @@ Pocket Casts Plus</string>
     <string>跨设备同步</string>
     <key>eac_informational_view_modal_description</key>
     <string>创建账户或登录，即可尽情使用
-Pocket Casts。</string>
+Auris。</string>
     <key>eac_informational_view_modal_get_started_button</key>
     <string>开始</string>
     <key>eac_informational_view_modal_title</key>
@@ -1181,12 +1219,6 @@ Pocket Casts。</string>
     <string>随机播放您的队列</string>
     <key>feature_marketing_watch_playback</key>
     <string>适用于 Wear OS 和 Apple Watch 的应用程序</string>
-    <key>feature_tour_end_tour</key>
-    <string>结束浏览</string>
-    <key>feature_tour_new</key>
-    <string>新建</string>
-    <key>feature_tour_step_format</key>
-    <string>%1$@/%2$@</string>
     <key>feedback_continue_with_mail</key>
     <string>打开默认邮件应用程序</string>
     <key>feedback_mail_not_configured_msg</key>
@@ -1212,7 +1244,7 @@ Pocket Casts。</string>
     <key>file_upload_name_required</key>
     <string>必须填写名称</string>
     <key>file_upload_no_files_description</key>
-    <string>将您自己的文件上传至 Pocket Casts，以便随时收听或观看。</string>
+    <string>将您自己的文件上传至 Auris，以便随时收听或观看。</string>
     <key>file_upload_no_files_helper</key>
     <string>我该怎么做？</string>
     <key>file_upload_no_files_title</key>
@@ -1349,6 +1381,8 @@ Pocket Casts。</string>
     <string>创建文件夹</string>
     <key>folder_create_new</key>
     <string>创建新文件夹</string>
+    <key>folder_create_skip</key>
+    <string>跳过</string>
     <key>folder_delete</key>
     <string>删除文件夹</string>
     <key>folder_delete_prompt_msg</key>
@@ -1440,7 +1474,7 @@ Pocket Casts。</string>
     <key>generated_transcripts_overlay_description</key>
     <string>订阅 Plus 以使用此功能和其他高级功能（如书签和文件夹）。</string>
     <key>generated_transcripts_overlay_title</key>
-    <string>此文字转录稿由 Pocket Casts 自动生成。</string>
+    <string>此文字转录稿由 Auris 自动生成。</string>
     <key>go_to_discover</key>
     <string>前往探索</string>
     <key>go_to_podcast</key>
@@ -1472,11 +1506,11 @@ Pocket Casts。</string>
     <key>how_to_upload_explanation</key>
     <string>首先，打开一个包含您要保存的音频文件的应用程序</string>
     <key>how_to_upload_share_action_image_center_text</key>
-    <string>复制到 Pocket Casts</string>
+    <string>复制到 Auris</string>
     <key>how_to_upload_share_action_image_sides_text</key>
     <string>其他</string>
     <key>how_to_upload_share_action_instruction</key>
-    <string>在菜单中，点击“复制到 Pocket Casts”</string>
+    <string>在菜单中，点击“复制到 Auris”</string>
     <key>how_to_upload_share_menu_image_background_button_text</key>
     <string>音频文件</string>
     <key>how_to_upload_share_menu_image_foreground_menu_option_text</key>
@@ -1500,31 +1534,31 @@ Pocket Casts。</string>
 3. 点击“快捷键”选项卡。
 4. 在列表中找到“Apple Podcasts 到 Pocket Casts”快捷键。
 5. 点击以开始导入流程。
-6. 快捷键运行完毕后，Pocket Casts 将重新打开并完成导入流程。</string>
+6. 快捷键运行完毕后，Auris 将重新打开并完成导入流程。</string>
     <key>import_instructions_breaker</key>
     <string>1. 点击下面的“打开 Breaker”按钮
 2. 点击底部标签栏的“设置”
 3. 点击“连接”
 4. 点击“导出订阅”
-5. 在对话框打开后，找到 Pocket Casts 图标，然后点击此图标</string>
+5. 在对话框打开后，找到 Auris 图标，然后点击此图标</string>
     <key>import_instructions_castbox</key>
     <string>1. 点击下面的“打开 Castbox”按钮
 2. 点击“个人”选项卡
 3. 向下滑动直到您看到“设置“选项，然后点击此选项
 4. 向下滑动直到您看到”OPML 导出“选项，然后点击此选项
-5. 如果有提示，点击“在 Pocket Casts 中打开”
+5. 如果有提示，点击“在 Auris 中打开”
 6. 如果文件在 Safari 浏览器中打开，点击“下载”按钮
 7. 下载完成后，点击 URL 栏中的下载图标
 8. 点击“下载”项
 9. 点击 castbox_opml 文件
-10. 如有需要，点击“共享”图标，然后用 Pocket Casts 打开该文件
-11. 在共享对话框打开后，找到 Pocket Casts 图标，然后点击此图标</string>
+10. 如有需要，点击“共享”图标，然后用 Auris 打开该文件
+11. 在共享对话框打开后，找到 Auris 图标，然后点击此图标</string>
     <key>import_instructions_castro</key>
     <string>1. 点击下面的“打开 Castro”按钮
 2. 点击应用顶部角落的齿轮图标
 3. 向下滑动直到您看到“用户数据“选项，然后点击此选项
 4. 点击“导出订阅”项
-5. 在共享对话框打开后，找到 Pocket Casts 图标，然后点击此图标</string>
+5. 在共享对话框打开后，找到 Auris 图标，然后点击此图标</string>
     <key>import_instructions_import_from</key>
     <string>从 %1$@ 导入</string>
     <key>import_instructions_install_shortcut</key>
@@ -1537,15 +1571,15 @@ Pocket Casts。</string>
     <string>1. 点击下面的按钮来打开 Overcast
 2. 点击应用顶部角落的齿轮图标
 3. 向下滑动直到您看到”导出 OPML“，然后点击此选项
-4. 在对话框打开后，找到 Pocket Casts 图标，然后点击此图标</string>
+4. 在对话框打开后，找到 Auris 图标，然后点击此图标</string>
     <key>import_opml_from_url</key>
     <string>使用 URL 从 OPML 文件导入播客</string>
     <key>import_podcasts_description_new</key>
-    <string>您可以使用广受支持的 OPML 格式将播客导入到 Pocket Casts。 从另一个应用程序导出文件并选择在 Pocket Casts 中打开。
+    <string>您可以使用广受支持的 OPML 格式将播客导入到 Auris。 从另一个应用程序导出文件并选择在 Auris 中打开。
 
-注意：您可能需要通过电子邮件将 OPML 文件发送给自己，请长按附件并选择 Pocket Casts。</string>
+注意：您可能需要通过电子邮件将 OPML 文件发送给自己，请长按附件并选择 Auris。</string>
     <key>import_podcasts_title</key>
-    <string>导入到 POCKET CASTS</string>
+    <string>导入到 Auris</string>
     <key>import_subtitle</key>
     <string>来自其他应用？ 导入您的播客并开始收听。 您日后可以随时在设置中执行此操作。</string>
     <key>import_title</key>
@@ -1584,7 +1618,7 @@ Pocket Casts。</string>
     <key>kids_profile_submit_feedback_send_button</key>
     <string>发送</string>
     <key>kids_profile_submit_feedback_title</key>
-    <string>您希望在 Pocket Casts 的儿童个人资料中看到什么内容？</string>
+    <string>您希望在 Auris 的儿童个人资料中看到什么内容？</string>
     <key>kids_profile_submit_success</key>
     <string>感谢您的反馈！</string>
     <key>kids_profile_thankyou_button_close</key>
@@ -1612,9 +1646,9 @@ Pocket Casts。</string>
     <key>login_landing_sign_up_with_email</key>
     <string>使用电子邮件地址注册</string>
     <key>login_landing_subtitle</key>
-    <string>您的播客，始终保持同步。 保护您的媒体库安全，并在网页和桌面端畅享 Pocket Casts。</string>
+    <string>您的播客，始终保持同步。 保护您的媒体库安全，并在网页和桌面端畅享 Auris。</string>
     <key>login_landing_title</key>
-    <string>创建您的 Pocket Casts 账户</string>
+    <string>创建您的 Auris 账户</string>
     <key>login_subtitle</key>
     <string>创建账户，以在您的所有设备上同步收听体验。</string>
     <key>login_title</key>
@@ -1624,7 +1658,7 @@ Pocket Casts。</string>
     <key>logs_no_email_account_configured</key>
     <string>您需要在设备上配置电子邮件账户，以便发送日志</string>
     <key>logs_watch_os_not_available</key>
-    <string>没有可用的 watchOS 日志。 请确保您的 Apple Watch 已配对，并且已安装 Pocket Casts 手表应用程序。</string>
+    <string>没有可用的 watchOS 日志。 请确保您的 Apple Watch 已配对，并且已安装 Auris 手表应用程序。</string>
     <key>manage_downloads_action</key>
     <string>管理下载</string>
     <key>manage_downloads_detail</key>
@@ -1750,7 +1784,7 @@ Pocket Casts。</string>
     <key>not_on_wifi</key>
     <string>您没有使用 WiFi</string>
     <key>notifications_app_clip_body</key>
-    <string>安装 Pocket Casts，通过强大的播放功能和自定义工具获得完整的体验。</string>
+    <string>安装 Auris，通过强大的播放功能和自定义工具获得完整的体验。</string>
     <key>notifications_app_clip_title</key>
     <string>准备好收听更多播客了吗？</string>
     <key>notifications_daily_reminders</key>
@@ -1776,7 +1810,7 @@ Pocket Casts。</string>
     <key>notifications_onboarding_filters_title</key>
     <string>整理您的剧集</string>
     <key>notifications_onboarding_import_body</key>
-    <string>考虑从其他应用程序迁移过来？ 将您喜爱的所有节目转移到 Pocket Casts。</string>
+    <string>考虑从其他应用程序迁移过来？ 将您喜爱的所有节目转移到 Auris。</string>
     <key>notifications_onboarding_import_title</key>
     <string>轻松导入您的播客</string>
     <key>notifications_onboarding_newsletter_subtitle</key>
@@ -1810,7 +1844,7 @@ Pocket Casts。</string>
     <key>notifications_permissions_action</key>
     <string>允许通知</string>
     <key>notifications_permissions_body</key>
-    <string>通知是跟踪新剧集、获取新节目推荐和 Pocket Casts 使用技巧的最佳方式。</string>
+    <string>通知是跟踪新剧集、获取新节目推荐和 Auris 使用技巧的最佳方式。</string>
     <key>notifications_permissions_needs_action</key>
     <string>请在您的设备设置中允许通知</string>
     <key>notifications_permissions_open_settings</key>
@@ -1822,7 +1856,7 @@ Pocket Casts。</string>
     <key>notifications_play_now</key>
     <string>立即播放</string>
     <key>notifications_pocket_cast_offers</key>
-    <string>Pocket Casts 优惠</string>
+    <string>Auris 优惠</string>
     <key>notifications_recommendations_trending_body</key>
     <string>看看其他人本周都在听什么。</string>
     <key>notifications_recommendations_trending_title</key>
@@ -1844,7 +1878,7 @@ Pocket Casts。</string>
     <key>notitifications_permission_banner_action</key>
     <string>转到设备设置</string>
     <key>notitifications_permission_banner_message</key>
-    <string>要接收 Pocket Casts 发送的通知，您需要在设备设置中启用相关选项。</string>
+    <string>要接收 Auris 发送的通知，您需要在设备设置中启用相关选项。</string>
     <key>notitifications_permission_banner_title</key>
     <string>允许推送通知</string>
     <key>now_playing</key>
@@ -1942,16 +1976,6 @@ Pocket Casts。</string>
     <string>成为 Patron 会员并解锁所有 Pocket Casts 功能</string>
     <key>patron_subscribe_to</key>
     <string>订阅 Patron</string>
-    <key>patron_thank_you</key>
-    <string>感谢您的支持！</string>
-    <key>patron_unlock_instructions</key>
-    <string>按住下面的解锁按钮，可以获得我们的一些感谢礼物。</string>
-    <key>patron_unlock_release</key>
-    <string>释放以解锁</string>
-    <key>patron_unlock_word</key>
-    <string>解锁</string>
-    <key>patron_unlocking</key>
-    <string>正在解锁</string>
     <key>pause</key>
     <string>暂停</string>
     <key>paywall_dynamic_headline_banner_ad</key>
@@ -1968,6 +1992,10 @@ Pocket Casts。</string>
     <string>通过 Pocket Casts Plus 随机排列您的剧集，并享用更多功能</string>
     <key>paywall_dynamic_headline_watch</key>
     <string>通过 Pocket Casts Plus 在手表上收听播客，并享用更多功能</string>
+    <key>pcasts_import_message</key>
+    <string>这将用此文件的内容替换您的播客和设置，随后 Auris 将会关闭。</string>
+    <key>pcasts_import_title</key>
+    <string>导入播客和设置</string>
     <key>phone</key>
     <string>电话</string>
     <key>play</key>
@@ -2049,7 +2077,7 @@ Pocket Casts。</string>
     <key>playback_2025_end_story_description</key>
     <string>与朋友分享您的播放记录，并向陪伴您度过一整年的播主表达谢意</string>
     <key>playback_2025_end_story_title</key>
-    <string>感谢您这一年与 Pocket Casts 相伴同行</string>
+    <string>感谢您这一年与 Auris 相伴同行</string>
     <key>playback_2025_failed_to_load</key>
     <string>很抱歉，我们无法加载播放记录</string>
     <key>playback_2025_feature_description</key>
@@ -2119,6 +2147,14 @@ Pocket Casts。</string>
     <string>更多精彩播客，更多欢乐时光</string>
     <key>playback_2025_year_over_year_comparison_up_title</key>
     <string>相比于 2024 年，您的收听时长飙升 %1$@</string>
+    <key>playback_2026_banner_description</key>
+    <string>欢迎查看您的收听统计数据、了解您所属的听众类型，并探索更多内容。</string>
+    <key>playback_2026_banner_title</key>
+    <string>%1$@ 现已上线！</string>
+    <key>playback_2026_sheet_button</key>
+    <string>查看我的 %1$@</string>
+    <key>playback_2026_sheet_description</key>
+    <string>您收听过的内容。 您喜爱的播客。 以及您作为听众的与众不同之处。 您的 Auris 年度回顾已上线。</string>
     <key>playback_effect_all_podcasts</key>
     <string>所有播客</string>
     <key>playback_effect_this_podcast</key>
@@ -2185,8 +2221,12 @@ Pocket Casts。</string>
     <string>无法播放此剧集。</string>
     <key>player_error_internet_connection</key>
     <string>检查互联网连接并重试。</string>
+    <key>player_error_not_enough_storage</key>
+    <string>您的设备存储空间已满。 请释放一些空间，然后重试。</string>
     <key>player_error_short_no_connection</key>
     <string>您处于离线状态</string>
+    <key>player_error_short_not_enough_storage</key>
+    <string>设备存储空间已满</string>
     <key>player_error_short_playback_error</key>
     <string>播放失败，请重试</string>
     <key>player_increment_time</key>
@@ -2215,6 +2255,10 @@ Pocket Casts。</string>
     <string>播放错误</string>
     <key>player_user_episode_upload_error</key>
     <string>上传错误</string>
+    <key>player_video_exit_full_screen</key>
+    <string>退出全屏</string>
+    <key>player_video_full_screen</key>
+    <string>全屏</string>
     <key>playlist_add_to_title</key>
     <string>添加至“%@”</string>
     <key>playlist_create_no_episodes_description</key>
@@ -2259,8 +2303,10 @@ Pocket Casts。</string>
     <string>浏览播客</string>
     <key>playlist_manual_create_error_message</key>
     <string>很抱歉，创建您的播放列表时出现错误。</string>
+    <key>playlist_manual_empty_state_subtitle</key>
+    <string>从您关注的播客中选择剧集。 或者在任意剧集上向左滑动，即可边浏览边添加。</string>
     <key>playlist_manual_empty_state_subtitle_no_podcasts</key>
-    <string>向左滑动剧集即可将其添加到您的播放列表。</string>
+    <string>找到您喜欢的播客，然后在任意剧集上向左滑动即可添加。</string>
     <key>playlist_manual_empty_state_title</key>
     <string>开始构建您的播放列表</string>
     <key>playlist_manual_empty_state_title_no_podcasts</key>
@@ -2286,7 +2332,7 @@ Pocket Casts。</string>
     <key>playlist_play_all_sheet_button_title</key>
     <string>替换并播放</string>
     <key>playlist_play_all_sheet_description</key>
-    <string>播放此内容将替换您当前的“接下来播放”。</string>
+    <string>播放此剧集将替换您当前的“接下来播放”。 将其保存为播放列表以保留。</string>
     <key>playlist_play_all_sheet_title</key>
     <string>替换您的“接下来播放”？</string>
     <key>playlist_play_all_sheet_toggle</key>
@@ -2317,12 +2363,6 @@ Pocket Casts。</string>
     <string>所有已关注播客</string>
     <key>playlist_smart_rule_save_button</key>
     <string>保存智能规则</string>
-    <key>playlist_smart_rule_starred_header_subtitle_toggle_off</key>
-    <string>如果符合您的其他规则，星标剧集仍会显示。</string>
-    <key>playlist_smart_rule_starred_header_subtitle_toggle_on</key>
-    <string>仅包括符合您的其他规则的星标剧集。</string>
-    <key>playlist_smart_rule_starred_header_title</key>
-    <string>星标剧集</string>
     <key>playlist_smart_rules_title</key>
     <string>智能规则</string>
     <key>playlists</key>
@@ -2520,17 +2560,15 @@ Pocket Casts。</string>
     <key>plus_yearly_frequency_pricing_format</key>
     <string>%1$@/年</string>
     <key>pocket_casts_logo</key>
-    <string>Pocket Casts 徽标</string>
+    <string>Auris 徽标</string>
     <key>pocket_casts_newsletter</key>
-    <string>Pocket Casts 简报</string>
+    <string>Auris 简报</string>
     <key>pocket_casts_newsletter_description</key>
     <string>接收新闻、应用程序更新、主题播放列表、访谈等。</string>
     <key>pocket_casts_plus</key>
     <string>Pocket Casts Plus</string>
     <key>pocket_casts_plus_short</key>
     <string>Plus</string>
-    <key>pocket_casts_welcome_newsletter_title</key>
-    <string>获取时事通讯</string>
     <key>podcast_access_ended</key>
     <string>访问已结束：%1$@</string>
     <key>podcast_access_ends</key>
@@ -2553,6 +2591,8 @@ Pocket Casts。</string>
     <string>%1$@ 集已存档</string>
     <key>podcast_archived_msg</key>
     <string>此播客的所有 %1$@ 集均已存档</string>
+    <key>podcast_archived_msg_singular</key>
+    <string>此播客的唯一一集已存档</string>
     <key>podcast_count_plural_format</key>
     <string>%1$@ 个播客</string>
     <key>podcast_count_singular</key>
@@ -2746,6 +2786,14 @@ Pocket Casts。</string>
     <string>名称</string>
     <key>podcasts_list</key>
     <string>列表</string>
+    <key>podcasts_played_podcasts</key>
+    <string>已播放的播客</string>
+    <key>podcasts_played_podcasts_description</key>
+    <string>隐藏已无可听内容的播客，即所有剧集均已播放过或已存档的播客。 每当有新剧集上线时，它们就会重新出现。</string>
+    <key>podcasts_played_podcasts_hide</key>
+    <string>隐藏</string>
+    <key>podcasts_played_podcasts_show</key>
+    <string>显示</string>
     <key>podcasts_plural</key>
     <string>播客</string>
     <key>podcasts_share</key>
@@ -2765,7 +2813,7 @@ Pocket Casts。</string>
     <key>profile</key>
     <string>个人资料</string>
     <key>profile_help_support</key>
-    <string>通过升级您的账户，帮助支持 Pocket Casts</string>
+    <string>通过升级您的账户，帮助支持 Auris</string>
     <key>profile_last_app_refresh</key>
     <string>应用程序上次刷新时间：%1$@</string>
     <key>profile_listening_history_empty_description</key>
@@ -2813,7 +2861,7 @@ Pocket Casts。</string>
     <key>rate</key>
     <string>评分</string>
     <key>rate_pocket_casts</key>
-    <string>为 Pocket Casts 评分</string>
+    <string>为 Auris 评分</string>
     <key>rating_error</key>
     <string>糟糕！ 出现错误。</string>
     <key>rating_listen_to_this_podcast_message</key>
@@ -3156,7 +3204,7 @@ Pocket Casts。</string>
     <key>settings_custom_auto_archive_msg</key>
     <string>需要更精细的精确控制？ 启用此播客的自动存档设置</string>
     <key>settings_custom_msg</key>
-    <string>Pocket Casts 将记住您的最后一个播放效果，并将其用于所有播客。 如果您只想为此播客创建自定义设置，则可以启用此功能。</string>
+    <string>Auris 将记住您的最后一个播放效果，并将其用于所有播客。 如果您只想为此播客创建自定义设置，则可以启用此功能。</string>
     <key>settings_episode_limit</key>
     <string>剧集限制</string>
     <key>settings_episode_limit_format</key>
@@ -3246,7 +3294,7 @@ Pocket Casts。</string>
     <key>settings_general_legacy_bluetooth</key>
     <string>传统蓝牙支持</string>
     <key>settings_general_legacy_bluetooth_subtitle</key>
-    <string>如果您的蓝牙设备或汽车立体声系统似乎暂停了正在播放的 Pocket Casts，或将播放位置重置为 0，请尝试打开此设置以修复。</string>
+    <string>如果您的蓝牙设备或汽车立体声系统似乎暂停了正在播放的 Auris，或将播放位置重置为 0，请尝试打开此设置以修复。</string>
     <key>settings_general_lock_screen_disabled</key>
     <string>启用锁定屏幕快捷访问功能</string>
     <key>settings_general_multi_select_gesture</key>
@@ -3259,8 +3307,8 @@ Pocket Casts。</string>
     <string>在浏览器中打开链接</string>
     <key>settings_general_play_back_actions</key>
     <string>额外播放操作</string>
-    <key>settings_general_play_back_actions_subtitle</key>
-    <string>在手机锁定屏幕中添加“星标”选项。</string>
+    <key>settings_general_play_back_actions_subtitle_device</key>
+    <string>在您的锁定屏幕中添加“星标”选项。</string>
     <key>settings_general_player_header</key>
     <string>播放器</string>
     <key>settings_general_publish_chapter_titles</key>
@@ -3282,7 +3330,7 @@ Pocket Casts。</string>
     <key>settings_general_smart_playback</key>
     <string>智能播放恢复</string>
     <key>settings_general_smart_playback_subtitle</key>
-    <string>如果打开，Pocket Casts 将在您继续观看的剧集中返回一些内容，以便您更轻松地补看内容。</string>
+    <string>如果打开，Auris 将在您继续观看的剧集中返回一些内容，以便您更轻松地补看内容。</string>
     <key>settings_general_up_next_swipe</key>
     <string>“接下来播放”滑动</string>
     <key>settings_general_up_next_tap</key>
@@ -3295,6 +3343,10 @@ Pocket Casts。</string>
     <string>VoiceBoostN</string>
     <key>settings_general_voice_boost_n_subtitle</key>
     <string>使用新版音量增强功能，享受更稳定的音量水平。</string>
+    <key>settings_general_whats_new_unread_dot</key>
+    <string>显示未读标记</string>
+    <key>settings_general_whats_new_unread_dot_subtitle</key>
+    <string>当有新的“最新动态”消息时，在个人资料上显示未读标记。</string>
     <key>settings_global_settings</key>
     <string>全局设置</string>
     <key>settings_headphone_controls</key>
@@ -3406,9 +3458,9 @@ Pocket Casts。</string>
     <key>settings_status_host</key>
     <string>常见播客主机</string>
     <key>settings_status_host_description</key>
-    <string>播客作者在不受 Pocket Casts 管理的各种托管提供商中托管剧集文件。</string>
-    <key>settings_status_host_failure_message</key>
-    <string>最常见的原因是您的电话或网络上配置了广告拦截器。 您需要取消屏蔽此域名才能下载播客。 请注意，Pocket Casts 不托管，也不选择播客的托管位置，这是由节目作者决定的，不受我们的控制。</string>
+    <string>播客作者在不受 Auris 管理的各种托管提供商中托管剧集文件。</string>
+    <key>settings_status_host_failure_message_device</key>
+    <string>最常见的原因是您的设备或网络上配置了广告拦截器。 您需要取消屏蔽此域名才能下载播客。 请注意，Auris 既不托管播客，也不选择播客的托管位置，这由节目作者决定，不受我们的控制。</string>
     <key>settings_status_internet</key>
     <string>互联网</string>
     <key>settings_status_internet_description</key>
@@ -3421,8 +3473,8 @@ Pocket Casts。</string>
     <string>该服务用于查找新剧集。</string>
     <key>settings_status_run</key>
     <string>立即运行</string>
-    <key>settings_status_service_ad_blocker_help_singular</key>
-    <string>最常见的原因是您的电话或网络上配置了广告拦截器。 您需要取消屏蔽域名 %1$@</string>
+    <key>settings_status_service_ad_blocker_help_singular_device</key>
+    <string>最常见的原因是您的设备或网络上配置了广告拦截器。 您需要取消屏蔽域名 %1$@</string>
     <key>settings_storage</key>
     <string>存储和数据使用情况</string>
     <key>settings_storage_data_warning</key>
@@ -3433,8 +3485,8 @@ Pocket Casts。</string>
     <string>移动数据</string>
     <key>settings_storage_usage</key>
     <string>使用情况</string>
-    <key>settings_storage_usage_footer</key>
-    <string>这可能与您的 iPhone 设置中显示的存储空间不同。iOS 会自动管理缓存数据，并在需要时将其释放。</string>
+    <key>settings_storage_usage_footer_device</key>
+    <string>这可能与您的 %1$@ 设置中显示的存储空间有所不同。 您的设备会自动管理缓存的数据，并在需要时释放这些数据。</string>
     <key>settings_third_party_analytics</key>
     <string>第三方分析</string>
     <key>settings_title</key>
@@ -3456,7 +3508,7 @@ Pocket Casts。</string>
     <key>settings_watch_auto_download</key>
     <string>自动下载“接下来播放”</string>
     <key>settings_watch_auto_download_off_subtitle</key>
-    <string>设置 Pocket Casts 将下载到观看列表以进行离线播放的“接下来播放”队列中的剧集数。</string>
+    <string>设置 Auris 将下载到观看列表以进行离线播放的“接下来播放”队列中的剧集数。</string>
     <key>settings_watch_delete_downloads</key>
     <string>删除超出限制的下载</string>
     <key>settings_watch_delete_downloads_off_subtitle</key>
@@ -3466,15 +3518,15 @@ Pocket Casts。</string>
     <key>settings_watch_episode_limit</key>
     <string>剧集数</string>
     <key>settings_watch_episode_limit_subtitle</key>
-    <string>Pocket Casts 会将“接下来播放”队列中的前 %1$@ 集下载到您的观看列表中，以便离线播放。</string>
+    <string>Auris 会将“接下来播放”队列中的前 %1$@ 集下载到您的观看列表中，以便离线播放。</string>
     <key>settings_watch_episode_number_option_format</key>
     <string>前 %1$@</string>
     <key>setup_account</key>
     <string>设置账户</string>
     <key>shake_to_restart_sleep_timer</key>
     <string>摇晃重启睡眠计时器</string>
-    <key>shake_to_restart_sleep_timer_description</key>
-    <string>如果打开，则当您摇晃手机时，睡眠计时器将重启。</string>
+    <key>shake_to_restart_sleep_timer_description_device</key>
+    <string>如果打开，则当您摇晃设备时，睡眠计时器将重启。</string>
     <key>share</key>
     <string>共享</string>
     <key>share_clip</key>
@@ -3688,7 +3740,7 @@ Pocket Casts。</string>
     <key>sonos_connecting</key>
     <string>正在连接…</string>
     <key>sonos_connection_failed_account_link</key>
-    <string>此时无法关联 Pocket Casts 账户。 请稍后重试。</string>
+    <string>此时无法关联 Auris 账户。 请稍后重试。</string>
     <key>sonos_connection_failed_app_missing</key>
     <string>无法打开 Sonos 应用程序以完成关联流程。</string>
     <key>sonos_connection_failed_title</key>
@@ -3698,7 +3750,7 @@ Pocket Casts。</string>
 
 系统绝不会分享您的电子邮件地址、密码和其他敏感信息。</string>
     <key>sonos_connection_sign_in_prompt</key>
-    <string>您需要有一个 Pocket Casts 账户才能与 Sonos 连接。</string>
+    <string>您需要有一个 Auris 账户才能与 Sonos 连接。</string>
     <key>sort_by</key>
     <string>排序方式</string>
     <key>sort_episodes</key>
@@ -3818,7 +3870,7 @@ Pocket Casts。</string>
     <key>suggested_folders_use_suggested_folders</key>
     <string>使用这些文件夹</string>
     <key>support_watch_help_message</key>
-    <string>如果您在使用 Pocket Casts Watch 应用时遇到问题，我们可以发送您的可穿戴日志以更好地帮助您。 为此，请在您的 Watch 上打开 Pocket Casts。</string>
+    <string>如果您在使用 Auris Watch 应用时遇到问题，我们可以发送您的可穿戴日志以更好地帮助您。 为此，请在您的 Watch 上打开 Auris。</string>
     <key>support_watch_help_opened_app</key>
     <string>我已打开 Watch 应用</string>
     <key>support_watch_help_send_without_log</key>
@@ -3922,7 +3974,7 @@ Pocket Casts。</string>
     <key>troubleshooting_remove_orphaned_episodes</key>
     <string>删除孤立剧集</string>
     <key>troubleshooting_remove_orphaned_episodes_confirm_message</key>
-    <string>此操作将删除该设备上找到的重复剧集条目。 此操作无法撤销，但 Pocket Casts 会尽力保留您的播放进度、下载状态和其他剧集详细信息，然后再将其删除。</string>
+    <string>此操作将删除该设备上找到的重复剧集条目。 此操作无法撤销，但 Auris 会尽力保留您的播放进度、下载状态和其他剧集详细信息，然后再将其删除。</string>
     <key>troubleshooting_remove_orphaned_episodes_confirm_title</key>
     <string>删除孤立剧集？</string>
     <key>troubleshooting_remove_orphaned_episodes_result_none</key>
@@ -3941,7 +3993,7 @@ Pocket Casts。</string>
     <string>立即试用</string>
     <key>tv_account_signed_out_alert_message</key>
     <string>出了点问题，您已退出登录。
-请点击下方按钮再次登录您的 Pocket Casts 账户。</string>
+请点击下方按钮再次登录您的 Auris 账户。</string>
     <key>tv_account_signed_out_alert_title</key>
     <string>您已退出登录。</string>
     <key>tv_banner_create_account_action_title</key>
@@ -4027,7 +4079,7 @@ Pocket Casts。</string>
     <key>tv_home_failed_to_load_title</key>
     <string>主页加载失败</string>
     <key>tv_home_featured_section_title</key>
-    <string>Pocket Casts 精选</string>
+    <string>Auris 精选</string>
     <key>tv_home_keep_listening_title</key>
     <string>从您上次离开的地方继续</string>
     <key>tv_home_new_releases</key>
@@ -4197,13 +4249,13 @@ Pocket Casts。</string>
     <key>tv_sign_in_subtitle</key>
     <string>打开您的摄像头，对准此二维码</string>
     <key>tv_sign_in_title</key>
-    <string>登录 Pocket Casts</string>
+    <string>登录 Auris</string>
     <key>tv_signing_in_subtitle</key>
     <string>正在加载您的播客。</string>
     <key>tv_signing_in_title_new</key>
     <string>很高兴见到您</string>
     <key>tv_sponsored_podcast_section_title</key>
-    <string>Pocket Casts 推荐</string>
+    <string>Auris 推荐</string>
     <key>tv_starred_empty_subtitle</key>
     <string>为剧集加星标以便随时查看，星标剧集将显示在此处</string>
     <key>tv_starred_empty_title</key>
@@ -4245,7 +4297,7 @@ Pocket Casts。</string>
     <key>tv_welcome_subtitle</key>
     <string>您的播客。 大屏呈现。 显而易见。</string>
     <key>tv_welcome_title</key>
-    <string>欢迎使用 Pocket Casts TV</string>
+    <string>欢迎使用 Auris TV</string>
     <key>unarchive</key>
     <string>取消存档</string>
     <key>unfollow</key>
@@ -4274,6 +4326,8 @@ Pocket Casts。</string>
     <string>无需更改队列顺序，即可轻松播放随机剧集。</string>
     <key>up_next_shuffle_announcement_title</key>
     <string>推出随机播放功能</string>
+    <key>up_next_shuffle_button</key>
+    <string>随机排列</string>
     <key>up_next_shuffle_toast_message</key>
     <string>随机播放功能已启用。 剧集将按随机顺序播放。</string>
     <key>up_next_sort_duration_tooltip_body</key>
@@ -4363,7 +4417,7 @@ Pocket Casts。</string>
     <key>user_satisfaction_survey_subtitle</key>
     <string>您好！ 我们很想知道您是否喜欢我们的应用程序。</string>
     <key>user_satisfaction_survey_title</key>
-    <string>喜欢 Pocket Casts？</string>
+    <string>喜欢 Auris？</string>
     <key>user_satisfaction_survey_yes_response</key>
     <string>是！</string>
     <key>view_transcript</key>
@@ -4426,26 +4480,30 @@ Pocket Casts。</string>
     <string>“接下来播放”列表无内容</string>
     <key>week</key>
     <string>星期</string>
-    <key>welcome_discover_button</key>
-    <string>查找我的下一个播客</string>
-    <key>welcome_discover_description</key>
-    <string>在我们精心策划的“发现”页面中查找低调的和热门播客。</string>
-    <key>welcome_discover_title</key>
-    <string>发现新事物</string>
     <key>welcome_import_button</key>
     <string>导入播客</string>
-    <key>welcome_import_description</key>
-    <string>来自其他应用？ 随时随地访问您的播客。</string>
-    <key>welcome_import_title</key>
-    <string>导入您的播客</string>
-    <key>welcome_new_account_title</key>
-    <string>欢迎，现在开始聆听吧！</string>
-    <key>welcome_plus_title</key>
-    <string>谢谢，现在开始聆听吧！</string>
     <key>whats_new</key>
     <string>新内容</string>
     <key>whats_new_blog_more_link_text</key>
     <string>阅读我们的博客上，了解有关此更新的更多信息</string>
+    <key>whats_new_category_announcement</key>
+    <string>公告</string>
+    <key>whats_new_category_known_issue</key>
+    <string>已知问题</string>
+    <key>whats_new_category_new_feature</key>
+    <string>新功能</string>
+    <key>whats_new_category_research</key>
+    <string>用户研究</string>
+    <key>whats_new_category_tip</key>
+    <string>提示和技巧</string>
+    <key>whats_new_feed_empty_description</key>
+    <string>新功能、提示和公告将在此处发布。</string>
+    <key>whats_new_feed_empty_title</key>
+    <string>尚无消息</string>
+    <key>whats_new_feed_read_all</key>
+    <string>全部已读</string>
+    <key>whats_new_feed_unable_to_load</key>
+    <string>无法加载“最新动态”消息</string>
     <key>whats_new_in_version</key>
     <string>%1$@ 中的新内容</string>
     <key>whats_new_page_one_7_20</key>
@@ -4460,8 +4518,10 @@ Pocket Casts。</string>
 如果知道自己为安排播客页面所做的努力都在同步到账户，您便可以更加放心。</string>
     <key>whats_new_page_two_title_7_20</key>
     <string>主网格同步</string>
+    <key>whats_new_poll_answered</key>
+    <string>感谢您的回答。</string>
     <key>widgets_app_icon_description</key>
-    <string>快速启动 Pocket Casts</string>
+    <string>快速启动 Auris</string>
     <key>widgets_app_icon_name</key>
     <string>图标</string>
     <key>widgets_discover_prompt_msg</key>

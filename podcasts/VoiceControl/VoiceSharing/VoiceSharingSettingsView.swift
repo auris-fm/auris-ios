@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Voice Sharing settings — BUILT disabled.
+/// Voice Sharing settings.
 ///
-/// Renders nothing unless `VoiceSharingSettingsModel.surfaceEnabled` is true (compiled `false`
-/// outside STAGING).
+/// Renders the sharing sections. The sections are available in every build; consent
+/// (the account's live authorization) and the server-side eligibility checks gate them.
 /// No control here can enable collection: toggles that exist are local preferences, deletion routes
 /// through the queue's owner-wide purge, and every state value is a READ-only projection.
 ///
@@ -25,16 +25,7 @@ struct VoiceSharingSettingsView: View {
     @State private var showingDeleteConfirmation = false
 
     var body: some View {
-        Group {
-            if model.isSurfaceEnabled {
-                subscription
-            } else {
-                // The disabled surface has no UI at all rather than a greyed-out shell: a shell
-                // invites "why can't I use this" support load for a feature the owner has not
-                // activated.
-                EmptyView()
-            }
-        }
+        subscription
     }
 
     /// The model owns the change detection; the view just mirrors the published value.
@@ -180,18 +171,15 @@ struct VoiceSharingSettingsView: View {
 struct VoiceSharingAccountSections: View {
     @ObservedObject var accountModel: VoiceSharingAccountModel
     let localModel: VoiceSharingSettingsModel?
-    let surfaceEnabled: () -> Bool
     let originatingSession: String?
     init(accountModel: VoiceSharingAccountModel, localModel: VoiceSharingSettingsModel?,
-         surfaceEnabled: @escaping () -> Bool, originatingSession: String? = nil) {
+         originatingSession: String? = nil) {
         self.accountModel = accountModel
         self.localModel = localModel
-        self.surfaceEnabled = surfaceEnabled
         self.originatingSession = originatingSession ?? accountModel.accountActionSession
     }
-    private var controlsAvailable: Bool { surfaceEnabled() && accountModel.canAct(in: originatingSession) }
+    private var controlsAvailable: Bool { accountModel.canAct(in: originatingSession) }
     @State private var disclosureConfirmation = false
-    @State private var deletionConfirmation = false
 
     var body: some View {
         Group {
@@ -203,11 +191,30 @@ struct VoiceSharingAccountSections: View {
         }
     }
 
+    /// The lines the disclosure section shows, in order. A nil body must yield
+    /// the "unavailable" line and NEVER a shorter sentence: consent to a shorter
+    /// text is not the consent the spec requires.
+    nonisolated static func disclosureTexts(body: String?, enrollmentAvailable: Bool) -> [String] {
+        var lines: [String] = []
+        if let body { lines.append(body) }
+        if body == nil || !enrollmentAvailable {
+            lines.append(L10n.voiceSharingAccountDisclosureUnavailable)
+        }
+        return lines
+    }
+
+    /// Turning sharing OFF must always work; only turning ON needs the disclosure
+    /// (it goes through the confirm dialog, whose button is disabled when the body
+    /// is nil). The predicate has NO disclosure input: withdrawal never depends on it.
+    nonisolated static func enrollToggleDisabled(controlsAvailable: Bool, busy: Bool, locallyOptedIn: Bool?) -> Bool {
+        !controlsAvailable || busy || locallyOptedIn == nil
+    }
+
     /// The simple sharing screen.
     ///
-    /// ONE switch, its purpose sentence, the full disclosure, and a separate delete action.
+    /// ONE switch, its purpose sentence, and the full disclosure.
     /// Plan rows, membership internals, queue counts and routine refresh/retry controls are
-    /// deliberately absent: they were the crowded surface Merlin asked to have simplified, and
+    /// deliberately absent: they were the crowded surface the simplified screen dropped, and
     /// the spec places them out of scope here.
     ///
     /// The switch is a *preference*, never a claim: it reflects the last projection the client
@@ -228,14 +235,14 @@ struct VoiceSharingAccountSections: View {
 
             Section {
                 Text(L10n.voiceSharingAccountPurpose)
-                // Full truthful disclosure (scope, purpose, background speech, one-year
-                // retention, withdrawal, separate deletion) — shown in full rather than hidden
-                // behind a link we cannot verify the destination of offline.
-                Text(VoiceSharingDisclosure.englishBody ?? L10n.voiceSharingAccountBackgroundSpeech)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                if !accountModel.enrollmentAvailable {
-                    Text(L10n.voiceSharingAccountDisclosureUnavailable).font(.caption)
+                // The full v2 disclosure, shown in full rather than hidden behind a
+                // link we cannot verify the destination of offline.
+                ForEach(VoiceSharingAccountSections.disclosureTexts(
+                    body: VoiceSharingDisclosure.englishBody,
+                    enrollmentAvailable: accountModel.enrollmentAvailable), id: \.self) { line in
+                    Text(line)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
                 }
             }
 
@@ -243,7 +250,9 @@ struct VoiceSharingAccountSections: View {
                 Toggle(isOn: sharingBinding) {
                     Text(L10n.voiceSharingAccountEnroll)
                 }
-                .disabled(!controlsAvailable || accountModel.busy || accountModel.locallyOptedIn == nil)
+                .disabled(VoiceSharingAccountSections.enrollToggleDisabled(
+                    controlsAvailable: controlsAvailable, busy: accountModel.busy,
+                    locallyOptedIn: accountModel.locallyOptedIn))
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L10n.voiceSharingAccountSharingOptional)
@@ -263,35 +272,23 @@ struct VoiceSharingAccountSections: View {
                 }
             }
 
-            // SEPARATE action with its own confirmation (spec: distinct from stopping future
-            // sharing; retained after withdrawal). Never nested under the switch.
-            Section {
-                Button(L10n.voiceSharingAccountDeleteAccepted, role: .destructive) { deletionConfirmation = true }
-                    .disabled(accountModel.deletionStatus == .sending)
-                    .confirmationDialog(L10n.voiceSharingAccountDeleteAccepted, isPresented: $deletionConfirmation, titleVisibility: .visible) {
-                        Button(L10n.voiceSharingAccountDeleteAccepted, role: .destructive) { deleteAccepted(confirmed: true) }
-                        Button(L10n.cancel, role: .cancel) { deleteAccepted(confirmed: false) }
-                    } message: { Text(L10n.voiceSharingAccountDeleteScope) }
-                if !deletionSummary.isEmpty { Text(deletionSummary).font(.caption) }
-                if accountModel.deletionStatus == .unavailable || accountModel.deletionStatus == .unauthorized {
-                    Button(L10n.voiceSharingAccountRetry) {
-                        guard controlsAvailable else { return }
-                        Task {
-                            guard controlsAvailable else { return }
-                            await accountModel.retryDeletion() }
-                    }
-                }
-            } footer: { Text(L10n.voiceSharingAccountDeleteScope) }
+            // NO separate delete action: turning the switch off withdraws membership and
+            // deletes every recording the server has accepted, in one server operation
+            // (spec, Settings). A second button would promise a partial delete the
+            // contract does not offer.
         }
         // Turning the switch ON must present the disclosure and require explicit confirmation
         // before enrollment (spec). Attached here so it is triggered by the switch itself.
         .confirmationDialog(L10n.voiceSharingAccountEnroll,
                             isPresented: $disclosureConfirmation,
                             titleVisibility: .visible) {
+            // FAIL CLOSED: without the full disclosure there is nothing to consent
+            // to, so the confirm is disabled rather than shown a shorter sentence.
             Button(L10n.voiceSharingAccountConfirmDisclosure) { enroll(confirmed: true) }
+                .disabled(VoiceSharingDisclosure.englishBody == nil)
             Button(L10n.cancel, role: .cancel) { enroll(confirmed: false) }
         } message: {
-            Text(VoiceSharingDisclosure.englishBody ?? L10n.voiceSharingAccountBackgroundSpeech)
+            Text(VoiceSharingDisclosure.englishBody ?? L10n.voiceSharingAccountDisclosureUnavailable)
         }
         .task {
             guard controlsAvailable else { return }
@@ -374,25 +371,8 @@ struct VoiceSharingAccountSections: View {
                         guard controlsAvailable else { return }
                         await accountModel.enroll(disclosureConfirmed: true) }
     }
-    @discardableResult
-    func deleteAccepted(confirmed: Bool) -> Task<Void, Never>? {
-        guard confirmed, controlsAvailable else { return nil }
-        return Task {
-                        guard controlsAvailable else { return }
-                        await accountModel.deleteAcceptedData(confirmed: true) }
-    }
 
-    private var deletionSummary: String {
-        switch accountModel.deletionStatus {
-        case .idle: return ""
-        case .sending: return L10n.voiceSharingAccountChecking
-        case .unavailable: return L10n.voiceSharingAccountOperationFailed
-        case .unauthorized: return L10n.voiceSharingAccountSignInAgain
-        case .refused: return L10n.voiceSharingAccountRefused
-        // The server deleted synchronously and said so; there is nothing left to wait for.
-        case .deleted: return L10n.voiceSharingAccountDeletionDone
-        }
-    }
+
 }
 
 /// The standalone sharing screen: the sections view inside its own List, with the fallback
@@ -400,31 +380,29 @@ struct VoiceSharingAccountSections: View {
 struct VoiceSharingAccountView: View {
     @ObservedObject var accountModel: VoiceSharingAccountModel
     let localModel: VoiceSharingSettingsModel?
-    let surfaceEnabled: () -> Bool
     let originatingSession: String?
 
-    init(accountModel: VoiceSharingAccountModel, localModel: VoiceSharingSettingsModel?, surfaceEnabled: @escaping () -> Bool) {
+    init(accountModel: VoiceSharingAccountModel, localModel: VoiceSharingSettingsModel?) {
         self.accountModel = accountModel
         self.localModel = localModel
-        self.surfaceEnabled = surfaceEnabled
         self.originatingSession = accountModel.accountActionSession
     }
 
-    /// Test accessor (VoiceSharingAccountClientTests drives enroll/deleteAccepted through the
+    /// Test accessor (VoiceSharingAccountClientTests drives enroll through the
     /// view): the actions live on the mounted sections view now, so tests call through it.
     var sectionsForTesting: VoiceSharingAccountSections {
         VoiceSharingAccountSections(
             accountModel: accountModel, localModel: localModel,
-            surfaceEnabled: surfaceEnabled, originatingSession: originatingSession)
+            originatingSession: originatingSession)
     }
 
     var body: some View {
         Group {
-            if surfaceEnabled() && accountModel.canAct(in: originatingSession) {
+            if accountModel.canAct(in: originatingSession) {
                 List {
                     VoiceSharingAccountSections(
                         accountModel: accountModel, localModel: localModel,
-                        surfaceEnabled: surfaceEnabled, originatingSession: originatingSession)
+                        originatingSession: originatingSession)
                 }
             } else {
                 Text(L10n.voiceSharingAccountUnavailable)
@@ -438,10 +416,11 @@ struct VoiceSharingAccountView: View {
 final class VoiceSharingAccountController: PCHostingController<VoiceSharingAccountView> {
     let accountModel: VoiceSharingAccountModel
     let localModel: VoiceSharingSettingsModel?
-    init(accountModel: VoiceSharingAccountModel, localModel: VoiceSharingSettingsModel?, surfaceEnabled: @escaping () -> Bool) {
+    init(accountModel: VoiceSharingAccountModel, localModel: VoiceSharingSettingsModel?) {
         self.accountModel = accountModel
         self.localModel = localModel
-        super.init(rootView: VoiceSharingAccountView(accountModel: accountModel, localModel: localModel, surfaceEnabled: surfaceEnabled))
+        super.init(rootView: VoiceSharingAccountView(accountModel: accountModel, localModel: localModel))
     }
     @MainActor dynamic required init?(coder aDecoder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
+

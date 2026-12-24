@@ -43,6 +43,7 @@ final class EarlyConnectionWiringControl: XCTestCase {
         cloudDefaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
         addTeardownBlock { cloudDefaults.removePersistentDomain(forName: defaultsSuite) }
         return VoiceControlAssembly().buildVoiceControlService(
+            ttsEngine: StubTtsEngine(),
             audioSession: session,
             conditionMonitor: monitor,
             capture: SucceedingCapture(),

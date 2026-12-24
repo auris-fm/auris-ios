@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 class ChapterSink: VoiceChapterSink {
     private let playbackManager: PlaybackManager
@@ -58,7 +59,7 @@ class ChapterSink: VoiceChapterSink {
     }
 
     func queryCurrent() -> VoiceResponse {
-        let chapters = playbackManager.currentChapters()
+        let chapters = playbackManager.currentChapters
         if let visible = chapters.visibleChapter {
             return .spoken(templates.resolve("chapter.current", chapters.index, visible.title))
         }
@@ -71,7 +72,7 @@ class ChapterSink: VoiceChapterSink {
     }
 
     func queryNext() -> VoiceResponse {
-        let chapters = playbackManager.currentChapters()
+        let chapters = playbackManager.currentChapters
         let nextIndex = chapters.index + 1
         if let next = playbackManager.chapterAt(index: nextIndex) {
             return .spoken(templates.resolve("chapter.next_label", next.title))

@@ -5,12 +5,6 @@ import PocketCastsUtils
 
 class PodcastRatingViewModel: ObservableObject {
     @Published var rating: PodcastRating? = nil
-    @Published var presentingGiveRatings = false
-
-    var presentLogin: ((PodcastRatingViewModel) -> Void)? = nil
-
-    /// Whether we should display the total ratings or not
-    var showTotal: Bool = true
 
     var hasRatings: Bool {
         guard let rating else {
@@ -68,17 +62,12 @@ class PodcastRatingViewModel: ObservableObject {
 
 // MARK: - View Interactions
 extension PodcastRatingViewModel {
+    /// Ratings are display-only in Auris (accounts plan): the give-rating
+    /// flow has no server route, so tapping the stars only tracks.
     func didTapRating(source: RatingSource = .button) {
         Analytics.track(.ratingStarsTapped, properties: [
             "uuid": uuid ?? "unknown",
             "source": source.rawValue
         ])
-        if SyncManager.isUserLoggedIn() {
-            presentingGiveRatings = true
-        } else {
-            DispatchQueue.main.async {
-                self.presentLogin?(self)
-            }
-        }
     }
 }

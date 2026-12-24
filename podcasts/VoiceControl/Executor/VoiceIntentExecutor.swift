@@ -124,7 +124,7 @@ struct DefaultPlaybackContextProvider: PlaybackContextProvider {
 
 extension PlaybackManager: PlaybackStateProviding {
     func currentTimeSeconds() -> TimeInterval {
-        currentTime()
+        currentTime
     }
 }
 
@@ -363,6 +363,7 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
                 // REQUEST ownership: the captured utterance's identity, so a duplicate
                 // callback joins the in-flight request instead of minting another.
                 utteranceId: cr.utteranceId,
+                captureEpoch: cr.captureEpoch,
                 preparedObserver: preparedObserver,
                 sourceTranscript: cr.sourceTranscript,
                 sourceLanguage: cr.sourceLanguage,
@@ -596,6 +597,7 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
     private func executePlaybackQuery(_ intent: PlaybackQueryIntent) -> VoiceResponse {
         switch intent {
         case .whatsPlaying: return playbackQuerySink.whatsPlaying()
+        case .currentPodcast: return playbackQuerySink.currentPodcast()
         case .position: return playbackQuerySink.position()
         case .timeRemaining: return playbackQuerySink.timeRemaining()
         case .episodeDuration: return playbackQuerySink.episodeDuration()

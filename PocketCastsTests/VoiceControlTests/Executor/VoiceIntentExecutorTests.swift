@@ -658,6 +658,7 @@ private final class MockPlaybackQuerySink: VoicePlaybackQuerySink {
     func episodeDescription() -> VoiceResponse { .spoken("Today we discuss...") }
     func downloadStatus() -> VoiceResponse { .spoken("Downloaded") }
     func episodeTitle() -> VoiceResponse { .spoken("The Daily") }
+    func currentPodcast() -> VoiceResponse { .spoken("The Daily") }
 }
 
 private final class MockStatsQuerySink: VoiceStatsQuerySink {
@@ -698,6 +699,7 @@ private final class MockCloudRouteSink: VoiceCloudRouteSink {
         request: String, tier: CloudTier, context: PlaybackContext, origin: Int?,
         selection: CloudConversationSelection?,
         utteranceId: String?,
+        captureEpoch: UInt64?,
         preparedObserver: CloudRouteSink.PreparedObserver?,
         sourceTranscript: String?, sourceLanguage: String?,
         latency: LatencyHandle,

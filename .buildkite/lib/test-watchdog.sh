@@ -1,9 +1,9 @@
 #!/bin/bash
 # Prove each way the watchdog can stop a run, with a stub in place of xcodebuild.
 #
-# The watchdog body is extracted from the pipeline script rather than copied
-# here, so this proves the code that runs. Deadlines are shortened so the cases
-# take seconds; the shapes are the real ones.
+# The watchdog body is SOURCED from lib/progress-guards.sh — the same file the
+# pipeline script sources — so this proves the code that runs. Deadlines are
+# shortened so the cases take seconds; the shapes are the real ones.
 #
 # Each case asserts the exit status and that the report names what was running: a
 # stop that says nothing leaves the next person to guess which test hung.
@@ -13,20 +13,25 @@
 # name itself, and the report would lose that name.
 set -uo pipefail
 
-SCRIPT="$(cd "$(dirname "$0")/../commands" && pwd)/auris-build-and-test.sh"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+GUARDS="$HERE/progress-guards.sh"
 POLL=5
 
-extract_watchdog() {
+# Runner: sources the shared guards, then calls the real loop. Deadlines go in
+# via BUILDKITE_AURIS_TEST_* because the lib reads them ONCE at source time;
+# TEST_TICK shortens the loop cadence to keep the cases in seconds.
+make_runner() {
   local out="$1"
-  {
-    echo 'LOG_DIR="$1"; XCODEBUILD_PID="$2"'
-    echo 'TEST_START_DEADLINE="$3"; TEST_PROGRESS_DEADLINE="$4"; TEST_TOTAL_DEADLINE="$5"'
-    # The watchdog is the subshell that reads TEST_START_DEADLINE. Selecting on
-    # that, rather than taking the first subshell in the script, keeps this reading
-    # the watchdog when other subshells are added around it.
-    awk '/^\($/{buf=""} {buf=buf $0 "\n"} /^\) &$/{if (buf ~ /TEST_START_DEADLINE/) printf "%s", buf}' "$SCRIPT" \
-      | sed '1d;$d' | sed 's/sleep 10/sleep 5/; s/waited + 10/waited + 5/; s/stalled + 10/stalled + 5/'
-  } > "$out"
+  cat > "$out" <<RUNNER
+#!/bin/bash
+export LOG_DIR="\$1" XCODEBUILD_PID="\$2"
+export BUILDKITE_AURIS_TEST_START_DEADLINE="\$3"
+export BUILDKITE_AURIS_TEST_PROGRESS_DEADLINE="\$4"
+export BUILDKITE_AURIS_TEST_TOTAL_DEADLINE="\$5"
+export TEST_TICK=5
+. "$GUARDS"
+progress_watchdog_loop
+RUNNER
 }
 
 run_case() {
@@ -35,7 +40,7 @@ run_case() {
   mkdir -p "$dir/artifacts"
   local LOG_DIR="$dir/artifacts"
   : > "$LOG_DIR/test.log"
-  extract_watchdog "$dir/watchdog.sh"
+  make_runner "$dir/watchdog.sh"
 
   case "$behaviour" in
     silent)      ( sleep 300 ) & ;;

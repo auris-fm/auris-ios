@@ -8,13 +8,18 @@ public enum ServerConstants {
             production() ? "https://refresh.pocketcasts.com/" : "https://refresh.pocketcasts.net/"
         }
 
-        /// API-family cutover only: collapses onto the Auris gateway when cutover
-        /// is active (Android `serverApiUrl` parity). Other Pocket Casts hosts stay
-        /// direct — the gateway has a single upstream (`api.pocketcasts.com`).
+        /// Auris accounts-and-sync: every build, release included, uses the Auris
+        /// API host (accounts plan). `GatewayURLProvider` still resolves so the
+        /// UserDefaults/build-config override can repoint API-family calls in
+        /// tests and local runs.
         public static func api() -> String {
-            GatewayURLProvider.shared.resolve(
-                upstream: production() ? "https://api.pocketcasts.com/" : "https://api.pocketcasts.net/"
-            )
+            GatewayURLProvider.shared.resolve(upstream: fixedAurisApiUpstream())
+        }
+
+        /// The build's own Auris API upstream, unaffected by any runtime
+        /// override. The credential fence allows only hosts derived from this.
+        public static func fixedAurisApiUpstream() -> String {
+            production() ? "https://api.auris.fm/" : "https://api-staging.auris.fm/"
         }
 
         public static func cache() -> String {
@@ -61,10 +66,6 @@ public enum ServerConstants {
 
         public static var tvPair: String {
             production() ? "https://pocketcasts.com/pair" : "https://pocketcasts.net/pair"
-        }
-
-        public static var tvCreate: String {
-            production() ? "https://pocketcasts.com/create" : "https://pocketcasts.net/create"
         }
 
         public static let support = "https://support.pocketcasts.com/ios/"
@@ -118,12 +119,6 @@ public enum ServerConstants {
         public static let appLanguage = "X-App-Language"
     }
 
-    public enum Timeouts {
-        static let sync = 60 as TimeInterval
-        static let general = 60 as TimeInterval
-        static let cache = 30 as TimeInterval
-    }
-
     public enum Values {
         static var apiScope: String {
             #if os(tvOS)
@@ -173,6 +168,14 @@ public enum ServerConstants {
         static let audioOnlyNeedsSyncKey = "SJAudioOnlyNeedsSync"
         public static let disableAiChaptersKey = "SJDisableAiChapters"
         static let disableAiChaptersNeedsSyncKey = "SJDisableAiChaptersNeedsSync"
+        static let showWhatsNewDotKey = "SJShowWhatsNewDot"
+        /// Whether the signed-in session accepted the current terms
+        /// (`ServerSettings.accountTermsCurrent`).
+        public static let accountTermsCurrent = "AurisAccountTermsCurrent"
+        /// Wall-clock expiry (epoch seconds) of the stored Auris access token,
+        /// written at commit from `expires_in` (`TokenHelper.freshAccessToken`).
+        public static let accessTokenExpiresAt = "AurisAccessTokenExpiresAt"
+        static let showWhatsNewDotNeedsSyncKey = "SJShowWhatsNewDotNeedsSync"
         static let subscriptionGiftAcknowledgementNeedsSyncKey = "SJGiftAcknowledgementNeedsSync"
         static let filesLastModifiedKey = "UserFilesLastModified"
         static let statsStartDate = "StatsStartDate"

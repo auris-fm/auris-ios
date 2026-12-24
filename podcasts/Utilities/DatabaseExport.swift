@@ -6,7 +6,7 @@ class DatabaseExport {
     /// The resulting file name of the zip file
     let exportName: String
 
-    init(exportName: String = "Pocket Casts Export") {
+    init(exportName: String = "Auris Export") {
         self.exportName = exportName
     }
 

@@ -10,7 +10,7 @@ import PocketCastsUtils
 /// multi-upstream host routing — collapsing them onto the single configured
 /// upstream (`api.pocketcasts.com`) turns public CDN/discover 200s into 401s.
 ///
-/// Auris-owned routes (`/api/v1/cloud/...`) use [CloudConfig.baseUrl] (host only)
+/// Auris-owned routes (`/api/v1/assistant/...`) use [CloudConfig.baseUrl] (host only)
 /// plus their absolute path — not this resolver.
 public final class GatewayURLProvider {
     public static var shared = GatewayURLProvider()

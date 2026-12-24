@@ -13,13 +13,12 @@ actor ShowInfoCoordinator: ShowInfoCoordinating {
     private let transcriptDataRetriever: TranscriptsDataRetriever
 
     private var requestingShowInfo: [String: Task<Episode.Metadata?, Error>] = [:]
-    private var requestingRawMetadata: [String: Task<String?, Error>] = [:]
 
     init(
         dataRetriever: ShowInfoDataRetriever = ShowInfoDataRetriever(),
         podcastIndexChapterRetriever: PodcastIndexChapterDataRetriever = PodcastIndexChapterDataRetriever(),
         generatedEpisodeMetadataRetriever: GeneratedEpisodeMetadataRetriever = GeneratedEpisodeMetadataRetriever(),
-        dataManager: DataManager = .sharedManager,
+        dataManager: DataManager = .shared,
         transcriptDataRetriever: TranscriptsDataRetriever = TranscriptsDataRetriever()
     ) {
         self.dataRetriever = dataRetriever
@@ -62,6 +61,9 @@ actor ShowInfoCoordinator: ShowInfoCoordinating {
 
         if FeatureFlag.generatedChapters.enabled,
            !Settings.disableAiChapters,
+           // The generated metadata comes from Pocket Casts' show-notes
+           // service: it stays off whatever the Plus entitlement says.
+           SubscriptionHelper.pocketCastsServerPathEnabled(.generatedChapters),
            let chapters = try? await generatedEpisodeMetadataRetriever.loadMetadata(podcastUuid: podcastUuid, episodeUuid: episodeUuid).chapters,
            !chapters.isEmpty {
             return (nil, nil, chapters)
@@ -82,7 +84,11 @@ actor ShowInfoCoordinator: ShowInfoCoordinating {
 #else
         let metadata = try await loadShowInfo(podcastUuid: podcastUuid, episodeUuid: episodeUuid)
 
-        if FeatureFlag.generatedTranscripts.enabled {
+        // Generated transcript text is fetched from Pocket Casts' show-notes
+        // service: while that path is off, a transcript is only an option when
+        // the publisher provides one, exactly like a show with none.
+        if FeatureFlag.generatedTranscripts.enabled,
+           SubscriptionHelper.pocketCastsServerPathEnabled(.generatedTranscripts) {
             let externalTranscripts = metadata?.transcripts ?? []
             var pocketCastsTranscripts: [Episode.Metadata.Transcript] = []
             if let episode = dataManager.findEpisode(uuid: episodeUuid),

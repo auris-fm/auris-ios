@@ -87,7 +87,7 @@ private struct LoginLandingContent: View {
                         }
                     HStack(spacing: 0) {
                         Spacer()
-                        LoginButtons(coordinator: coordinator, shouldShowLogin: !coordinator.isOnboarding)
+                        LoginButtons(coordinator: coordinator)
                         Spacer()
                     }
                     .padding(.horizontal, Config.padding)
@@ -136,17 +136,6 @@ private struct LoginLandingContent: View {
         CoverModel(size: 0.16, x: 0.5869, y: 0.3600),
         CoverModel(size: 0.26, x: 0.8592, y: 0.2606),
         CoverModel(size: 0.26, x: 0.6468, y: 0.1626),
-    ]
-
-    // Smaller header image sizes for when there are less login options
-    private var largeHeaderModels: [CoverModel] = [
-        CoverModel(size: 0.38133333, x: -0.304, y: 0.31931669),
-        CoverModel(size: 0.24, x: 0.2154, y: 0.47700394),
-        CoverModel(size: 0.24, x: 0.127, y: 0.13396846),
-        CoverModel(size: 0.38133333, x: 0.2966, y: 0.2457293),
-        CoverModel(size: 0.24, x: 0.7135, y: 0.45729304),
-        CoverModel(size: 0.38133333, x: 1.06, y: 0.31931669),
-        CoverModel(size: 0.38133333, x: 0.7912, y: 0.18396846),
     ]
 
     /// Return the models to use in the header and allow them to be
@@ -322,21 +311,25 @@ private struct LoginPodcastCover: View {
 private struct LoginButtons: View {
     @EnvironmentObject var theme: Theme
     let coordinator: LoginCoordinator
-    let shouldShowLogin: Bool
 
     var body: some View {
         VStack(spacing: 16) {
+            // accounts.md "Sign-in": the agreement line sits directly above the choices
+            // and names only the methods this build shows; the links open the Terms and
+            // the Privacy Policy, and opening one is not agreeing.
+            Text(SignInAgreement.text())
+                .font(size: 13, style: .footnote, weight: .regular, maxSizeCategory: .extraExtraLarge)
+                .multilineTextAlignment(.center)
+                .foregroundColor(theme.primaryText02)
+                .tint(theme.primaryText02)
+                .fixedSize(horizontal: false, vertical: true)
+
             SocialLoginButtons(coordinator: coordinator)
 
-            Button(L10n.loginLandingSignUpWithEmail) {
-                coordinator.signUpTapped()
+            // The single email path: code sign-in, no separate sign-up, no password.
+            Button(L10n.loginLandingContinueWithEmail) {
+                coordinator.loginTapped()
             }.buttonStyle(RoundedButtonStyle(theme: theme, maxContentSizeCategory: .accessibilityMedium))
-
-            if shouldShowLogin {
-                Button("Login") {
-                    coordinator.loginTapped()
-                }.buttonStyle(SimpleTextButtonStyle(theme: theme, maxContentSizeCategory: .accessibilityMedium))
-            }
         }
     }
 }

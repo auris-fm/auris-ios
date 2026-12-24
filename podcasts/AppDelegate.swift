@@ -3,7 +3,6 @@ import AutomatticRemoteLogging
 import BackgroundTasks
 import Combine
 import Firebase
-import FirebasePerformance
 import Foundation
 import PocketCastsDataModel
 import PocketCastsServer
@@ -11,12 +10,11 @@ import PocketCastsUtils
 import Sentry
 
 class AppDelegate: UIResponder, UIApplicationDelegate {
-    private static let initialRefreshDelay = 2.seconds
+    private static let initialRefreshDelay = 1.second
     private static let minTimeBetweenRefreshes = 5.minutes
 
     private let shortcutManager = ShortcutManager()
     private let badgeHelper = BadgeHelper()
-    private let traceHandler = TraceHelper()
 
     @objc var backgroundSessionCompletionHandler: (() -> Void)?
 
@@ -24,7 +22,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var progressDialog: ShiftyLoadingAlert?
     var modalController: UINavigationController?
 
-    lazy var lenticularFilter: LenticularFilter = .init()
     lazy var appLifecycleAnalytics = AppLifecycleAnalytics()
 
     private var backgroundSignOutListener: BackgroundSignOutListener?
@@ -37,8 +34,34 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     // MARK: - App Lifecycle
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        ImageManager.readDisplayScale()
+        ImageManager.setUpMemoryStorage()
+
+        #if STAGING
+        // The staging build's log uploader, on from launch (debug-log-upload.md). A release build
+        // does not compile this, so it has no uploader at all.
+        DebugLogUpload.start()
+        #endif
+
+        // The alternate app icons were removed: anyone who picked one falls back to the
+        // default icon on their next foreground launch (the system shows its own
+        // confirmation alert). Background launches can be refused, so the attempt is
+        // retried on every launch until it succeeds; the completion logs the outcome.
+        if UIApplication.shared.alternateIconName != nil {
+            UIApplication.shared.setAlternateIconName(nil) { error in
+                if let error {
+                    FileLog.shared.addMessage("resetting removed alternate app icon failed: \(error)")
+                } else {
+                    FileLog.shared.addMessage("reset removed alternate app icon to default")
+                }
+            }
+        }
+
+        #if DEBUG
+        QALaunchHooks.prepareForLaunch()
+        #endif
+
         configureFirebase()
-        TraceManager.shared.setup(handler: traceHandler)
         #if DEBUG
         AsrIntentBenchmarkHarness.runIfRequested()
         // not here: the acceptance run is started after the normal defaults/migrations phase, because
@@ -78,6 +101,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 // Anchor the EAC cadence on fresh install so the modal waits a full interval before
                 // its first show (existing users updating leave it nil and see it immediately).
                 Settings.encourageAccountCreationReferenceDate = Date()
+                WhatsNewManager.shared.startFeed()
             case .sameVersion:
                 break
             }
@@ -90,10 +114,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         if uniqueId?.count ?? 0 < 1 {
             let uuid = UUID().uuidString
             defaults.set(uuid, forKey: Constants.UserDefaults.appId)
-            defaults.synchronize()
         }
 
-        GoogleCastManager.sharedManager.setup()
+        GoogleCastManager.shared.setup()
 
         setupRoutes()
         PocketCastsAppShortcutsProvider.updateAppShortcutParameters()
@@ -127,7 +150,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             postLaunchSetup()
             checkIfRestoreCleanupRequired()
 
-            ImageManager.sharedManager.updatePodcastImagesIfRequired()
+            ImageManager.shared.removeUnrequestedPodcastImages()
+            ImageManager.shared.updatePodcastImagesIfRequired()
             WidgetHelper.shared.cleanupAppGroupImages()
             SiriShortcutsManager.shared.setup()
 
@@ -136,6 +160,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             if FeatureFlag.enableLocalizationHeaders.enabled {
                 LocalizationHelper.provider = InternationalizationProvider(userRegion: Settings.userRegion())
             }
+
+            #if DEBUG
+            QALaunchHooks.runIfRequested()
+            #endif
         }
 
         badgeHelper.setup()
@@ -148,6 +176,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
         setupSignOutListener()
 
+        // Pocket Casts sessions are not compatible with Auris accounts: a
+        // session stored by an earlier build is discarded once, and the app
+        // starts signed out (local data stays).
+        SyncManager.discardLegacySessionIfNeeded()
+
         if FeatureFlag.earlyReloadSubscriptionStatus.enabled,
            SyncManager.isUserLoggedIn(),
            appInstallState == .updated {
@@ -159,6 +192,22 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {
+        #if STAGING
+        // The timer will not get another tick, so the queued lines go out now. The send
+        // must not be suspended mid-flight, so it runs under a background-task assertion.
+        // Both the send finishing and expiration end the assertion — an unended one gets the
+        // app terminated. Both paths run on the main thread (the completion hops back to
+        // MainActor, UIKit calls the expiration handler there), so only one ends it.
+        var assertion = UIBackgroundTaskIdentifier.invalid
+        let endAssertion = { [weak application] in
+            guard let application, assertion != .invalid else { return }
+            application.endBackgroundTask(assertion)
+            assertion = .invalid
+        }
+        assertion = application.beginBackgroundTask(expirationHandler: endAssertion)
+        DebugLogUpload.flushForBackground(completion: endAssertion)
+        #endif
+
         handleEnterBackground()
     }
 
@@ -219,7 +268,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     private func setupVoiceControlIfNeeded() {
         setupVoiceSharingIdentityInvalidation()
         if voiceControlService == nil {
-            if let service = VoiceControlAssembly().buildVoiceControlService() {
+            if let service = VoiceControlAssembly().buildVoiceControlService(ttsEngine: AVSpeechTtsEngine()) {
                 voiceControlService = service
                 VoiceControlService.shared = service
             } else {
@@ -308,7 +357,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func applicationWillTerminate(_ application: UIApplication) {
-        GoogleCastManager.sharedManager.teardown()
+        GoogleCastManager.shared.teardown()
         RefreshManager.shared.cancelAllRefreshes()
 
         badgeHelper.teardown()
@@ -319,17 +368,17 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     @objc func miniPlayer() -> MiniPlayerViewController? {
-        NavigationManager.sharedManager.miniPlayer
+        NavigationManager.shared.miniPlayer
     }
 
     func openEpisode(_ episodeUuid: String, from podcast: Podcast, timestamp: TimeInterval? = nil) {
         DispatchQueue.main.async {
             self.hideProgressDialog()
 
-            guard let episode = DataManager.sharedManager.findEpisode(uuid: episodeUuid) else {
+            guard let episode = DataManager.shared.findEpisode(uuid: episodeUuid) else {
                 // for some reason we can't find this episode, so open the podcast instead
                 FileLog.shared.addMessage("Unable to find episode with uuid \(episodeUuid), opening podcast `\(podcast.title ?? "")` instead")
-                NavigationManager.sharedManager.navigateTo(NavigationManager.podcastPageKey, data: [NavigationManager.podcastKey: podcast])
+                NavigationManager.shared.navigateTo(NavigationManager.podcastPageKey, data: [NavigationManager.podcastKey: podcast])
 
                 return
             }
@@ -338,7 +387,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 data[NavigationManager.episodeTimestamp] = timestamp
             }
 
-            NavigationManager.sharedManager.navigateTo(NavigationManager.episodePageKey, data: data as NSDictionary)
+            NavigationManager.shared.navigateTo(NavigationManager.episodePageKey, data: data as NSDictionary)
         }
     }
 
@@ -387,11 +436,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     private func handleAppRefresh(task: BGTask) {
         scheduleNextBackgroundRefresh()
 
+        let startDate = Date()
         task.expirationHandler = {
-            FileLog.shared.addMessage("Background refresh timed out")
+            FileLog.shared.addMessage("Background refresh timed out after \(startDate.elapsedTimeDescription)")
         }
 
         RefreshManager.shared.refreshPodcasts(completion: { refreshFetchResult in
+            FileLog.shared.addMessage("Background refresh finished in \(startDate.elapsedTimeDescription) with result \(refreshFetchResult)")
             task.setTaskCompleted(success: refreshFetchResult != .failed)
         })
         badgeHelper.updateBadge()
@@ -467,7 +518,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     private func checkIfRestoreCleanupRequired() {
-        let dataManager = DataManager.sharedManager
+        let dataManager = DataManager.shared
 
         // find the oldest episode in our database listed as being downloaded
         let query = "episodeStatus = \(DownloadStatus.downloaded.rawValue) ORDER BY publishedDate ASC, addedDate ASC LIMIT 1"
@@ -506,7 +557,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
         if role == .carTemplateApplication {
             FileLog.shared.addMessage("AppDelegate: CarPlay isConnected")
-            return UISceneConfiguration(name: "Pocket Casts Car", sessionRole: UISceneSession.Role.carTemplateApplication)
+            return UISceneConfiguration(name: "Auris Car", sessionRole: UISceneSession.Role.carTemplateApplication)
         }
 
         return UISceneConfiguration(name: "Default Configuration", sessionRole: role)
@@ -550,7 +601,7 @@ struct SentryLogger: ErrorLogger {
         }
 
     #if os(iOS)
-    CrashLoggingAdapter.sharedManager?.crashLogging?.logError(error, tags: context ?? [:], level: .warning)
+    CrashLoggingAdapter.shared?.crashLogging?.logError(error, tags: context ?? [:], level: .warning)
     #endif
     }
 }

@@ -15,7 +15,12 @@
 # agent fails in seconds instead of burning an archive.
 
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+# The repo root resolved from the script's own location, not the cwd: the release
+# gate below is invoked by absolute path, so a sandboxed or relocated checkout
+# cannot miss it (BK 769: a self-test checkout without .buildkite/lib failed with
+# "No such file or directory" after the build succeeded).
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$ROOT"
 
 # Same toolchain reasoning as the sibling build-and-test step: the agent's
 # service PATH is Homebrew plus system directories, so `ruby` would resolve to
@@ -33,6 +38,83 @@ case "${LC_ALL:-${LANG:-}}" in
   *UTF-8|*utf8) ;;
   *) export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 ;;
 esac
+
+# Keychain guard. fastlane's `setup_ci` (in the Fastfile's `before_all`)
+# creates a temporary keychain and makes it the user's DEFAULT keychain for
+# the whole machine. The Fastfile restores that in `after_all` and `error`
+# handlers, but neither fires when the job is cancelled, times out or is
+# killed — one interrupted run then leaves every later process on this
+# machine creating, unlocking and signing against a throwaway keychain,
+# whose recorded password no later run knows (a wrong-password unlock is
+# `security` exit 51). The shell is the last line of defence: refuse to
+# start on a leaked default, and restore the recorded default no matter how
+# the step exits, failing the step when the default changed under it.
+EXPECTED_DEFAULT_KEYCHAIN=""
+if ! EXPECTED_DEFAULT_KEYCHAIN="$(security default-keychain 2>/dev/null | sed -E 's/^[[:space:]]*"?([^"]*)"?[[:space:]]*$/\1/')"; then
+  echo "cannot read the default keychain ('security default-keychain' failed): refusing to sign against an unverifiable keychain state"
+  exit 1
+fi
+if [[ -z "$EXPECTED_DEFAULT_KEYCHAIN" ]]; then
+  echo "no default keychain is set on this machine: refusing to sign against an unverifiable keychain state"
+  exit 1
+fi
+if [[ "$EXPECTED_DEFAULT_KEYCHAIN" == *fastlane_tmp_keychain* ]]; then
+  echo "refusing to run: the default keychain is fastlane's leftover temporary keychain ($EXPECTED_DEFAULT_KEYCHAIN); set the real default back with 'security default-keychain -s <login keychain>' and delete the leftover first"
+  exit 1
+fi
+# A leftover temporary keychain FILE that is not the default passes the
+# default check (a previous run's trap restored the default but its delete
+# failed, or the default was reset by hand); setup_ci would find it, unlock
+# it with the wrong password, and fail with exit 51. Remove it here, the
+# same way the EXIT trap does, and carry on.
+LEFTOVER_KEYCHAIN="$HOME/Library/Keychains/fastlane_tmp_keychain"
+if [[ -e "$LEFTOVER_KEYCHAIN" || -e "$LEFTOVER_KEYCHAIN-db" ]]; then
+  security delete-keychain "$LEFTOVER_KEYCHAIN" >/dev/null 2>&1 || true
+  if [[ -e "$LEFTOVER_KEYCHAIN" || -e "$LEFTOVER_KEYCHAIN-db" ]]; then
+    rm -f "$LEFTOVER_KEYCHAIN" "$LEFTOVER_KEYCHAIN-db"
+  fi
+  echo "removed fastlane's leftover temporary keychain"
+fi
+restore_default_keychain() {
+  local rc=$? current
+  current="$(security default-keychain 2>/dev/null | sed -E 's/^[[:space:]]*"?([^"]*)"?[[:space:]]*$/\1/')" || current=unreadable
+  if [[ "$current" != "$EXPECTED_DEFAULT_KEYCHAIN" ]]; then
+    if security default-keychain -s "$EXPECTED_DEFAULT_KEYCHAIN" >/dev/null 2>&1; then
+      echo "the default keychain changed during this step ($EXPECTED_DEFAULT_KEYCHAIN -> $current); restored $EXPECTED_DEFAULT_KEYCHAIN"
+    else
+      echo "could not restore the default keychain to $EXPECTED_DEFAULT_KEYCHAIN (now: $current)"
+    fi
+    [[ $rc -eq 0 ]] && rc=1
+  fi
+  # A restore that claims success but did not take is a failure too: the next
+  # step would sign against whatever this one left as the default.
+  local now
+  now="$(security default-keychain 2>/dev/null | sed -E 's/^[[:space:]]*"?([^"]*)"?[[:space:]]*$/\1/')" || now=unreadable
+  if [[ "$now" != "$EXPECTED_DEFAULT_KEYCHAIN" ]]; then
+    echo "the default keychain is still not $EXPECTED_DEFAULT_KEYCHAIN (now: $now)"
+    [[ $rc -eq 0 ]] && rc=1
+  fi
+  # A cancelled or killed run leaves fastlane's temporary keychain behind on
+  # disk and in the search list (the Fastfile handlers never ran), and the
+  # next run's setup_ci then unlocks that leftover with the wrong password
+  # and fails with exit 51. Remove it here so the next run starts clean.
+  # Only when the default is genuinely back on the real keychain: if the
+  # default IS the temporary keychain (a failed restore), deleting its file
+  # leaves the machine with no default keychain at all, and the next run's
+  # start guard refuses with a clear message instead.
+  local leftover="$HOME/Library/Keychains/fastlane_tmp_keychain"
+  if [[ "$now" != "$EXPECTED_DEFAULT_KEYCHAIN" ]]; then
+    [[ -e "$leftover" || -e "$leftover-db" ]] && echo "leaving fastlane's temporary keychain in place: it is still the default keychain"
+  elif [[ -e "$leftover" || -e "$leftover-db" ]]; then
+    security delete-keychain "$leftover" >/dev/null 2>&1 || true
+    if [[ -e "$leftover" || -e "$leftover-db" ]]; then
+      rm -f "$leftover" "$leftover-db"
+      echo "removed fastlane's leftover temporary keychain"
+    fi
+  fi
+  exit "$rc"
+}
+trap restore_default_keychain EXIT
 
 assert_toolchain() {
   local want_xcode want_ruby out
@@ -106,7 +188,7 @@ PYSECRETS
 
 assert_real_credentials() {
   local f=podcasts/Credentials/LocalApiCredentials.swift
-  local json="$HOME/.configure/pocketcasts-ios/secrets/pocket_casts_credentials.json"
+  local json="$BETA_SECRETS_DIR/pocket_casts_credentials.json"
   if [[ -f "$f" ]]; then
     # One rule with the JSON source: blanks are fine, an unreplaced %{…}
     # placeholder is the stub shape the build phase must never ship, and a
@@ -133,6 +215,20 @@ assert_real_credentials() {
   return 1
 }
 
+# Where the beta's secrets live: derived from the ONE definition the builds use,
+# the SECRETS_DIR line in PocketCasts.base.xcconfig. No override exists: the
+# preflight checks the file at exactly the directory the archive reads, so a
+# second path cannot drift back in. The remainder after $(HOME) resolves against
+# this run's HOME, exactly as the build resolves it. A line the script cannot
+# parse is a stopped pipeline, not a quiet fall-back to bare $HOME.
+remainder="$(sed -nE 's/^SECRETS_DIR = \$\(HOME\)(.*)$/\1/p' config/PocketCasts.base.xcconfig)"
+if [[ -z "$remainder" ]]; then
+  echo "cannot read the secrets directory: SECRETS_DIR in config/PocketCasts.base.xcconfig is not the expected 'SECRETS_DIR = \$(HOME)/...' line" >&2
+  exit 1
+fi
+BETA_SECRETS_DIR="$HOME$remainder"
+export BETA_SECRETS_DIR
+
 prepare_inputs() {
   if [[ ! -d ThirdParty/llama-cpp-build/ios-device/lfm ]]; then
     "${LLAMA_BUILD_SCRIPT:-./scripts/build-llama-ios.sh}"
@@ -147,7 +243,29 @@ prepare_inputs() {
   # the bundle at a persistent directory the agent sets (AURIS_BUNDLE_PATH
   # in the environment hook); the default keeps local runs inside the repo.
   # Without --quiet a slow install shows its progress in the step log.
-  export BUNDLE_PATH="${AURIS_BUNDLE_PATH:-vendor/bundle}"
+  # The repo's checked-out `.bundle/config` sets `BUNDLE_PATH` to a folder
+  # inside the checkout, and a repo-local config beats the `BUNDLE_PATH` env
+  # var — so pointing the env var at a persistent directory alone left
+  # Bundler installing into `vendor/bundle` and wiping it with the checkout
+  # (exactly what BK 676/688 lost an hour to). When a persistent path is
+  # configured, `BUNDLE_APP_CONFIG` repoints Bundler's config at a directory
+  # derived FROM the repo's file so CI keeps running exactly what developers
+  # run: copy it verbatim and replace only the `BUNDLE_PATH` line. The config
+  # dir is a SIBLING of the gem root (`${AURIS_BUNDLE_PATH}-config`), so
+  # wiping the gems cannot take the config with it. The repo dev setup (no
+  # AURIS_BUNDLE_PATH) is unchanged.
+  if [[ -n "${AURIS_BUNDLE_PATH:-}" ]]; then
+    local bundle_config_dir="${AURIS_BUNDLE_PATH}-config"
+    mkdir -p "$bundle_config_dir"
+    if [[ -f .bundle/config ]]; then
+      sed "s|^BUNDLE_PATH:.*|BUNDLE_PATH: \"$AURIS_BUNDLE_PATH\"|" .bundle/config > "$bundle_config_dir/config"
+    else
+      printf -- '---\nBUNDLE_PATH: "%s"\n' "$AURIS_BUNDLE_PATH" > "$bundle_config_dir/config"
+    fi
+    export BUNDLE_APP_CONFIG="$bundle_config_dir"
+  else
+    export BUNDLE_PATH="vendor/bundle"
+  fi
   bundle check >/dev/null 2>&1 || bundle install
 }
 
@@ -178,7 +296,25 @@ assert_on_main() {
     echo "not a git checkout: refusing to sign a build whose provenance cannot be established"
     return 1
   }
-  if ! git -C "$root" fetch --quiet origin main 2>/dev/null; then
+  # A dropped connection used to waste the whole upload: a fetch failure is a
+  # refusal (this stays fail-CLOSED below), so the fetch retries up to 3
+  # attempts before giving up. git's stderr stays in the log because it says
+  # WHY the fetch failed (DNS, timeout, auth), and it is redacted below in
+  # code, so the guarantee does not depend on today's origin URL.
+  local attempt err fetched="" max_attempts=3
+  for ((attempt = 1; attempt <= max_attempts; attempt++)); do
+    if err="$(git -C "$root" fetch origin main 2>&1)"; then
+      fetched=1
+      break
+    fi
+    # Redact anything before the @ of an URL before printing: one expression
+    # covers both user@host and user:password@host, because user and password
+    # are the same character class up to the @.
+    err="$(printf '%s\n' "$err" | sed -E 's#(https?://)[^/@[:space:]]+@#\1***@#g')"
+    printf 'git fetch attempt %d/%d failed:\n%s\n' "$attempt" "$max_attempts" "$err"
+    [[ "$attempt" -lt "$max_attempts" ]] && sleep 5
+  done
+  if [[ -z "$fetched" ]]; then
     echo "cannot fetch origin/main: refusing to sign a build whose provenance cannot be verified"
     return 1
   fi
@@ -209,6 +345,11 @@ prepare_inputs
 preflight
 
 bundle exec fastlane auris_beta_build build_number:"$BUILDKITE_BUILD_NUMBER"
+
+# The archived Release artifact is what ships: assert exactly what it is and
+# that it carries no debug-log uploader (arch/ios.md build variants,
+# debug-log-upload.md), before anything leaves for TestFlight.
+bash "$ROOT/.buildkite/lib/release-artifact-check.sh" artifacts/auris.xcarchive
 
 # Publishing to TestFlight follows the archive on the same run: a green
 # main build reaches testers, and the build number keeps successive

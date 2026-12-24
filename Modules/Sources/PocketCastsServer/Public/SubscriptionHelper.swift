@@ -22,11 +22,6 @@ open class SubscriptionHelper: NSObject {
         Self.activeTier
     }
 
-    /// Returns the users active subscription type or .none if they don't currently have one
-    public static var activeSubscriptionType: SubscriptionType {
-        hasActiveSubscription() ? subscriptionType() : .none
-    }
-
     /// Returns the users active subscription tier or .none if they don't currently have one
     public static var activeTier: SubscriptionTier {
         guard hasActiveSubscription() else {
@@ -62,8 +57,27 @@ open class SubscriptionHelper: NSObject {
     }
 
     public class func hasActiveSubscription() -> Bool {
-        let status = UserDefaults.standard.bool(forKey: ServerConstants.UserDefaults.subscriptionPaid)
-        return status
+        // Accounts task 1 (Plus unlocked for everyone): one central grant.
+        // Every Plus-gated device feature is unlocked for everyone, signed in
+        // or not. Paths that call Pocket Casts' servers do NOT read this —
+        // they read the explicit switches below and stay off.
+        true
+    }
+
+    /// The features whose execution would call Pocket Casts' servers. They stay
+    /// off whatever the Plus entitlement says until each one moves to an Auris
+    /// route — this switch is the one place that decides, and every such path
+    /// reads it.
+    public enum PocketCastsServerPath {
+        case cloudFiles            // user-episode upload, storage, cloud listing
+        case generatedTranscripts  // show-notes service transcript text
+        case generatedChapters     // show-notes service episode metadata
+        case bookmarkSync          // bookmark records to Pocket Casts sync
+        case endOfYearRatingsSync  // Playback 2026 ratings sync
+    }
+
+    public class func pocketCastsServerPathEnabled(_ path: PocketCastsServerPath) -> Bool {
+        false
     }
 
     public class func hasRenewingSubscription() -> Bool {
@@ -174,15 +188,6 @@ open class SubscriptionHelper: NSObject {
         SubscriptionType(rawValue: UserDefaults.standard.integer(forKey: ServerConstants.UserDefaults.subscriptionType)) ?? SubscriptionType.none
     }
 
-    public class func setSubscriptionPodcasts(_ value: [PodcastSubscription]) {
-        do {
-            let data = try PropertyListEncoder().encode(value)
-            UserDefaults.standard.set(data, forKey: ServerConstants.UserDefaults.subscriptionPodcasts)
-        } catch {
-            print("failed to encode subscription podcasts")
-        }
-    }
-
     public class func subscriptionPodcasts() -> [PodcastSubscription]? {
         guard let data = UserDefaults.standard.data(forKey: ServerConstants.UserDefaults.subscriptionPodcasts), let subscriptions = try? PropertyListDecoder().decode([PodcastSubscription].self, from: data) else {
             return nil
@@ -190,7 +195,7 @@ open class SubscriptionHelper: NSObject {
         return subscriptions
     }
 
-    public class func subscriptionForPodcast(uuid: String) -> PodcastSubscription? {
+    public class func subscription(forPodcastUuid uuid: String) -> PodcastSubscription? {
         guard let allSubscriptions = subscriptionPodcasts() else { return nil }
 
         return allSubscriptions.first { podcastSubscription -> Bool in
@@ -223,7 +228,7 @@ open class SubscriptionHelper: NSObject {
         return bundles
     }
 
-    public class func bundleSubscriptionForPodcast(podcastUuid: String) -> BundleSubscription? {
+    public class func bundleSubscription(forPodcastUuid podcastUuid: String) -> BundleSubscription? {
         guard let bundles = subscriptionBundles() else {
             return nil
         }

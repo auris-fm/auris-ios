@@ -79,13 +79,26 @@ jobs:
         with:
           fetch-depth: 1
 
+      # A missing model must FAIL, not quietly fall back to a default: the fallback
+      # silently billed a different model than the org configured.
+      - name: Require configured review model
+        if: steps.pr-origin.outputs.is_internal == 'true'
+        env:
+          REVIEW_MODEL: ${{ vars.ANTHROPIC_MODEL }}
+        run: |
+          if [ -z "$REVIEW_MODEL" ]; then
+            echo '::error::ANTHROPIC_MODEL must be configured; no model substitution is permitted.'
+            exit 1
+          fi
+
       - name: Run Claude Code
         if: steps.pr-origin.outputs.is_internal == 'true'
         id: claude
-        uses: anthropics/claude-code-action@833fb0f8c9f6686b33d963a8bae0a94f4936ab2a # v1.0.211
+        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
         env:
-          # Anthropic-compatible gateway (Auris). Sourced from secrets for uniformity.
-          ANTHROPIC_BASE_URL: ${{ secrets.ANTHROPIC_BASE_URL }}
+          # Anthropic-compatible gateway (Auris). Org-level variable so it is visible
+          # and editable without a secret round-trip.
+          ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL }}
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           # Skip Claude GitHub App install; use Actions token for GitHub API.
@@ -96,7 +109,7 @@ jobs:
             actions: read
 
           claude_args: |
-            --model ${{ secrets.ANTHROPIC_MODEL || 'sonnet' }}
+            --model ${{ vars.ANTHROPIC_MODEL }}
 
           # Tools are intentionally left at the action's tag-mode defaults: file edits
           # are confined to the workspace (acceptEdits) and arbitrary Bash is blocked.

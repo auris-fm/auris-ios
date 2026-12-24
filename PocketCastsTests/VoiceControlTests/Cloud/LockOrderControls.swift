@@ -28,7 +28,7 @@ final class LockOrderControls: XCTestCase {
         let gracePeriodSignal = GracePeriodSignal()
         let conditionMonitor = LiveConditionMonitor(gracePeriodSignal: gracePeriodSignal)
         let service = VoiceControlAssembly()
-            .buildVoiceControlService(audioSession: session, conditionMonitor: conditionMonitor, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
+            .buildVoiceControlService(ttsEngine: StubTtsEngine(), audioSession: session, conditionMonitor: conditionMonitor, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
         service.startIfAllowed()
         await waitUntilListening(timeout: 5) { service.isListening }
         XCTAssertTrue(service.isListening,
@@ -45,7 +45,7 @@ final class LockOrderControls: XCTestCase {
         }
 
         let captureThread = Thread {
-            _ = service.captureRoutingOrigin(utteranceId: "utterance-parked-handoff")
+            _ = service.captureRoutingOrigin(utteranceId: "utterance-parked-handoff", speechEpoch: nil)
         }
         captureThread.start()
 
@@ -97,7 +97,7 @@ final class LockOrderControls: XCTestCase {
         let gracePeriodSignal = GracePeriodSignal()
         let conditionMonitor = LiveConditionMonitor(gracePeriodSignal: gracePeriodSignal)
         let service = VoiceControlAssembly()
-            .buildVoiceControlService(audioSession: session, conditionMonitor: conditionMonitor, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
+            .buildVoiceControlService(ttsEngine: StubTtsEngine(), audioSession: session, conditionMonitor: conditionMonitor, capture: SucceedingCapture(), inference: FakeLfmInference(), modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
         service.startIfAllowed()
         await waitUntilListening(timeout: 5) { service.isListening }
         XCTAssertTrue(service.isListening, "premise: the control needs a listening service")
@@ -112,6 +112,13 @@ final class LockOrderControls: XCTestCase {
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
         XCTAssertTrue(service.isListening, "premise: the context flip must deterministically restart the service")
+        // QUIET BEFORE THE STOP. A real release restores `.playback` and the
+        // session posts the `categoryChange` notification the route monitor
+        // re-reads (measured on the simulator). With the context still
+        // foreground, that re-read re-enters the gate and the service
+        // re-listens on its own — the control needs the service DOWN when the
+        // late input fires, so the monitored context goes quiet first.
+        conditionMonitor.context = .none
         service.stop()
 
         // Park the REAL enqueue AFTER the capture returns (nil — the service is stopped) and

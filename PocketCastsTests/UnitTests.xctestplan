@@ -18,8 +18,17 @@
   "testTargets" : [
     {
       "skippedTests" : [
+        "ExplicitScheduleOriginProbe",
+        "FeederEffectsEndToEndTests/testInstalledTapOnAnEffectsChainDeliversAdvancesAndRotates()",
+        "FeederEffectsEndToEndTests/testScheduledMarkerIsFoundOnANonSilentCarrier()",
+        "EpisodeTapLifecycleTests/testInstallRemoveInstallCycleResolvesDeliversAndRotatesMonotonically()",
+        "EpisodeTapLifecycleTests/testRepeatInstallWithoutRemoveStillDelivers()",
         "IAPHelperTests",
-        "IAPHelperTests\/testPurchase()"
+        "IAPHelperTests\/testPurchase()",
+        "SampleTimeOriginProbe",
+        "TapTimestampMappingProbe",
+        "TokenHelperRetryTests",
+        "VoiceResolvePoolStarvationReproTests/test_poolSaturatedByBlockedVoiceLookups_ordinaryAsyncWorkStillRuns()"
       ],
       "target" : {
         "containerPath" : "container:podcasts.xcodeproj",
@@ -28,17 +37,20 @@
       }
     },
     {
+      "skippedTests" : [
+        "AutoAddCandidatesDataManagerTests\/testQueryPerformance()"
+      ],
       "target" : {
         "containerPath" : "container:Modules",
-        "identifier" : "PocketCastsUtilsTests",
-        "name" : "PocketCastsUtilsTests"
+        "identifier" : "PocketCastsDataModelTests",
+        "name" : "PocketCastsDataModelTests"
       }
     },
     {
       "target" : {
         "containerPath" : "container:Modules",
-        "identifier" : "PocketCastsDataModelTests",
-        "name" : "PocketCastsDataModelTests"
+        "identifier" : "PocketCastsAnalyticsTests",
+        "name" : "PocketCastsAnalyticsTests"
       }
     },
     {
@@ -51,8 +63,8 @@
     {
       "target" : {
         "containerPath" : "container:Modules",
-        "identifier" : "ModulesTests",
-        "name" : "ModulesTests"
+        "identifier" : "PocketCastsUtilsTests",
+        "name" : "PocketCastsUtilsTests"
       }
     }
   ],

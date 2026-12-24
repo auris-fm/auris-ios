@@ -9,6 +9,8 @@ CURRENT_PROJECT_VERSION = $(VERSION_LONG)
 
 // Define a root bundle identifier so that extensions can append to it
 PRODUCT_BUNDLE_IDENTIFIER_ROOT = fm.auris
+// One app group per variant, derived from the bundle id (arch/ios.md, build variants).
+APP_GROUP_ID = group.$(PRODUCT_BUNDLE_IDENTIFIER_ROOT)
 
 // The name the launcher shows. The Debug config overrides this so a debug and a
 // release install are distinguishable.
@@ -18,6 +20,12 @@ DEVELOPMENT_TEAM = 6LL2R2A55F
 
 // The llama/onnx link and header search paths are app-target only; see PocketCasts.app.xcconfig.
 
+// The one Auris definition of where build secrets live. Upstream's default was the
+// a8c-secrets layout ($(HOME)/.a8c-secrets/pocket-casts-ios@github.com@automattic),
+// which exists only on Automattic machines; auris keeps its credentials in the
+// layout the beta step's preflight shape-checks. auris-beta-upload.sh reads THIS
+// line (it does not carry its own default), so the preflight and every build —
+// with or without a command-line override — read the same directory.
 SECRETS_DIR = $(HOME)/.configure/pocketcasts-ios/secrets
 FIREBASE_SECRETS_PATH = $(SECRETS_DIR)/GoogleService-Info.plist
 CREDENTIALS_JSON_PATH = $(SECRETS_DIR)/pocket_casts_credentials.json
