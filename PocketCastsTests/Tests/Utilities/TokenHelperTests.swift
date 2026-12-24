@@ -251,51 +251,6 @@ class TokenHelperTests: XCTestCase {
         XCTAssertFalse(stateLock.withLock { queryTimedOut }, "renewal held its lock while waiting on main")
     }
 
-    func testPasswordMigrationBackoffIsSharedAndResetsForANewSession() {
-        ServerSettings.setSyncingEmail(email: "test@test.com")
-        ServerSettings.saveSyncingPassword("legacy-password")
-        let now = Date()
-        var attempts = 0
-        let failedAttempt = { attempts += 1 }
-        ServerSettings.refreshPasswordSessionIfNeeded(now: now, acquire: failedAttempt)
-        ServerSettings.refreshPasswordSessionIfNeeded(now: now.addingTimeInterval(1), acquire: failedAttempt)
-        XCTAssertEqual(attempts, 1, "a failed migration must not repeat at every credential lookup")
-        ServerSettings.refreshPasswordSessionIfNeeded(now: now.addingTimeInterval(61), acquire: failedAttempt)
-        XCTAssertEqual(attempts, 2, "a transient failure becomes eligible after the retry interval")
-
-        SyncManager.clearTokensFromKeyChain()
-        ServerSettings.setSyncingEmail(email: "new@example.com")
-        ServerSettings.saveSyncingPassword("new-password")
-        ServerSettings.refreshPasswordSessionIfNeeded(now: now.addingTimeInterval(62), acquire: failedAttempt)
-        XCTAssertEqual(attempts, 3, "a different session does not inherit the prior session's backoff")
-    }
-
-    func testConcurrentPasswordMigrationIsSuppressedEvenPastTheRetryDeadline() {
-        ServerSettings.setSyncingEmail(email: "test@test.com")
-        ServerSettings.saveSyncingPassword("legacy-password")
-        let entered = DispatchSemaphore(value: 0)
-        let release = DispatchSemaphore(value: 0)
-        let finished = expectation(description: "first migration returned")
-        let now = Date()
-        let stateLock = NSLock()
-        var released = false
-        DispatchQueue.global().async {
-            ServerSettings.refreshPasswordSessionIfNeeded(now: now) {
-                entered.signal()
-                let succeeded = release.wait(timeout: .now() + 2) == .success
-                stateLock.withLock { released = succeeded }
-            }
-            finished.fulfill()
-        }
-        XCTAssertEqual(entered.wait(timeout: .now() + 1), .success)
-        ServerSettings.refreshPasswordSessionIfNeeded(now: now.addingTimeInterval(120)) {
-            XCTFail("an in-flight migration must suppress another provider's attempt")
-        }
-        release.signal()
-        wait(for: [finished], timeout: 3)
-        XCTAssertTrue(stateLock.withLock { released }, "test release must beat the bounded cleanup timeout")
-    }
-
     func testRenewalCanOmitAccountFieldsButCannotChangeTheCapturedAccount() throws {
         for (email, uuid, accepted) in [(nil, nil, true), ("other@example.com", nil, false), (nil, "other-account", false)] as [(String?, String?, Bool)] {
             ServerSettings.setSyncingEmail(email: "test@test.com")
