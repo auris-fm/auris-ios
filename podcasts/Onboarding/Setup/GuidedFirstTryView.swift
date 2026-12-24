@@ -28,7 +28,9 @@ struct GuidedFirstTryView: View {
             Spacer()
         }
         .padding(24)
-        .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.voiceCommandWillApply)) { note in
+        // The turn runs on any thread; the announcement is delivered here on main, so the
+        // confirmer's timer runs on a main-run-loop thread.
+        .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.voiceCommandWillApply).receive(on: RunLoop.main)) { note in
             // The recognized command tells the confirmer what to watch the player's state for.
             confirmer.commandWillRun(from: note)
         }

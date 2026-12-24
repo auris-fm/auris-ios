@@ -3,12 +3,21 @@ import Foundation
 
 /// Confirms the guided first try's lines by reading the player's CURRENT state, not by catching
 /// events. When a recognized command is about to run (`Constants.Notifications.voiceCommandWillApply`,
-/// posted before the sink call), the confirmer snapshots the player and waits, with a bound, for
-/// the state to match: pause → not playing, play → playing, skip → the position at least 25
-/// seconds past the snapshot. A tap, a focus loss or a manual seek runs no command, so it starts
-/// no wait; state that never matches (a voice pause on an already-paused player still ends
-/// matched here — the player's real state is the truth) times out and leaves nothing waiting.
-/// Each confirmed command goes to the progress reducer, which keeps the order.
+/// which the executor posts before the sink call and carries the snapshot in), the confirmer
+/// waits, with a bound, for the state to match:
+/// - pause: the player WAS playing at the snapshot and is not playing now (Android parity: a
+///   tap-pause before the command means the snapshot is already paused, and the command
+///   confirms nothing);
+/// - play: the player was NOT playing at the snapshot and is playing now;
+/// - skip: the position is at least 25 seconds past the snapshot (the stated 30, never the
+///   user's skip setting).
+/// A tap, a focus loss or a manual seek runs no command, so it starts no wait. A command whose
+/// state never matches times out and leaves nothing waiting. Each confirmed command goes to the
+/// progress reducer, which keeps the order.
+///
+/// The confirmer only polls, on the main thread; the snapshot comes from the notification (the
+/// executor reads it before the sink call, on the turn's thread). The view delivers the
+/// notification on main (`receive(on:)`), so the timer runs on a main-run-loop thread.
 @MainActor
 final class GuidedFirstTryConfirmer: ObservableObject {
     /// Seconds a confirmation may take. The pause event posts synchronously inside the sink
@@ -22,8 +31,13 @@ final class GuidedFirstTryConfirmer: ObservableObject {
 
     @Published private(set) var progress = GuidedFirstTryProgress()
 
-    private var pending: GuidedCommand?
-    private var snapshotSeconds: Double = 0
+    private enum Pending {
+        case pause(wasPlayingAtSnapshot: Bool)
+        case play(wasPlayingAtSnapshot: Bool)
+        case skip(from: Double)
+    }
+
+    private var pending: Pending?
     private var deadline: TimeInterval = 0
     private var timer: Timer?
 
@@ -41,26 +55,25 @@ final class GuidedFirstTryConfirmer: ObservableObject {
 
     deinit { timer?.invalidate() }
 
-    /// A recognized command is about to be applied. Only the line that is next, in the fixed
-    /// order, starts a wait.
-    func commandWillRun(_ command: GuidedCommand?) {
-        guard let command = command, command == progress.awaiting else { return }
+    /// A recognized command is about to be applied, with the executor's pre-call snapshot.
+    /// Only the line that is next, in the fixed order, starts a wait.
+    func commandWillRun(from note: Notification) {
+        let info = note.userInfo ?? [:]
+        guard let intent = info[Constants.Notifications.voiceCommandIntentKey] as? PlaybackIntent,
+              let wasPlaying = info[Constants.Notifications.voiceCommandSnapshotIsPlayingKey] as? Bool,
+              let snapshotSeconds = info[Constants.Notifications.voiceCommandSnapshotSecondsKey] as? Double
+        else { return }
+        let command: Pending
+        switch intent {
+        case .pause: command = .pause(wasPlayingAtSnapshot: wasPlaying)
+        case .resume: command = .play(wasPlayingAtSnapshot: wasPlaying)
+        case .seekRelative(_, .forward): command = .skip(from: snapshotSeconds)
+        default: return
+        }
+        guard accepted(command) else { return }
         pending = command
-        snapshotSeconds = currentTime()
         deadline = now() + Self.confirmationWindow
         startPolling()
-    }
-
-    func commandWillRun(from note: Notification) {
-        guard let intent = note.userInfo?[Constants.Notifications.voiceCommandIntentKey] as? PlaybackIntent else { return }
-        let command: GuidedCommand?
-        switch intent {
-        case .pause: command = .pause
-        case .resume: command = .play
-        case .seekRelative(_, .forward): command = .skipAhead
-        default: command = nil
-        }
-        commandWillRun(command)
     }
 
     /// Whether the pending command's state matches right now, and the bookkeeping around it.
@@ -68,14 +81,14 @@ final class GuidedFirstTryConfirmer: ObservableObject {
     func poll() {
         guard let command = pending else { return }
         if matches(command) {
-            progress.confirm(command)
+            progress.confirm(confirmedCommand(command))
             stopWaiting()
         } else if now() >= deadline {
             stopWaiting()
         }
     }
 
-    /// Nothing waits any more: a state arriving now is nobody's confirmation.
+    /// Nothing waits any more: state arriving now is nobody's confirmation.
     private func stopWaiting() {
         pending = nil
         timer?.invalidate()
@@ -89,11 +102,29 @@ final class GuidedFirstTryConfirmer: ObservableObject {
         }
     }
 
-    private func matches(_ command: GuidedCommand) -> Bool {
+    private func accepted(_ command: Pending) -> Bool {
+        switch (command, progress.awaiting) {
+        case (.pause, .pause), (.play, .play), (.skip, .skipAhead): return true
+        default: return false
+        }
+    }
+
+    private func confirmedCommand(_ command: Pending) -> GuidedCommand {
         switch command {
-        case .pause: return !isPlaying()
-        case .play: return isPlaying()
-        case .skipAhead: return currentTime() >= snapshotSeconds + Self.skipMinimumSeconds
+        case .pause: return .pause
+        case .play: return .play
+        case .skip: return .skipAhead
+        }
+    }
+
+    private func matches(_ command: Pending) -> Bool {
+        switch command {
+        case .pause(let wasPlaying):
+            return wasPlaying && !isPlaying()
+        case .play(let wasPlaying):
+            return !wasPlaying && isPlaying()
+        case .skip(let from):
+            return currentTime() >= from + Self.skipMinimumSeconds
         }
     }
 }

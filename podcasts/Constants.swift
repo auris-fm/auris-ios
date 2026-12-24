@@ -38,6 +38,10 @@ struct Constants {
         /// manual seek) never post it.
         static let voiceCommandWillApply = NSNotification.Name(rawValue: "SJVoiceCommandWillApply")
         static let voiceCommandIntentKey = "PCVoiceCommandIntent"
+        /// The player snapshot taken before the sink call, carried with `voiceCommandWillApply`:
+        /// whether the player was playing (`Bool`) and the playback position (`Double`).
+        static let voiceCommandSnapshotIsPlayingKey = "PCVoiceCommandSnapshotIsPlaying"
+        static let voiceCommandSnapshotSecondsKey = "PCVoiceCommandSnapshotSeconds"
         static let viewWillTransitionToSize = NSNotification.Name(rawValue: "SJViewSizeChange")
         static let googleCastStatusChanged = NSNotification.Name(rawValue: "SJGCStatusChanged")
         static let googleCastMultiZoneStatusChanged = NSNotification.Name(rawValue: "SJGCMultiStatusChanged")

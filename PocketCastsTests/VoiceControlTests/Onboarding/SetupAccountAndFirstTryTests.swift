@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import PocketCastsDataModel
 @testable import podcasts
@@ -262,12 +263,12 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
 /// after it (`PlaybackManager.play()` posts through `activateAudioSession(completion:)`).
 @MainActor
 final class GuidedFirstTryConfirmerTests: XCTestCase {
-    private final class TestClock {
+    final class TestClock {
         private(set) var now: TimeInterval = 1_000
         func advance(by seconds: TimeInterval) { now += seconds }
     }
 
-    private final class FakePlayer {
+    final class FakePlayer {
         var playing = true
         var position: Double = 14
     }
@@ -278,13 +279,16 @@ final class GuidedFirstTryConfirmerTests: XCTestCase {
                                 currentTime: { player.position })
     }
 
-    private func willRun(_ confirmer: GuidedFirstTryConfirmer, _ command: PlaybackIntent) {
-        confirmer.commandWillRun(from: notification(command))
+    private func willRun(_ confirmer: GuidedFirstTryConfirmer, _ command: PlaybackIntent,
+                         snapshotPlaying: Bool = true, snapshotSeconds: Double = 14) {
+        confirmer.commandWillRun(from: notification(command, snapshotPlaying: snapshotPlaying, snapshotSeconds: snapshotSeconds))
     }
 
-    private func notification(_ intent: PlaybackIntent) -> Notification {
+    private func notification(_ intent: PlaybackIntent, snapshotPlaying: Bool = true, snapshotSeconds: Double = 14) -> Notification {
         Notification(name: Constants.Notifications.voiceCommandWillApply,
-                     userInfo: [Constants.Notifications.voiceCommandIntentKey: intent])
+                     userInfo: [Constants.Notifications.voiceCommandIntentKey: intent,
+                                Constants.Notifications.voiceCommandSnapshotIsPlayingKey: snapshotPlaying,
+                                Constants.Notifications.voiceCommandSnapshotSecondsKey: snapshotSeconds])
     }
 
     /// A recognized pause with the state applied synchronously inside the sink call (what
@@ -299,6 +303,33 @@ final class GuidedFirstTryConfirmerTests: XCTestCase {
         XCTAssertEqual(confirmer.progress.confirmed, [.pause])
     }
 
+    /// Android parity: pause ticks only if the player WAS playing at the snapshot. A
+    /// tap-pause before "Auris, pause" leaves the snapshot already paused, and the command
+    /// confirms nothing — the state matches but nobody made it match.
+    func testAVoicePauseOnAnAlreadyPausedPlayerTicksNothing() {
+        let clock = TestClock(), player = FakePlayer()
+        let confirmer = makeConfirmer(clock: clock, player: player)
+
+        player.playing = false // the tap already paused it
+        willRun(confirmer, .pause, snapshotPlaying: false)
+        confirmer.poll() // not playing now, but the snapshot was not playing either
+        XCTAssertEqual(confirmer.progress.confirmed, [])
+
+        clock.advance(by: GuidedFirstTryConfirmer.confirmationWindow + 0.1)
+        confirmer.poll()
+        XCTAssertEqual(confirmer.progress.confirmed, [], "the wait times out with nothing to show")
+    }
+
+    /// Play ticks only if the player was NOT playing at the snapshot.
+    func testAVoicePlayOnAnAlreadyPlayingPlayerTicksNothing() {
+        let clock = TestClock(), player = FakePlayer()
+        let confirmer = makeConfirmer(clock: clock, player: player)
+
+        willRun(confirmer, .resume, snapshotPlaying: true) // already playing at the snapshot
+        confirmer.poll()
+        XCTAssertEqual(confirmer.progress.confirmed, [])
+    }
+
     /// A recognized play whose state lands only asynchronously after the sink call (what
     /// `PlaybackManager.play()` does through `activateAudioSession(completion:)`): a poll
     /// inside the window still confirms.
@@ -307,7 +338,7 @@ final class GuidedFirstTryConfirmerTests: XCTestCase {
         let confirmer = makeConfirmer(clock: clock, player: player)
 
         confirmPause(clock: clock, player: player, confirmer: confirmer)
-        willRun(confirmer, .resume)
+        willRun(confirmer, .resume, snapshotPlaying: false) // snapshot taken while paused
         confirmer.poll()
         XCTAssertEqual(confirmer.progress.confirmed, [.pause], "still paused: no tick yet")
 
@@ -391,11 +422,54 @@ private extension GuidedFirstTryConfirmerTests {
         confirmer.poll()
     }
 
-    /// Confirms the play line with the state landing asynchronously (inside the window).
+    /// Confirms the play line with the state landing asynchronously (inside the window). The
+    /// snapshot is taken from a paused player: play confirms only from not-playing.
     private func confirmPlay(clock: TestClock, player: FakePlayer, confirmer: GuidedFirstTryConfirmer) {
-        willRun(confirmer, .resume)
+        willRun(confirmer, .resume, snapshotPlaying: false)
         player.playing = true
         clock.advance(by: 0.8)
         confirmer.poll()
+    }
+}
+
+/// The announcement can arrive on any thread — the executor's turn is not main-bound — so the
+/// sheet delivers it on main before the confirmer sees it. This test posts from a background
+/// queue through the same `receive(on: RunLoop.main)` chain the view uses and asserts the tick
+/// happened on the main actor.
+@MainActor
+final class GuidedFirstTryConfirmerThreadingTests: XCTestCase {
+    func testAnAnnouncementPostedOffTheMainThreadStillTicks() async throws {
+        let clock = GuidedFirstTryConfirmerTests.TestClock()
+        let player = GuidedFirstTryConfirmerTests.FakePlayer()
+        let confirmer = GuidedFirstTryConfirmer(now: { clock.now },
+                                                isPlaying: { player.playing },
+                                                currentTime: { player.position })
+
+        let deliveredOnMain = expectation(description: "delivered on main")
+        nonisolated(unsafe) var deliveredIsMain = false
+        var cancellables = Set<AnyCancellable>()
+        NotificationCenter.default
+            .publisher(for: Constants.Notifications.voiceCommandWillApply)
+            .receive(on: RunLoop.main)
+            .sink { note in
+                deliveredIsMain = Thread.isMainThread
+                confirmer.commandWillRun(from: note)
+                deliveredOnMain.fulfill()
+            }
+            .store(in: &cancellables)
+
+        let note = Notification(name: Constants.Notifications.voiceCommandWillApply,
+                                userInfo: [Constants.Notifications.voiceCommandIntentKey: PlaybackIntent.pause,
+                                           Constants.Notifications.voiceCommandSnapshotIsPlayingKey: true,
+                                           Constants.Notifications.voiceCommandSnapshotSecondsKey: 14.0])
+        DispatchQueue.global().async {
+            NotificationCenter.default.post(note) // the turn's thread
+        }
+
+        await fulfillment(of: [deliveredOnMain], timeout: 5)
+        XCTAssertTrue(deliveredIsMain, "the receive(on:) hop is what puts the confirmer on main")
+        player.playing = false // the sink applies synchronously once the call runs
+        confirmer.poll()
+        XCTAssertEqual(confirmer.progress.confirmed, [GuidedCommand.pause])
     }
 }

@@ -283,6 +283,9 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
     private let playbackContextProvider: PlaybackContextProvider
     private let gracePeriodSignal: GracePeriodSignal
     private let analytics: VoiceAnalytics?
+    /// The snapshot source for the guided first try's pre-call announcement (read before the
+    /// sink call, on the turn's thread). Injectable so tests need no real player.
+    private let playbackSnapshotSeconds: () -> Double
 
     init(
         playbackSink: VoicePlaybackSink,
@@ -297,7 +300,8 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
         cloudRouteSink: VoiceCloudRouteSink,
         playbackContextProvider: PlaybackContextProvider,
         gracePeriodSignal: GracePeriodSignal,
-        analytics: VoiceAnalytics? = nil
+        analytics: VoiceAnalytics? = nil,
+        playbackSnapshotSeconds: @escaping () -> Double = { PlaybackManager.shared.currentTime }
     ) {
         self.playbackSink = playbackSink
         self.effectsSink = effectsSink
@@ -312,6 +316,7 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
         self.playbackContextProvider = playbackContextProvider
         self.gracePeriodSignal = gracePeriodSignal
         self.analytics = analytics
+        self.playbackSnapshotSeconds = playbackSnapshotSeconds
     }
 
     func execute(_ intent: any VoiceIntent) async -> VoiceResponse {
@@ -522,23 +527,23 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
         // One of the guided first try's three commands ran by voice (onboarding.md: a line is
         // ticked only when a recognized voice command runs and the player's real state confirms
         // it). The apply is bracketed: ARM before the sink call, DISARM after it returns. The
-        // sinks post the player-state events synchronously inside the call, so the sheet sees
-        // arm → state — the only order that can tick. State outside the bracket (a tap, a
-        // headset disconnect, a manual seek) arms nothing; a command whose state never arrives
-        // (a voice pause on an already-paused player) leaves nothing armed behind.
         let counts: Bool
         switch intent {
         case .pause, .resume, .seekRelative(_, .forward): counts = true
         default: counts = false
         }
-        // Posted BEFORE the sink call: the guided first try's confirmer snapshots the player
-        // here, then reads the state until it matches (the sinks post state events both
-        // synchronously inside the call and asynchronously after it, so events are not the
-        // truth — state is).
+        // The guided first try confirms its lines by reading the player's CURRENT state, not
+        // events (the sinks post state events both synchronously inside the call and
+        // asynchronously after it, so events are not the truth). The snapshot is taken HERE,
+        // before the sink call — after the call it would be the after-state, and pause would
+        // never tick — and it is carried in the notification, because the confirmer only
+        // polls, on the main thread; the turn itself can run on any thread.
         if counts {
             NotificationCenter.default.post(name: Constants.Notifications.voiceCommandWillApply,
                                             object: nil,
-                                            userInfo: [Constants.Notifications.voiceCommandIntentKey: intent])
+                                            userInfo: [Constants.Notifications.voiceCommandIntentKey: intent,
+                                                       Constants.Notifications.voiceCommandSnapshotIsPlayingKey: playbackSink.isPlaying,
+                                                       Constants.Notifications.voiceCommandSnapshotSecondsKey: playbackSnapshotSeconds()])
         }
         let applied: (response: VoiceResponse, fact: SinkActionFact?)
         switch intent {
