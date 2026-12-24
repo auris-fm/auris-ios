@@ -87,16 +87,11 @@ ACCESS_GROUP_SKIP_MARKER = "keychain-access-groups"
 # recording of an unsigned run can be read for what it is.
 UNSIGNED_KEYCHAIN_SKIPS = {
     "PocketCastsTests": {
-        "EndOfYearStoriesBuilderTests/testDontSyncAgainWhenSubscriptionStatusDontChange()",
-        "EndOfYearStoriesBuilderTests/testDontSyncWhenAlreadySynced()",
-        "EndOfYearStoriesBuilderTests/testSyncWhenAlreadySyncedButAsFreeUser()",
-        "EndOfYearStoriesBuilderTests/testSyncWhenNeeded()",
         "EpisodeManagerTests/testUrlForEpisodeStreamingOnlyWithUserEpisode()",
         "PodcastManagerTests/testUnsubscribeRemovesDownloadsInPlaylist()",
         "PodcastManagerTests/testUnsubscribeRemovesDownloadsNotInPlaylist()",
         "SessionAuthenticationTests/testStoredCredentialIdentityIsReadableWithoutACommit_andMatchesTheCommittedForm()",
         "TokenHelperTests/testAcquireAsyncToken()",
-        "TokenHelperTests/testAcquirePasswordToken()",
         "TokenHelperTests/testBackgroundRejectedRenewalReturnsBeforeMainCleanupAndCannotClearNewLogin()",
         "TokenHelperTests/testBackgroundSignoutAllowsNotificationObserverToReenterAuthentication()",
         "TokenHelperTests/testBackgroundSignoutCompletesCredentialClearBeforeMainAndPreservesWatchRestore()",
@@ -104,8 +99,6 @@ UNSIGNED_KEYCHAIN_SKIPS = {
         "TokenHelperTests/testCallSecureURL()",
         "TokenHelperTests/testFirstLaunchClearAllowsPlainAccountRegistration()",
         "TokenHelperTests/testMainThreadMigrationDoesNotWaitOnRenewalsMainThreadStateQuery()",
-        "TokenHelperTests/testRejectedPasswordResponseCannotSignOutASupersedingLogin()",
-        "TokenHelperTests/testRejectedStoredPasswordSignsOutForDefinitiveAccountErrors()",
         "TokenHelperTests/testRenewalCanOmitAccountFieldsButCannotChangeTheCapturedAccount()",
         "TokenHelperTests/testSSORenewalUsesRefreshGrantAndPreservesAnOmittedRefreshToken()",
         "VoiceSharingDeletionCallbackCompositionTests/testRejectedDeletionPreservesCredentialsLeaseAndRetainedAudio()",
