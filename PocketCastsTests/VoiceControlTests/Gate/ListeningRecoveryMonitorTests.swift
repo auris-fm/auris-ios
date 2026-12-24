@@ -209,3 +209,35 @@ extension ListeningRecoveryMonitorTests {
             externalCandidatePresent: true, micPermissionGranted: true))
     }
 }
+
+/// A pause/resume while still off resets only the clock: the dedup survives,
+/// so the event does not re-emit without capture having run in between
+/// (review round 3).
+extension ListeningRecoveryMonitorTests {
+
+    func test_pauseAndResumeWhileStillOff_doesNotReEmit() {
+        var emissions: [Int] = []
+        var active = true
+        let monitor = ListeningRecoveryMonitor(
+            recheck: {},
+            gateIsOff: { true },
+            offIsRecoverable: { true },
+            isPlaybackActive: { active },
+            emitOffWhilePlaying: { emissions.append($0) }
+        )
+
+        let start = Date()
+        monitor.tick(now: start)
+        monitor.tick(now: start.addingTimeInterval(320))
+        XCTAssertEqual(emissions.count, 1, "the first off stretch emits once")
+
+        active = false // pause, still off
+        monitor.tick(now: start.addingTimeInterval(330))
+        active = true // resume, still off, no capture in between
+        monitor.tick(now: start.addingTimeInterval(340))
+        monitor.tick(now: start.addingTimeInterval(650))
+        monitor.tick(now: start.addingTimeInterval(680))
+        XCTAssertEqual(emissions.count, 1,
+                       "no capture ran in between: the event must not re-emit")
+    }
+}

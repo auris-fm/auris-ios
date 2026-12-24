@@ -89,9 +89,18 @@ final class ListeningRecoveryMonitor {
     /// running, or on a user-chosen/permanent off state it does nothing — the
     /// gate re-emits through its own notifications there.
     func tick(now: Date = Date()) {
-        guard isPlaybackActive(), gateIsOff(), offIsRecoverable() else {
+        guard isPlaybackActive() else {
+            // A pause mid-off-stretch resets the clock only: the dedup
+            // survives, so the event does not re-emit without capture having
+            // run in between (review round 3).
             offStretchStarted = nil
-            emittedThisStretch = false
+            return
+        }
+        guard gateIsOff(), offIsRecoverable() else {
+            offStretchStarted = nil
+            // Only capture running in between re-arms the event: the gate
+            // leaving off is what means capture ran (or is about to).
+            if !gateIsOff() { emittedThisStretch = false }
             return
         }
         recheck()

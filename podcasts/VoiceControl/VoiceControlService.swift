@@ -289,6 +289,13 @@ class VoiceControlService: ObservableObject {
     private var latestRouterMetrics: RouterClassificationMetrics?
 
     private var cancellables = Set<AnyCancellable>()
+
+    deinit {
+        // The backstop's tick task outlives every capture stop — capture
+        // stopping is exactly when the gate goes off and the tick is needed.
+        // It is cancelled only at service teardown.
+        recoveryTickTask?.cancel()
+    }
     /// The listening backstop (spec Task 10) and its tick task, both owned by
     /// the service from first arm.
     private var recoveryMonitor: ListeningRecoveryMonitor?
@@ -1330,7 +1337,6 @@ class VoiceControlService: ObservableObject {
         audioRenderer.release()
         transcriptLock.lock()
         transcriptEpoch &+= 1
-        recoveryTickTask?.cancel()
         transcriptSerialTask?.cancel()
         transcriptSerialTask = nil
         transcriptLock.unlock()
