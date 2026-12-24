@@ -512,30 +512,7 @@ public extension ServerSettings {
     /// Set by an explicit (sign-in) credential commit: the stored session is an
     /// Auris account session. Absent ⇒ any stored session is a legacy Pocket
     /// Casts one, discarded at launch.
-    private static let aurisSessionCreatedKey = "AurisSessionCreated"
-
-    private static var passwordSessionMigration: (generation: Int, retryAfter: Date, inFlight: Bool)?
-
-    /// Shared across credential-provider instances. The first attempt remains synchronous;
-    /// failed or concurrent lookups cannot repeat that network wait for the same session.
-    static func refreshPasswordSessionIfNeeded(now: Date = Date(), acquire: (() -> Void)? = nil) {
-        let generation: Int? = authenticationLock.withLock {
-            guard (try? refreshToken()) == nil, syncingEmail() != nil, syncingPassword() != nil else { return nil }
-            if let previous = passwordSessionMigration, previous.generation == authenticationGeneration,
-               previous.inFlight || now < previous.retryAfter { return nil }
-            passwordSessionMigration = (authenticationGeneration, now.addingTimeInterval(60), true)
-            return authenticationGeneration
-        }
-        guard let generation else { return }
-        defer {
-            authenticationLock.withLock {
-                if passwordSessionMigration?.generation == generation { passwordSessionMigration?.inFlight = false }
-            }
-        }
-        // Main-state lookup and networking must never run under authenticationLock.
-        if let acquire { acquire() }
-        else { _ = TokenHelper.shared.acquireToken(onlyIfMissingRefresh: true) }
-    }
+    static let aurisSessionCreatedKey = "AurisSessionCreated"
 
     static func beginAuthentication(email: String? = nil, explicit: Bool = true) -> AuthenticationAttempt? {
         authenticationLock.withLock {
