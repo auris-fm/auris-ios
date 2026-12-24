@@ -4546,6 +4546,5 @@ Detta innebär att du kan koppla av med vetskapen om att allt det hårda arbete 
     <string>Försök igen</string>
     <key>onboarding_voice_offer_line</key>
     <string>Rösten är ännu inte tillgänglig på ditt språk. Du kan använda rösten på något av dessa språk:</string>
-
 </dict>
 </plist>

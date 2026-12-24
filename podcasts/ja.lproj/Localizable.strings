@@ -4548,6 +4548,5 @@ Pocket Casts は間違いなく、ポッドキャストを聴くための最高�
 	<string>再試行</string>
 	    <key>onboarding_voice_offer_line</key>
     <string>お使いの言語ではまだ音声を利用できません。以下の言語のいずれかで音声を使用できます：</string>
-
 </dict>
 </plist>
