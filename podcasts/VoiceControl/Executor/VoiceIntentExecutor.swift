@@ -519,17 +519,30 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
     }
 
     private func executePlayback(_ intent: PlaybackIntent) async -> (response: VoiceResponse, fact: SinkActionFact?) {
+        let applied: (response: VoiceResponse, fact: SinkActionFact?)
         switch intent {
         case .pause:
-            return playbackSink.pauseWithFact()
+            applied = playbackSink.pauseWithFact()
         case .nextEpisode:
-            return playbackSink.nextEpisodeWithFact()
+            applied = playbackSink.nextEpisodeWithFact()
         case .resume:
-            return (playbackSink.resume(), nil)
+            applied = (playbackSink.resume(), nil)
         case .seekRelative(let delta, let direction):
-            return (playbackSink.seekRelative(deltaSeconds: delta, direction: direction), nil)
-        case .seekTo(let pos): return (playbackSink.seekTo(positionSeconds: pos), nil)
+            applied = (playbackSink.seekRelative(deltaSeconds: delta, direction: direction), nil)
+        case .seekTo(let pos): applied = (playbackSink.seekTo(positionSeconds: pos), nil)
         }
+        // One of the guided first try's three commands ran by voice (onboarding.md: a line is
+        // ticked only when a recognized voice command runs and the player's real state confirms
+        // it). The sheet listens for this and then waits for the state on top; taps and manual
+        // seeks reach the same player without it.
+        switch intent {
+        case .pause, .resume, .seekRelative(_, .forward):
+            NotificationCenter.default.post(name: Constants.Notifications.voiceCommandApplied,
+                                            object: nil,
+                                            userInfo: [Constants.Notifications.voiceCommandAppliedIntentKey: intent])
+        default: break
+        }
+        return applied
     }
 
     private func executeEffects(_ intent: EffectsIntent) -> VoiceResponse {

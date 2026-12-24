@@ -2,8 +2,8 @@ import SwiftUI
 
 /// The guided first try: a small sheet over the player the next time playback starts once voice
 /// can work (onboarding.md "Guided first try"). All three command lines are shown at once and
-/// ticked in order, each ticked only by the player's real state. It can be dismissed at any
-/// point and is never offered again.
+/// ticked in order, each ticked only when its recognized voice command runs and the player's
+/// real state confirms it. It can be dismissed at any point and is never offered again.
 struct GuidedFirstTryView: View {
     let onClose: () -> Void
 
@@ -27,6 +27,13 @@ struct GuidedFirstTryView: View {
             Spacer()
         }
         .padding(24)
+        .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.voiceCommandApplied)) { note in
+            // The recognized command arms its line; the tick itself still waits for the
+            // player's real state below.
+            guard let intent = note.userInfo?[Constants.Notifications.voiceCommandAppliedIntentKey] as? PlaybackIntent,
+                  let command = guidedCommand(for: intent) else { return }
+            progress.voiceCommandDidRun(command)
+        }
         .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.playbackPaused)) { _ in
             progress.playerDidPause()
         }
@@ -57,11 +64,31 @@ struct GuidedFirstTryView: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("guided.try.\(command)")
     }
+
+    /// The three lines map to the playback intents the recognizer can produce for them.
+    private func guidedCommand(for intent: PlaybackIntent) -> GuidedCommand? {
+        switch intent {
+        case .pause: return .pause
+        case .resume: return .play
+        case .seekRelative(_, .forward): return .skipAhead
+        default: return nil
+        }
+    }
 }
 
-/// The one fact the sheet keeps for itself: whether it has been offered here. Finished or
-/// dismissed, it never comes back — the flag is written when the sheet is presented.
+/// The one fact the sheet keeps for itself: whether it has been shown here. Finished or
+/// dismissed, it never comes back — the flag is written only when the sheet is presented, so a
+/// start that doesn't qualify (off screen, under a minute left) spends nothing.
 @MainActor
 enum GuidedFirstTryPresenter {
     static let offeredKey = "onboarding_guided_first_try_offered"
+
+    /// Whether THIS playback start shows the sheet. Two gates must hold together: the offer
+    /// rules (setup ran here, voice can work, under a minute waits — `GuidedFirstTryModel`)
+    /// and the screen: the sheet is a sheet over the player, so it shows only while the player
+    /// is on screen; otherwise it waits for the next start that meets both (onboarding.md).
+    static func showsNow(playerOnScreen: Bool, state: GuidedFirstTryState?) -> Bool {
+        guard playerOnScreen, let state = state else { return false }
+        return GuidedFirstTryModel(state: state).isOffered
+    }
 }

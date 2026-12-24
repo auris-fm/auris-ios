@@ -78,15 +78,13 @@ struct SetupAccountModel {
 
 /// What the guided first try is allowed to offer, and what it needs to know to decide.
 ///
-/// It exists for the person who left setup without practising — "Practice later", no external
-/// microphone, a denied permission — and is offered over whatever is on screen once voice can work.
-/// It does not need an episode: the sheet carries its own clip, so it never touches what the person
-/// was listening to. Once only: being turned down is an answer, and turning voice on later in
-/// Settings offers it again.
+/// It exists for the install that ran setup: once voice can work, the next playback start while
+/// the player is on screen — with at least a minute of episode left — shows it. Once only:
+/// finished or dismissed is an answer, and it never comes back.
 struct GuidedFirstTryState {
-    /// Setup ended without practice on this install, recorded when setup finished. An upgrade that
-    /// never ran setup fails this, which is what keeps it away from existing listeners.
-    var setupEndedWithoutPractice: Bool
+    /// Setup ran on this install, recorded when setup finished. An upgrade that never ran setup
+    /// fails this, which is what keeps the sheet away from existing listeners.
+    var setupFinished: Bool
     /// Voice is switched on.
     var voiceEnabled: Bool
     /// Everything voice needs is on disk. On a zh/ja/ko/yue phone that includes the translation
@@ -111,7 +109,7 @@ struct GuidedFirstTryModel {
     let state: GuidedFirstTryState
 
     var isOffered: Bool {
-        state.setupEndedWithoutPractice
+        state.setupFinished
             && state.voiceEnabled
             && state.modelsReady
             && state.microphoneGranted

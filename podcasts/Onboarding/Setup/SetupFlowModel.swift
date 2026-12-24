@@ -78,8 +78,8 @@ struct SetupFlowModel {
         defaults.set(true, forKey: Self.doneKey)
         defaults.removeObject(forKey: Self.resumeKey)
         // Recorded here, where setup actually ended, so the guided first try is offered only to
-        // installs that ran setup: an upgrade never did, and never qualifies. Setup has no
-        // command practice any more, so everyone who ran setup qualifies the same way.
+        // installs that ran setup: an upgrade never did, and never qualifies. Everyone who ran
+        // setup qualifies the same way; the rest of the rules are asked at the moment of use.
         GuidedFirstTryOffer.recordSetupFinished(defaults: defaults)
         NotificationCenter.default.post(name: .onboardingSetupChanged, object: nil)
     }

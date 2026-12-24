@@ -33,7 +33,7 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
 
     func testNotOfferedWhenSetupNeverRanHere() {
         var state = readyState
-        state.setupEndedWithoutPractice = false
+        state.setupFinished = false
         XCTAssertFalse(GuidedFirstTryModel(state: state).isOffered,
                        "an upgrade never ran setup, so it is never offered the sheet")
     }
@@ -100,7 +100,7 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
 
         GuidedFirstTryOffer.recordSetupFinished(defaults: defaults)
         let eligible = await open(defaults)
-        XCTAssertEqual(eligible?.setupEndedWithoutPractice, true)
+        XCTAssertEqual(eligible?.setupFinished, true)
         XCTAssertEqual(eligible?.voiceEnabled, true)
     }
 
@@ -128,7 +128,7 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
                                                                   modelsReady: { true }, microphoneGranted: { true },
                                                                   externalMicrophone: { true }, languageCode: { "en" },
                                                                   episodeRemainingSeconds: { 900 })
-        XCTAssertEqual(ended?.setupEndedWithoutPractice, true,
+        XCTAssertEqual(ended?.setupFinished, true,
                        "setup ran here, so the install qualifies")
     }
 
@@ -179,54 +179,93 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
 
     // Guided first try — the ticks
 
-    /// All three lines are ticked in order, each only by the player's real state.
-    func testTheTicksComeInOrder() {
+    /// Each line is ticked only when its recognized voice command runs and the player's real
+    /// state then confirms it — in order.
+    func testTheTicksWantTheVoiceCommandAndTheStateTogether() {
         var progress = GuidedFirstTryProgress()
         XCTAssertEqual(progress.awaiting, .pause)
 
-        // The player pausing is what ticks pause; a seek or a start before it confirms nothing.
-        progress.playerDidSkip(by: 30)
-        progress.playerDidPlay()
-        XCTAssertEqual(progress.confirmed, [], "a later state confirms nothing while an earlier line is awaited")
+        // Player state alone is not a tick: a tap paused the player, no voice command ran.
+        progress.playerDidPause()
+        XCTAssertEqual(progress.confirmed, [])
 
+        // The recognized pause command arms the line; the player's pause confirms it.
+        progress.voiceCommandDidRun(.pause)
+        XCTAssertEqual(progress.confirmed, [], "the command alone is not a tick either")
         progress.playerDidPause()
         XCTAssertEqual(progress.confirmed, [.pause])
         XCTAssertEqual(progress.awaiting, .play)
 
+        // The next line: a focus-loss pause confirms nothing while play is awaited; the voice
+        // play command followed by the player starting does.
+        progress.playerDidPause()
+        XCTAssertEqual(progress.confirmed, [.pause])
+        progress.voiceCommandDidRun(.play)
         progress.playerDidPlay()
         XCTAssertEqual(progress.confirmed, [.pause, .play])
         XCTAssertEqual(progress.awaiting, .skipAhead)
         progress.playerDidPlay()
-        XCTAssertEqual(progress.confirmed, [.pause, .play], "a repeat state ticks nothing twice")
-
-        progress.playerDidSkip(by: 30)
-        XCTAssertTrue(progress.isDone)
-        XCTAssertNil(progress.awaiting)
+        XCTAssertEqual(progress.confirmed, [.pause, .play], "a repeat state confirms nothing twice")
     }
 
-    /// Only a move of about the asked 30 seconds ticks the third line; a scrub or a chapter
-    /// jump does not.
-    func testTheSkipTickWantsThirtySeconds() {
+    /// The third line: a recognized forward skip arms it; the position must move about the
+    /// asked 30 seconds; a scrub (manual seek) is state without a command and ticks nothing.
+    func testTheSkipTickWantsItsVoiceCommandAndThirtySeconds() {
         var progress = GuidedFirstTryProgress()
-        progress.playerDidPause()
-        progress.playerDidPlay()
+        progress.voiceCommandDidRun(.pause); progress.playerDidPause()
+        progress.voiceCommandDidRun(.play); progress.playerDidPlay()
+        XCTAssertEqual(progress.awaiting, .skipAhead)
 
-        progress.playerDidSkip(by: 12)
-        XCTAssertFalse(progress.isDone, "a scrub is not the command")
-
+        // A manual seek of exactly 30 s: state alone, no voice command ran.
         progress.playerDidSkip(by: 30)
+        XCTAssertFalse(progress.isDone, "a manual 30-second seek is not the command")
+
+        // The voice skip runs, but the person's position moved by 12 s in between (a scrub
+        // before the seek applies is not the asked move).
+        progress.voiceCommandDidRun(.skipAhead)
+        progress.playerDidSkip(by: 12)
+        XCTAssertFalse(progress.isDone, "a 12-second move does not confirm the asked thirty")
+
+        // And when the player's real state lands on the asked move, the line ticks.
+        progress.voiceCommandDidRun(.skipAhead)
+        progress.playerDidSkip(by: 31)
         XCTAssertTrue(progress.isDone)
 
-        var tolerant = GuidedFirstTryProgress()
-        tolerant.playerDidPause()
-        tolerant.playerDidPlay()
-        tolerant.playerDidSkip(by: 31)
-        XCTAssertTrue(tolerant.isDone, "one second off the asked thirty still is")
+        // A run for a line that is not next arms nothing.
+        var outOfOrder = GuidedFirstTryProgress()
+        outOfOrder.voiceCommandDidRun(.skipAhead)
+        outOfOrder.playerDidSkip(by: 30)
+        XCTAssertEqual(outOfOrder.confirmed, [])
+    }
+
+    // Guided first try — the show rules
+
+    /// The sheet shows only while the player is on screen AND the offer rules hold; anything
+    /// else waits for the next qualifying start and spends nothing.
+    @MainActor
+    func testTheSheetShowsOnlyOnScreenWithTheOfferRulesMet() {
+        let ready = readyState
+        XCTAssertTrue(GuidedFirstTryPresenter.showsNow(playerOnScreen: true, state: ready))
+        XCTAssertFalse(GuidedFirstTryPresenter.showsNow(playerOnScreen: false, state: ready),
+                       "a start off screen waits for the next one that qualifies")
+
+        // Under a minute of episode left: this start is not the one, and the offer is not used.
+        var short = ready
+        short.episodeRemainingSeconds = 59.9
+        XCTAssertFalse(GuidedFirstTryPresenter.showsNow(playerOnScreen: true, state: short))
+
+        // Nothing to decide: setup never ran here.
+        XCTAssertFalse(GuidedFirstTryPresenter.showsNow(playerOnScreen: true, state: nil))
+
+        // Already shown once: spent, never again.
+        var spent = ready
+        spent.offered = true
+        XCTAssertFalse(GuidedFirstTryPresenter.showsNow(playerOnScreen: true, state: spent))
     }
 
     private var readyState: GuidedFirstTryState {
         GuidedFirstTryState(
-            setupEndedWithoutPractice: true,
+            setupFinished: true,
             voiceEnabled: true,
             modelsReady: true,
             microphoneGranted: true,
