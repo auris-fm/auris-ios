@@ -45,8 +45,3 @@
    (docs/specs/cloud-assistant.md#error-codes).
    Never mentions records or storage. */
 "cloud_error_corrupt_record" = "申し訳ありません。会話の流れがわからなくなってしまいました。もう一度話しかけていただくと、新しい会話が始まります。";
-
-/* Onboarding (onboarding.md, Signed-out questions): a signed-out question gets the
-   sign-in line plus the sign-in sheet instead of the bare error earcon. Spoken, so
-   wording matches the other app's signed-out answer. */
-"general.sign_in_required" = "エピソードについて質問するにはサインインしてください。";

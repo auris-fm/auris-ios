@@ -146,7 +146,7 @@
     <key>account_sign_out_supporter_subtitle</key>
     <string>Puedes iniciar sesión de nuevo para recuperar el acceso.</string>
     <key>account_signed_out_alert_message</key>
-    <string>Resulta que si escribes Google en Google, puedes romper Internet. 🫢
+    <string>Resulta que si escribes Google en Google, puedes romper Internet. 🫢 
 
 Toca el botón de abajo para volver a acceder a tu cuenta de Auris.</string>
     <key>account_signed_out_alert_title</key>
@@ -1550,7 +1550,7 @@ Nota: En caso de que hayas eliminado la aplicación Atajos, se te pedirá que la
 6. Si el archivo se abre en Safari, toca el botón Descargar.
 7. Cuando la descarga haya terminado, toca el icono de descarga que aparece en la barra de URL.
 8. Toca el elemento Descargas.
-9. Toca el archivo castbox_opml.
+9. Toca el archivo castbox_opml. 
 10. Si es necesario, toca el icono Compartir y, a continuación, abre el archivo con Auris.
 11. Cuando se abra el dialogo de compartir, busca el icono de Auris y tócalo.</string>
     <key>import_instructions_castro</key>
@@ -4546,5 +4546,7 @@ Con esta función, el trabajo que has hecho para organizar tu página de podcast
     <string>Reintentar</string>
     <key>onboarding_voice_offer_line</key>
     <string>La voz todavía no está disponible en tu idioma. Puedes usar la voz en uno de estos idiomas:</string>
-</dict>
+    </dict>
+    </plist>
+  </dict>
 </plist>

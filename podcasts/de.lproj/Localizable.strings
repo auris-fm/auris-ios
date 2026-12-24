@@ -146,7 +146,7 @@
     <key>account_sign_out_supporter_subtitle</key>
     <string>Du kannst dich anmelden, um wieder Zugriff zu erhalten.</string>
     <key>account_signed_out_alert_message</key>
-    <string>Wusstest du schon? Wenn du „Google“ bei Google eingibst, kannst du das Internet lahmlegen. 🫢
+    <string>Wusstest du schon? Wenn du „Google“ bei Google eingibst, kannst du das Internet lahmlegen. 🫢 
 
 Tippe auf den Button unten, um dich erneut in deinem Auris-Konto anzumelden.</string>
     <key>account_signed_out_alert_title</key>
@@ -2254,7 +2254,7 @@ Das ist Hingabe!</string>
     <key>playlist_add_to_title</key>
     <string>Zu „%@“ hinzufügen</string>
     <key>playlist_create_no_episodes_description</key>
-    <string>Keine der Folgen in deinen Podcasts entspricht diesen Regeln.
+    <string>Keine der Folgen in deinen Podcasts entspricht diesen Regeln. 
 
 Passe die Regeln an oder speichere diese Playlist für zukünftige passende Folgen.</string>
     <key>playlist_creation_create_playlist_button</key>
@@ -4534,18 +4534,19 @@ D. h., deine Podcasts-Seite mit allen Anordnungen, die du vorgenommen hast, wir
     <string>Jährlich</string>
     <key>you_might_like</key>
     <string>Das gefällt dir vielleicht</string>
-
-	<key>onboarding_getting_voice_ready</key>
-	<string>Sprachsteuerung wird vorbereitet · %d%%</string>
-	<key>onboarding_needs_free_space</key>
-	<string>Es wird %@ freier Speicherplatz benötigt</string>
-	<key>onboarding_needs_translation</key>
-	<string>Übersetzung für %@ benötigt</string>
-	<key>onboarding_download_failed</key>
-	<string>Download fehlgeschlagen</string>
-	<key>onboarding_retry</key>
-	<string>Erneut versuchen</string>
-	    <key>onboarding_voice_offer_line</key>
+    <key>onboarding_getting_voice_ready</key>
+    <string>Sprachsteuerung wird vorbereitet · %d%%</string>
+    <key>onboarding_needs_free_space</key>
+    <string>Es wird %@ freier Speicherplatz benötigt</string>
+    <key>onboarding_needs_translation</key>
+    <string>Übersetzung für %@ benötigt</string>
+    <key>onboarding_download_failed</key>
+    <string>Download fehlgeschlagen</string>
+    <key>onboarding_retry</key>
+    <string>Erneut versuchen</string>
+    <key>onboarding_voice_offer_line</key>
     <string>Die Sprachsteuerung ist in deiner Sprache noch nicht verfügbar. Du kannst sie in einer dieser Sprachen nutzen:</string>
-</dict>
+    </dict>
+    </plist>
+  </dict>
 </plist>

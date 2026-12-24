@@ -45,8 +45,3 @@
    (docs/specs/cloud-assistant.md#error-codes).
    Never mentions records or storage. */
 "cloud_error_corrupt_record" = "唔好意思，我唔記得咗我哋傾到邊。唔該再問一次，咁就會開新嘅對話。";
-
-/* Onboarding (onboarding.md, Signed-out questions): a signed-out question gets the
-   sign-in line plus the sign-in sheet instead of the bare error earcon. Spoken, so
-   wording matches the other app's signed-out answer. */
-"general.sign_in_required" = "想問劇集嘅嘢，請先登入。";

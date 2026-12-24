@@ -1,14 +1,3 @@
-// Onboarding
-"onboarding_getting_voice_ready" = "準備緊語音 · %d%%";
-"onboarding_needs_free_space" = "需要 %@ 空間";
-"onboarding_needs_translation" = "需要 %@ 翻譯";
-"onboarding_download_failed" = "下載失敗";
-"onboarding_retry" = "再試";
-
-
-/* Unsupported-language onboarding offer */
-"onboarding_voice_offer_line" = "你嘅語言仲未支援語音。你可以用以下其中一種語言嚟講嘢：";
-
 /* Auris account sign-in and updated-terms notice (accounts.md).
    Only the keys the Auris account flow uses; every other key falls back to English
    (development region) via L10n.localizedFormat. */
@@ -38,3 +27,9 @@
 "auris_terms_notice_outdated_again" = "條款又再更新咗。唔該重新開過個 app 嚟睇最新版本。";
 "auris_terms_notice_see_changes" = "睇吓有咩改咗";
 "auris_terms_notice_title" = "服務條款已經更新";
+"onboarding_getting_voice_ready" = "準備緊語音 · %d%%";
+"onboarding_needs_free_space" = "需要 %@ 空間";
+"onboarding_needs_translation" = "需要 %@ 翻譯";
+"onboarding_download_failed" = "下載失敗";
+"onboarding_retry" = "再試";
+"onboarding_voice_offer_line" = "你嘅語言仲未支援語音。你可以用以下其中一種語言嚟講嘢：";
