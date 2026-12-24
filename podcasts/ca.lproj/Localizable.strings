@@ -202,8 +202,8 @@
     <key>app_badge</key>
     <string>Insígnia de l'aplicació</string>
     <key>app_clip_placholder_message</key>
-    <string>Potser s'ha eliminat o l'enllaç està trencat. 
-Però hi ha molt més a Auris. 
+    <string>Potser s'ha eliminat o l'enllaç està trencat.
+Però hi ha molt més a Auris.
 Descarrega l'app per a una experiència completa!</string>
     <key>app_clip_placholder_title</key>
     <string>Ho sentim, no hem pogut trobar aquest episodi</string>
@@ -1526,33 +1526,33 @@ Ens veiem el 2024!</string>
 Nota: En cas que hagis eliminat l'aplicació Dreceres, se't demanarà que la torneu a instal·lar.
 1. Toca el botó Instal·lar drecera que apareix a continuació.
 2. Quan se't demani, toca el botó Afegeix drecera.
-3. Ves a la pestanya Dreceres. 
-4. A la llista, localitza la drecera "Apple Podcasts a Pocket Casts". 
-5. Toca aquesta opció per a iniciar el procés d'importació. 
+3. Ves a la pestanya Dreceres.
+4. A la llista, localitza la drecera "Apple Podcasts a Pocket Casts".
+5. Toca aquesta opció per a iniciar el procés d'importació.
 6. Quan la drecera estigui feta, en executar Auris es tornarà a obrir i es finalitzarà el procés d'importació.</string>
     <key>import_instructions_breaker</key>
-    <string>1. Toca el botó Obrir a Breaker que apareix a sota. 
-2. Ves a Paràmetres a la barra de pestanyes inferior. 
-3. Ves a Connexió 
-4. Ves a Exportar subscripcions. 
+    <string>1. Toca el botó Obrir a Breaker que apareix a sota.
+2. Ves a Paràmetres a la barra de pestanyes inferior.
+3. Ves a Connexió
+4. Ves a Exportar subscripcions.
 5. Quan obris el diàleg, cerca la icona de Auris i ves-hi</string>
     <key>import_instructions_castbox</key>
-    <string>1. Toca el botó Obrir a Castbox que apareix a sota. 
-2. Ves a la pestanya Personal. 
-3. Feu lliscar cap avall fins que veieu l'opció Configuració i toca-la. 
+    <string>1. Toca el botó Obrir a Castbox que apareix a sota.
+2. Ves a la pestanya Personal.
+3. Feu lliscar cap avall fins que veieu l'opció Configuració i toca-la.
 4. Fes lliscar cap avall fins que vegis l'opció Exportació d'OPML i prem-la
- 5. Si apareix, toca "Obrir a Auris". 
-6. Si el fitxer s'obre a Safari, toca el botó Descarregar. 
-7. Quan la baixada hagi acabat, toca la icona de baixada que apareix a la barra d'URL. 
+ 5. Si apareix, toca "Obrir a Auris".
+6. Si el fitxer s'obre a Safari, toca el botó Descarregar.
+7. Quan la baixada hagi acabat, toca la icona de baixada que apareix a la barra d'URL.
 8. Ves a l'element a Descàrregues.
-9. Selecciona el fitxer castbox_opml. 
-10. Si cal, toca la icona Compartir i, a continuació, obre el fitxer amb Auris. 
+9. Selecciona el fitxer castbox_opml.
+10. Si cal, toca la icona Compartir i, a continuació, obre el fitxer amb Auris.
 11. Quan obris el diàleg de compartir, cerca la icona de Auris i prem-la</string>
     <key>import_instructions_castro</key>
     <string>1. Toca el botó Obrir a Castro que surt a sota.
-2. Toca la icona d'engranatge que apareix a la part superior de l'aplicació. 
+2. Toca la icona d'engranatge que apareix a la part superior de l'aplicació.
 3. Fes lliscar cap avall fins que vegis l'opció Dades d'usuari i llavors pica-hi.
-4. Pitja l'element Exportar subscripcions. 
+4. Pitja l'element Exportar subscripcions.
 5. Quan obriu el diàleg de compartir, cerqueu la icona de Auris i pitja-la</string>
     <key>import_instructions_import_from</key>
     <string>Importa des de %1$@</string>
@@ -1563,9 +1563,9 @@ Nota: En cas que hagis eliminat l'aplicació Dreceres, se't demanarà que la tor
     <key>import_instructions_other_apps_title</key>
     <string>altres aplicacions</string>
     <key>import_instructions_overcast</key>
-    <string>1. Toca el botó de sota per a obrir a Overcast. 
-2. Toca la icona d'engranatge que apareix a la part superior de l'aplicació. 
-3. Fes lliscar cap avall fins que vegis l'opció Exportar OPML i ves-hi. 
+    <string>1. Toca el botó de sota per a obrir a Overcast.
+2. Toca la icona d'engranatge que apareix a la part superior de l'aplicació.
+3. Fes lliscar cap avall fins que vegis l'opció Exportar OPML i ves-hi.
 4. Quan obriu el diàleg, cerca la icona de Auris i ves-hi</string>
     <key>import_opml_from_url</key>
     <string>Importa els teus pòdcasts des d'un arxiu OPML emprant un URL</string>
@@ -2634,7 +2634,7 @@ Prova d'ajustar les regles, o desa aquesta llista de reproducció per a futurs e
     <key>podcast_grid_discover_podcasts</key>
     <string>Descobreix pòdcasts</string>
     <key>podcast_grid_no_podcasts_msg</key>
-    <string>Vens des d'una altra aplicació? Importa els teus pòdcasts anant a Perfil &gt; Configuració &gt; Importar i exportar. 
+    <string>Vens des d'una altra aplicació? Importa els teus pòdcasts anant a Perfil &gt; Configuració &gt; Importar i exportar.
 
 Si vols noves idees, ves a la pestanya Descobreix.</string>
     <key>podcast_grid_no_podcasts_title</key>
@@ -3731,7 +3731,7 @@ Aquí tens una invitació de  %1$@ per a Pocket Casts Plus, el meu reproductor d
     <key>sonos_connection_failed_title</key>
     <string>S'ha produït un error a la vinculació</string>
     <key>sonos_connection_privacy_notice</key>
-    <string>En connectar-te a Sonos, permetràs que l'aplicació accedeixi a la informació de l'episodi. 
+    <string>En connectar-te a Sonos, permetràs que l'aplicació accedeixi a la informació de l'episodi.
 Mai es compartirà la teva adreça de correu electrònic, ni la contrasenya ni cap altra informació confidencial.</string>
     <key>sonos_connection_sign_in_prompt</key>
     <string>Per a poder connectar-ne amb Sonos, necessites un compte de Auris.</string>
@@ -4491,13 +4491,13 @@ Sincerament, totes dues són bones decisions. 🙂</string>
     <key>whats_new_in_version</key>
     <string>Què hi ha de nou a %1$@</string>
     <key>whats_new_page_one_7_20</key>
-    <string>Si t'agraden els pòdcasts la meitat del que ens agraden a nosaltres, probablement en segueixes molts. Ara, amb la subscripció a Pocket Casts Plus, pots classificar-los en carpetes i arxivar-los en grups ordenats. 
+    <string>Si t'agraden els pòdcasts la meitat del que ens agraden a nosaltres, probablement en segueixes molts. Ara, amb la subscripció a Pocket Casts Plus, pots classificar-los en carpetes i arxivar-los en grups ordenats.
 
 Gràcies al teu suport, la teva pantalla d'inici té un aspecte fantàstic!</string>
     <key>whats_new_page_one_title_7_20</key>
     <string>Carpetes</string>
     <key>whats_new_page_two_7_20</key>
-    <string>Ara, sincronitzem la teva pantalla inicial (i les opcions d'ordenació) a tots els dispositius. A més, també pots arrossegar i deixar anar al reproductor web. 
+    <string>Ara, sincronitzem la teva pantalla inicial (i les opcions d'ordenació) a tots els dispositius. A més, també pots arrossegar i deixar anar al reproductor web.
 
 Amb aquesta funció, la feina que has fet per a organitzar la teva pàgina de pòdcasts se sincronitza amb el teu compte, així que et pots relaxar.</string>
     <key>whats_new_page_two_title_7_20</key>

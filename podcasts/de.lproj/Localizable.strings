@@ -146,7 +146,7 @@
     <key>account_sign_out_supporter_subtitle</key>
     <string>Du kannst dich anmelden, um wieder Zugriff zu erhalten.</string>
     <key>account_signed_out_alert_message</key>
-    <string>Wusstest du schon? Wenn du „Google“ bei Google eingibst, kannst du das Internet lahmlegen. 🫢 
+    <string>Wusstest du schon? Wenn du „Google“ bei Google eingibst, kannst du das Internet lahmlegen. 🫢
 
 Tippe auf den Button unten, um dich erneut in deinem Auris-Konto anzumelden.</string>
     <key>account_signed_out_alert_title</key>
@@ -2254,7 +2254,7 @@ Das ist Hingabe!</string>
     <key>playlist_add_to_title</key>
     <string>Zu „%@“ hinzufügen</string>
     <key>playlist_create_no_episodes_description</key>
-    <string>Keine der Folgen in deinen Podcasts entspricht diesen Regeln. 
+    <string>Keine der Folgen in deinen Podcasts entspricht diesen Regeln.
 
 Passe die Regeln an oder speichere diese Playlist für zukünftige passende Folgen.</string>
     <key>playlist_creation_create_playlist_button</key>
@@ -4550,4 +4550,3 @@ D. h., deine Podcasts-Seite mit allen Anordnungen, die du vorgenommen hast, wir
 
 </dict>
 </plist>
-

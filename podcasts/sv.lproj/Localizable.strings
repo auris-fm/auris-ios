@@ -146,7 +146,7 @@
     <key>account_sign_out_supporter_subtitle</key>
     <string>Du kan logga in igen för att återfå åtkomst.</string>
     <key>account_signed_out_alert_message</key>
-    <string>Tänka sig, om du skriver Google i Google kan du krascha internet. 🫢 
+    <string>Tänka sig, om du skriver Google i Google kan du krascha internet. 🫢
 
 Tryck på knappen nedan för att logga in på ditt Auris-konto igen.</string>
     <key>account_signed_out_alert_title</key>
@@ -1550,7 +1550,7 @@ Obs! Om du tidigare har tagit bort appen Genvägar kommer du att bli ombedd att 
 6. Om filen öppnas i Safari, tryck på knappen Ladda ner
 7. När nedladdningen är klar, tryck på nedladdningsikonen i URL-fältet
 8. Tryck på alternativet Nedladdningar
-9. Tryck på castbox_opml-filen 
+9. Tryck på castbox_opml-filen
 10. Om det behövs, tryck på ikonen Dela och öppna sedan filen med Auris
 11. När delningsdialogen öppnas, lokalisera Auris-ikonen och tryck sedan på den</string>
     <key>import_instructions_castro</key>
@@ -4546,7 +4546,6 @@ Detta innebär att du kan koppla av med vetskapen om att allt det hårda arbete 
     <string>Försök igen</string>
     <key>onboarding_voice_offer_line</key>
     <string>Rösten är ännu inte tillgänglig på ditt språk. Du kan använda rösten på något av dessa språk:</string>
-  
+
 </dict>
 </plist>
-

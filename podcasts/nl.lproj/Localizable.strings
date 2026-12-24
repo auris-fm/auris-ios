@@ -144,7 +144,7 @@
     <key>account_sign_out_supporter_subtitle</key>
     <string>Je kan je opnieuw aanmelden om weer toegang te krijgen.</string>
     <key>account_signed_out_alert_message</key>
-    <string>Wat blijkt? als je Google intypt op Google, kun je het internet breken. 🫢 
+    <string>Wat blijkt? als je Google intypt op Google, kun je het internet breken. 🫢
 
 Tik op de onderstaande knop om opnieuw in te loggen bij je Auris-account.</string>
     <key>account_signed_out_alert_title</key>
@@ -1546,7 +1546,7 @@ Opmerking: Als je de Shortcuts-app hebt verwijderd, wordt je gevraagd deze opnie
 6. Als het bestand in Safari opent, tik op de knop Downloaden
 7. Zodra de download is voltooid, tik op het download-pictogram in de URL-balk
 8. Tik op het item Downloads
-9. Tik op het castbox_opml-bestand 
+9. Tik op het castbox_opml-bestand
 10. Indien dit nodig is, tik op het pictogram Delen en open het bestand vervolgens met Auris
 11. Wanneer het dialoogvenster voor delen opent, tik op het pictogram van Auris</string>
     <key>import_instructions_castro</key>
@@ -4538,7 +4538,6 @@ Je kan nu dus met een gerust hart de lay-out van de pagina podcasts gaan aanpass
     <string>Opnieuw</string>
     <key>onboarding_voice_offer_line</key>
     <string>Spraak wordt in jouw taal nog niet ondersteund. Je kunt spraak in een van deze talen gebruiken:</string>
-  
+
 </dict>
 </plist>
-
