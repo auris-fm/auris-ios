@@ -11,7 +11,6 @@ struct LogEntry {
         "\(LogEntryFormat.timestampField(of: timestamp)) \(message)"
     }
 
-
     // MARK: - Initializers
 
     init(_ message: String, timestamp: Date) {

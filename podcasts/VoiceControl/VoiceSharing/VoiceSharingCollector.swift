@@ -539,7 +539,6 @@ final class VoiceSharingCollector {
         // is the server's, and the DAILY KEEP LIMIT is charged by the queue at
         // publication, not here. The clip and metadata ceilings are the compiled
         // bounds, applied unconditionally.
-
         var frozen = FrozenCapture(id: UUID(), epoch: epoch, session: session,
                                    owner: currentOwner(),
                                    retained: [], sawStart: true, original: confirmationFrameSamples)
