@@ -227,8 +227,12 @@ class VoiceControlService: ObservableObject {
     /// production, where it is never set, so the chain is unmodified.
     private let testInputBarrier: (@Sendable (IntentRoutingInput) async throws -> Void)?
     /// Injected backstop tick scheduling and mic-permission source (see init).
-    private let scheduleRecoveryTick: (@MainActor (_ interval: TimeInterval, _ tick: @escaping @MainActor () -> Void) -> Void)?
+    private let scheduleRecoveryTick: (@MainActor (_ interval: TimeInterval, _ tick: @escaping @MainActor () -> Void) -> (() -> Void)?)?
     private let isMicPermissionGranted: () -> Bool
+    /// The tick handle's cancellable, from the scheduler (production: the
+    /// timer Task's cancel). Stored so only service teardown cancels it —
+    /// never a capture stop, which is when the tick is needed.
+    private var recoveryTickCancel: (() -> Void)?
     /// Reports what the BARRIER decided for an input, before any classification: `.arrived`,
     /// `.cancelled`, or `.refused`. A test needs these as events distinct from routing completion —
     /// otherwise a cancelled or refused input is indistinguishable from one that simply routed and
@@ -291,15 +295,14 @@ class VoiceControlService: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     deinit {
-        // The backstop's tick task outlives every capture stop — capture
-        // stopping is exactly when the gate goes off and the tick is needed.
-        // It is cancelled only at service teardown.
-        recoveryTickTask?.cancel()
+        // The backstop's tick outlives every capture stop — capture stopping
+        // is exactly when the gate goes off and the tick is needed. Cancelled
+        // only at service teardown.
+        recoveryTickCancel?()
     }
-    /// The listening backstop (spec Task 10) and its tick task, both owned by
-    /// the service from first arm.
+    /// The listening backstop (spec Task 10), owned by the service from first
+    /// arm.
     private var recoveryMonitor: ListeningRecoveryMonitor?
-    private var recoveryTickTask: Task<Void, Never>?
     /// Serializes classify+generate; locked so overlapping ASR callbacks cannot
     /// race the task-chain pointer. Bumped on `stop` so earlier chained tasks
     /// (which cancellation does not reach through `await previous?.value`) bail
@@ -408,7 +411,7 @@ class VoiceControlService: ObservableObject {
         /// production default schedules the 60 s timer task inside `arm`;
         /// a control supplies its own scheduler and drives the tick closure
         /// itself. Nil in production — the built-in loop runs.
-        scheduleRecoveryTick: (@MainActor (_ interval: TimeInterval, _ tick: @escaping @MainActor () -> Void) -> Void)? = nil,
+        scheduleRecoveryTick: (@MainActor (_ interval: TimeInterval, _ tick: @escaping @MainActor () -> Void) -> (() -> Void)?)? = nil,
         /// Microphone permission, as the recoverability rule reads it (spec
         /// listening recovery: "microphone permission is granted"). Default is
         /// the real session permission; a test injects its own.
@@ -612,20 +615,23 @@ class VoiceControlService: ObservableObject {
                 }
             )
             self.recoveryMonitor = recovery
+            // One scheduler for both paths (review round 4): production's
+            // default starts the 60 s timer task and returns its cancel; an
+            // injected control drives the tick itself and returns a handle it
+            // controls. Either way the service stores the handle and only
+            // teardown cancels it.
+            let tick: @MainActor () -> Void = { [weak recovery] in recovery?.tick() }
             if let scheduleRecoveryTick = self.scheduleRecoveryTick {
-                // Injected scheduling (constructor injection, review round 2):
-                // a control drives the tick itself; no timer task is started.
-                scheduleRecoveryTick(ListeningRecoveryMonitor.tickInterval) { [weak recovery] in
-                    recovery?.tick()
-                }
+                self.recoveryTickCancel = scheduleRecoveryTick(ListeningRecoveryMonitor.tickInterval, tick)
             } else {
-                self.recoveryTickTask = Task { [weak recovery] in
+                let task = Task { [weak recovery] in
                     while !Task.isCancelled {
                         try? await Task.sleep(for: .seconds(ListeningRecoveryMonitor.tickInterval))
                         guard !Task.isCancelled else { return }
                         recovery?.tick()
                     }
                 }
+                self.recoveryTickCancel = { task.cancel() }
             }
         }
 

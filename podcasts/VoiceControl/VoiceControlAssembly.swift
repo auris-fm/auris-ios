@@ -105,7 +105,7 @@ class VoiceControlAssembly {
         // other hook: a control supplies its own tick scheduler (and drives
         // the tick closure itself) and mic-permission source; nil/production
         // defaults run the 60 s timer and the real session permission.
-        scheduleRecoveryTick: (@MainActor (_ interval: TimeInterval, _ tick: @escaping @MainActor () -> Void) -> Void)? = nil,
+        scheduleRecoveryTick: (@MainActor (_ interval: TimeInterval, _ tick: @escaping @MainActor () -> Void) -> (() -> Void)?)? = nil,
         isMicPermissionGranted: (() -> Bool)? = nil,
         testInputBarrier: (@Sendable (IntentRoutingInput) async throws -> Void)? = nil,
         onInputBarrierSettled: (@Sendable (IntentRoutingInput, VoiceControlService.InputBarrierOutcome) -> Void)? = nil,

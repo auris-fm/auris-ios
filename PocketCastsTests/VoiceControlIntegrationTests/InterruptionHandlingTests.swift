@@ -8,8 +8,10 @@ import AVFoundation
 @MainActor
 private final class TickBox {
     private var storedTick: (() -> Void)?
+    private(set) var cancelled = false
     func install(_ tick: @escaping () -> Void) { self.storedTick = tick }
     func fire() { storedTick?() }
+    func cancel() { cancelled = true }
 }
 
 @MainActor
@@ -30,7 +32,6 @@ final class InterruptionHandlingTests: XCTestCase {
         isPlaybackActive: (() -> Bool)? = nil
     ) -> VoiceControlService {
         var ignoredMonitor: LiveConditionMonitor?
-        var ignoredTick: (() -> Void)?
         return makeOfflineGateService(
             session: session,
             capture: capture,
@@ -38,13 +39,14 @@ final class InterruptionHandlingTests: XCTestCase {
             prefix: prefix,
             isPlaybackActive: isPlaybackActive,
             conditionMonitorOut: &ignoredMonitor,
-            recoveryTickOut: &ignoredTick
+            tickBox: TickBox()
         )
     }
 
     /// Backstop-testing variant: returns the injected condition monitor (so a
-    /// control blocks a condition through its published state) and the tick
-    /// closure (so a control fires one deterministic tick).
+    /// control blocks a condition through its published state) and hands the
+    /// box the injected scheduler installed, so a control fires one
+    /// deterministic tick and reads the handle's cancellation.
     private func makeOfflineGateService(
         session: FakeAudioSessionControlling,
         capture: SessionAwareCapture,
@@ -52,7 +54,7 @@ final class InterruptionHandlingTests: XCTestCase {
         prefix: String,
         isPlaybackActive: (() -> Bool)? = nil,
         conditionMonitorOut: inout LiveConditionMonitor?,
-        recoveryTickOut: inout (() -> Void)?
+        tickBox: TickBox
     ) -> VoiceControlService {
         let modelManager = ModelManager(
             storageDir: FileManager.default.temporaryDirectory
@@ -67,8 +69,6 @@ final class InterruptionHandlingTests: XCTestCase {
         conditionMonitorOut = monitor
         // Copy out first: the scheduleRecoveryTick closure escapes, and an
         // escaping closure may not capture an inout parameter.
-        let tickBox = TickBox()
-        recoveryTickOut = { tickBox.fire() }
         let assembly = VoiceControlAssembly(interruptionHandler: handler)
         let service = assembly.buildVoiceControlService(
             ttsEngine: StubTtsEngine(),
@@ -81,7 +81,10 @@ final class InterruptionHandlingTests: XCTestCase {
             clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
             cloudConfig: CloudConfig(defaults: cloudDefaults),
             asrBackend: { FakeAsrBackend() },
-            scheduleRecoveryTick: { _, tick in tickBox.install(tick) },
+            scheduleRecoveryTick: { _, tick in
+                tickBox.install(tick)
+                return { tickBox.cancel() }
+            },
             isMicPermissionGranted: { true },
             isPlaybackActive: isPlaybackActive ?? { PlaybackManager.shared.isAudioSessionInUse }
         )!
@@ -101,7 +104,7 @@ final class InterruptionHandlingTests: XCTestCase {
         session.availableAfterConfigure = [hfpPort("bt-mic", .bluetoothHFP)]
         let capture = SessionAwareCapture(monitorSession: session)
         var monitor: LiveConditionMonitor?
-        var recoveryTick: (() -> Void)?
+        let tickBox = TickBox()
         let service = makeOfflineGateService(
             session: session,
             capture: capture,
@@ -109,7 +112,7 @@ final class InterruptionHandlingTests: XCTestCase {
             prefix: "backstop_tick_recovery",
             isPlaybackActive: { true },
             conditionMonitorOut: &monitor,
-            recoveryTickOut: &recoveryTick
+            tickBox: tickBox
         )
         service.startIfAllowed()
 
@@ -132,9 +135,14 @@ final class InterruptionHandlingTests: XCTestCase {
         XCTAssertFalse(service.isListening,
                        "with no event the gate stays off — the state the backstop exists for")
 
-        // One backstop tick: re-samples the conflicts from the live source,
-        // and the recovery runs through the normal gate path.
-        recoveryTick?()
+        // The capture stop must not have cancelled the backstop's handle:
+        // the tick is needed precisely when the gate goes off. Then one backstop
+        // tick re-samples the conflicts from the live source, and the recovery
+        // runs through the normal gate path. (Review round 4: with the cancel
+        // restored inside `stopCapture`, the cancelled assert here goes red —
+        // the injected scheduler's handle records it.)
+        XCTAssertFalse(tickBox.cancelled, "a capture stop must not cancel the backstop")
+        tickBox.fire()
         let returned = await waitUntil(timeout: 5) { service.isListening }
         XCTAssertTrue(returned, "the tick re-samples the stale conflict and listening returns")
     }
