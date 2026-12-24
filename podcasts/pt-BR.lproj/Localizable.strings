@@ -4550,3 +4550,15 @@ Então, pode ficar tranquilo porque enquanto você organiza sua página de podca
     </plist>
   </dict>
 </plist>
+    <key>onboarding_getting_voice_ready</key>
+    <string>Preparando a voz · %d%%</string>
+    <key>onboarding_needs_free_space</key>
+    <string>Precisa de %@ de espaço livre</string>
+    <key>onboarding_needs_translation</key>
+    <string>Precisa da tradução para %@</string>
+    <key>onboarding_download_failed</key>
+    <string>Falha no download</string>
+    <key>onboarding_retry</key>
+    <string>Tentar novamente</string>
+    <key>onboarding_voice_offer_line</key>
+    <string>A voz ainda não está disponível no seu idioma. Você pode usar a voz em um destes idiomas:</string>

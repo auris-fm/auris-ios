@@ -4548,3 +4548,15 @@ Vous pouvez donc avoir l’esprit tranquille, sachant que le dur labeur consacr�
     </plist>
   </dict>
 </plist>
+    <key>onboarding_getting_voice_ready</key>
+    <string>Préparation de la voix · %d%%</string>
+    <key>onboarding_needs_free_space</key>
+    <string>Il faut %@ d'espace libre</string>
+    <key>onboarding_needs_translation</key>
+    <string>Traduction de %@ requise</string>
+    <key>onboarding_download_failed</key>
+    <string>Échec du téléchargement</string>
+    <key>onboarding_retry</key>
+    <string>Réessayer</string>
+    <key>onboarding_voice_offer_line</key>
+    <string>La voix n'est pas encore offerte dans votre langue. Vous pouvez utiliser la voix dans l'une de ces langues :</string>

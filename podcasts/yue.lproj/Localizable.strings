@@ -33,3 +33,9 @@
 "onboarding_download_failed" = "下載失敗";
 "onboarding_retry" = "再試";
 "onboarding_voice_offer_line" = "你嘅語言仲未支援語音。你可以用以下其中一種語言嚟講嘢：";
+"onboarding_getting_voice_ready" = "準備緊語音 · %d%%";
+"onboarding_needs_free_space" = "需要 %@ 空間";
+"onboarding_needs_translation" = "需要 %@ 翻譯";
+"onboarding_download_failed" = "下載失敗";
+"onboarding_retry" = "再試";
+"onboarding_voice_offer_line" = "你嘅語言仲未支援語音。你可以用以下其中一種語言嚟講嘢：";

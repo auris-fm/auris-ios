@@ -4550,3 +4550,15 @@ Pocket Casts Plus</string>
     </plist>
   </dict>
 </plist>
+    <key>onboarding_voice_offer_line</key>
+    <string>你的語言尚未支援語音。你可以使用以下其中一種語言的語音：</string>
+    <key>onboarding_getting_voice_ready</key>
+    <string>正在準備語音 · %d%%</string>
+    <key>onboarding_needs_free_space</key>
+    <string>需要 %@ 可用空間</string>
+    <key>onboarding_needs_translation</key>
+    <string>需要 %@ 翻譯</string>
+    <key>onboarding_download_failed</key>
+    <string>下載失敗</string>
+    <key>onboarding_retry</key>
+    <string>重試</string>

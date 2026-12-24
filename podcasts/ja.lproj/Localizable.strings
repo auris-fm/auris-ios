@@ -4550,3 +4550,15 @@ Pocket Casts は間違いなく、ポッドキャストを聴くための最高�
     </plist>
   </dict>
 </plist>
+    <key>onboarding_getting_voice_ready</key>
+    <string>音声を準備しています · %d%%</string>
+    <key>onboarding_needs_free_space</key>
+    <string>空き容量 %@ が必要です</string>
+    <key>onboarding_needs_translation</key>
+    <string>%@ の翻訳が必要です</string>
+    <key>onboarding_download_failed</key>
+    <string>ダウンロードに失敗しました</string>
+    <key>onboarding_retry</key>
+    <string>再試行</string>
+    <key>onboarding_voice_offer_line</key>
+    <string>お使いの言語ではまだ音声を利用できません。以下の言語のいずれかで音声を使用できます：</string>

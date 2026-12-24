@@ -4550,3 +4550,15 @@ D. h., deine Podcasts-Seite mit allen Anordnungen, die du vorgenommen hast, wir
     </plist>
   </dict>
 </plist>
+    <key>onboarding_getting_voice_ready</key>
+    <string>Sprachsteuerung wird vorbereitet · %d%%</string>
+    <key>onboarding_needs_free_space</key>
+    <string>Es wird %@ freier Speicherplatz benötigt</string>
+    <key>onboarding_needs_translation</key>
+    <string>Übersetzung für %@ benötigt</string>
+    <key>onboarding_download_failed</key>
+    <string>Download fehlgeschlagen</string>
+    <key>onboarding_retry</key>
+    <string>Erneut versuchen</string>
+    <key>onboarding_voice_offer_line</key>
+    <string>Die Sprachsteuerung ist in deiner Sprache noch nicht verfügbar. Du kannst sie in einer dieser Sprachen nutzen:</string>

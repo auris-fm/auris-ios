@@ -4550,3 +4550,15 @@ Ciò significa che puoi stare più tranquillo sapendo che il duro lavoro che hai
     </plist>
   </dict>
 </plist>
+    <key>onboarding_getting_voice_ready</key>
+    <string>Preparazione vocale · %d%%</string>
+    <key>onboarding_needs_free_space</key>
+    <string>Servono %@ di spazio libero</string>
+    <key>onboarding_needs_translation</key>
+    <string>Serve la traduzione di %@</string>
+    <key>onboarding_download_failed</key>
+    <string>Download non riuscito</string>
+    <key>onboarding_retry</key>
+    <string>Riprova</string>
+    <key>onboarding_voice_offer_line</key>
+    <string>La voce non è ancora disponibile nella tua lingua. Puoi usare la voce in una di queste lingue:</string>
