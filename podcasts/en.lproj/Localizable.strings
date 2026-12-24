@@ -5567,18 +5567,6 @@
 "onboarding_recommendations_subtitle" = "Here are some great shows to start with. Tap to follow, search or import from other apps.";
 
 /* A user review quote shown during onboarding */
-"onboarding_quote_best" = "The best podcast app out there. By far";
-
-/* A user review quote shown during onboarding alongside an image of the playback effects */
-"onboarding_quote_customization" = "The amount of customization is insane";
-
-/* A user review quote shown during onboarding alongside an image of podcast folders */
-"onboarding_quote_folders" = "Organizing my podcasts by folders is genius";
-
-/* A generic label representing the authour of the onboarding quotes describing users of the app */
-"onboarding_quote_author" = "Pocket Casts user";
-
-/* Notification body for weekly reengagement message */
 "notifications_reengagement_weekly_body" = "It’s been awhile since you’ve listened. Jump back in and enjoy!";
 
 /* Encourage Account Creation: modal title */
@@ -6848,14 +6836,6 @@
 "auris_signin_agreement_google_email" = "You must be 18 or older to sign in. If you're new, continuing with Google or email creates an account and means you agree to the [Terms of Service](%@).";
 "auris_signin_agreement_email" = "You must be 18 or older to sign in. If you're new, continuing with email creates an account and means you agree to the [Terms of Service](%@).";
 "auris_signin_agreement_privacy" = "[Privacy Policy](%@)";
-"onboarding_getting_voice_ready" = "Getting voice ready · %d%%";
-"onboarding_needs_free_space" = "Needs %@ free space";
-"onboarding_needs_translation" = "Needs %@ translation";
-"onboarding_download_failed" = "Download failed";
-"onboarding_retry" = "Retry";
-"onboarding_voice_offer_line" = "Voice isn't supported in your language yet. You can use voice in one of these languages:";
-"onboarding_voice_ready" = "Ready";
-"onboarding_voice_not_ready" = "Not ready";
 "onboarding_setup_step_of" = "Step %d of %d";
 "onboarding_getting_voice_ready" = "Getting voice ready · %d%%";
 "onboarding_setup_account_body" = "“Auris, how long does a habit take to stick?” Questions need an account. You can still listen and use voice playback controls without an account.";

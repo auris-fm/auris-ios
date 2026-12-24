@@ -33,9 +33,3 @@
 "onboarding_download_failed" = "다운로드 실패";
 "onboarding_retry" = "재시도";
 "onboarding_voice_offer_line" = "사용 중인 언어로는 아직 음성 기능을 사용할 수 없어요. 다음 언어 중 하나로 음성을 사용할 수 있어요:";
-"onboarding_getting_voice_ready" = "음성 준비 중 · %d%%";
-"onboarding_needs_free_space" = "%@ 공간 필요";
-"onboarding_needs_translation" = "%@ 번역 필요";
-"onboarding_download_failed" = "다운로드 실패";
-"onboarding_retry" = "재시도";
-"onboarding_voice_offer_line" = "사용 중인 언어로는 아직 음성 기능을 사용할 수 없어요. 다음 언어 중 하나로 음성을 사용할 수 있어요:";
