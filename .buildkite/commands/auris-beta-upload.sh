@@ -216,9 +216,11 @@ assert_real_credentials() {
 }
 
 # Where the beta's secrets live: derived from the ONE definition the builds use,
-# the SECRETS_DIR line in PocketCasts.base.xcconfig. No override exists: the
-# preflight checks the file at exactly the directory the archive reads, so a
-# second path cannot drift back in. The remainder after $(HOME) resolves against
+# the SECRETS_DIR line in PocketCasts.base.xcconfig. No Release override
+# exists: the preflight checks the file at exactly the directory the archive
+# reads, so a second path cannot drift back in. (Debug has its own SECRETS_DIR
+# override in PocketCasts.debug.xcconfig — staging secrets — but the beta
+# archives Release and greps the base file only.) The remainder after $(HOME) resolves against
 # this run's HOME, exactly as the build resolves it. A line the script cannot
 # parse is a stopped pipeline, not a quiet fall-back to bare $HOME.
 remainder="$(sed -nE 's/^SECRETS_DIR = \$\(HOME\)(.*)$/\1/p' config/PocketCasts.base.xcconfig)"
