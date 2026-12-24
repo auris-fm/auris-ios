@@ -6,17 +6,18 @@ import UIKit
 /// the state in, the line out — `nil` means there is nothing to wait for and the line is
 /// hidden entirely.
 enum VoiceReadyLineContent {
-    static func text(state: ModelDownloadScheduler.State, percent: Int, chosenVoiceLanguage: String?) -> String? {
+    static func text(state: ModelDownloadScheduler.State, percent: Int, voiceLanguage: String?) -> String? {
         switch state {
         case .downloading:
             return L10n.onboardingGettingVoiceReady(percent)
         case .needsFreeSpace(let needed):
             return L10n.onboardingNeedsFreeSpace(ByteCountFormatter.string(fromByteCount: Int64(needed), countStyle: .file))
         case .failed:
-            // On an unsupported-language phone nothing has failed: no language has been
-            // picked yet (the launch plan is nil by design). A chosen language's plan that
-            // failed is a real failure and is shown.
-            return chosenVoiceLanguage == nil ? nil : L10n.onboardingDownloadFailed
+            // An unsupported-language phone has no plan (nil by design), so nothing has
+            // failed. Any supported language's failed plan is real and shown — whether the
+            // language came from the offer's choice or from the phone itself, which is the
+            // common case: the launch plan runs without the offer ever having been used.
+            return voiceLanguage == nil ? nil : L10n.onboardingDownloadFailed
         case .idle, .ready:
             return nil
         }
@@ -39,7 +40,10 @@ final class VoiceReadyLineController {
 
     private let label = UILabel()
     private let status: OnboardingDownloadStatus
-    private let chosenVoiceLanguage: () -> String?
+    /// The phone's effective voice language, or nil when voice does not support it. A failure
+    /// is only real when this is non-nil — the launch plan runs from the phone's own language
+    /// without the offer ever having been used.
+    private let voiceLanguage: () -> String?
     private var subscription: AnyCancellable?
     private var chromeChanges: AnyCancellable?
     private var languageChanges: AnyCancellable?
@@ -52,7 +56,10 @@ final class VoiceReadyLineController {
     init(status: OnboardingDownloadStatus = .shared,
          chosenVoiceLanguage: @escaping () -> String? = { OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage }) {
         self.status = status
-        self.chosenVoiceLanguage = chosenVoiceLanguage
+        self.voiceLanguage = {
+            let language = VoiceLanguages.current(chosenVoiceLanguage: chosenVoiceLanguage())
+            return VoiceLanguages.isSupported(language) ? language : nil
+        }
         label.font = .preferredFont(forTextStyle: .caption1)
         label.adjustsFontForContentSizeCategory = true
         label.textAlignment = .center
@@ -76,7 +83,7 @@ final class VoiceReadyLineController {
             .receive(on: RunLoop.main)
             .sink { [weak self] state, percent in
                 guard let self else { return }
-                update(state: state, percent: percent, chosenVoiceLanguage: chosenVoiceLanguage())
+                update(state: state, percent: percent, voiceLanguage: voiceLanguage())
             }
         chromeChanges = NotificationCenter.default.publisher(for: Constants.Notifications.miniPlayerDidAppear)
             .merge(with: NotificationCenter.default.publisher(for: Constants.Notifications.miniPlayerDidDisappear))
@@ -92,13 +99,13 @@ final class VoiceReadyLineController {
     /// (it decides whether a failure is shown at all, and a choice can arrive while the state
     /// stays `.failed`), and the height of the bottom chrome.
     func refresh() {
-        update(state: status.state, percent: status.percent, chosenVoiceLanguage: chosenVoiceLanguage())
+        update(state: status.state, percent: status.percent, voiceLanguage: voiceLanguage())
         place()
     }
 
-    func update(state: ModelDownloadScheduler.State, percent: Int, chosenVoiceLanguage: String?) {
+    func update(state: ModelDownloadScheduler.State, percent: Int, voiceLanguage: String?) {
         guard containerView != nil else { return }
-        guard let text = VoiceReadyLineContent.text(state: state, percent: percent, chosenVoiceLanguage: chosenVoiceLanguage) else {
+        guard let text = VoiceReadyLineContent.text(state: state, percent: percent, voiceLanguage: voiceLanguage) else {
             label.removeFromSuperview()
             return
         }

@@ -157,6 +157,13 @@ class LiveConditionMonitor: ObservableObject {
     /// The readiness the service last reported — `setup.modelsReady` is this with the onboarding
     /// rule applied.
     private var modelsCondition: GateCondition = .blocked(reason: "models_unchecked")
+
+    /// The UNMASKED readiness: `setup.modelsReady` shows `.allowed` on step 3 of setup even
+    /// while the download is still going (the step-3 exception masks the blocked condition so
+    /// listening can start). Consumers that must distinguish "the models really finished" from
+    /// "setup merely permits listening" — `VoiceControlService.modelsBecameReady()`'s no-op
+    /// guard — read this, not the masked one.
+    var rawModelsReady: GateCondition { modelsCondition }
     @Published var conflicts: GateConflicts = .init(
         notOnCall: .allowed,
         notCasting: .allowed,

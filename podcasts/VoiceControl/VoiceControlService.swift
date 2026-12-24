@@ -1192,7 +1192,10 @@ class VoiceControlService: ObservableObject {
     /// for nothing.
     @MainActor
     private func modelsBecameReady() {
-        guard !conditionMonitor.setup.modelsReady.isAllowed else { return }
+        // The UNMASKED readiness: on step 3 `setup.modelsReady` reads `.allowed` through the
+        // step-3 listening exception even while the download is unfinished, so guarding on it
+        // would skip the re-check and leave the session routerless until relaunch.
+        guard !conditionMonitor.rawModelsReady.isAllowed else { return }
         FileLog.shared.addMessage("[VoicePipeline] Models ready — checking the intent router again")
         asrEngine.preloadBackend()
         checkIntentRouterReady()

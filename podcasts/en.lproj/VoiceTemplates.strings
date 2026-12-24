@@ -60,6 +60,9 @@
 "general.unknown_publish_date" = "Unknown publish date";
 "general.cloud_coming_soon" = "Cloud processing is coming soon";
 
+/* The question needs an account: guest users hear this instead of the error earcon. */
+"general.sign_in_required" = "Sign in to ask about episodes";
+
 /* Queue */
 "queue.episode_not_found" = "Episode not found";
 "queue.episode_not_in_queue" = "Episode not found in queue";

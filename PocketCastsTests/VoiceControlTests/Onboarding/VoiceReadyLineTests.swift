@@ -9,30 +9,30 @@ import PocketCastsUtils
 final class VoiceReadyLineTests: XCTestCase {
     func testDownloadingShowsPercent() {
         XCTAssertEqual(
-            VoiceReadyLineContent.text(state: .downloading, percent: 62, chosenVoiceLanguage: "en"),
+            VoiceReadyLineContent.text(state: .downloading, percent: 62, voiceLanguage: "en"),
             "Getting voice ready · 62%"
         )
     }
 
     func testReadyShowsNothing() {
-        XCTAssertNil(VoiceReadyLineContent.text(state: .ready, percent: 100, chosenVoiceLanguage: "en"))
+        XCTAssertNil(VoiceReadyLineContent.text(state: .ready, percent: 100, voiceLanguage: "en"))
     }
 
     func testIdleShowsNothing() {
-        XCTAssertNil(VoiceReadyLineContent.text(state: .idle, percent: 0, chosenVoiceLanguage: nil))
+        XCTAssertNil(VoiceReadyLineContent.text(state: .idle, percent: 0, voiceLanguage: nil))
     }
 
     func testFailureWithoutChosenLanguageShowsNothing() {
         // An unsupported-language phone has no plan to fail: the launch plan is nil by design.
-        XCTAssertNil(VoiceReadyLineContent.text(state: .failed(TestError()), percent: 0, chosenVoiceLanguage: nil))
+        XCTAssertNil(VoiceReadyLineContent.text(state: .failed(TestError()), percent: 0, voiceLanguage: nil))
     }
 
     func testFailureWithChosenLanguageShowsTheFailure() {
-        XCTAssertNotNil(VoiceReadyLineContent.text(state: .failed(TestError()), percent: 0, chosenVoiceLanguage: "en"))
+        XCTAssertNotNil(VoiceReadyLineContent.text(state: .failed(TestError()), percent: 0, voiceLanguage: "en"))
     }
 
     func testNeedsFreeSpaceShowsTheNeededAmount() {
-        XCTAssertNotNil(VoiceReadyLineContent.text(state: .needsFreeSpace(needed: 500_000_000), percent: 0, chosenVoiceLanguage: "en"))
+        XCTAssertNotNil(VoiceReadyLineContent.text(state: .needsFreeSpace(needed: 500_000_000), percent: 0, voiceLanguage: "en"))
     }
 
     func testUpdateAddsThenRemovesTheLine() {
@@ -40,15 +40,15 @@ final class VoiceReadyLineTests: XCTestCase {
         let line = VoiceReadyLineController()
         line.start(in: container) { 0 }
 
-        line.update(state: .downloading, percent: 12, chosenVoiceLanguage: "en")
+        line.update(state: .downloading, percent: 12, voiceLanguage: "en")
         XCTAssertTrue(lineHasLabel(in: container))
 
         // Ready: nothing to wait for, the line is gone.
-        line.update(state: .ready, percent: 100, chosenVoiceLanguage: "en")
+        line.update(state: .ready, percent: 100, voiceLanguage: "en")
         XCTAssertFalse(lineHasLabel(in: container))
 
         // A later download starts the line again.
-        line.update(state: .downloading, percent: 5, chosenVoiceLanguage: "en")
+        line.update(state: .downloading, percent: 5, voiceLanguage: "en")
         XCTAssertTrue(lineHasLabel(in: container))
     }
 
@@ -56,7 +56,7 @@ final class VoiceReadyLineTests: XCTestCase {
         let container = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
         let line = VoiceReadyLineController()
         line.start(in: container) { 83 }
-        line.update(state: .downloading, percent: 12, chosenVoiceLanguage: "en")
+        line.update(state: .downloading, percent: 12, voiceLanguage: "en")
 
         let label = container.subviews.first(where: { $0 is UILabel })
         XCTAssertNotNil(label)
@@ -80,7 +80,7 @@ final class VoiceReadyLineTests: XCTestCase {
         line.start(in: container) {
             MainTabBarController.bottomChromeInset(in: container, tabBar: UITabBar(), miniPlayerView: miniPlayerView)
         }
-        line.update(state: .downloading, percent: 12, chosenVoiceLanguage: "en")
+        line.update(state: .downloading, percent: 12, voiceLanguage: "en")
 
         let label = container.subviews.first(where: { $0 is UILabel })
         XCTAssertNotNil(label)
@@ -129,10 +129,11 @@ final class VoiceReadyLineTests: XCTestCase {
         XCTAssertEqual(MainTabBarController.bottomChromeInset(in: container, tabBar: UITabBar(), miniPlayerView: miniPlayerView), 0)
     }
 
-    func testChoosingALanguageAfterAFailureShowsTheFailure() async throws {
-        // The state stays `.failed` when a language is chosen (the plan is rebuilt behind it),
-        // and the failure text is only shown once a language has been chosen: the choice alone
-        // has to bring the line up.
+    func testChoosingALanguageAfterAFailureKeepsShowingTheFailure() async throws {
+        // The state stays `.failed` when a language is chosen (the plan is rebuilt behind it).
+        // The failure shows as soon as the phone's EFFECTIVE voice language is supported —
+        // the launch plan runs from the phone's own language without the offer ever having
+        // been used — and a later choice keeps it up.
         let json = """
         {"version":"v9","quant":"q8","assets":{
           "model.gguf":{"url":"https://download.auris.fm/function-call/v9/model.gguf","bytes":10,"sha256":""},
@@ -149,9 +150,11 @@ final class VoiceReadyLineTests: XCTestCase {
 
         var chosen: String?
         let container = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        // The test host's own language is a supported one (en), so with no choice made the
+        // effective voice language is supported and the failure is shown immediately.
         let line = VoiceReadyLineController(status: status, chosenVoiceLanguage: { chosen })
         line.start(in: container) { 0 }
-        XCTAssertFalse(lineHasLabel(in: container), "no language chosen: nothing has failed for this phone")
+        spin { lineHasLabel(in: container) }
 
         chosen = "zh"
         NotificationCenter.postOnMainThread(notification: .onboardingVoiceLanguageChosen)

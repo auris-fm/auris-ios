@@ -45,3 +45,6 @@
    (docs/specs/cloud-assistant.md#error-codes).
    Never mentions records or storage. */
 "cloud_error_corrupt_record" = "抱歉，我跟不上我们这段对话了。请再问一次，这样就会开始新的对话。";
+
+/* The question needs an account: guest users hear this instead of the error earcon. */
+"general.sign_in_required" = "要问这个，需要先登录。";

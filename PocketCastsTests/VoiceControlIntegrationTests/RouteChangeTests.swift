@@ -1078,6 +1078,40 @@ final class RouteChangeTests: XCTestCase {
                        "teardown hiding availableInputs must not re-arm acquisition for the same device")
     }
 
+    /// Models finishing while the user is on step 3 must still re-run the router check.
+    /// Step 3's listening exception MASKS `setup.modelsReady` to `.allowed` while the
+    /// download is unfinished; a no-op guard reading the masked value therefore skipped the
+    /// re-check and left the session without a router until relaunch. The guard reads the
+    /// unmasked `rawModelsReady`, so the ready event engages the router even mid-setup.
+    @MainActor
+    func test_service_modelsReadyDuringStep3_engagesTheRouterWithoutFinishingSetup() async {
+        let session = FakeAudioSessionControlling()
+        let conditionMonitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal(), setupListening: .wakeWord)
+        // The router's FIRST check fails (launch download still going), so the only way the
+        // readiness can reach `.allowed` is the ready event's RE-CHECK — what the masked
+        // no-op guard used to skip on step 3.
+        let inference = FakeLfmInference()
+        inference.loadResult = false
+        let service = VoiceControlAssembly()
+            .buildVoiceControlService(ttsEngine: StubTtsEngine(), audioSession: session, conditionMonitor: conditionMonitor, capture: SucceedingCapture(), inference: inference, modelManager: offlineModelManagerForTesting(), asrBackend: { FakeAsrBackend() })!
+        service.startIfAllowed()
+
+        XCTAssertTrue(conditionMonitor.setup.modelsReady.isAllowed,
+                      "step 3 masks models readiness so listening can start before the download ends")
+        // The first check must have COMPLETED (blocked on the router, not merely unchecked)
+        // before the ready event fires, or its in-flight success would mask the defect.
+        await waitUntil(timeout: 5) { conditionMonitor.rawModelsReady == .blocked(reason: "router_not_ready") }
+        XCTAssertEqual(conditionMonitor.rawModelsReady, .blocked(reason: "router_not_ready"),
+                       "the first router check failed on the unfinished download")
+
+        inference.loadResult = true   // the launch download finishes: the ready event fires
+        NotificationCenter.default.post(name: .onboardingModelsReady, object: nil)
+
+        await waitUntil(timeout: 5) { conditionMonitor.rawModelsReady.isAllowed }
+        XCTAssertTrue(conditionMonitor.rawModelsReady.isAllowed,
+                      "the ready event must re-run the router check and engage the router, setup or not")
+    }
+
     private func postRouteChange(reason: AVAudioSession.RouteChangeReason = .newDeviceAvailable) {
         NotificationCenter.default.post(
             name: AVAudioSession.routeChangeNotification,

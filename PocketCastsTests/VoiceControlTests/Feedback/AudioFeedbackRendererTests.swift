@@ -178,6 +178,15 @@ extension AudioFeedbackRendererTests {
         XCTAssertEqual(ttsEngine.lastLanguage, "en", "the engine is told to speak the chosen voice language")
     }
 
+    /// The production bundle must carry the sign-in line: the sink speaks it for guest
+    /// questions, and a key only present in test-injected templates plays the error earcon
+    /// in every real install.
+    func testTheProductionVoiceTemplatesContainTheSignInRequiredLine() throws {
+        let path = try XCTUnwrap(Bundle.main.path(forResource: "VoiceTemplates", ofType: "strings", inDirectory: nil, forLocalization: "en"))
+        let templates = try XCTUnwrap(NSDictionary(contentsOfFile: path) as? [String: String])
+        XCTAssertEqual(templates["general.sign_in_required"], "Sign in to ask about episodes")
+    }
+
     /// Without a choice, behaviour is unchanged: the user's own locale resolves.
     func testSpokenLineWithoutAChoiceKeepsTheUserLocale() {
         let italianLine = "Accedi per chiedere informazioni sugli episodi"
