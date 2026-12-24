@@ -290,6 +290,12 @@ class VoiceControlService: ObservableObject {
     /// its tick task, both owned by the service from first arm.
     private var recoveryMonitor: ListeningRecoveryMonitor?
     private var recoveryTickTask: Task<Void, Never>?
+
+    /// Test hooks for the backstop's gate-level red test: the fixture must
+    /// block a conflict through the monitor's published state directly, then
+    /// fire one tick with no other event.
+    var liveConditionMonitorForTesting: LiveConditionMonitor { conditionMonitor }
+    var recoveryMonitorForTesting: ListeningRecoveryMonitor? { recoveryMonitor }
     /// Serializes classify+generate; locked so overlapping ASR callbacks cannot
     /// race the task-chain pointer. Bumped on `stop` so earlier chained tasks
     /// (which cancellation does not reach through `await previous?.value`) bail
@@ -544,17 +550,18 @@ class VoiceControlService: ObservableObject {
         // extraction: same lifecycle, only the function boundary moved.
         wireAsrCallbacks()
 
-        wireAsrCallbacks()
 
-        // BACKSTOP (spec: "off only with a reason that clears"): one gate
-        // re-evaluation per tick re-samples every condition from its live
-        // source — conflicts via `LiveConditionMonitor.recheck()`, the route
-        // via `refreshRoute()` — so an off state whose clearing event never
-        // fired (route "unknown", other-app audio over our session, a withheld
-        // restart) is still re-evaluated within a minute. The same tick writes
-        // the "listening off while playing > 5 min, reason X" debug log.
-        // Armed on the main actor: the monitor and the tick both read and
-        // write main-actor state (gate state, posture, exposure).
+        // BACKSTOP (Task 10, listening recovery): one gate re-evaluation per
+        // tick while an episode plays, the gate is off and the off state is
+        // recoverable — re-sampling conflicts via `LiveConditionMonitor.recheck()`
+        // and the route via `refreshRoute()`. Recovery runs through the normal
+        // gate path, so the standing bounds hold: `processRestartTriggers` sees
+        // the blocker clearing as one genuine trigger (one attempt), and the
+        // attempted-route dedup plus `restartPolicy.mayStart` still veto a retry
+        // on a failed route identity or after a failed start. The same tick
+        // writes the `listening off while playing > N min` line once per silent
+        // stretch. Armed on the main actor: the monitor and the tick both read
+        // and write main-actor state (gate state, posture, exposure).
         Task { @MainActor in
             let recovery = ListeningRecoveryMonitor(
                 recheck: { [weak conditionMonitor, weak routeMonitor] in
@@ -564,6 +571,16 @@ class VoiceControlService: ObservableObject {
                 gateIsOff: { [weak self] in
                     guard let self, case .off = self.gateState else { return false }
                     return true
+                },
+                offIsRecoverable: { [weak self] in
+                    guard let self else { return false }
+                    // User-chosen or permanent blockers never recover by
+                    // re-sampling: the user toggle, the device class, model
+                    // readiness (its own change re-emits) and the wake-word
+                    // context requirement are all served by their own paths.
+                    let permanent: Set<String> = ["EnabledByUser", "DeviceSupported", "ModelsReady", "ListeningContext"]
+                    let blockers = MicLifecycleLogger.blockers(for: self.gatePosture)
+                    return !blockers.isEmpty && blockers.allSatisfy { !permanent.contains($0) }
                 },
                 offReasons: { [weak self] in
                     guard let self else { return [] }

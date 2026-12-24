@@ -12,7 +12,8 @@ final class InterruptionHandlingTests: XCTestCase {
         session: FakeAudioSessionControlling,
         capture: SessionAwareCapture,
         handler: AudioSessionInterruptionHandler,
-        prefix: String
+        prefix: String,
+        isPlaybackActive: (() -> Bool)? = nil
     ) -> VoiceControlService {
         let modelManager = ModelManager(
             storageDir: FileManager.default.temporaryDirectory
@@ -34,8 +35,56 @@ final class InterruptionHandlingTests: XCTestCase {
             modelManager: modelManager,
             clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
             cloudConfig: CloudConfig(defaults: cloudDefaults),
-            asrBackend: { FakeAsrBackend() }
+            asrBackend: { FakeAsrBackend() },
+            isPlaybackActive: isPlaybackActive ?? { PlaybackManager.shared.isAudioSessionInUse }
         )!
+    }
+
+    /// Task 10's gate-level red test: the gate is stuck off with no event —
+    /// the conflict's live source already recovered, but no notification
+    /// fired, so no gate emission happens — and listening comes back only
+    /// through the backstop tick (fails with the monitor unwired: the
+    /// pre-tick assert pins the stuck state).
+
+    func test_gateStuckOffWithNoEvent_recoversOnlyThroughTheBackstopTick() async {
+        let session = FakeAudioSessionControlling()
+        session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
+        session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.available = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.availableAfterConfigure = [hfpPort("bt-mic", .bluetoothHFP)]
+        let capture = SessionAwareCapture(monitorSession: session)
+        let service = makeOfflineGateService(
+            session: session,
+            capture: capture,
+            handler: AudioSessionInterruptionHandler(),
+            prefix: "backstop_tick_recovery",
+            isPlaybackActive: { true }
+        )
+        service.startIfAllowed()
+        let listening = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(listening, "precondition: listening on the fake isolated route")
+
+        // The gate turns off through a conflict block. The live source it is
+        // sampled from is already `allowed` (no other audio in the test
+        // session) — but no notification reports the recovery, so the gate
+        // never re-emits on its own: this is the stuck state.
+        service.liveConditionMonitorForTesting.conflicts = GateConflicts(
+            notOnCall: .allowed,
+            notCasting: .allowed,
+            batteryOk: .allowed,
+            otherAppPlaying: .blocked(reason: "other_app_playing")
+        )
+        let stopped = await waitUntil(timeout: 5) { !service.isListening }
+        XCTAssertTrue(stopped, "the conflict block takes listening off")
+        await drainMainQueue()
+        XCTAssertFalse(service.isListening,
+                       "with no event the gate stays off — the state the backstop exists for")
+
+        // One backstop tick: re-samples the conflicts from the live source,
+        // and the recovery runs through the normal gate path.
+        service.recoveryMonitorForTesting?.tick()
+        let returned = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(returned, "the tick re-samples the stale conflict and listening returns")
     }
 
     func test_beganInterruption_stopsService() async {

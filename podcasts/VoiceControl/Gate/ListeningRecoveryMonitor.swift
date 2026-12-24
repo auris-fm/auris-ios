@@ -5,12 +5,17 @@ import PocketCastsUtils
 /// every condition from its live source, so no off state outlives its cause
 /// just because no notification happened to fire (route reported "unknown",
 /// another app's audio starting or stopping, a withheld restart). The same
-/// tick writes the debug log when an episode has been playing for more than
-/// five minutes while listening stayed off.
+/// tick writes the log when an episode has been playing for more than
+/// five minutes while listening stayed off (spec: `listening_off_while_playing`).
 ///
-/// The tick is deliberately not a fix for any specific gap: it guarantees the
-/// rule "listening is off only with a reason that clears". Conditions are
-/// sampled at evaluation time; their changes need no notification of their own.
+/// The tick is deliberately narrow (spec, Task 10): it runs only while an
+/// episode plays, the gate is off, and the off state is recoverable — no tick
+/// while capture runs, while nothing plays, or when the off state is
+/// user-chosen or permanent (user toggle, unsupported device, models not
+/// ready, wake-word context required). Recovery through the tick goes through
+/// the normal gate path, so the existing one-attempt bounds hold: no
+/// acquisition after a failed attempt on the same route identity, and no
+/// restart re-arm after a failed start on it.
 @MainActor
 final class ListeningRecoveryMonitor {
 
@@ -23,6 +28,7 @@ final class ListeningRecoveryMonitor {
 
     private let recheck: () -> Void
     private let gateIsOff: () -> Bool
+    private let offIsRecoverable: () -> Bool
     private let offReasons: () -> [String]
     private let isPlaybackActive: () -> Bool
     private let log: (String) -> Void
@@ -36,33 +42,35 @@ final class ListeningRecoveryMonitor {
     init(
         recheck: @escaping () -> Void,
         gateIsOff: @escaping () -> Bool,
+        offIsRecoverable: @escaping () -> Bool,
         offReasons: @escaping () -> [String],
         isPlaybackActive: @escaping () -> Bool,
         log: @escaping (String) -> Void = { FileLog.shared.addMessage($0) }
     ) {
         self.recheck = recheck
         self.gateIsOff = gateIsOff
+        self.offIsRecoverable = offIsRecoverable
         self.offReasons = offReasons
         self.isPlaybackActive = isPlaybackActive
         self.log = log
     }
 
-    /// One re-evaluation. Runs unconditionally — while listening too, so a
-    /// stale conflict (e.g. another app's audio) is still picked up; only the
-    /// silent-play log is gated on the gate actually being off.
+    /// One re-evaluation, bounded by Task 10: with no playback, with capture
+    /// running, or on a user-chosen/permanent off state it does nothing — the
+    /// gate re-emits through its own notifications there.
     func tick(now: Date = Date()) {
-        recheck()
         guard isPlaybackActive() else {
             playingSince = nil
             loggedSilentPlay = false
             return
         }
-        let since = playingSince ?? now
-        playingSince = since
-        guard gateIsOff() else {
+        guard gateIsOff(), offIsRecoverable() else {
             loggedSilentPlay = false
             return
         }
+        recheck()
+        let since = playingSince ?? now
+        playingSince = since
         guard now.timeIntervalSince(since) >= Self.silentPlayLogThreshold else { return }
         guard !loggedSilentPlay else { return }
         loggedSilentPlay = true

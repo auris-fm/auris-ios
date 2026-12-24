@@ -16,6 +16,7 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
         let monitor = ListeningRecoveryMonitor(
             recheck: { recheckCalls += 1 },
             gateIsOff: { true },
+            offIsRecoverable: { true },
             offReasons: { ["test_blocker"] },
             isPlaybackActive: { true },
             log: { logLines.append($0) }
@@ -33,6 +34,7 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
         let monitor = ListeningRecoveryMonitor(
             recheck: {},
             gateIsOff: { true },
+            offIsRecoverable: { true },
             offReasons: { ["test_blocker"] },
             isPlaybackActive: { true },
             log: { logLines.append($0) }
@@ -57,6 +59,7 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
         let monitor = ListeningRecoveryMonitor(
             recheck: {},
             gateIsOff: { true },
+            offIsRecoverable: { true },
             offReasons: { ["test_blocker"] },
             isPlaybackActive: { true },
             log: { logLines.append($0) }
@@ -74,10 +77,12 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
     func test_noLogWhileListening_andStoppedPlaybackResetsTheClock() {
         var logLines: [String] = []
         var off = false
+        var recoverable = true
         var active = true
         let monitor = ListeningRecoveryMonitor(
             recheck: {},
             gateIsOff: { off },
+            offIsRecoverable: { recoverable },
             offReasons: { ["test_blocker"] },
             isPlaybackActive: { active },
             log: { logLines.append($0) }
@@ -90,13 +95,77 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
 
         off = true
         monitor.tick(now: start.addingTimeInterval(420))
-        XCTAssertEqual(logLines.count, 1, "the off arrival starts counting from its own tick")
+        XCTAssertTrue(logLines.isEmpty, "the clock starts at the recoverable-off arrival")
+        monitor.tick(now: start.addingTimeInterval(730))
+        XCTAssertEqual(logLines.count, 1, "five minutes after the off arrival, the log is written")
 
         active = false
-        monitor.tick(now: start.addingTimeInterval(440))
+        monitor.tick(now: start.addingTimeInterval(740))
         active = true
-        monitor.tick(now: start.addingTimeInterval(450))
-        monitor.tick(now: start.addingTimeInterval(460))
+        monitor.tick(now: start.addingTimeInterval(750))
+        monitor.tick(now: start.addingTimeInterval(760))
         XCTAssertEqual(logLines.count, 1, "a stopped playback resets the clock: no immediate second log")
+    }
+
+    /// Task 10: no tick while nothing plays.
+    func test_noTickWhileNothingPlays() {
+        var recheckCalls = 0
+        var active = false
+        let monitor = ListeningRecoveryMonitor(
+            recheck: { recheckCalls += 1 },
+            gateIsOff: { true },
+            offIsRecoverable: { true },
+            offReasons: { ["test_blocker"] },
+            isPlaybackActive: { active },
+            log: { _ in }
+        )
+
+        monitor.tick(now: Date())
+        XCTAssertEqual(recheckCalls, 0, "nothing plays: no re-evaluation")
+    }
+
+    /// Task 10: no tick while capture runs (the gate is listening).
+    func test_noTickWhileCaptureRuns() {
+        var recheckCalls = 0
+        let monitor = ListeningRecoveryMonitor(
+            recheck: { recheckCalls += 1 },
+            gateIsOff: { false },
+            offIsRecoverable: { true },
+            offReasons: { [] },
+            isPlaybackActive: { true },
+            log: { _ in }
+        )
+
+        monitor.tick(now: Date())
+        XCTAssertEqual(recheckCalls, 0, "listening: the gate serves itself, no re-evaluation")
+    }
+
+    /// Task 10: no tick on a user-chosen or permanent off state, and the
+    /// silent-play log waits for a recoverable off.
+    func test_noTickWhenTheOffStateIsNotRecoverable() {
+        var recheckCalls = 0
+        var logLines: [String] = []
+        var recoverable = false
+        let monitor = ListeningRecoveryMonitor(
+            recheck: { recheckCalls += 1 },
+            gateIsOff: { true },
+            offIsRecoverable: { recoverable },
+            offReasons: { ["test_blocker"] },
+            isPlaybackActive: { true },
+            log: { logLines.append($0) }
+        )
+
+        let start = Date()
+        monitor.tick(now: start)
+        monitor.tick(now: start.addingTimeInterval(400))
+        XCTAssertEqual(recheckCalls, 0, "user-chosen/permanent off: no re-evaluation")
+        XCTAssertTrue(logLines.isEmpty, "the 5-minute log needs a recoverable off")
+
+        recoverable = true
+        monitor.tick(now: start.addingTimeInterval(420))
+        XCTAssertEqual(recheckCalls, 1, "a recoverable off ticks")
+        XCTAssertTrue(logLines.isEmpty, "the clock starts at the recoverable arrival")
+        monitor.tick(now: start.addingTimeInterval(730))
+        XCTAssertEqual(logLines.count, 1, "five minutes after the arrival, the log is written once")
     }
 }
