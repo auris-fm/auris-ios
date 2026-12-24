@@ -10,12 +10,9 @@ enum SetupListening: Equatable {
     case finished
     /// Step 3 (wake word): listening is allowed before the models (the bundled wake-word stage
     /// needs none), and only that stage runs — a detection goes to the screen and nothing to
-    /// recognition, routing or the cloud.
+    /// recognition, routing or the cloud. It is the only step that listens.
     case wakeWord
-    /// Step 4 (commands, the practice): listening is allowed; the practice runs the downloaded
-    /// models, so readiness is required as usual.
-    case commands
-    /// The opening, steps 1, 2 and 5: no listening at all.
+    /// The opening, steps 1, 2 and 4: no listening at all.
     case notAllowed
 
     init(launch: SetupLaunch) {
@@ -27,7 +24,6 @@ enum SetupListening: Equatable {
         case .resume(let step):
             switch step {
             case .wakeWord: self = .wakeWord
-            case .commands: self = .commands
             case .headset, .microphone, .account: self = .notAllowed
             }
         }
@@ -44,10 +40,11 @@ enum SetupListening: Equatable {
                                                     isSignedIn: isSignedIn))
     }
 
-    /// `SetupAllowsListening`: setup is finished, or the user is on a practice step (3 or 4).
+    /// `SetupAllowsListening`: setup is finished, or the user is on step 3 (the only step
+    /// that listens).
     var allowsListening: Bool {
         switch self {
-        case .finished, .wakeWord, .commands: return true
+        case .finished, .wakeWord: return true
         case .notAllowed: return false
         }
     }

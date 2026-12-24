@@ -109,11 +109,13 @@ struct SetupWakeWordModel {
     /// listening, gone once the name is heard.
     var showsListeningWave: Bool { isListening }
 
-    mutating func heardWakeWord(in flow: inout SetupFlowModel) {
+    /// The name was heard: listening stops (the miss clock with it). Going on is the screen's
+    /// "Continue", not this event — onboarding.md step 3: "After 'I heard you', 'Continue' goes
+    /// to step 4."
+    mutating func heardWakeWord() {
         didHearYou = true
         isListening = false
         activeSince = nil
-        flow.advance()
     }
 
     /// Capture started or stopped (the gate blocked, the microphone was lost): the miss clock only

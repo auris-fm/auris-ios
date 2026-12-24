@@ -353,10 +353,9 @@ extension LoginCoordinator {
         let controller: UIViewController
 
         if isOnboarding {
-            // First run is the five-step setup; reaching the player dismisses onboarding.
+            // First run is the four-step setup; reaching the player dismisses onboarding.
             let view = SetupRootView(
                 externalMicrophoneConnected: ExternalMicrophoneProbe.isConnected,
-                downloadReady: MainActor.assumeIsolated { OnboardingDownloadStatus.shared.isReadyFromDisk() },
                 onSignIn: { [weak coordinator] action in
                     coordinator?.startSignInFromSetup(action)
                 }

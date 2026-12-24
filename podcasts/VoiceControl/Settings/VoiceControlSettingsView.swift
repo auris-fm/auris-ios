@@ -18,8 +18,6 @@ struct VoiceControlSettingsView: View {
                     get: { service.gatePosture.setup.enabledByUser.isAllowed },
                     set: { enabled in
                         service.setUserEnabled(enabled)
-                        // Switching voice on is the spec's second chance at the guided first try.
-                        GuidedFirstTryOffer.voiceEnabledChanged(to: enabled)
                     }
                 )) {
                     Text("Enable Voice Control")

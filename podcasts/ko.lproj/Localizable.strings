@@ -6,13 +6,8 @@
 "onboarding_retry" = "재시도";
 
 
-
-
 /* Unsupported-language onboarding offer */
 "onboarding_voice_offer_line" = "사용 중인 언어로는 아직 음성 기능을 사용할 수 없어요. 다음 언어 중 하나로 음성을 사용할 수 있어요:";
-
-/* Onboarding setup screens */
-||||||| fd0b037383
 
 /* Auris account sign-in and updated-terms notice (accounts.md).
    Only the keys the Auris account flow uses; every other key falls back to English

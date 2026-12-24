@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// Step 4 as a sheet, offered once when setup ended without practice. It uses the same practice
-/// session and the same bundled clip as setup, so it never touches the person's queue: their
-/// episode stays loaded where it was, paused, and they can dismiss the sheet at any point.
+/// The guided first try: a small sheet over the player the next time playback starts once voice
+/// can work (onboarding.md "Guided first try"). All three command lines are shown at once and
+/// ticked in order, each ticked only by the player's real state. It can be dismissed at any
+/// point and is never offered again.
 struct GuidedFirstTryView: View {
     let onClose: () -> Void
 
-    /// The same session step 4 runs, over the same bundled clip.
-    @StateObject private var session = PracticeSession(model: SetupPracticeModel(downloadReady: true))
+    @State private var progress = GuidedFirstTryProgress()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -20,57 +20,48 @@ struct GuidedFirstTryView: View {
                     .font(.system(size: 17))
             }
 
-            Text(promptTitle)
-            Text(promptHint)
-                .font(.system(size: 15))
-                .foregroundColor(.secondary)
-
-            if !session.liveLine.isEmpty {
-                Text(session.liveLine)
-                    .font(.system(size: 15, weight: .semibold))
-            }
+            row(.pause, line: L10n.onboardingSetupSayPause)
+            row(.play, line: L10n.onboardingSetupSayPlay)
+            row(.skipAhead, line: L10n.onboardingSetupSaySkip)
 
             Spacer()
         }
         .padding(24)
-        .onAppear { begin() }
-        .onDisappear { stop() }
-    }
-
-    private var promptTitle: String {
-        switch session.model.currentCommand {
-        case .pause: return L10n.onboardingSetupSayPause
-        case .play: return L10n.onboardingSetupSayPlay
-        case .skipAhead: return L10n.onboardingSetupSaySkip
-        case .done, .none: return L10n.onboardingSetupPracticeDone
+        .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.playbackPaused)) { _ in
+            progress.playerDidPause()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.playbackStarted)) { _ in
+            progress.playerDidPlay()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.playbackSeekPerformed)) { note in
+            // The notification posts before the seek applies, so the position read here is the
+            // one the seek moves from: the delta is what the person actually jumped.
+            guard let target = note.userInfo?[Constants.Notifications.playbackSeekTargetSecondsKey] as? TimeInterval else { return }
+            progress.playerDidSkip(by: Int(target - PlaybackManager.shared.currentTime))
         }
     }
 
-    private var promptHint: String {
-        switch session.model.currentCommand {
-        case .pause: return L10n.onboardingSetupPauseHint
-        case .play: return L10n.onboardingSetupPlayHint
-        case .skipAhead: return L10n.onboardingSetupSkipHint
-        case .done, .none: return L10n.onboardingSetupPracticeDoneBody
+    /// One command line with its tick. A line ticks only when every earlier line is already
+    /// ticked — the ticks are strictly in order, so a state that belongs to a later line
+    /// confirms nothing early.
+    private func row(_ command: GuidedCommand, line: String) -> some View {
+        let confirmed = progress.confirmed.contains(command)
+        return HStack(spacing: 12) {
+            Image(systemName: confirmed ? "checkmark.circle.fill" : "circle")
+                .foregroundColor(confirmed ? .accentColor : .secondary)
+            Text(line)
+                .font(.system(size: 17))
+            Spacer()
         }
-    }
-
-    /// Start the practice over the clip: the session pauses the person's episode, plays the bundled
-    /// clip, and takes each command only while it is the one on screen.
-    private func begin() {
-        session.begin(downloadPercent: nil)
-    }
-
-    private func stop() {
-        session.end()
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("guided.try.\(command)")
     }
 }
 
-/// The two facts the sheet keeps for itself: whether it has been offered here, and whether the
-/// person practised (in setup or in the sheet).
+/// The one fact the sheet keeps for itself: whether it has been offered here. Finished or
+/// dismissed, it never comes back — the flag is written when the sheet is presented.
 @MainActor
 enum GuidedFirstTryPresenter {
     static let offeredKey = "onboarding_guided_first_try_offered"
-    /// Set when the person practised, in setup or in the guided first try.
-    static let practiceDoneKey = "onboarding_guided_first_try_practised"
 }

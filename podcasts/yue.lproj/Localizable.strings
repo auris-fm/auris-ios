@@ -6,13 +6,8 @@
 "onboarding_retry" = "再試";
 
 
-
-
 /* Unsupported-language onboarding offer */
 "onboarding_voice_offer_line" = "你嘅語言仲未支援語音。你可以用以下其中一種語言嚟講嘢：";
-
-/* Onboarding setup screens */
-||||||| fd0b037383
 
 /* Auris account sign-in and updated-terms notice (accounts.md).
    Only the keys the Auris account flow uses; every other key falls back to English

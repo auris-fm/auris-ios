@@ -1,7 +1,7 @@
 import XCTest
 @testable import podcasts
 
-/// The five-step setup flow model: step order, progress counting, resume persistence and the
+/// The four-step setup flow model: step order, progress counting, resume persistence and the
 /// terminal state that reaching the player marks done.
 final class SetupFlowModelTests: XCTestCase {
     private var defaults: UserDefaults!
@@ -21,12 +21,12 @@ final class SetupFlowModelTests: XCTestCase {
         var model = SetupFlowModel(defaults: defaults)
         XCTAssertEqual(model.step, .headset)
         XCTAssertEqual(model.stepNumber, 1)
-        XCTAssertEqual(model.stepCount, 5)
+        XCTAssertEqual(model.stepCount, 4)
     }
 
     func testEveryStepReportsItsOneBasedNumber() {
-        XCTAssertEqual(SetupStep.allCases.map(\.number), [1, 2, 3, 4, 5])
-        XCTAssertEqual(SetupStep.allCases, [.headset, .microphone, .wakeWord, .commands, .account])
+        XCTAssertEqual(SetupStep.allCases.map(\.number), [1, 2, 3, 4])
+        XCTAssertEqual(SetupStep.allCases, [.headset, .microphone, .wakeWord, .account])
     }
 
     func testAdvancingWalksTheStepsInOrder() {
@@ -36,14 +36,12 @@ final class SetupFlowModelTests: XCTestCase {
         model.advance()
         XCTAssertEqual(model.step, .wakeWord)
         model.advance()
-        XCTAssertEqual(model.step, .commands)
-        model.advance()
         XCTAssertEqual(model.step, .account)
     }
 
     func testAdvancingPastTheLastStepDoesNotCrash() {
         var model = SetupFlowModel(defaults: defaults)
-        model.advance(); model.advance(); model.advance(); model.advance()
+        model.advance(); model.advance(); model.advance()
         model.advance()
         XCTAssertEqual(model.step, .account)
     }

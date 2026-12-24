@@ -137,6 +137,7 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
         NotificationCenter.default.addObserver(self, selector: #selector(profileSeen), name: Constants.Notifications.profileSeen, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(refreshProfileTabAvatar), name: .userLoginDidChange, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(refreshProfileTabAvatarForcingReload), name: Constants.Notifications.avatarNeedsRefreshing, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(guidedFirstTryPlaybackDidStartWithNote), name: Constants.Notifications.playbackStarted, object: nil)
         refreshProfileTabAvatar()
 
         NotificationCenter.default.addObserver(self, selector: #selector(refreshUpNextTabBadge), name: Constants.Notifications.upNextQueueChanged, object: nil)
@@ -181,7 +182,6 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
         // presenting or dismissing runs into the transition that is still tearing down.
         DispatchQueue.main.async { [weak self] in
             self?.showLaunchPromptsIfNeeded(isFirstAppearance: isFirstAppearance)
-            self?.showGuidedFirstTry()
         }
     }
 
@@ -1143,20 +1143,32 @@ private extension MainTabBarController {
 
 extension MainTabBarController {
 
-    /// Offered once, when the app comes forward and voice can actually work: setup ended without
-    /// practice on this install, voice is on, the models are ready. The rules live in
-    /// `GuidedFirstTryModel`; this only gathers the facts and presents.
-    func showGuidedFirstTry() {
+    /// The guided first try comes with the next time playback starts once voice can work
+    /// (onboarding.md "Guided first try"): the models ready, the microphone granted, an external
+    /// microphone connected, and at least a minute of the episode left. Offered once — finished
+    /// or dismissed, it never comes back. The rules live in `GuidedFirstTryModel`; this only
+    /// gathers the facts and presents.
+    func guidedFirstTryPlaybackDidStart() {
         guard presentedViewController == nil else { return }
         Task { await showGuidedFirstTryIfOffered() }
+    }
+
+    /// The play the sheet offers over is real playback: delay one hop so the episode, its
+    /// duration and the current position are in place before the facts are read.
+    @objc private func guidedFirstTryPlaybackDidStartWithNote() {
+        DispatchQueue.main.async { [weak self] in
+            self?.guidedFirstTryPlaybackDidStart()
+        }
     }
 
     /// The translation check is async (Apple's availability query), so the facts are gathered off
     /// the presentation path.
     private func showGuidedFirstTryIfOffered() async {
         let defaults = UserDefaults.standard
-        guard let state = await GuidedFirstTryOffer.state(defaults: defaults),
-              GuidedFirstTryModel(state: state).isOffered else { return }
+        guard let state = await GuidedFirstTryOffer.state(
+            defaults: defaults,
+            episodeRemainingSeconds: { Self.guidedFirstTryEpisodeRemainingSeconds() }
+        ), GuidedFirstTryModel(state: state).isOffered else { return }
         guard presentedViewController == nil else { return }
 
         defaults.set(true, forKey: GuidedFirstTryPresenter.offeredKey)
@@ -1166,6 +1178,13 @@ extension MainTabBarController {
         let controller = UIHostingController(rootView: sheet.setupDefaultEnvironment())
         controller.modalPresentationStyle = .pageSheet
         present(controller, animated: true)
+    }
+
+    /// Seconds left in the episode now playing (0 when nothing plays, which never clears the
+    /// under-a-minute floor).
+    private static func guidedFirstTryEpisodeRemainingSeconds() -> Double {
+        guard let episode = PlaybackManager.shared.currentEpisode else { return 0 }
+        return max(0, Double(episode.duration) - PlaybackManager.shared.currentTime)
     }
 }
 

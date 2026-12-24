@@ -1,14 +1,13 @@
 import Foundation
 
-/// The five steps of first-run setup, in the order the onboarding spec fixes them.
+/// The four steps of first-run setup, in the order the onboarding spec fixes them.
 enum SetupStep: Int, CaseIterable {
     case headset
     case microphone
     case wakeWord
-    case commands
     case account
 
-    /// The one-based number the progress bar shows ("Step N of 5").
+    /// The one-based number the progress bar shows ("Step N of 4").
     var number: Int { rawValue + 1 }
 }
 
@@ -79,11 +78,9 @@ struct SetupFlowModel {
         defaults.set(true, forKey: Self.doneKey)
         defaults.removeObject(forKey: Self.resumeKey)
         // Recorded here, where setup actually ended, so the guided first try is offered only to
-        // installs that ran setup: an upgrade never did, and never qualifies.
-        GuidedFirstTryOffer.recordSetupFinished(
-            practised: defaults.bool(forKey: GuidedFirstTryPresenter.practiceDoneKey),
-            defaults: defaults
-        )
+        // installs that ran setup: an upgrade never did, and never qualifies. Setup has no
+        // command practice any more, so everyone who ran setup qualifies the same way.
+        GuidedFirstTryOffer.recordSetupFinished(defaults: defaults)
         NotificationCenter.default.post(name: .onboardingSetupChanged, object: nil)
     }
 

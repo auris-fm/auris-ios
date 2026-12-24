@@ -88,10 +88,14 @@ struct SetupMicrophoneStepView: View {
 }
 
 /// Step 3 — wake word. A wave while listening, "I heard you" on detection; a miss keeps listening
-/// with a hint rather than moving on.
+/// with a hint rather than moving on. "Continue" is the way forward after the name is heard;
+/// while the download still runs the screen says so and shows its progress.
 struct SetupWakeWordStepView: View {
     @Binding var model: SetupWakeWordModel
+    /// The download progress shown after the name is heard (nil when it is done).
+    var downloadPercent: Int? = nil
     let onHeard: () -> Void
+    let onContinue: () -> Void
     /// Where "capture is actually running" comes from: followed as the voice service appears.
     @State private var listening = SetupWakeWordListening()
 
@@ -109,9 +113,19 @@ struct SetupWakeWordStepView: View {
                     .accessibilityIdentifier("setup.wake.wave")
             }
 
-            Text(model.didHearYou ? L10n.onboardingSetupHeardConfirmation : L10n.onboardingSetupListening)
+            Text(model.didHearYou ? L10n.onboardingSetupHeardWorks : L10n.onboardingSetupListening)
                 .font(.system(size: 17, weight: .semibold))
                 .padding(.top, 24)
+
+            if model.didHearYou {
+                if let downloadPercent {
+                    Text(L10n.onboardingGettingVoiceReady(downloadPercent))
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                Text(L10n.onboardingSetupHeardContinueBody)
+                    .font(.system(size: 15))
+                    .foregroundColor(.secondary)
+            }
 
             if model.retryHintShown {
                 Text(L10n.onboardingSetupWakeHint)
@@ -120,6 +134,12 @@ struct SetupWakeWordStepView: View {
             }
 
             Spacer()
+
+            if model.didHearYou {
+                Button(L10n.onboardingSetupContinue, action: onContinue)
+                    .buttonStyle(RoundedButtonStyle(theme: Theme.shared))
+                    .accessibilityIdentifier("setup.wake.continue")
+            }
         }
         .padding(.top, 32)
         .padding(.bottom, 24)
@@ -172,70 +192,7 @@ struct SetupListeningWave: View {
     }
 }
 
-/// Step 4 — practice. Says which command to try next, confirms it against the player, and while
-/// the models download shows their progress with "Practice later".
-struct SetupPracticeStepView: View {
-    let model: SetupPracticeModel
-    var liveLine: String = ""
-    let onFinish: () -> Void
-    /// "Practice later" is not a finish: it leaves practice for the guided first try.
-    let onPracticeLater: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if !model.downloadReady {
-                Text(L10n.onboardingSetupHeardYou)
-                    .font(.system(size: 28, weight: .semibold))
-                Text(L10n.onboardingSetupHeardConfirmation)
-                Text(L10n.onboardingGettingVoiceReady(model.downloadPercent ?? 0))
-                    .font(.system(size: 17, weight: .semibold))
-                    .padding(.top, 24)
-                Spacer()
-                Button(L10n.onboardingSetupPracticeLater, action: onPracticeLater)
-                .buttonStyle(.plain)
-            } else {
-                Text(title)
-                    .font(.system(size: 28, weight: .semibold))
-                Text(hint)
-                    .font(.system(size: 17))
-                    .foregroundColor(.secondary)
-                if !liveLine.isEmpty {
-                    Text(liveLine)
-                        .font(.system(size: 15, weight: .semibold))
-                }
-                Spacer()
-                if model.currentCommand == .done {
-                    Button(L10n.onboardingSetupFinishPractice, action: onFinish)
-                        .buttonStyle(RoundedButtonStyle(theme: Theme.shared))
-                }
-            }
-        }
-        .padding(.top, 32)
-        .padding(.bottom, 24)
-    }
-
-    private var title: String {
-        switch model.currentCommand {
-        case .pause: return L10n.onboardingSetupSayPause
-        case .play: return L10n.onboardingSetupSayPlay
-        case .skipAhead: return L10n.onboardingSetupSaySkip
-        case .done: return L10n.onboardingSetupPracticeDone
-        case .none: return L10n.onboardingSetupPracticeTitle
-        }
-    }
-
-    private var hint: String {
-        switch model.currentCommand {
-        case .pause: return L10n.onboardingSetupPauseHint
-        case .play: return L10n.onboardingSetupPlayHint
-        case .skipAhead: return L10n.onboardingSetupSkipHint
-        case .done: return L10n.onboardingSetupPracticeDoneBody
-        case .none: return L10n.onboardingSetupPracticeTitle
-        }
-    }
-}
-
-/// Step 5 — optional account. Providers, then email, then guest, with the terms line above. Each
+/// Step 4 — optional account. Providers, then email, then guest, with the terms line above. Each
 /// choice reaches the same sign-in path the login landing screen uses, so every provider completes
 /// a real sign-in.
 struct SetupAccountStepView: View {

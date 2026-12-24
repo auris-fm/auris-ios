@@ -2,12 +2,12 @@ import XCTest
 @testable import PocketCastsDataModel
 @testable import podcasts
 
-/// Step 5 — the optional account, and the guided first try that makes up for a setup without
-/// practice.
+/// Step 4 — the optional account, and the guided first try: the sheet over the next playback
+/// once voice can work.
 final class SetupAccountAndFirstTryTests: XCTestCase {
-    // Step 5
+    // Step 4
 
-    func testStepFiveOffersTheConfiguredProviders() {
+    func testStepFourOffersTheConfiguredProviders() {
         let model = SetupAccountModel(providers: [.apple, .google])
         XCTAssertEqual(model.providers, [.apple, .google])
     }
@@ -25,17 +25,17 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
         XCTAssertTrue(flow.isDone, "reaching the player marks setup done")
     }
 
-    // Guided first try
+    // Guided first try — the offer rules
 
-    func testOfferedWhenSetupEndedWithoutPracticeAndVoiceCanWork() {
+    func testOfferedWhenSetupRanAndVoiceCanWork() {
         XCTAssertTrue(GuidedFirstTryModel(state: readyState).isOffered)
     }
 
-    func testNotOfferedWhenSetupIncludedPractice() {
+    func testNotOfferedWhenSetupNeverRanHere() {
         var state = readyState
         state.setupEndedWithoutPractice = false
         XCTAssertFalse(GuidedFirstTryModel(state: state).isOffered,
-                       "an upgrade never ran setup, and never practised here either")
+                       "an upgrade never ran setup, so it is never offered the sheet")
     }
 
     func testEveryVoiceConditionIsRequired() {
@@ -50,13 +50,29 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
 
         var noHeadset = readyState; noHeadset.externalMicrophoneConnected = false
         XCTAssertFalse(GuidedFirstTryModel(state: noHeadset).isOffered,
-                       "the sheet needs a headset, the opposite of what the old rule said")
+                       "the sheet needs a headset")
+    }
+
+    func testNotOfferedWithUnderAMinuteOfEpisodeLeft() {
+        var short = readyState
+        short.episodeRemainingSeconds = 59.9
+        XCTAssertFalse(GuidedFirstTryModel(state: short).isOffered,
+                       "under a minute left, the sheet waits for the next playback")
+
+        var exact = readyState
+        exact.episodeRemainingSeconds = GuidedFirstTryModel.minimumRemainingSeconds
+        XCTAssertTrue(GuidedFirstTryModel(state: exact).isOffered, "a full minute is enough")
+
+        var long = readyState
+        long.episodeRemainingSeconds = 1_800
+        XCTAssertTrue(GuidedFirstTryModel(state: long).isOffered)
     }
 
     func testOfferedOnlyOnce() {
         var state = readyState
         state.offered = true
-        XCTAssertFalse(GuidedFirstTryModel(state: state).isOffered, "being turned down is an answer")
+        XCTAssertFalse(GuidedFirstTryModel(state: state).isOffered,
+                       "finished or dismissed, it never comes back")
     }
 
     func testTranslationModelIsPartOfReadyOnlyOnLanguagesThatTranslate() {
@@ -69,23 +85,20 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
     }
 
     @MainActor
-    func testSetupEndingWithoutPracticeIsWhatMakesAnInstallEligible() async {
+    func testSetupRunningOnThisInstallIsWhatMakesItEligible() async {
         let defaults = scratchDefaults()
         let open = { (defaults: UserDefaults) in
             await GuidedFirstTryOffer.state(defaults: defaults, voiceEnabled: { _ in true },
                                       modelsReady: { true }, microphoneGranted: { true },
-                                      externalMicrophone: { true }, languageCode: { "en" })
+                                      externalMicrophone: { true }, languageCode: { "en" },
+                                      episodeRemainingSeconds: { 900 })
         }
 
         // Nothing recorded: setup never ran here, so the offer never comes.
-        let neverEnded = await open(defaults)
-        XCTAssertNil(neverEnded)
+        let neverRan = await open(defaults)
+        XCTAssertNil(neverRan)
 
-        GuidedFirstTryOffer.recordSetupFinished(practised: true, defaults: defaults)
-        let practisedInSetup = await open(defaults)
-        XCTAssertNil(practisedInSetup, "practising in setup leaves nothing to make up for")
-
-        GuidedFirstTryOffer.recordSetupFinished(practised: false, defaults: defaults)
+        GuidedFirstTryOffer.recordSetupFinished(defaults: defaults)
         let eligible = await open(defaults)
         XCTAssertEqual(eligible?.setupEndedWithoutPractice, true)
         XCTAssertEqual(eligible?.voiceEnabled, true)
@@ -94,47 +107,29 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
     @MainActor
     func testTheTranslationModelIsCountedOnATranslatingPhone() async {
         let defaults = scratchDefaults()
-        GuidedFirstTryOffer.recordSetupFinished(practised: false, defaults: defaults)
+        GuidedFirstTryOffer.recordSetupFinished(defaults: defaults)
 
         let korean = await GuidedFirstTryOffer.state(defaults: defaults, voiceEnabled: { _ in true },
                                                modelsReady: { true }, microphoneGranted: { true },
                                                externalMicrophone: { true }, languageCode: { "ko" },
-                                               translationReady: { _ in false })
+                                               translationReady: { _ in false },
+                                               episodeRemainingSeconds: { 900 })
         XCTAssertEqual(korean?.modelsReady, false,
                        "without that model a Korean session has nothing to translate through")
     }
 
-    /// Setup itself records the eligibility when it ends, from what actually happened there.
+    /// Setup itself records the eligibility when it ends: everyone who reached the player ran it.
     @MainActor
-    func testSetupRecordsWhetherItEndedWithoutPractice() async {
+    func testSetupRecordsItsOwnEnd() async {
         let defaults = scratchDefaults()
         var flow = SetupFlowModel(defaults: defaults)
         flow.markDone()
-        let endedWithoutPractice = await GuidedFirstTryOffer.state(defaults: defaults, voiceEnabled: { _ in true },
+        let ended = await GuidedFirstTryOffer.state(defaults: defaults, voiceEnabled: { _ in true },
                                                                   modelsReady: { true }, microphoneGranted: { true },
-                                                                  externalMicrophone: { true }, languageCode: { "en" })
-        XCTAssertEqual(endedWithoutPractice?.setupEndedWithoutPractice, true,
-                       "setup ended here with no practice recorded")
-
-        let defaults2 = scratchDefaults()
-        var practised = SetupPracticeModel(downloadReady: true, defaults: defaults2)
-        // A setup that is on its commands step, as the flow records it when presented.
-        defaults2.set(SetupStep.commands.rawValue, forKey: SetupFlowModel.resumeKey)
-        var flow2 = SetupFlowModel(defaults: defaults2)
-        var account = SetupAccountModel(providers: [.apple])
-        // Practice finished on step 4, then the last step: both facts are recorded by the code
-        // that owns them, not written by the test.
-        practised.finish(in: &flow2)
-        account.continueAsGuest(in: &flow2)
-        XCTAssertEqual(flow2.step, .account, "practice sends the flow to the account step")
-        XCTAssertTrue(flow2.isDone, "the guest path is what finishes setup")
-        let stateAfterPractice = await GuidedFirstTryOffer.state(defaults: defaults2, voiceEnabled: { _ in true },
-                                              modelsReady: { true }, microphoneGranted: { true },
-                                              externalMicrophone: { true }, languageCode: { "en" })
-        XCTAssertEqual(defaults2.bool(forKey: GuidedFirstTryPresenter.practiceDoneKey), true, "practice was recorded")
-        XCTAssertFalse(defaults2.bool(forKey: GuidedFirstTryOffer.setupFinishedWithoutPracticeKey),
-                       "and setup read it when it ended")
-        XCTAssertNil(stateAfterPractice, "setup ended with practice, so there is nothing to offer")
+                                                                  externalMicrophone: { true }, languageCode: { "en" },
+                                                                  episodeRemainingSeconds: { 900 })
+        XCTAssertEqual(ended?.setupEndedWithoutPractice, true,
+                       "setup ran here, so the install qualifies")
     }
 
     /// The production defaults must not make a translating phone permanently ineligible: the
@@ -142,7 +137,7 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
     @MainActor
     func testATranslatingPhoneWithTheTranslationModelIsOfferedThroughTheProductionDefaults() async {
         let defaults = scratchDefaults()
-        GuidedFirstTryOffer.recordSetupFinished(practised: false, defaults: defaults)
+        GuidedFirstTryOffer.recordSetupFinished(defaults: defaults)
 
         let japanese = await GuidedFirstTryOffer.state(
             defaults: defaults,
@@ -151,7 +146,8 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
             microphoneGranted: { true },
             externalMicrophone: { true },
             languageCode: { "ja" },
-            translationReady: { _ in true }
+            translationReady: { _ in true },
+            episodeRemainingSeconds: { 900 }
         )
         XCTAssertEqual(japanese.map { GuidedFirstTryModel(state: $0).isOffered }, true)
 
@@ -162,7 +158,8 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
             microphoneGranted: { true },
             externalMicrophone: { true },
             languageCode: { "ja" },
-            translationReady: { _ in false }
+            translationReady: { _ in false },
+            episodeRemainingSeconds: { 900 }
         )
         XCTAssertEqual(withoutTranslation.map { GuidedFirstTryModel(state: $0).isOffered }, false)
 
@@ -174,114 +171,57 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
             microphoneGranted: { true },
             externalMicrophone: { true },
             languageCode: { "en" },
-            translationReady: { _ in false }
+            translationReady: { _ in false },
+            episodeRemainingSeconds: { 900 }
         )
         XCTAssertEqual(english.map { GuidedFirstTryModel(state: $0).isOffered }, true)
     }
 
-    @MainActor
-    func testTurningVoiceOnInSettingsOffersTheSheetAgain() async {
-        let defaults = scratchDefaults()
-        GuidedFirstTryOffer.recordSetupFinished(practised: false, defaults: defaults)
-        defaults.set(true, forKey: GuidedFirstTryPresenter.offeredKey)
+    // Guided first try — the ticks
 
-        let open = { await GuidedFirstTryOffer.state(defaults: defaults, voiceEnabled: { _ in true },
-                                                    modelsReady: { true }, microphoneGranted: { true },
-                                                    externalMicrophone: { true }, languageCode: { "en" }) }
+    /// All three lines are ticked in order, each only by the player's real state.
+    func testTheTicksComeInOrder() {
+        var progress = GuidedFirstTryProgress()
+        XCTAssertEqual(progress.awaiting, .pause)
 
-        let turnedDown = await open()
-        XCTAssertEqual(turnedDown.map { GuidedFirstTryModel(state: $0).isOffered }, false,
-                       "being turned down once is an answer")
+        // The player pausing is what ticks pause; a seek or a start before it confirms nothing.
+        progress.playerDidSkip(by: 30)
+        progress.playerDidPlay()
+        XCTAssertEqual(progress.confirmed, [], "a later state confirms nothing while an earlier line is awaited")
 
-        GuidedFirstTryOffer.voiceEnabledChanged(to: true, defaults: defaults)
-        let afterSettings = await open()
-        XCTAssertEqual(afterSettings.map { GuidedFirstTryModel(state: $0).isOffered }, true,
-                       "switching voice on is the second chance")
+        progress.playerDidPause()
+        XCTAssertEqual(progress.confirmed, [.pause])
+        XCTAssertEqual(progress.awaiting, .play)
 
-        // Switching it off is not a trigger.
-        defaults.set(true, forKey: GuidedFirstTryPresenter.offeredKey)
-        GuidedFirstTryOffer.voiceEnabledChanged(to: false, defaults: defaults)
-        let afterTurningOff = await open()
-        XCTAssertEqual(afterTurningOff.map { GuidedFirstTryModel(state: $0).isOffered }, false)
+        progress.playerDidPlay()
+        XCTAssertEqual(progress.confirmed, [.pause, .play])
+        XCTAssertEqual(progress.awaiting, .skipAhead)
+        progress.playerDidPlay()
+        XCTAssertEqual(progress.confirmed, [.pause, .play], "a repeat state ticks nothing twice")
+
+        progress.playerDidSkip(by: 30)
+        XCTAssertTrue(progress.isDone)
+        XCTAssertNil(progress.awaiting)
     }
 
-    @MainActor
-    func testPersonWhoPractisedIsNotOfferedAgainByTurningVoiceOn() async {
-        let defaults = scratchDefaults()
-        GuidedFirstTryOffer.recordSetupFinished(practised: true, defaults: defaults)
+    /// Only a move of about the asked 30 seconds ticks the third line; a scrub or a chapter
+    /// jump does not.
+    func testTheSkipTickWantsThirtySeconds() {
+        var progress = GuidedFirstTryProgress()
+        progress.playerDidPause()
+        progress.playerDidPlay()
 
-        GuidedFirstTryOffer.voiceEnabledChanged(to: true, defaults: defaults)
+        progress.playerDidSkip(by: 12)
+        XCTAssertFalse(progress.isDone, "a scrub is not the command")
 
-        let state = await GuidedFirstTryOffer.state(defaults: defaults, voiceEnabled: { _ in true },
-                                                    modelsReady: { true }, microphoneGranted: { true },
-                                                    externalMicrophone: { true }, languageCode: { "en" })
-        XCTAssertNil(state, "practising already means there is nothing to make up for")
-    }
+        progress.playerDidSkip(by: 30)
+        XCTAssertTrue(progress.isDone)
 
-    /// Closing the sheet leaves the person's episode where it was: still the current episode, at
-    /// the same position, paused. The sheet plays its own clip, so this is what "untouched" looks
-    /// like from the player's side.
-    @MainActor
-    func testClosingTheSheetLeavesTheSameEpisodeAtTheSamePositionPaused() async throws {
-        let episode = Episode()
-        episode.uuid = "guided-first-try-\(UUID().uuidString)"
-        episode.podcastUuid = "guided-first-try"
-        episode.title = "An episode they were listening to"
-        episode.duration = 30
-        episode.contentType = "audio/wav"
-        // Longer than the seek below, so the position is a real place inside the episode rather
-        // than an end-of-file clamp both readings would agree on.
-        try FingerprintFixtures.writeAudio(seconds: 30, to: URL(fileURLWithPath: DownloadManager.shared.path(for: episode)))
-        defer { try? FileManager.default.removeItem(atPath: DownloadManager.shared.path(for: episode)) }
-
-        let override = CurrentEpisodeOverride(episode: episode)
-        defer { override.restore() }
-
-        let manager = PlaybackManager.shared
-        XCTAssertEqual(manager.currentEpisode?.uuid, episode.uuid, "premise: their episode is the one loaded")
-
-        manager.load(episode: episode, autoPlay: true, overrideUpNext: true)
-        await waitForPlaybackToStart(manager)
-        manager.seekTo(time: 15, startPlaybackAfterSeek: false)
-        let positionBefore = manager.currentTime
-        XCTAssertGreaterThan(positionBefore, 0, "premise: they are part-way through")
-        XCTAssertLessThan(positionBefore, episode.duration, "premise: and not at the end of the episode")
-
-        let session = PracticeSession(
-            model: SetupPracticeModel(downloadReady: true, defaults: scratchDefaults())
-        )
-        session.begin(downloadPercent: nil)
-        // The player reports "about to play" from the moment play is asked for until the audio
-        // session's async activation finishes; pause clears only the real player, so their episode
-        // reads as playing just long enough for the pause to be undone. Wait that window out before
-        // asserting the sheet paused them.
-        await waitUntilPlaybackSettles(manager)
-        XCTAssertFalse(manager.isPlaying, "the sheet pauses their episode while it runs")
-
-        session.end()
-
-        XCTAssertEqual(manager.currentEpisode?.uuid, episode.uuid, "the same episode is still loaded")
-        XCTAssertEqual(manager.currentTime, positionBefore, accuracy: 0.5, "at the same position")
-        XCTAssertFalse(manager.isPlaying, "and paused: nothing resumes it")
-    }
-
-    /// Waiting for the launch window where `isPlaying` is still true after a pause.
-    @MainActor
-    private func waitUntilPlaybackSettles(_ manager: PlaybackManager) async {
-        for _ in 0..<200 {
-            if !manager.isPlaying { return }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-    }
-
-    /// The player loads asynchronously; wait for it rather than sleeping a guessed interval.
-    @MainActor
-    private func waitForPlaybackToStart(_ manager: PlaybackManager) async {
-        for _ in 0..<200 {
-            if manager.isPlaying { return }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        XCTFail("premise: the episode never started playing")
+        var tolerant = GuidedFirstTryProgress()
+        tolerant.playerDidPause()
+        tolerant.playerDidPlay()
+        tolerant.playerDidSkip(by: 31)
+        XCTAssertTrue(tolerant.isDone, "one second off the asked thirty still is")
     }
 
     private var readyState: GuidedFirstTryState {
@@ -291,7 +231,8 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
             modelsReady: true,
             microphoneGranted: true,
             externalMicrophoneConnected: true,
-            offered: false
+            offered: false,
+            episodeRemainingSeconds: 900
         )
     }
 

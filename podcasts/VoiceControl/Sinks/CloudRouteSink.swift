@@ -778,14 +778,10 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // so a signed-out or terms-held turn is refused with the block's spoken line plus the
         // matching hook (sign-in sheet / updated-terms notice) instead of the bare error
         // earcon. Local playback commands never reach this sink, so only questions gate.
-        // Signed out wins when both hold (terms cannot be accepted signed out). The default
-        // keeps both PRs' production truths: the syncing email is sign-in (older email logins
-        // can have a nil userId until a network backfill succeeds), and terms read the stored
-        // defaults.
-        accountBlock: @escaping () -> AccountBlock? = {
-            guard SyncManager.isUserLoggedIn() else { return .signedOut }
-            return ServerSettings.accountTermsCurrent(defaults: .standard) ? nil : .termsNotCurrent
-        },
+        // Signed out wins when both hold (terms cannot be accepted signed out). The default is
+        // no gate at all: the assembly always wires the real account-state closure, and tests
+        // pass `nil` so behavior matches whatever account state the test means to describe.
+        accountBlock: (() -> AccountBlock?)? = nil,
         onAccountBlocked: ((AccountBlock) -> Void)? = nil,
         isConfigured: @escaping () -> Bool = { !CloudConfig.shared.baseUrl.isEmpty },
         audioPlayer: CloudAudioPlayer? = nil,
@@ -861,7 +857,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         self.speechEpochOfSpeechInFlight = speechEpochOfSpeechInFlight
         self.hostPauseObserver = hostPauseObserver
         self.clientFactory = clientFactory
-        self.accountBlock = accountBlock
+        self.accountBlock = accountBlock ?? { nil }
         self.onAccountBlocked = onAccountBlocked
         self.isConfigured = isConfigured
         self.conversationManager = conversationManager

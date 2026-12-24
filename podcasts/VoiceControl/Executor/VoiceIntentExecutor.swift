@@ -283,8 +283,6 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
     private let playbackContextProvider: PlaybackContextProvider
     private let gracePeriodSignal: GracePeriodSignal
     private let analytics: VoiceAnalytics?
-    /// Setup's practice step, while it is on screen: given an intent, it says whether it took it.
-    private let practiceHandoff: (PlaybackIntent) async -> Bool
 
     init(
         playbackSink: VoicePlaybackSink,
@@ -299,10 +297,8 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
         cloudRouteSink: VoiceCloudRouteSink,
         playbackContextProvider: PlaybackContextProvider,
         gracePeriodSignal: GracePeriodSignal,
-        analytics: VoiceAnalytics? = nil,
-        practiceHandoff: @escaping (PlaybackIntent) async -> Bool = { await PracticePlaybackHandoff.shared.take($0) }
+        analytics: VoiceAnalytics? = nil
     ) {
-        self.practiceHandoff = practiceHandoff
         self.playbackSink = playbackSink
         self.effectsSink = effectsSink
         self.volumeSink = volumeSink
@@ -523,12 +519,6 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
     }
 
     private func executePlayback(_ intent: PlaybackIntent) async -> (response: VoiceResponse, fact: SinkActionFact?) {
-        // Setup's practice takes the three commands it asks for while the person is trying one; the
-        // person's own episode must not move underneath them. Everything else falls through.
-        if await practiceHandoff(intent) {
-            return (.silent, nil)
-        }
-
         switch intent {
         case .pause:
             return playbackSink.pauseWithFact()

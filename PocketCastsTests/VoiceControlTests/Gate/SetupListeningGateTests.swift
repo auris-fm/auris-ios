@@ -171,15 +171,15 @@ final class SetupListeningGateTests: XCTestCase {
         XCTAssertGreaterThan(capture.startCount, 0)
     }
 
-    /// Step 4 runs the downloaded models: unlike step 3, readiness is required as usual.
+    /// Step 4 (account) never listens, whatever the models: step 3 is the only step that does.
     @MainActor
-    func test_stepFour_stillNeedsTheModels() async throws {
+    func test_stepFour_neverListens() async throws {
         let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("setup-listening-commands-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("setup-listening-account-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let manager = ModelManager(storageDir: root)
         let capture = RecordingCapture()
-        let monitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal(), setupListening: .commands)
+        let monitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal(), setupListening: .notAllowed)
         guard let service = VoiceControlAssembly().buildVoiceControlService(
             ttsEngine: StubTtsEngine(),
             audioSession: headsetSession(),
@@ -203,7 +203,7 @@ final class SetupListeningGateTests: XCTestCase {
             return false
         }
         XCTAssertTrue(modelsBlocked, "premise: nothing is on disk, so the models are not ready")
-        XCTAssertTrue(monitor.setup.setupAllowsListening.isAllowed, "step 4 allows listening")
+        XCTAssertFalse(monitor.setup.setupAllowsListening.isAllowed, "step 4 never allows listening")
         XCTAssertFalse(gateStates.contains { $0.contains("listening") },
                        "step 4 waits for the download; saw \(gateStates)")
         XCTAssertEqual(capture.startCount, 0)

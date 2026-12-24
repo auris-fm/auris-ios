@@ -8,14 +8,9 @@ struct SetupAdvance {
     var settings: VoiceSettings
 
     /// Step 1's "Listen without voice" or step 2's denied microphone: voice is off from here on and
-    /// the flow lands on step 5, which still has to finish at the player.
+    /// the flow lands on step 4, which still has to finish at the player.
     mutating func voiceTurnedOff() {
         settings.setVoiceEnabled(false)
-        flow.jumpTo(.account)
-    }
-
-    /// Step 4 finished; the account step is next, whatever comes before it.
-    mutating func practiceFinished() {
         flow.jumpTo(.account)
     }
 }

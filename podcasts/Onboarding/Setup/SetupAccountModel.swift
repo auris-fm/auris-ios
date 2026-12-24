@@ -96,11 +96,18 @@ struct GuidedFirstTryState {
     var microphoneGranted: Bool
     /// A headset or external microphone is connected, as the spec requires.
     var externalMicrophoneConnected: Bool
-    /// Already offered once and dismissed here.
+    /// Already offered once — finished or dismissed, it never comes back.
     var offered: Bool
+    /// Seconds left in the episode playback starts on. Under a minute, the sheet is not
+    /// offered on this playback (onboarding.md: "It is not offered when less than a minute
+    /// of the episode remains").
+    var episodeRemainingSeconds: Double
 }
 
 struct GuidedFirstTryModel {
+    /// The spec's floor: under a minute of episode left, the sheet waits for the next playback.
+    static let minimumRemainingSeconds: Double = 60
+
     let state: GuidedFirstTryState
 
     var isOffered: Bool {
@@ -110,6 +117,7 @@ struct GuidedFirstTryModel {
             && state.microphoneGranted
             && state.externalMicrophoneConnected
             && !state.offered
+            && state.episodeRemainingSeconds >= Self.minimumRemainingSeconds
     }
 }
 
@@ -134,4 +142,3 @@ enum SetupVoiceReadiness {
 /// names the providers this build offers and links `ServerConstants.Urls.termsOfUse` /
 /// `privacyPolicy`, the Auris pages, which go live with the accounts release.
 /// `SignInAgreementTests` covers that the links resolve to auris.fm.
-}

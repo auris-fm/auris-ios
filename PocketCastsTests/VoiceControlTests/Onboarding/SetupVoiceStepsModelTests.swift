@@ -126,15 +126,20 @@ final class SetupVoiceStepsModelTests: XCTestCase {
 
     // Step 3 — wake word
 
-    func testStepThreeAcknowledgesTheHeardWakeWordAndAdvances() {
+    /// onboarding.md, step 3: hearing the name ends listening; "Continue" — not the detection —
+    /// is what goes to step 4. The flow must not move on the event alone.
+    func testStepThreeAcknowledgesTheHeardWakeWordWithoutAdvancing() {
         var flow = SetupFlowModel(defaults: scratchDefaults())
         flow.jumpTo(.wakeWord)
         var model = SetupWakeWordModel()
         XCTAssertFalse(model.didHearYou)
 
-        model.heardWakeWord(in: &flow)
+        model.heardWakeWord()
         XCTAssertTrue(model.didHearYou)
-        XCTAssertEqual(flow.step, .commands)
+        XCTAssertEqual(flow.step, .wakeWord, "the detection alone does not move the flow on")
+
+        flow.advance()
+        XCTAssertEqual(flow.step, .account, "Continue goes to step 4")
     }
 
     /// onboarding.md, step 3: "The screen shows a wave while it listens". The wave is up while
@@ -148,7 +153,7 @@ final class SetupVoiceStepsModelTests: XCTestCase {
         model.showRetryHint()
         XCTAssertTrue(model.showsListeningWave, "a miss keeps listening, so the wave stays")
 
-        model.heardWakeWord(in: &flow)
+        model.heardWakeWord()
         XCTAssertFalse(model.isListening, "hearing the name ends listening")
         XCTAssertFalse(model.showsListeningWave, "the wave is gone once the name is heard")
     }
@@ -231,9 +236,9 @@ final class SetupVoiceStepsModelTests: XCTestCase {
         model.tick()
         XCTAssertTrue(model.retryHintShown, "a later miss does not reset or clear the hint")
 
-        model.heardWakeWord(in: &flow)
+        model.heardWakeWord()
         XCTAssertTrue(model.didHearYou)
-        XCTAssertEqual(flow.step, .commands)
+        XCTAssertEqual(flow.step, .wakeWord, "hearing the name does not move the flow on")
     }
 
     func testNoHintBeforeCaptureRunsOrOnceTheNameWasHeard() {
@@ -252,12 +257,15 @@ final class SetupVoiceStepsModelTests: XCTestCase {
         model.tick()
         XCTAssertTrue(model.retryHintShown)
 
-        var heardFlow = flow
-        model.heardWakeWord(in: &heardFlow)
-        clock.advance(by: 60)
-        model.tick()
+        // Once the name was heard the miss clock is dead: more ticks show nothing new.
+        model.heardWakeWord()
         XCTAssertFalse(model.isListening)
-        XCTAssertEqual(heardFlow.step, .commands)
+
+        var freshModel = SetupWakeWordModel(now: { clock.now })
+        freshModel.heardWakeWord()
+        clock.advance(by: 600)
+        freshModel.tick()
+        XCTAssertFalse(freshModel.retryHintShown, "a heard name ends the miss clock for good")
     }
 
     // MARK: - helpers
@@ -288,7 +296,7 @@ final class SetupVoiceStepsModelTests: XCTestCase {
         let observer = NotificationCenter.default.addObserver(
             forName: .onboardingWakeWordHeard, object: nil, queue: .main
         ) { _ in
-            model.heardWakeWord(in: &flow)
+            model.heardWakeWord()
             heard.fulfill()
         }
         defer { NotificationCenter.default.removeObserver(observer) }
@@ -296,7 +304,7 @@ final class SetupVoiceStepsModelTests: XCTestCase {
         NotificationCenter.default.post(name: .onboardingWakeWordHeard, object: nil)
         await fulfillment(of: [heard], timeout: 2)
 
-        XCTAssertEqual(flow.step, .commands, "hearing the name moves step 3 on")
         XCTAssertTrue(model.didHearYou)
+        XCTAssertEqual(flow.step, .wakeWord, "the detection alone does not move step 3 on; Continue does")
     }
 }

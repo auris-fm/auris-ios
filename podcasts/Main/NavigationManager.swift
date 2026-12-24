@@ -303,9 +303,6 @@ class NavigationManager {
         mainController?.showNotificationsPermissions()
     }
 
-    func showGuidedFirstTry() {
-        mainController?.showGuidedFirstTry()
-    }
 }
 
 // MARK: - Helpers

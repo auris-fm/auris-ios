@@ -2,7 +2,7 @@ import SwiftUI
 import AVFoundation
 import Combine
 
-/// Drives setup: the opening, then steps 1–5 under shared chrome. Reaching the player hands off
+/// Drives setup: the opening, then steps 1–4 under shared chrome. Reaching the player hands off
 /// to `onFinished`, which opens the app.
 struct SetupRootView: View {
     let onFinished: () -> Void
@@ -19,7 +19,9 @@ struct SetupRootView: View {
     @State private var translationRequest: UUID?
     @State private var microphone = SetupMicrophoneModel(permission: .notDetermined)
     @State private var wakeWord = SetupWakeWordModel()
-    @StateObject private var practiceSession: PracticeSession
+    /// Step 3's download line ("Getting voice ready · 62%"): shown after the name is heard
+    /// while the download still runs. Nil once it is done.
+    @State private var downloadPercent: Int?
     @State private var account = SetupAccountModel(
         providers: SetupAccountModel.configuredProviders(googleClientId: SetupAccountModel.googleClientId)
     )
@@ -36,7 +38,6 @@ struct SetupRootView: View {
 
     init(defaults: UserDefaults = .standard,
          externalMicrophoneConnected: Bool,
-         downloadReady: Bool,
          phoneLanguage: String = Locale.current.language.languageCode?.identifier ?? "",
          onSignIn: @escaping (SetupAccountModel.Action) -> Void = { _ in },
          voiceSettings: VoiceSettings = .live,
@@ -53,9 +54,6 @@ struct SetupRootView: View {
         _externalMicrophoneConnected = State(initialValue: externalMicrophoneConnected)
         _headset = State(initialValue: SetupHeadsetModel.hasExternalMicrophone(externalMicrophoneConnected))
         _showingOpening = State(initialValue: flow.shouldPlayOpening)
-        _practiceSession = StateObject(wrappedValue: PracticeSession(
-            model: SetupPracticeModel(downloadReady: downloadReady, defaults: defaults)
-        ))
         _voiceOffer = StateObject(wrappedValue: VoiceLanguageOfferModel(
             phoneLanguage: phoneLanguage,
             store: OnboardingVoiceLanguageStore(defaults: defaults)
@@ -118,28 +116,21 @@ struct SetupRootView: View {
             )
 
         case .wakeWord:
-            SetupWakeWordStepView(model: $wakeWord, onHeard: {
-                wakeWord.heardWakeWord(in: &flow)
-            })
-
-        case .commands:
-            SetupPracticeStepView(
-                model: practiceSession.model,
-                liveLine: practiceSession.liveLine,
-                onFinish: {
-                    stopPractice()
-                    practiceSession.finish(&flow)
-                    var advance = SetupAdvance(flow: flow, settings: voiceSettings)
-                    advance.practiceFinished()
-                    flow = advance.flow
+            SetupWakeWordStepView(
+                model: $wakeWord,
+                downloadPercent: downloadPercent,
+                onHeard: {
+                    wakeWord.heardWakeWord()
                 },
-                onPracticeLater: {
-                    stopPractice()
-                    practiceSession.practiceLater(&flow)
+                onContinue: {
+                    var flow = self.flow
+                    flow.advance()
+                    self.flow = flow
                 }
             )
-            .onAppear { startPractice() }
-            .onDisappear { stopPractice() }
+            .onReceive(LiveDownloadReadinessSource.shared.updates) { update in
+                downloadPercent = update.isReady ? nil : update.percent
+            }
 
         case .account:
             SetupAccountStepView(
@@ -190,18 +181,6 @@ struct SetupRootView: View {
             flow.advance()
         }
         self.flow = flow
-    }
-
-    /// Step 4: the session plays the clip and confirms each command from it. The download status is
-    /// the only other thing the step needs, and it feeds the same session.
-    private func startPractice() {
-        practiceSession.begin(downloadPercent: OnboardingDownloadStatus.shared.percent)
-    }
-
-    /// Ends the practice, and with it the download subscription: a download that finishes after
-    /// "Practice later" starts nothing on the screen that follows.
-    private func stopPractice() {
-        practiceSession.end()
     }
 
     private func requestMicrophone() {

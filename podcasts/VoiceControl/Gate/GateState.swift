@@ -3,7 +3,7 @@ struct GateSetup: Equatable {
     let deviceSupported: GateCondition
     let modelsReady: GateCondition
     /// `SetupAllowsListening` (voice-control-core.md): first-run setup is finished, or the user
-    /// is on an onboarding practice step (3 or 4). Steps 1, 2 and 5 never listen.
+    /// is on onboarding step 3 (wake word), the only step that listens. Steps 1, 2 and 4 never listen.
     let setupAllowsListening: GateCondition
 
     var isReady: Bool {

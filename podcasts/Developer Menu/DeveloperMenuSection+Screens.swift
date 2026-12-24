@@ -15,7 +15,6 @@ extension DeveloperMenuSection {
                         SetupRootView(
                             defaults: Self.setupPreviewDefaults,
                             externalMicrophoneConnected: ExternalMicrophoneProbe.isConnected,
-                            downloadReady: MainActor.assumeIsolated { OnboardingDownloadStatus.shared.isReadyFromDisk() },
                             voiceSettings: VoiceSettings(defaults: Self.setupPreviewDefaults)
                         ) {
                             dismiss()

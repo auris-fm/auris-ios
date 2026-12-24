@@ -72,16 +72,16 @@ final class SetupListeningTests: XCTestCase {
         XCTAssertEqual(atWakeWord.setupAllowsListeningCondition, .allowed)
     }
 
-    func testStepFourAllowsListening_butStillNeedsTheModels() {
+    /// Step 3 is the only step that listens; steps 1, 2 and 4 never do.
+    func testOnlyStepThreeListens() {
         var flow = SetupFlowModel(defaults: defaults)
         flow.recordStarted()
-        flow.jumpTo(.commands)
-        let atCommands = listening()
-        XCTAssertEqual(atCommands, .commands)
-        XCTAssertTrue(atCommands.allowsListening)
-        XCTAssertFalse(atCommands.allowsListeningBeforeModels,
-                       "the practice runs the downloaded models: readiness is required as usual")
-        XCTAssertFalse(atCommands.runsWakeWordStageOnly)
+        for step in [SetupStep.headset, .microphone, .account] {
+            flow.jumpTo(step)
+            let atStep = listening()
+            XCTAssertEqual(atStep, .notAllowed, "\(step) never listens")
+            XCTAssertFalse(atStep.allowsListening)
+        }
     }
 
     /// Setup is never presented to a signed-in user, so a stored step is not "setup in progress"
@@ -115,10 +115,10 @@ final class SetupListeningTests: XCTestCase {
         XCTAssertTrue(wake.setupAllowsListening.isAllowed)
         XCTAssertTrue(wake.isReady)
 
-        let commands = GateSetup.resolved(enabledByUser: .allowed, deviceSupported: .allowed,
-                                          modelsReady: blockedModels, setupListening: .commands)
-        XCTAssertEqual(commands.modelsReady, blockedModels)
-        XCTAssertFalse(commands.isReady)
+        let account = GateSetup.resolved(enabledByUser: .allowed, deviceSupported: .allowed,
+                                         modelsReady: blockedModels, setupListening: .notAllowed)
+        XCTAssertEqual(account.modelsReady, blockedModels)
+        XCTAssertFalse(account.isReady)
 
         let headset = GateSetup.resolved(enabledByUser: .allowed, deviceSupported: .allowed,
                                          modelsReady: .allowed, setupListening: .notAllowed)

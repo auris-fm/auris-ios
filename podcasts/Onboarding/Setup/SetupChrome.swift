@@ -1,8 +1,8 @@
 import SwiftUI
 import PocketCastsUtils
 
-/// The shared chrome of every setup screen: the mark with "Auris" and the five-step
-/// progress bar ("Step N of 5"). No Skip or Not now exists anywhere in setup.
+/// The shared chrome of every setup screen: the mark with "Auris" and the four-step
+/// progress bar ("Step N of 4"). No Skip or Not now exists anywhere in setup.
 struct SetupChrome<Content: View>: View {
     let stepNumber: Int
     let stepCount: Int
@@ -43,7 +43,7 @@ struct SetupChrome<Content: View>: View {
     }
 }
 
-/// The step progress bar: segments, not a smooth fill, so "Step N of 5" reads at a glance.
+/// The step progress bar: segments, not a smooth fill, so "Step N of 4" reads at a glance.
 struct SetupProgressStyle: ProgressViewStyle {
     let stepCount: Int
 
@@ -61,7 +61,7 @@ struct SetupProgressStyle: ProgressViewStyle {
     }
 
     /// `ProgressView(value:total:)` hands over a fraction; the segments shown are the steps that
-    /// fraction stands for (step 1 of 5 is 0.2: the first segment). The epsilon keeps a fraction
+    /// fraction stands for (step 1 of 4 is 0.25: the first segment). The epsilon keeps a fraction
     /// that rounds just under its step from losing a segment.
     static func filledSegments(fraction: Double, stepCount: Int) -> Int {
         Int(fraction * Double(stepCount) + 0.001)

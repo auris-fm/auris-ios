@@ -3569,7 +3569,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         var hookCount = 0
         let (sink, creations) = makeGatedSink(
             accountBlock: { .signedOut },
-            onAccountBlocked: { hookCount += 1 },
+            onAccountBlocked: { _ in hookCount += 1 },
             templates: templates
         )
         let result = await sink.routeToCloud(
@@ -3604,7 +3604,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         )
         let (sink, creations) = makeGatedSink(
             accountBlock: { .signedOut },
-            onAccountBlocked: { hookCount += 1 },
+            onAccountBlocked: { _ in hookCount += 1 },
             templates: templates
         )
         let result = await sink.routeToCloud(
