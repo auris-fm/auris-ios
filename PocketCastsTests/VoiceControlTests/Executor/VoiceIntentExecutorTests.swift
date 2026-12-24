@@ -778,4 +778,3 @@ private struct MockFingerprintMapper: FingerprintMappingProviding {
 
     func isBracketedReference(_ referenceTime: TimeInterval) -> Bool { false }
 }
-
