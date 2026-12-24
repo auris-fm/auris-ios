@@ -330,7 +330,9 @@ final class GuidedFirstTryConfirmerTests: XCTestCase {
         confirmer.poll()
         XCTAssertEqual(confirmer.progress.confirmed, [.pause, .play])
 
-        // The skip command runs, but the state moved only 5 s (a scrub under it): no tick.
+        // The skip command runs from the scrubbed-back position, but the state moved only 5 s
+        // (a scrub under it): no tick.
+        player.position = 14
         willRun(confirmer, .seekRelative(deltaSeconds: 30, direction: .forward))
         player.position = 19
         confirmer.poll()
