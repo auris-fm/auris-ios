@@ -1,6 +1,5 @@
 import QuartzCore
 import Foundation
-import Accelerate
 import PocketCastsUtils
 
 class NativeVadSegmenter {
