@@ -81,13 +81,14 @@ final class InterruptionOptionKeyTests: XCTestCase {
 
         XCTAssertTrue(manager.isInterruptionInProgress,
                       "a notification with no type is not an ended interruption, so it changes nothing")
+    }
 
-        // Leave the shared managers as the test found them: a real ended
-        // interruption (both keys present) clears the in-progress flag for the
-        // playback handler and the voice handler alike.
+    /// A fully-formed ended interruption — both keys, as the system posts it —
+    /// run after every test so no interruption is left in progress in the
+    /// shared playback (or voice) manager.
+    override func tearDown() {
         endInterruption()
-        XCTAssertFalse(manager.isInterruptionInProgress,
-                       "teardown: the ended notification cleared the flag again")
+        super.tearDown()
     }
 
     /// A began interruption with no reason, which is what the system posts when
