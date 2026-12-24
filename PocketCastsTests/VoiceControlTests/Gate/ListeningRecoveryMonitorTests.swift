@@ -180,9 +180,14 @@ extension ListeningRecoveryMonitorTests {
     }
 
     func test_recoverability_permissionDeniedIsStable() {
+        // A recoverable blocker set with permission denied: the permission
+        // check decides, not the empty-blockers guard.
         XCTAssertFalse(ListeningRecoveryMonitor.isRecoverable(
-            blockers: [], exposure: .isolated,
+            blockers: ["OtherAppPlaying"], exposure: .isolated,
             externalCandidatePresent: true, micPermissionGranted: false))
+        XCTAssertTrue(ListeningRecoveryMonitor.isRecoverable(
+            blockers: ["OtherAppPlaying"], exposure: .isolated,
+            externalCandidatePresent: true, micPermissionGranted: true))
     }
 
     func test_recoverability_exposedWithACandidateRecovers() {
