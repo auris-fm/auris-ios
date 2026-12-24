@@ -438,6 +438,55 @@ final class InterruptionHandlingTests: XCTestCase {
                           "explicitly not the interruption posture, so a gateDescription rename fails clearly")
     }
 
+    /// A call ends WITHOUT resume (the system declined; the hold is recorded).
+    /// Nothing else changes — no route change, no blocker clearing — so the old
+    /// release path ("the next unrelated emission") never fires and listening
+    /// would stay off indefinitely. The user tapping play on our own episode is
+    /// the event that releases the hold: listening comes back.
+    func test_aPlaybackStartReleasesTheNoResumeHold_listeningReturns() async {
+        let session = FakeAudioSessionControlling()
+        session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
+        session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
+        // The release's re-run re-acquires; give the fake session the candidate
+        // the acquisition confirms against (same shape as the resume test).
+        session.available = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.availableAfterConfigure = [hfpPort("bt-mic", .bluetoothHFP)]
+        let capture = SessionAwareCapture(monitorSession: session)
+        let handler = AudioSessionInterruptionHandler()
+        let service = makeOfflineGateService(
+            session: session,
+            capture: capture,
+            handler: handler,
+            prefix: "interruption_playback_release"
+        )
+        service.startIfAllowed()
+
+        let listening = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(listening, "precondition: listening on the fake isolated route")
+        let routerReady = await waitUntil(timeout: 5) { service.intentRouterIsReadyForTesting }
+        XCTAssertTrue(routerReady, "precondition: the router settled before the interruption")
+
+        postInterruption(.began)
+        let stopped = await waitUntil(timeout: 5) { !service.isListening }
+        XCTAssertTrue(stopped, "began stops listening")
+
+        postEnded(shouldResume: false)
+        let held = await waitUntil(timeout: 5) { handler.endedWithoutResume }
+        XCTAssertTrue(held, "an ended without resume records the hold")
+        await drainMainQueue()
+        XCTAssertFalse(service.isListening,
+                       "the condition under test: nothing else changed, so listening stays off")
+
+        // The user taps play on our own episode.
+        NotificationCenter.default.post(
+            name: Constants.Notifications.playbackStarted,
+            object: nil
+        )
+        let returned = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(returned,
+                      "our playback starting releases the hold and listening comes back")
+    }
+
     /// Ordered main-queue drain: enqueue a marker behind everything already
     /// queued (notification deliveries, gate evaluations, scheduled acquisition
     /// tasks); when it runs, all of them have run. Replaces fixed sleeps.

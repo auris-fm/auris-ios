@@ -245,6 +245,21 @@ class LiveConditionMonitor: ObservableObject {
             .store(in: &cancellables)
     }
 
+    /// Re-samples every conflict from its live source and republishes, so a
+    /// condition whose CHANGE no notification reports (another app's audio
+    /// starting or stopping over our non-interrupting session, a low-power
+    /// toggle the power notification missed) is still re-evaluated by the
+    /// backstop tick. CombineLatest re-emits on any input publish, so this
+    /// runs the whole gate with fresh samples.
+    func recheck() {
+        conflicts = GateConflicts(
+            notOnCall: conflicts.notOnCall,
+            notCasting: castingSource.current,
+            batteryOk: batterySource.current,
+            otherAppPlaying: otherAppPlayingSource.current
+        )
+    }
+
     func updateModelsReady(_ condition: GateCondition) {
         FileLog.shared.addMessage("[VoicePipeline] ModelsReady: \(condition)")
         setup = GateSetup(

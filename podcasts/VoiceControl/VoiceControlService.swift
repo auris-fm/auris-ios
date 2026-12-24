@@ -286,6 +286,10 @@ class VoiceControlService: ObservableObject {
     private var latestRouterMetrics: RouterClassificationMetrics?
 
     private var cancellables = Set<AnyCancellable>()
+    /// The listening backstop (spec: "off only with a reason that clears") and
+    /// its tick task, both owned by the service from first arm.
+    private var recoveryMonitor: ListeningRecoveryMonitor?
+    private var recoveryTickTask: Task<Void, Never>?
     /// Serializes classify+generate; locked so overlapping ASR callbacks cannot
     /// race the task-chain pointer. Bumped on `stop` so earlier chained tasks
     /// (which cancellation does not reach through `await previous?.value`) bail
@@ -539,6 +543,62 @@ class VoiceControlService: ObservableObject {
         // re-processes through (spec 0443b70) — armed at FIRST ARM, exactly as before the
         // extraction: same lifecycle, only the function boundary moved.
         wireAsrCallbacks()
+
+        wireAsrCallbacks()
+
+        // BACKSTOP (spec: "off only with a reason that clears"): one gate
+        // re-evaluation per tick re-samples every condition from its live
+        // source — conflicts via `LiveConditionMonitor.recheck()`, the route
+        // via `refreshRoute()` — so an off state whose clearing event never
+        // fired (route "unknown", other-app audio over our session, a withheld
+        // restart) is still re-evaluated within a minute. The same tick writes
+        // the "listening off while playing > 5 min, reason X" debug log.
+        // Armed on the main actor: the monitor and the tick both read and
+        // write main-actor state (gate state, posture, exposure).
+        Task { @MainActor in
+            let recovery = ListeningRecoveryMonitor(
+                recheck: { [weak conditionMonitor, weak routeMonitor] in
+                    conditionMonitor?.recheck()
+                    routeMonitor?.refreshRoute()
+                },
+                gateIsOff: { [weak self] in
+                    guard let self, case .off = self.gateState else { return false }
+                    return true
+                },
+                offReasons: { [weak self] in
+                    guard let self else { return [] }
+                    return MicLifecycleLogger.blockers(for: self.gatePosture)
+                },
+                isPlaybackActive: { [weak self] in self?.isPlaybackActive() ?? false }
+            )
+            self.recoveryMonitor = recovery
+            self.recoveryTickTask = Task { [weak recovery] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(ListeningRecoveryMonitor.tickInterval))
+                    guard !Task.isCancelled else { return }
+                    recovery?.tick()
+                }
+            }
+        }
+
+        // OUR playback starting is the event that clears a stale ended-without-
+        // resume interruption hold: the user tapping play is itself the signal
+        // the interruption's cause is gone. The release flips `isInterrupted`,
+        // which re-runs the gate through the normal path; the restart policy is
+        // re-armed and the acquisition dedup cleared, because the user's action
+        // is a trigger and grants one fresh attempt (the route it retries may
+        // be the same one the interrupted stop released).
+        NotificationCenter.default
+            .publisher(for: Constants.Notifications.playbackStarted)
+            .receive(on: DispatchQueue.main)
+            .sink { @MainActor [weak self] _ in
+                guard let self else { return }
+                guard self.interruptionHandler.endedWithoutResume else { return }
+                self.interruptionHandler.releaseEndedWithoutResumeHold(releasedBy: "playback started")
+                self.restartPolicy.stopWasUserOrInterruption()
+                self.acquisitionAttemptedRoute = nil
+            }
+            .store(in: &cancellables)
     }
 
     /// Applies one gate emission. Main-actor because it mutates service state and
