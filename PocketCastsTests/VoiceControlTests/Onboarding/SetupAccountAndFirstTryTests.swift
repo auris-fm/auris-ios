@@ -181,68 +181,32 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
 
     /// Each line is ticked only when its recognized voice command runs and the player's real
     /// state then confirms it — in order.
-    func testTheTicksWantTheVoiceCommandAndTheStateTogether() {
+    /// The ticks are strictly in order: only the next line accepts its confirmation, and a
+    /// confirmation that belongs to a later line confirms nothing while an earlier one is
+    /// awaited. The confirmer (command + current state) is what reports these.
+    func testTheTicksComeStrictlyInOrder() {
         var progress = GuidedFirstTryProgress()
         XCTAssertEqual(progress.awaiting, .pause)
 
-        // Player state alone is not a tick: a tap paused the player, no voice command ran.
-        progress.playerDidPause()
+        // A skip confirmation arriving first (state moved 30 s while pause was awaited):
+        // confirms nothing.
+        progress.confirm(.skipAhead)
+        progress.confirm(.play)
         XCTAssertEqual(progress.confirmed, [])
 
-        // The recognized pause command arms the line; the player's pause confirms it.
-        progress.voiceCommandWillRun(.pause)
-        XCTAssertEqual(progress.confirmed, [], "the command alone is not a tick either")
-        progress.playerDidPause()
+        progress.confirm(.pause)
         XCTAssertEqual(progress.confirmed, [.pause])
         XCTAssertEqual(progress.awaiting, .play)
 
-        // The next line: a focus-loss pause confirms nothing while play is awaited; the voice
-        // play command followed by the player starting does.
-        progress.playerDidPause()
-        XCTAssertEqual(progress.confirmed, [.pause])
-        progress.voiceCommandWillRun(.play)
-        progress.playerDidPlay()
+        progress.confirm(.play)
         XCTAssertEqual(progress.confirmed, [.pause, .play])
         XCTAssertEqual(progress.awaiting, .skipAhead)
+        progress.confirm(.play)
+        XCTAssertEqual(progress.confirmed, [.pause, .play], "a repeat confirmation confirms nothing twice")
 
-        // The bracket closes when the apply returns: state arriving after it is a tap's
-        // world, not the command's, and confirms nothing.
-        progress.voiceCommandWillRun(.skipAhead)
-        progress.voiceCommandEnded()
-        progress.playerDidSkip(by: 30)
-        XCTAssertEqual(progress.confirmed, [.pause, .play], "a state after the bracket confirms nothing")
-        progress.playerDidPlay()
-        XCTAssertEqual(progress.confirmed, [.pause, .play], "a repeat state confirms nothing twice")
-    }
-
-    /// The third line: a recognized forward skip arms it; the position must move about the
-    /// asked 30 seconds; a scrub (manual seek) is state without a command and ticks nothing.
-    func testTheSkipTickWantsItsVoiceCommandAndThirtySeconds() {
-        var progress = GuidedFirstTryProgress()
-        progress.voiceCommandWillRun(.pause); progress.playerDidPause()
-        progress.voiceCommandWillRun(.play); progress.playerDidPlay()
-        XCTAssertEqual(progress.awaiting, .skipAhead)
-
-        // A manual seek of exactly 30 s: state alone, no voice command ran.
-        progress.playerDidSkip(by: 30)
-        XCTAssertFalse(progress.isDone, "a manual 30-second seek is not the command")
-
-        // The voice skip runs, but the person's position moved by 12 s in between (a scrub
-        // before the seek applies is not the asked move).
-        progress.voiceCommandWillRun(.skipAhead)
-        progress.playerDidSkip(by: 12)
-        XCTAssertFalse(progress.isDone, "a 12-second move does not confirm the asked thirty")
-
-        // And when the player's real state lands on the asked move, the line ticks.
-        progress.voiceCommandWillRun(.skipAhead)
-        progress.playerDidSkip(by: 31)
+        progress.confirm(.skipAhead)
         XCTAssertTrue(progress.isDone)
-
-        // A run for a line that is not next arms nothing.
-        var outOfOrder = GuidedFirstTryProgress()
-        outOfOrder.voiceCommandWillRun(.skipAhead)
-        outOfOrder.playerDidSkip(by: 30)
-        XCTAssertEqual(outOfOrder.confirmed, [])
+        XCTAssertNil(progress.awaiting)
     }
 
     // Guided first try — the show rules
@@ -287,5 +251,149 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
         let defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)
         return defaults
+    }
+}
+
+// MARK: - Guided first try — the confirmer (command + current state)
+
+/// The confirmer reads the player's CURRENT state after the command, with a bound — not
+/// events. These drive it with a controllable clock and state, so both orders are covered:
+/// state applied synchronously inside the sink call (pause, seek) and applied asynchronously
+/// after it (`PlaybackManager.play()` posts through `activateAudioSession(completion:)`).
+@MainActor
+final class GuidedFirstTryConfirmerTests: XCTestCase {
+    private final class TestClock {
+        private(set) var now: TimeInterval = 1_000
+        func advance(by seconds: TimeInterval) { now += seconds }
+    }
+
+    private final class FakePlayer {
+        var playing = true
+        var position: Double = 14
+    }
+
+    private func makeConfirmer(clock: TestClock, player: FakePlayer) -> GuidedFirstTryConfirmer {
+        GuidedFirstTryConfirmer(now: { clock.now },
+                                isPlaying: { player.playing },
+                                currentTime: { player.position })
+    }
+
+    private func willRun(_ confirmer: GuidedFirstTryConfirmer, _ command: PlaybackIntent) {
+        confirmer.commandWillRun(from: notification(command))
+    }
+
+    private func notification(_ intent: PlaybackIntent) -> Notification {
+        Notification(name: Constants.Notifications.voiceCommandWillApply,
+                     userInfo: [Constants.Notifications.voiceCommandIntentKey: intent])
+    }
+
+    /// A recognized pause with the state applied synchronously inside the sink call (what
+    /// `PlaybackManager.pause` does): the very first poll confirms.
+    func testAVoicePauseWithStateInsideTheCallTicks() {
+        let clock = TestClock(), player = FakePlayer()
+        let confirmer = makeConfirmer(clock: clock, player: player)
+
+        willRun(confirmer, .pause) // arm + snapshot BEFORE the sink call
+        player.playing = false     // the sink call applies it synchronously
+        confirmer.poll()
+        XCTAssertEqual(confirmer.progress.confirmed, [.pause])
+    }
+
+    /// A recognized play whose state lands only asynchronously after the sink call (what
+    /// `PlaybackManager.play()` does through `activateAudioSession(completion:)`): a poll
+    /// inside the window still confirms.
+    func testAVoicePlayWithStateAfterTheCallTicks() {
+        let clock = TestClock(), player = FakePlayer()
+        let confirmer = makeConfirmer(clock: clock, player: player)
+
+        confirmPause(clock: clock, player: player, confirmer: confirmer)
+        willRun(confirmer, .resume)
+        confirmer.poll()
+        XCTAssertEqual(confirmer.progress.confirmed, [.pause], "still paused: no tick yet")
+
+        player.playing = true      // the audio session activates, THEN playback starts
+        clock.advance(by: 0.8)     // inside the 2 s window
+        confirmer.poll()
+        XCTAssertEqual(confirmer.progress.confirmed, [.pause, .play])
+    }
+
+    /// The skip: the position must move at least 25 seconds past the snapshot; a scrub to +5 s
+    /// is not the command, and a manual seek with no command confirms nothing at all.
+    func testTheSkipWantsTheCommandAndAtLeastTwentyFiveSeconds() {
+        let clock = TestClock(), player = FakePlayer()
+        let confirmer = makeConfirmer(clock: clock, player: player)
+        confirmPause(clock: clock, player: player, confirmer: confirmer)
+        confirmPlay(clock: clock, player: player, confirmer: confirmer)
+
+        // Manual seek of exactly 30 s, no recognized command: nothing is pending, nothing ticks.
+        player.position = 44
+        confirmer.poll()
+        XCTAssertEqual(confirmer.progress.confirmed, [.pause, .play])
+
+        // The skip command runs, but the state moved only 5 s (a scrub under it): no tick.
+        willRun(confirmer, .seekRelative(deltaSeconds: 30, direction: .forward))
+        player.position = 19
+        confirmer.poll()
+        XCTAssertEqual(confirmer.progress.confirmed, [.pause, .play])
+
+        // The state lands on the asked move (snapshot 14 + 30): the tick.
+        player.position = 44
+        confirmer.poll()
+        XCTAssertEqual(confirmer.progress.confirmed, [.pause, .play, .skipAhead])
+        XCTAssertTrue(confirmer.progress.isDone)
+    }
+
+    /// A command whose state never matches (the sink declined, nothing moved) times out with
+    /// nothing waiting: a later tap's pause confirms nothing.
+    func testAMissTimesOutAndLeavesNothingWaiting() {
+        let clock = TestClock(), player = FakePlayer()
+        let confirmer = makeConfirmer(clock: clock, player: player)
+
+        willRun(confirmer, .pause)
+        // No state change at all; the window passes.
+        clock.advance(by: GuidedFirstTryConfirmer.confirmationWindow + 0.1)
+        confirmer.poll()
+
+        player.playing = false // a tap, after the window
+        confirmer.poll()
+        XCTAssertEqual(confirmer.progress.confirmed, [], "the timed-out wait takes nothing with it")
+    }
+
+    /// No command, no wait: player state moving on its own (a tap paused it) ticks nothing.
+    func testStateWithoutACommandTicksNothing() {
+        let clock = TestClock(), player = FakePlayer()
+        let confirmer = makeConfirmer(clock: clock, player: player)
+
+        player.playing = false // a tap
+        confirmer.poll()
+        XCTAssertEqual(confirmer.progress.confirmed, [])
+    }
+
+    /// A command for a line that is not next starts no wait (the ticks are in order).
+    func testAnOutOfOrderCommandStartsNoWait() {
+        let clock = TestClock(), player = FakePlayer()
+        let confirmer = makeConfirmer(clock: clock, player: player)
+
+        willRun(confirmer, .seekRelative(deltaSeconds: 30, direction: .forward))
+        player.position = 44
+        confirmer.poll()
+        XCTAssertEqual(confirmer.progress.confirmed, [])
+    }
+}
+
+@MainActor
+private extension GuidedFirstTryConfirmerTests {
+    private func confirmPause(clock: TestClock, player: FakePlayer, confirmer: GuidedFirstTryConfirmer) {
+        willRun(confirmer, .pause)
+        player.playing = false
+        confirmer.poll()
+    }
+
+    /// Confirms the play line with the state landing asynchronously (inside the window).
+    private func confirmPlay(clock: TestClock, player: FakePlayer, confirmer: GuidedFirstTryConfirmer) {
+        willRun(confirmer, .resume)
+        player.playing = true
+        clock.advance(by: 0.8)
+        confirmer.poll()
     }
 }

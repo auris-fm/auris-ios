@@ -531,6 +531,10 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
         case .pause, .resume, .seekRelative(_, .forward): counts = true
         default: counts = false
         }
+        // Posted BEFORE the sink call: the guided first try's confirmer snapshots the player
+        // here, then reads the state until it matches (the sinks post state events both
+        // synchronously inside the call and asynchronously after it, so events are not the
+        // truth — state is).
         if counts {
             NotificationCenter.default.post(name: Constants.Notifications.voiceCommandWillApply,
                                             object: nil,
@@ -547,11 +551,6 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
         case .seekRelative(let delta, let direction):
             applied = (playbackSink.seekRelative(deltaSeconds: delta, direction: direction), nil)
         case .seekTo(let pos): applied = (playbackSink.seekTo(positionSeconds: pos), nil)
-        }
-        if counts {
-            NotificationCenter.default.post(name: Constants.Notifications.voiceCommandDidApply,
-                                            object: nil,
-                                            userInfo: [Constants.Notifications.voiceCommandIntentKey: intent])
         }
         return applied
     }

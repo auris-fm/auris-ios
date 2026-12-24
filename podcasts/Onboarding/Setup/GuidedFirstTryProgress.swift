@@ -10,16 +10,13 @@ enum GuidedCommand: CaseIterable {
 }
 
 /// The guided first try's ticks: all three lines are shown at once and ticked in order. A line
-/// is ticked only when its recognized voice command runs (ar·med) AND the player's real state
-/// confirms it (paused, playing again, position moved by 30 seconds) — onboarding.md "Guided
-/// first try". A tap, a headset disconnect, an audio-focus pause or a manual seek is player
-/// state alone: it arms nothing and confirms nothing.
+/// is ticked when its recognized voice command runs and the player's CURRENT state confirms it
+/// (`GuidedFirstTryConfirmer` reads the state and reports the confirmed command here) —
+/// onboarding.md "Guided first try". A tap, a headset disconnect, an audio-focus pause or a
+/// manual seek is player state alone: it is never reported, so it ticks nothing.
 struct GuidedFirstTryProgress: Equatable {
     /// The commands confirmed so far, in confirmation order.
     private(set) var confirmed: [GuidedCommand] = []
-
-    /// The command that ran by voice and now waits for its state to confirm.
-    private var armed: GuidedCommand?
 
     var isDone: Bool { confirmed.count == GuidedCommand.allCases.count }
 
@@ -28,40 +25,10 @@ struct GuidedFirstTryProgress: Equatable {
         isDone ? nil : GuidedCommand.allCases[confirmed.count]
     }
 
-    /// A recognized voice command is about to be applied (the bracket opens): its line waits
-    /// for the player's real state to confirm it.
-    mutating func voiceCommandWillRun(_ command: GuidedCommand) {
-        guard command == awaiting else { return }
-        armed = command
-    }
-
-    /// The bracket closed: whatever state did not arrive inside it arms nothing any more (a
-    /// voice pause on an already-paused player never sees its state).
-    mutating func voiceCommandEnded() {
-        armed = nil
-    }
-
-    mutating func playerDidPause() {
-        confirm(.pause)
-    }
-
-    mutating func playerDidPlay() {
-        confirm(.play)
-    }
-
-    /// The position moved. Only a move of about the asked 30 seconds confirms the third line;
-    /// any other seek (a scrub, a chapter jump) leaves it unticked.
-    mutating func playerDidSkip(by seconds: Int, toleranceSeconds: Int = 1) {
-        guard let asked = GuidedCommand.skipAhead.skipSeconds,
-              abs(seconds - asked) <= toleranceSeconds else { return }
-        confirm(.skipAhead)
-    }
-
-    /// Strictly in order: the state confirms only the command that ran by voice, and only when
-    /// it is the next line awaiting confirmation.
-    private mutating func confirm(_ command: GuidedCommand) {
-        guard awaiting == command, armed == command else { return }
-        armed = nil
+    /// A confirmed command: only the next line in the fixed order accepts it — a later line's
+    /// confirmation confirms nothing while an earlier one is awaited.
+    mutating func confirm(_ command: GuidedCommand) {
+        guard awaiting == command else { return }
         confirmed.append(command)
     }
 }

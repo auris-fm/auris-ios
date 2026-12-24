@@ -3,11 +3,12 @@ import SwiftUI
 /// The guided first try: a small sheet over the player the next time playback starts once voice
 /// can work (onboarding.md "Guided first try"). All three command lines are shown at once and
 /// ticked in order, each ticked only when its recognized voice command runs and the player's
-/// real state confirms it. It can be dismissed at any point and is never offered again.
+/// CURRENT state confirms it (`GuidedFirstTryConfirmer` polls the state). It can be dismissed
+/// at any point and is never offered again.
 struct GuidedFirstTryView: View {
     let onClose: () -> Void
 
-    @State private var progress = GuidedFirstTryProgress()
+    @StateObject private var confirmer = GuidedFirstTryConfirmer()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -28,34 +29,16 @@ struct GuidedFirstTryView: View {
         }
         .padding(24)
         .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.voiceCommandWillApply)) { note in
-            // The recognized command arms its line; the tick itself still waits for the
-            // player's real state below (which arrives inside the bracket).
-            guard let intent = note.userInfo?[Constants.Notifications.voiceCommandIntentKey] as? PlaybackIntent,
-                  let command = guidedCommand(for: intent) else { return }
-            progress.voiceCommandWillRun(command)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.voiceCommandDidApply)) { _ in
-            progress.voiceCommandEnded()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.playbackPaused)) { _ in
-            progress.playerDidPause()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.playbackStarted)) { _ in
-            progress.playerDidPlay()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.playbackSeekPerformed)) { note in
-            // The notification posts before the seek applies, so the position read here is the
-            // one the seek moves from: the delta is what the person actually jumped.
-            guard let target = note.userInfo?[Constants.Notifications.playbackSeekTargetSecondsKey] as? TimeInterval else { return }
-            progress.playerDidSkip(by: Int(target - PlaybackManager.shared.currentTime))
+            // The recognized command tells the confirmer what to watch the player's state for.
+            confirmer.commandWillRun(from: note)
         }
     }
 
     /// One command line with its tick. A line ticks only when every earlier line is already
-    /// ticked — the ticks are strictly in order, so a state that belongs to a later line
+    /// ticked — the ticks are strictly in order, so a confirmation that belongs to a later line
     /// confirms nothing early.
     private func row(_ command: GuidedCommand, line: String) -> some View {
-        let confirmed = progress.confirmed.contains(command)
+        let confirmed = confirmer.progress.confirmed.contains(command)
         return HStack(spacing: 12) {
             Image(systemName: confirmed ? "checkmark.circle.fill" : "circle")
                 .foregroundColor(confirmed ? .accentColor : .secondary)
@@ -66,16 +49,6 @@ struct GuidedFirstTryView: View {
         .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("guided.try.\(command)")
-    }
-
-    /// The three lines map to the playback intents the recognizer can produce for them.
-    private func guidedCommand(for intent: PlaybackIntent) -> GuidedCommand? {
-        switch intent {
-        case .pause: return .pause
-        case .resume: return .play
-        case .seekRelative(_, .forward): return .skipAhead
-        default: return nil
-        }
     }
 }
 
