@@ -372,29 +372,7 @@ struct VoiceSharingAccountSections: View {
                         await accountModel.enroll(disclosureConfirmed: true) }
     }
 
-    private var cleanupNeedsAttention: Bool {
-        guard let result = accountModel.localCleanup else { return accountModel.localCleanupUnavailable }
-        switch result.disposition {
-        case .reconciled(_, let disqualified): return disqualified > 0
-        case .incomplete, .refused: return true
-        }
-    }
 
-    private var membershipSummary: String {
-        switch accountModel.membershipStatus {
-        case .idle: return ""
-        case .loading: return L10n.voiceSharingAccountChecking
-        case .disclosureUnavailable: return L10n.voiceSharingAccountDisclosureUnavailable
-        case .confirmationRequired: return L10n.voiceSharingAccountConfirmDisclosure
-        case .unavailable: return L10n.voiceSharingAccountOperationFailed
-        case .conflict: return L10n.voiceSharingAccountConflict
-        case .unauthorized: return L10n.voiceSharingAccountSignInAgain
-        case .refused: return L10n.voiceSharingAccountRefused
-        case .enrolled: return L10n.voiceSharingAccountEnrolled
-        case .withdrawnServerConfirmed: return L10n.voiceSharingAccountWithdrawn
-        case .withdrawalUnconfirmed: return L10n.voiceSharingAccountWithdrawalPending
-        }
-    }
 }
 
 /// The standalone sharing screen: the sections view inside its own List, with the fallback
@@ -444,17 +422,4 @@ final class VoiceSharingAccountController: PCHostingController<VoiceSharingAccou
         super.init(rootView: VoiceSharingAccountView(accountModel: accountModel, localModel: localModel))
     }
     @MainActor dynamic required init?(coder aDecoder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-}
-
-/// A pushed local-recording destination retains the original account binding too.
-@MainActor
-private struct VoiceSharingAccountLocalView: View {
-    @ObservedObject var accountModel: VoiceSharingAccountModel
-    let localModel: VoiceSharingSettingsModel
-    let originatingSession: String?
-    var body: some View {
-        if accountModel.canAct(in: originatingSession) {
-            VoiceSharingSettingsView(model: localModel)
-        } else { Text(L10n.voiceSharingAccountUnavailable) }
-    }
 }

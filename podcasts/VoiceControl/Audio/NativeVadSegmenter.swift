@@ -1,6 +1,5 @@
 import QuartzCore
 import Foundation
-import Accelerate
 import PocketCastsUtils
 
 class NativeVadSegmenter {
@@ -699,14 +698,5 @@ class NativeVadSegmenter {
         silenceStartSampleCount = nil
         speechFrameCount = 0
         if wasActive { onSpeechCancelled?() }
-    }
-
-    /// Root-mean-square energy of the signal.
-    /// Uses vDSP for vectorized computation.
-    private func rms(_ samples: [Float]) -> Float {
-        guard !samples.isEmpty else { return 0 }
-        var meanSq: Float = 0
-        vDSP_measqv(samples, 1, &meanSq, vDSP_Length(samples.count))
-        return sqrt(meanSq)
     }
 }
