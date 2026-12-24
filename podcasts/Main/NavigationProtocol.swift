@@ -27,16 +27,11 @@ protocol NavigationProtocol: AnyObject {
 
     func navigateToUpNext(_ animated: Bool)
 
-    func navigateToFiles()
-    func navigateToAddCustom(_ fileURL: URL)
-
     func showSubscriptionCancelledAcknowledge()
     func showSubscriptionRequired(_ upgradeRootViewController: UIViewController, source: PlusUpgradeViewSource, context: OnboardingFlow.Context?, flow: OnboardingFlow.Flow)
     func showPlusMarketingPage()
     func showSettings(row: SettingsViewController.TableRow?)
     func showSettingsAppearance(showThemeSelection: Bool)
-    func showPromotionPage(promoCode: String?)
-    func showPromotionFinishedAcknowledge()
     func showHeadphoneSettings()
     func showGeneralSettings(row: GeneralSettingsViewController.TableRow?)
     func showRedeemGuestPass(url: URL)

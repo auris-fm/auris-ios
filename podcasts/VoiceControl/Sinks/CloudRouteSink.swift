@@ -1,5 +1,6 @@
 import Foundation
 import PocketCastsUtils
+import PocketCastsServer
 import QuartzCore
 
 /// Real cloud route sink: WebSocket client → audio player → action dispatch.
@@ -191,11 +192,12 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             pendingEarlyConnectionClaim = nil
             held.discardEarlyConnection(reason: "replaced by a later utterance")
         }
-        // SIGNED-OUT QUESTIONS (onboarding spec): trailing silence has no utterance id yet,
-        // so the question-time refusal cannot cover it — the gate must hold here too, or a
-        // signed-out question opens a socket that the refusal never discards.
-        guard !isSignedOut() else {
-            FileLog.shared.addMessage("[VoicePipeline] early connection skipped — signed out")
+        // ONE ACCOUNT-STATE GATE (merge of the two PRs' guards): a cloud question needs a
+        // signed-in account that has accepted the current Terms. Signed out and terms-held
+        // are the two ways the account can be unready; signed out wins when both hold, since
+        // terms cannot be accepted signed out and the sign-in sheet is the right response.
+        if let block = accountBlock() {
+            FileLog.shared.addMessage("[VoicePipeline] early connection skipped — \(block.logName)")
             return nil
         }
         guard isConfigured() else {
@@ -313,8 +315,38 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// taken or closed; the utterance that owns it is pinned separately at admission.
     private var earlyRouteTag: String?
 
-    private let isSignedOut: () -> Bool
-    private let onSignInRequired: (() -> Void)?
+    /// ONE ACCOUNT-STATE GATE: the two ways a cloud question's account can be unready.
+    enum AccountBlock {
+        /// No signed-in account: the sign-in line is spoken and the sheet is presented.
+        case signedOut
+        /// accounts.md "Updated terms": the account is held on the phone until the current
+        /// Terms are accepted; the interim cloud-error line is spoken and the notice re-opens.
+        case termsNotCurrent
+
+        /// The log line fragment for an early connection the gate skipped.
+        var logName: String {
+            switch self {
+            case .signedOut: return "signed out"
+            case .termsNotCurrent: return "updated terms not accepted"
+            }
+        }
+
+        /// The spoken-template key refused with. Signed out speaks the sign-in line; the
+        /// terms hold keeps the interim cloud-error line until a wording is chosen.
+        var spokenTemplateKey: String {
+            switch self {
+            case .signedOut: return "general.sign_in_required"
+            case .termsNotCurrent: return "cloud_error_internal_error"
+            }
+        }
+    }
+
+    /// Read at the moment of use: sign-in and terms acceptance can both flip mid-session.
+    private let accountBlock: () -> AccountBlock?
+    /// Called when a question is refused by the account gate. Production opens the sign-in
+    /// sheet or the updated-terms notice; nil in direct-constructed tests. The sink is
+    /// MainActor-isolated, so the hook runs on the main actor directly — no hop.
+    private let onAccountBlocked: ((AccountBlock) -> Void)?
     private let isConfigured: () -> Bool
     /// Prepares the conversation identity for each turn.
     private let conversationManager: CloudConversationManager
@@ -742,11 +774,19 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     // any context.
     nonisolated init(
         clientFactory: @escaping () -> CloudRouteClient = CloudRouteSink.productionClientFactory(),
-        // SIGNED-OUT QUESTIONS (onboarding spec): a question needs an account, so a signed-out
-        // turn is refused with the sign-in line plus the sign-in sheet instead of the bare
-        // error earcon. Local playback commands never reach this sink, so only questions gate.
-        isSignedOut: @escaping () -> Bool = { false },
-        onSignInRequired: (() -> Void)? = nil,
+        // ONE ACCOUNT-STATE GATE (merge of the two PRs' guards): a question needs an account,
+        // so a signed-out or terms-held turn is refused with the block's spoken line plus the
+        // matching hook (sign-in sheet / updated-terms notice) instead of the bare error
+        // earcon. Local playback commands never reach this sink, so only questions gate.
+        // Signed out wins when both hold (terms cannot be accepted signed out). The default
+        // keeps both PRs' production truths: the syncing email is sign-in (older email logins
+        // can have a nil userId until a network backfill succeeds), and terms read the stored
+        // defaults.
+        accountBlock: @escaping () -> AccountBlock? = {
+            guard SyncManager.isUserLoggedIn() else { return .signedOut }
+            return ServerSettings.accountTermsCurrent(defaults: .standard) ? nil : .termsNotCurrent
+        },
+        onAccountBlocked: ((AccountBlock) -> Void)? = nil,
         isConfigured: @escaping () -> Bool = { !CloudConfig.shared.baseUrl.isEmpty },
         audioPlayer: CloudAudioPlayer? = nil,
         playbackManager: PlaybackManager? = nil,
@@ -821,8 +861,8 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         self.speechEpochOfSpeechInFlight = speechEpochOfSpeechInFlight
         self.hostPauseObserver = hostPauseObserver
         self.clientFactory = clientFactory
-        self.isSignedOut = isSignedOut
-        self.onSignInRequired = onSignInRequired
+        self.accountBlock = accountBlock
+        self.onAccountBlocked = onAccountBlocked
         self.isConfigured = isConfigured
         self.conversationManager = conversationManager
         self.conversationSelectionProvider = conversationSelectionProvider
@@ -1290,16 +1330,15 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         guard let utteranceId else {
             return CloudRouteResult(response: .silent, outcome: .refused)
         }
-        // SIGNED-OUT QUESTIONS (onboarding spec): a question needs an account, so a signed-out
-        // turn is refused here — BEFORE prepare and before the wire — with the sign-in LINE
-        // spoken in the user's own locale (untranslated locales keep the error earcon per the
-        // spoken-template rule) and the sign-in SHEET presented through the injected hook.
-        // Local playback commands never reach this sink, so only questions are gated.
-        if isSignedOut() {
-            let line = spokenTemplates.resolveForUserLocale("general.sign_in_required")
-            // The sink is MainActor-isolated, so the hook runs on the main actor directly —
-            // no hop, no deferred presentation.
-            onSignInRequired?()
+        // ONE ACCOUNT-STATE GATE: a question needs a signed-in account with current Terms,
+        // so an unready turn is refused here — BEFORE prepare and before the wire — with the
+        // block's line spoken in the user's own locale (untranslated locales keep the error
+        // earcon per the spoken-template rule) and the matching hook presented (sign-in sheet
+        // or updated-terms notice). Local playback commands never reach this sink, so only
+        // questions are gated.
+        if let block = accountBlock() {
+            let line = spokenTemplates.resolveForUserLocale(block.spokenTemplateKey)
+            onAccountBlocked?(block)
             return CloudRouteResult(
                 response: line.isEmpty ? .earcon(.error) : .spoken(line),
                 outcome: .refused

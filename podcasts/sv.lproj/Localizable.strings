@@ -243,6 +243,56 @@ Ladda ner appen för att få den fullständiga upplevelsen.</string>
     <string>Arkivera</string>
     <key>are_you_sure</key>
     <string>Är du säker?</string>
+    <key>auris_code_field_placeholder</key>
+    <string>6-siffrig kod</string>
+    <key>auris_email_code_send_failed</key>
+    <string>Det gick inte att skicka koden. Kontrollera adressen och försök igen.</string>
+    <key>auris_email_code_subtitle</key>
+    <string>Vi har skickat en 6-siffrig kod till %@. Ange den nedan.</string>
+    <key>auris_email_code_title</key>
+    <string>Kolla din e-post</string>
+    <key>auris_email_field_placeholder</key>
+    <string>E-post</string>
+    <key>auris_email_resend_code</key>
+    <string>Skicka koden igen</string>
+    <key>auris_email_send_code</key>
+    <string>Fortsätt</string>
+    <key>auris_email_sign_in_button</key>
+    <string>Logga in</string>
+    <key>auris_email_sign_in_failed</key>
+    <string>Den koden fungerade inte. Försök igen.</string>
+    <key>auris_email_sign_in_subtitle</key>
+    <string>Ange din e-postadress så skickar vi en 6-siffrig kod.</string>
+    <key>auris_email_sign_in_title</key>
+    <string>Logga in för att synkronisera</string>
+    <key>auris_signin_agreement_apple_email</key>
+    <string>Du måste vara 18 år eller äldre för att logga in. Om du är ny skapar du ett konto genom att fortsätta med Apple eller e-post och godkänner därmed [Användarvillkoren](%@).</string>
+    <key>auris_signin_agreement_apple_google_email</key>
+    <string>Du måste vara 18 år eller äldre för att logga in. Om du är ny skapar du ett konto genom att fortsätta med Apple, Google eller e-post och godkänner därmed [Användarvillkoren](%@).</string>
+    <key>auris_signin_agreement_email</key>
+    <string>Du måste vara 18 år eller äldre för att logga in. Om du är ny skapar du ett konto genom att fortsätta med e-post och godkänner därmed [Användarvillkoren](%@).</string>
+    <key>auris_signin_agreement_google_email</key>
+    <string>Du måste vara 18 år eller äldre för att logga in. Om du är ny skapar du ett konto genom att fortsätta med Google eller e-post och godkänner därmed [Användarvillkoren](%@).</string>
+    <key>auris_signin_agreement_privacy</key>
+    <string>[Integritetspolicy](%@)</string>
+    <key>auris_terms_notice_agree</key>
+    <string>Godkänn uppdaterade villkor</string>
+    <key>auris_terms_notice_failed_message</key>
+    <string>Det gick inte att spara ditt godkännande. Försök igen.</string>
+    <key>auris_terms_notice_failed_title</key>
+    <string>Det gick inte att godkänna villkoren</string>
+    <key>auris_terms_notice_message</key>
+    <string>Vi har uppdaterat våra användarvillkor. Granska vad som har ändrats och godkänn för att fortsätta använda Auris.</string>
+    <key>auris_terms_notice_no_session</key>
+    <string>Logga in igen för att godkänna de uppdaterade villkoren.</string>
+    <key>auris_terms_notice_not_now</key>
+    <string>Inte nu</string>
+    <key>auris_terms_notice_outdated_again</key>
+    <string>Villkoren har uppdaterats igen. Öppna appen igen för att granska den senaste versionen.</string>
+    <key>auris_terms_notice_see_changes</key>
+    <string>Se vad som har ändrats</string>
+    <key>auris_terms_notice_title</key>
+    <string>Uppdaterade användarvillkor</string>
     <key>auto_add</key>
     <string>Lägg till automatiskt i</string>
     <key>auto_add_to_bottom</key>

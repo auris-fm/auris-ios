@@ -28,20 +28,12 @@ class NavigationManager {
 
     static let filterAddKey = "filterPageAdd"
 
-    static let uploadedPageKey = "uploadedPage"
-    static let uploadFileKey = "uploadFile"
-
-    static let filesPageKey = "filesPage"
-
     static let subscriptionCancelledAcknowledgePageKey = "subscrptionCancelledAcknowledgePage"
 
     static let subscriptionUpgradeVCKey = "subscrptionUpgradeVC"
     static let subscriptionRequiredPageKey = "subscrptionRequiredPage"
 
     static let showPlusMarketingPageKey = "showPlusMarketingPage"
-    static let showPromotionPageKey = "showPromotionPage"
-    static let promotionInfoKey = "promotionInfoKey"
-    static let showPromotionFinishedPageKey = "showPromotionFinishedPage"
 
     static let supporterSignInKey = "supporterSignInKey"
     static let supporterPodcastInfo = "supporterPodcastInfo"
@@ -173,21 +165,11 @@ class NavigationManager {
             }
         } else if place == NavigationManager.filterAddKey {
             mainController?.navigateToAddFilter()
-        } else if place == NavigationManager.uploadedPageKey {
-            if let data, let fileURL = data[NavigationManager.uploadFileKey] as? URL {
-                mainController?.navigateToAddCustom(fileURL)
-            }
-        } else if place == NavigationManager.filesPageKey {
-            mainController?.navigateToFiles()
         } else if place == NavigationManager.subscriptionCancelledAcknowledgePageKey {
             mainController?.showSubscriptionCancelledAcknowledge()
         } else if place == NavigationManager.subscriptionRequiredPageKey {
-            if let data, let rootVC = data[NavigationManager.subscriptionUpgradeVCKey] as? UIViewController {
-                let source = (data["source"] as? PlusUpgradeViewSource) ?? .unknown
-                let context = data["context"] as? OnboardingFlow.Context
-                let flow = data["flow"] as? OnboardingFlow.Flow
-                mainController?.showSubscriptionRequired(rootVC, source: source, context: context, flow: flow ?? .plusUpsell)
-            }
+            // Plus is granted to everyone, so no route opens a paywall.
+            FileLog.shared.addMessage("Subscription paywall route ignored: Plus is granted to everyone")
         } else if place == NavigationManager.showPlusMarketingPageKey {
             mainController?.showPlusMarketingPage()
         } else if place == NavigationManager.showPrivacyPolicyPageKey {
@@ -216,15 +198,7 @@ class NavigationManager {
             }
             mainController?.showRedeemGuestPass(url: url)
         }
-        else if place == NavigationManager.showPromotionPageKey {
-            var promoCode: String?
-            if let data, let promoString = data[NavigationManager.promotionInfoKey] as? String {
-                promoCode = promoString
-            }
-            mainController?.showPromotionPage(promoCode: promoCode)
-        } else if place == NavigationManager.showPromotionFinishedPageKey {
-            mainController?.showPromotionFinishedAcknowledge()
-        } else if place == NavigationManager.supporterSignInKey {
+        else if place == NavigationManager.supporterSignInKey {
             if let data {
                 if let podcastInfo = data[NavigationManager.supporterPodcastInfo] as? PodcastInfo {
                     mainController?.showSupporterSignIn(podcastInfo: podcastInfo)
@@ -309,8 +283,7 @@ class NavigationManager {
             mainController?.navigateToProfile(row: .allStats, animated: animated)
         case NavigationManager.profileRowDownloadsKey:
             mainController?.navigateToProfile(row: .downloaded, animated: animated)
-        case NavigationManager.profileRowFilesKey:
-            mainController?.navigateToProfile(row: .uploadedFiles, animated: animated)
+        // The files row is not offered in Auris (accounts plan).
         case NavigationManager.profileRowStarredKey:
             mainController?.navigateToProfile(row: .starred, animated: animated)
         case NavigationManager.profileRowBookmarksKey:
@@ -338,7 +311,9 @@ class NavigationManager {
 // MARK: - Helpers
 
 extension NavigationManager {
+    /// Plus is granted to everyone, so nothing in the app may present a paywall.
+    /// Callers keep their shape; this is the one place that decides.
     func showUpsellView(from controller: UIViewController, source: PlusUpgradeViewSource, context: OnboardingFlow.Context? = nil, flow: OnboardingFlow.Flow = .plusUpsell) {
-        navigateTo(Self.subscriptionRequiredPageKey, data: [Self.subscriptionUpgradeVCKey: controller, "source": source, "flow": flow, "context": context ?? [:]])
+        FileLog.shared.addMessage("Upsell for \(source.rawValue) not shown: Plus is granted to everyone")
     }
 }

@@ -91,11 +91,6 @@ final class SetupAccountSignInTests: XCTestCase {
         XCTAssertTrue(SetupFlowModel(defaults: defaults).isDone, "guest reaches the player: setup is finished")
     }
 
-    func testTheTermsLineLinksToTheAurisPages() {
-        XCTAssertEqual(SetupLegalLinks.terms, "https://auris.fm/terms")
-        XCTAssertEqual(SetupLegalLinks.privacy, "https://auris.fm/privacy")
-    }
-
     // MARK: - helpers
 
     private func scratchDefaults() -> UserDefaults {

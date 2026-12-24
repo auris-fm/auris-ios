@@ -74,6 +74,40 @@ final class VoiceSharingUploaderTests: XCTestCase {
         await fulfillment(of: [resent], timeout: 2)
     }
 
+    // MARK: Terms hold (accounts.md "Terms acceptance")
+
+    /// While the account has not accepted the current terms, automatic uploads
+    /// pause: an authorized-by-sharing wake drains NOTHING until terms are
+    /// accepted, and the next wake after acceptance resumes. The pause is the
+    /// `isAuthorized` seam, so one gate covers queue admission, collection and
+    /// the upload pass itself.
+    func test_termsNotCurrent_pausesAutomaticUploadsUntilAccepted() async throws {
+        let q = queue()
+        _ = try await publish(q)
+        var termsCurrent = false
+        let accepted = expectation(description: "the upload after acceptance ran")
+        let trigger = VoiceSharingUploadTrigger(
+            uploader: uploader(
+                q,
+                answer: { _, _ in
+                    if termsCurrent { accepted.fulfill() }
+                    return .response(status: 201)
+                },
+                sharing: { termsCurrent }),
+            isAuthorized: { termsCurrent })
+
+        trigger.trigger()
+        for _ in 0..<40 { await Task.yield() }
+        let before = await q.count()
+        XCTAssertEqual(before, 1, "no upload while the terms are not current")
+
+        termsCurrent = true
+        trigger.trigger()
+        await fulfillment(of: [accepted], timeout: 2)
+        let after = await q.count()
+        XCTAssertEqual(after, 0, "acceptance lifts the hold and the next wake uploads")
+    }
+
     // MARK: The answer table
 
     func test_any2xxDeletesTheRecording() async throws {

@@ -126,6 +126,17 @@
 
 /* Button title to prompt a user to login. */
 "account_login" = "Log in";
+"auris_email_sign_in_title" = "Sign in to sync";
+"auris_email_sign_in_subtitle" = "Enter your email and we'll send you a 6-digit code.";
+"auris_email_field_placeholder" = "Email";
+"auris_email_send_code" = "Continue";
+"auris_email_code_title" = "Check your email";
+"auris_email_code_subtitle" = "We sent a 6-digit code to %@. Enter it below.";
+"auris_code_field_placeholder" = "6-digit code";
+"auris_email_sign_in_button" = "Sign in";
+"auris_email_resend_code" = "Resend code";
+"auris_email_code_send_failed" = "Couldn't send the code. Check the address and try again.";
+"auris_email_sign_in_failed" = "That code didn't work. Please try again.";
 
 /* Informs the user that their purchase will be automatically renewed monthly */
 "account_payment_renews_monthly" = "Renews automatically monthly";
@@ -4375,7 +4386,7 @@
 "login_landing_subtitle" = "Your podcasts, always in sync. Keep your library safe, and enjoy Auris on web and desktop.";
 
 /* Label of a button on the login landing view that lets the user sign up for an account using their email address */
-"login_landing_sign_up_with_email" = "Sign up with email";
+"login_landing_continue_with_email" = "Continue with email";
 
 /* Title of the plus marketing view */
 "plus_marketing_title" = "Everything you love about Pocket Casts, plus more";
@@ -6869,3 +6880,20 @@
 "onboarding_needs_translation" = "Needs %@ translation";
 "onboarding_download_failed" = "Download failed";
 "onboarding_retry" = "Retry";
+||||||| fd0b037383
+
+"auris_terms_notice_title" = "Updated Terms of Service";
+"auris_terms_notice_message" = "We updated our Terms of Service. Please review what changed and agree to keep using Auris.";
+"auris_terms_notice_see_changes" = "See what changed";
+"auris_terms_notice_agree" = "Agree to updated Terms";
+"auris_terms_notice_not_now" = "Not now";
+"auris_terms_notice_failed_title" = "Could not agree to the Terms";
+"auris_terms_notice_failed_message" = "Could not record your agreement. Please try again.";
+"auris_terms_notice_outdated_again" = "The Terms have been updated again. Please reopen the app to review the latest version.";
+"auris_terms_notice_no_session" = "Please sign in again to accept the updated Terms.";
+
+"auris_signin_agreement_apple_google_email" = "You must be 18 or older to sign in. If you're new, continuing with Apple, Google or email creates an account and means you agree to the [Terms of Service](%@).";
+"auris_signin_agreement_apple_email" = "You must be 18 or older to sign in. If you're new, continuing with Apple or email creates an account and means you agree to the [Terms of Service](%@).";
+"auris_signin_agreement_google_email" = "You must be 18 or older to sign in. If you're new, continuing with Google or email creates an account and means you agree to the [Terms of Service](%@).";
+"auris_signin_agreement_email" = "You must be 18 or older to sign in. If you're new, continuing with email creates an account and means you agree to the [Terms of Service](%@).";
+"auris_signin_agreement_privacy" = "[Privacy Policy](%@)";

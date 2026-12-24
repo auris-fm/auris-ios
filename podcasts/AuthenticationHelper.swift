@@ -53,6 +53,47 @@ class AuthenticationHelper {
         return response
     }
 
+    // MARK: Auris account sign-in (`/api/v1/account/*`)
+
+    /// Email code sign-in: the code was sent by `POST /api/v1/account/email-code`.
+    static func signInWithAurisEmail(email: String, code: String, client: AccountApiClient = AccountApiClient()) async throws -> AuthenticationResponse {
+        try await aurisSignIn({ try await client.signIn(email: email, code: code) })
+    }
+
+    /// Google sign-in: the `id_token` from GIDSignIn (Auris iOS client).
+    static func signInWithAurisGoogle(idToken: String, client: AccountApiClient = AccountApiClient()) async throws -> AuthenticationResponse {
+        try await aurisSignIn({ try await client.signInGoogle(idToken: idToken) })
+    }
+
+    /// Apple sign-in: identity token + authorization code (the server exchanges
+    /// the code and stores the Apple refresh token for deletion revocation).
+    static func signInWithAurisApple(identityToken: String, authorizationCode: String, client: AccountApiClient = AccountApiClient()) async throws -> AuthenticationResponse {
+        try await aurisSignIn({ try await client.signInApple(identityToken: identityToken, authorizationCode: authorizationCode) })
+    }
+
+    private static func aurisSignIn(_ call: () async throws -> AccountSession) async throws -> AuthenticationResponse {
+        guard let attempt = ServerSettings.beginAuthentication() else { throw APIError.UNKNOWN }
+        defer { ServerSettings.finishAuthentication(attempt) }
+        let session: AccountSession
+        do {
+            session = try await call()
+        } catch let error as AccountAPIError {
+            throw APIError(accountError: error)
+        }
+        var response = AuthenticationResponse(session: session)
+        guard ServerSettings.commitAuthentication(response, for: attempt) else { throw APIError.UNKNOWN }
+        response.localAttempt = attempt
+        await handleSuccessfulSignIn(response)
+
+        return response
+    }
+
+    /// Maps an account-route error onto the APIError surface the sign-in UI
+    /// already renders (see `APIError.init(accountError:)`).
+    static func apiError(from error: AccountAPIError) -> APIError {
+        APIError(accountError: error)
+    }
+
     // MARK: Common
 
     @MainActor
@@ -74,57 +115,5 @@ class AuthenticationHelper {
             Settings.promotionFinishedAcknowledged = true
             Settings.setLoginDetailsUpdated()
         }
-    }
-
-    // MARK: Code Login - For tv login using a QR Code
-
-    @discardableResult
-    static func deviceAuthorizeCode(scope: AuthenticationScope = .default) async throws -> DeviceAuthorizationResponse {
-        let response = try await ApiServerHandler.shared.deviceAuthorizeRequest(scope: scope.rawValue)
-        return response
-    }
-
-    @discardableResult
-    static func deviceGetToken(deviceCode: String, scope: AuthenticationScope = .default) async throws -> AuthenticationResponse {
-        guard let attempt = ServerSettings.beginAuthentication() else { throw APIError.UNKNOWN }
-        defer { ServerSettings.finishAuthentication(attempt) }
-        var response = try await ApiServerHandler.shared.deviceGetToken(deviceCode: deviceCode, scope: scope)
-        guard ServerSettings.commitAuthentication(response, for: attempt) else { throw APIError.UNKNOWN }
-        response.localAttempt = attempt
-        await handleSuccessfulSignIn(response)
-
-        return response
-    }
-
-    static func deviceWaitForApproval(deviceCode: String) async throws {
-        var shouldContinue = true
-        let sleepTime = 2
-        while shouldContinue {
-            try await Task.sleep(for: .seconds(sleepTime))
-            do {
-                let response = try await AuthenticationHelper.deviceGetToken(deviceCode: deviceCode)
-                if response.token == nil { // DO we have a token?
-                    throw APIError.UNKNOWN
-                } else {
-                    // We have a token so we can return
-                    return
-                }
-            } catch let error as APIError {
-                switch error {
-                case .AUTHORIZATION_PENDING:
-                    shouldContinue = true
-                default:
-                    throw error
-                }
-            }
-        }
-        // If we got to here it's because the max retries expired
-        throw APIError.UNKNOWN
-    }
-
-    @discardableResult
-    static func deviceApprove(userCode: String, approve: Bool) async throws -> DeviceApproveResult {
-        let response = try await ApiServerHandler.shared.deviceApproveRequest(userCode: userCode, approve: approve)
-        return response
     }
 }

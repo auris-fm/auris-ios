@@ -3512,11 +3512,11 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
 
 
 
-    // MARK: - Signed-out questions (onboarding spec)
+    // MARK: - Account gate (one gate, merged from the two PRs' guards)
 
     /// Builds a template bundle whose VoiceTemplates carries ONLY the given key, so the
-    /// spoken-template resolution in the signed-out path is assertable without shipping
-    /// test fixtures inside the app bundle.
+    /// spoken-template resolution in the gated path is assertable without shipping test
+    /// fixtures inside the app bundle.
     private func makeTemplateBundle(_ key: String, _ value: String) -> Bundle {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let lproj = dir.appendingPathComponent("en.lproj")
@@ -3526,9 +3526,9 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         return Bundle(path: dir.path)!
     }
 
-    private func makeSignedOutSink(
-        isSignedOut: @escaping () -> Bool,
-        onSignInRequired: (() -> Void)? = nil,
+    private func makeGatedSink(
+        accountBlock: @escaping () -> CloudRouteSink.AccountBlock?,
+        onAccountBlocked: ((CloudRouteSink.AccountBlock) -> Void)? = nil,
         templates: SpokenTemplateResolver = SpokenTemplateResolver()
     ) -> (sink: CloudRouteSink, creations: () -> Int) {
         let cloudConfig = CloudConfig(defaults: defaults)
@@ -3543,8 +3543,8 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
                 self.capturedTask = built.task
                 return built.client
             },
-            isSignedOut: isSignedOut,
-            onSignInRequired: onSignInRequired,
+            accountBlock: accountBlock,
+            onAccountBlocked: onAccountBlocked,
             isConfigured: { !cloudConfig.baseUrl.isEmpty },
             audioPlayer: nil,
             playbackSink: playback,
@@ -3567,9 +3567,9 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             localeBundle: makeTemplateBundle("general.sign_in_required", "Sign in to ask about episodes")
         )
         var hookCount = 0
-        let (sink, creations) = makeSignedOutSink(
-            isSignedOut: { true },
-            onSignInRequired: { hookCount += 1 },
+        let (sink, creations) = makeGatedSink(
+            accountBlock: { .signedOut },
+            onAccountBlocked: { hookCount += 1 },
             templates: templates
         )
         let result = await sink.routeToCloud(
@@ -3602,9 +3602,9 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         let templates = SpokenTemplateResolver(
             localeBundle: makeTemplateBundle("general.some_other_key", "unused")
         )
-        let (sink, creations) = makeSignedOutSink(
-            isSignedOut: { true },
-            onSignInRequired: { hookCount += 1 },
+        let (sink, creations) = makeGatedSink(
+            accountBlock: { .signedOut },
+            onAccountBlocked: { hookCount += 1 },
             templates: templates
         )
         let result = await sink.routeToCloud(
@@ -3621,27 +3621,76 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     }
 
     /// Trailing silence opens the early connection WITHOUT an utterance id, so the
-    /// signed-out gate must live there too: signed out, no socket opens and no client
+    /// account gate must live there too: gated, no socket opens and no client
     /// is created — otherwise the refusal at question time leaves a held connection
     /// dangling until the next utterance replaces it.
     func testSignedOutTrailingSilenceOpensNoEarlyConnection() async {
-        let (sink, creations) = makeSignedOutSink(isSignedOut: { true })
+        let (sink, creations) = makeGatedSink(accountBlock: { .signedOut })
         let tag = await sink.beginEarlyConnection(tag: CloudRouteSink.mintEarlyConnectionTag())
         XCTAssertNil(tag, "signed out, trailing silence must not open an early connection")
         XCTAssertEqual(creations(), 0, "signed out, no client may be created for an early connection")
     }
 
-    /// A signed-IN question dispatches normally: the hook never fires and the wire is used.
+    /// A ready account (signed in, current terms) dispatches normally: the hook never
+    /// fires and the wire is used.
     func testSignedInQuestionDispatchesNormallyWithoutFiringTheHook() async {
         var hookCount = 0
-        let (sink, creations) = makeSignedOutSink(
-            isSignedOut: { false },
-            onSignInRequired: { hookCount += 1 }
+        let (sink, creations) = makeGatedSink(
+            accountBlock: { nil },
+            onAccountBlocked: { _ in hookCount += 1 }
         )
         let result = await sink.routeToCloud(
             request: "how long does a habit take to stick", tier: .free,
             context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-so-3")
         XCTAssertNotEqual(result.outcome, .refused, "a signed-in question must not be refused by the gate")
+        XCTAssertEqual(hookCount, 0)
+        XCTAssertGreaterThan(creations(), 0, "the question must reach the wire")
+    }
+
+    /// While the terms are not current a cloud question is HELD on the phone (accounts.md
+    /// "Updated terms"): no client is created and no socket dials, the interim cloud-error
+    /// line is spoken in the user's locale, the notice hook fires once, and the turn is refused.
+    func test_termsNotCurrentQuestion_isHeldLocally_speaksTheLine_callsTheNoticeHook_andNeverDials() async {
+        var hookCount = 0
+        let (sink, creations) = makeGatedSink(
+            accountBlock: { .termsNotCurrent },
+            onAccountBlocked: { _ in hookCount += 1 })
+
+        let result = await sink.routeToCloud(
+            request: "how long does a habit take to stick", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-terms-1")
+
+        let interim = SpokenTemplateResolver().resolveForUserLocale("cloud_error_internal_error")
+        let expected: VoiceResponse = interim.isEmpty ? .earcon(.error) : .spoken(interim)
+        XCTAssertEqual(result.response, expected, "the interim cloud-error line is spoken")
+        XCTAssertEqual(result.outcome, .refused)
+        XCTAssertEqual(hookCount, 1, "the notice opens again, once per held question")
+        XCTAssertEqual(creations(), 0, "a held question must not create a client or touch the wire")
+    }
+
+    /// Trailing silence opens the early connection without an utterance id: the hold must live
+    /// there too, or a held question opens a socket the question-time refusal never sends on.
+    func test_termsNotCurrent_opensNoEarlyConnection() async {
+        let (sink, creations) = makeGatedSink(accountBlock: { .termsNotCurrent })
+
+        let tag = await sink.beginEarlyConnection(tag: CloudRouteSink.mintEarlyConnectionTag())
+
+        XCTAssertNil(tag, "held, trailing silence must not open an early connection")
+        XCTAssertEqual(creations(), 0, "held, no client may be created for an early connection")
+    }
+
+    /// A question while the terms are current dispatches normally: no hook, the wire is used.
+    func test_termsCurrentQuestion_dispatchesNormally() async {
+        var hookCount = 0
+        let (sink, creations) = makeGatedSink(
+            accountBlock: { nil },
+            onAccountBlocked: { _ in hookCount += 1 })
+
+        let result = await sink.routeToCloud(
+            request: "how long does a habit take to stick", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-terms-2")
+
+        XCTAssertNotEqual(result.outcome, .refused, "a question with current terms must not be held")
         XCTAssertEqual(hookCount, 0)
         XCTAssertGreaterThan(creations(), 0, "the question must reach the wire")
     }

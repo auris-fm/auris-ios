@@ -241,6 +241,56 @@ Téléchargez l’application pour vivre pleinement l’expérience !</string>
     <string>Archiver</string>
     <key>are_you_sure</key>
     <string>Êtes-vous certain(e)?</string>
+    <key>auris_code_field_placeholder</key>
+    <string>Code à 6 chiffres</string>
+    <key>auris_email_code_send_failed</key>
+    <string>Impossible d’envoyer le code. Vérifiez l’adresse et réessayez.</string>
+    <key>auris_email_code_subtitle</key>
+    <string>Nous avons envoyé un code à 6 chiffres à %@. Saisissez-le ci-dessous.</string>
+    <key>auris_email_code_title</key>
+    <string>Consultez vos e-mails</string>
+    <key>auris_email_field_placeholder</key>
+    <string>E-mail</string>
+    <key>auris_email_resend_code</key>
+    <string>Renvoyer le code</string>
+    <key>auris_email_send_code</key>
+    <string>Continuer</string>
+    <key>auris_email_sign_in_button</key>
+    <string>Se connecter</string>
+    <key>auris_email_sign_in_failed</key>
+    <string>Ce code n’a pas fonctionné. Veuillez réessayer.</string>
+    <key>auris_email_sign_in_subtitle</key>
+    <string>Saisissez votre adresse e-mail et nous vous enverrons un code à 6 chiffres.</string>
+    <key>auris_email_sign_in_title</key>
+    <string>Se connecter pour synchroniser</string>
+    <key>auris_signin_agreement_apple_email</key>
+    <string>Vous devez avoir 18 ans ou plus pour vous connecter. Si vous êtes nouveau, continuer avec Apple ou l’e-mail crée un compte et vaut acceptation des [Conditions d’utilisation](%@).</string>
+    <key>auris_signin_agreement_apple_google_email</key>
+    <string>Vous devez avoir 18 ans ou plus pour vous connecter. Si vous êtes nouveau, continuer avec Apple, Google ou l’e-mail crée un compte et vaut acceptation des [Conditions d’utilisation](%@).</string>
+    <key>auris_signin_agreement_email</key>
+    <string>Vous devez avoir 18 ans ou plus pour vous connecter. Si vous êtes nouveau, continuer avec l’e-mail crée un compte et vaut acceptation des [Conditions d’utilisation](%@).</string>
+    <key>auris_signin_agreement_google_email</key>
+    <string>Vous devez avoir 18 ans ou plus pour vous connecter. Si vous êtes nouveau, continuer avec Google ou l’e-mail crée un compte et vaut acceptation des [Conditions d’utilisation](%@).</string>
+    <key>auris_signin_agreement_privacy</key>
+    <string>[Politique de confidentialité](%@)</string>
+    <key>auris_terms_notice_agree</key>
+    <string>Accepter les Conditions mises à jour</string>
+    <key>auris_terms_notice_failed_message</key>
+    <string>Impossible d’enregistrer votre acceptation. Veuillez réessayer.</string>
+    <key>auris_terms_notice_failed_title</key>
+    <string>Impossible d’accepter les Conditions</string>
+    <key>auris_terms_notice_message</key>
+    <string>Nous avons mis à jour nos Conditions d’utilisation. Consultez ce qui a changé et acceptez pour continuer à utiliser Auris.</string>
+    <key>auris_terms_notice_no_session</key>
+    <string>Veuillez vous reconnecter pour accepter les Conditions mises à jour.</string>
+    <key>auris_terms_notice_not_now</key>
+    <string>Pas maintenant</string>
+    <key>auris_terms_notice_outdated_again</key>
+    <string>Les Conditions ont de nouveau été mises à jour. Veuillez rouvrir l’app pour consulter la dernière version.</string>
+    <key>auris_terms_notice_see_changes</key>
+    <string>Voir ce qui a changé</string>
+    <key>auris_terms_notice_title</key>
+    <string>Conditions d’utilisation mises à jour</string>
     <key>auto_add</key>
     <string>Ajout automatique à</string>
     <key>auto_add_to_bottom</key>

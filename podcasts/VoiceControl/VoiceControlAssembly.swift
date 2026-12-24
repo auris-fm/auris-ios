@@ -327,6 +327,10 @@ class VoiceControlAssembly {
         let uploadAuthorized: () -> Bool = {
             ServerSettings.userId != nil
                 && VoiceSharingEnrollmentStore.shared.consentAllowsCollection
+                // accounts.md "Terms acceptance": automatic uploads pause while
+                // the account has not accepted the current terms. One gate, so
+                // queue admission, collection and the upload pass all hold.
+                && ServerSettings.accountTermsCurrent
         }
         // ONE identity reader for the whole upload path: queue, uploader and transport all
         // consult it, so the fence spans admission, credential acquisition and settlement.
@@ -518,16 +522,24 @@ class VoiceControlAssembly {
             statsQuerySink: StatsQuerySink(dataManager: .shared),
             cloudRouteSink: CloudRouteSink(
                 clientFactory: acceptanceClientFactoryForBuild(injectedClientFactory),
-                // SIGNED-OUT QUESTIONS (onboarding spec): the live sign-in read plus the
-                // sign-in sheet, presented over whatever is topmost — the same pattern the
-                // podcast page uses for login-required actions. Local playback commands are
-                // never routed to this sink, so they keep working signed out.
-                // The app's sign-in truth is the syncing email, not userId: older email
-                // logins can have a nil userId until a network backfill succeeds, and those
-                // users are signed IN.
-                isSignedOut: { !SyncManager.isUserLoggedIn() },
-                onSignInRequired: { [signInSheetPresenter] in
-                    signInSheetPresenter.presentSignInSheet()
+                // ONE ACCOUNT-STATE GATE (merge of the two PRs' guards): the live sign-in read
+                // (the syncing email, not userId — older email logins can have a nil userId
+                // until a network backfill succeeds, and those users are signed IN) and the
+                // stored terms state, read at the moment of use. Signed out opens the sign-in
+                // sheet over whatever is topmost — the same pattern the podcast page uses for
+                // login-required actions; terms-held re-opens the updated-terms notice. Local
+                // playback commands are never routed to this sink, so they keep working.
+                accountBlock: {
+                    guard SyncManager.isUserLoggedIn() else { return .signedOut }
+                    return ServerSettings.accountTermsCurrent(defaults: .standard) ? nil : .termsNotCurrent
+                },
+                onAccountBlocked: { [signInSheetPresenter] block in
+                    switch block {
+                    case .signedOut:
+                        signInSheetPresenter.presentSignInSheet()
+                    case .termsNotCurrent:
+                        Task { @MainActor in TermsNoticePresenter.presentFromKeyWindow() }
+                    }
                 },
                 // PARITY WINDOW (Android parity): the straggler window reads the engine's
                 // latest-started speech epoch DIRECTLY at render, so a speech that started

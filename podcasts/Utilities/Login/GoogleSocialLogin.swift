@@ -21,7 +21,7 @@ class GoogleSocialLogin: SocialLogin {
     }
 
     func login() async throws -> AuthenticationResponse {
-        try await AuthenticationHelper.validateLogin(identityToken: idToken, provider: .google)
+        try await AuthenticationHelper.signInWithAurisGoogle(idToken: idToken)
     }
 
     @MainActor

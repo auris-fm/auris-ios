@@ -224,7 +224,7 @@ enum CloudRouteJSONValue: Equatable {
     }
 }
 
-/// Request context body for `/api/v1/cloud/route`.
+/// Request context body for `/api/v1/assistant/turn`.
 struct CloudRouteContext: Equatable, Encodable {
     /// Absent when no current episode exists. Nil rather than empty: an empty id names nothing
     /// but still reads as a supplied value, and the contract forbids inventing one.

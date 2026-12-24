@@ -824,10 +824,7 @@ private final class GateLossWire: URLProtocol {
             .replacingOccurrences(of: "Bearer ", with: "")
         var status = 200
         var body: [String: Any] = [:]
-        if path == CloudAuthTokenProvider.tokenPath {
-            body = ["access_token": "tok-\(bearer ?? "none")", "refresh_token": "chain",
-                    "expires_in": 900, "token_type": "Bearer"]
-        } else if path == VoiceSharingAttemptedIdentity.uploadPath {
+        if path == VoiceSharingAttemptedIdentity.uploadPath {
             GateLossWire.lock.lock(); GateLossWire.uploads += 1; GateLossWire.lock.unlock()
             // A refusal, so acceptance is not this control's subject: only the wire is.
             status = 503

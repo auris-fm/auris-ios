@@ -22,6 +22,15 @@ public class MainServerHandler {
 
     public static let shared = MainServerHandler()
 
+    /// Returns the sync session's access token, acquiring one through the
+    /// account refresh if none is stored. Off-turn helper for callers outside
+    /// the module that need the session token (cloud assistant, voice sharing);
+    /// it may block briefly on the refresh network call, so call it off the
+    /// turn path.
+    public func syncSessionAccessToken() -> String? {
+        TokenHelper.shared.acquireToken(onlyIfMissingRefresh: true)
+    }
+
     private static let parserVersion = "1.7"
     private static let deviceType = "1"
 

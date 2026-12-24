@@ -243,6 +243,56 @@
     <string>Архив</string>
     <key>are_you_sure</key>
     <string>Вы уверены?</string>
+    <key>auris_code_field_placeholder</key>
+    <string>6-значный код</string>
+    <key>auris_email_code_send_failed</key>
+    <string>Не удалось отправить код. Проверьте адрес и попробуйте ещё раз.</string>
+    <key>auris_email_code_subtitle</key>
+    <string>Мы отправили 6-значный код на %@. Введите его ниже.</string>
+    <key>auris_email_code_title</key>
+    <string>Проверьте почту</string>
+    <key>auris_email_field_placeholder</key>
+    <string>Email</string>
+    <key>auris_email_resend_code</key>
+    <string>Отправить код ещё раз</string>
+    <key>auris_email_send_code</key>
+    <string>Далее</string>
+    <key>auris_email_sign_in_button</key>
+    <string>Войти</string>
+    <key>auris_email_sign_in_failed</key>
+    <string>Этот код не подошёл. Попробуйте ещё раз.</string>
+    <key>auris_email_sign_in_subtitle</key>
+    <string>Введите email, и мы отправим вам 6-значный код.</string>
+    <key>auris_email_sign_in_title</key>
+    <string>Войдите, чтобы синхронизировать</string>
+    <key>auris_signin_agreement_apple_email</key>
+    <string>Войти могут пользователи не младше 18 лет. Если вы здесь впервые, вход через Apple или email создаёт аккаунт и означает согласие с [Условиями использования](%@).</string>
+    <key>auris_signin_agreement_apple_google_email</key>
+    <string>Войти могут пользователи не младше 18 лет. Если вы здесь впервые, вход через Apple, Google или email создаёт аккаунт и означает согласие с [Условиями использования](%@).</string>
+    <key>auris_signin_agreement_email</key>
+    <string>Войти могут пользователи не младше 18 лет. Если вы здесь впервые, вход через email создаёт аккаунт и означает согласие с [Условиями использования](%@).</string>
+    <key>auris_signin_agreement_google_email</key>
+    <string>Войти могут пользователи не младше 18 лет. Если вы здесь впервые, вход через Google или email создаёт аккаунт и означает согласие с [Условиями использования](%@).</string>
+    <key>auris_signin_agreement_privacy</key>
+    <string>[Политика конфиденциальности](%@)</string>
+    <key>auris_terms_notice_agree</key>
+    <string>Принять обновлённые условия</string>
+    <key>auris_terms_notice_failed_message</key>
+    <string>Не удалось сохранить ваше согласие. Попробуйте ещё раз.</string>
+    <key>auris_terms_notice_failed_title</key>
+    <string>Не удалось принять условия</string>
+    <key>auris_terms_notice_message</key>
+    <string>Мы обновили Условия использования. Посмотрите, что изменилось, и примите их, чтобы продолжить пользоваться Auris.</string>
+    <key>auris_terms_notice_no_session</key>
+    <string>Войдите снова, чтобы принять обновлённые условия.</string>
+    <key>auris_terms_notice_not_now</key>
+    <string>Не сейчас</string>
+    <key>auris_terms_notice_outdated_again</key>
+    <string>Условия снова обновлены. Перезапустите приложение, чтобы посмотреть последнюю версию.</string>
+    <key>auris_terms_notice_see_changes</key>
+    <string>Посмотреть, что изменилось</string>
+    <key>auris_terms_notice_title</key>
+    <string>Обновлённые условия использования</string>
     <key>auto_add</key>
     <string>Автоматически добавлять в</string>
     <key>auto_add_to_bottom</key>

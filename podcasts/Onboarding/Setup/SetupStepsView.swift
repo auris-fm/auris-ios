@@ -253,7 +253,12 @@ struct SetupAccountStepView: View {
                 .font(.system(size: 17))
                 .foregroundColor(.secondary)
 
-            termsLine
+            // accounts.md "Sign-in": the agreement line the sign-in screens show, naming the
+            // providers this build offers and linking Terms and Privacy. Links open in Safari
+            // through the text's own link runs.
+            Text(SignInAgreement.text())
+                .font(.system(size: 13))
+                .foregroundColor(.secondary)
                 .padding(.top, 16)
 
             Spacer()
@@ -295,24 +300,5 @@ struct SetupAccountStepView: View {
         }
         .padding(.top, 32)
         .padding(.bottom, 24)
-    }
-
-    /// The terms line links to the Auris Terms and Privacy pages rather than stating them blind.
-    private var termsLine: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button(L10n.onboardingSetupTermsLink) {
-                SetupLegalLinks.open(SetupLegalLinks.terms)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("setup.terms")
-
-            Button(L10n.onboardingSetupPrivacyLink) {
-                SetupLegalLinks.open(SetupLegalLinks.privacy)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("setup.privacy")
-        }
-        .font(.system(size: 13))
-        .foregroundColor(.secondary)
     }
 }

@@ -260,15 +260,13 @@ final class SetupSignInCompletionTests: XCTestCase {
         XCTAssertFalse(SetupFlowModel(defaults: scratch).isDone)
     }
 
-    /// Dismissing the whole onboarding sheet dismisses the nav controller, not the email screen on
-    /// top of it, so the screen's own `isBeingDismissed` stays false — the check covers the nav
-    /// too. Drive it through the real UIKit lifecycle, then complete a sign-in elsewhere.
+    /// Dismissing the whole onboarding sheet dismisses the nav controller, not the email screen
+    /// on top of it. Drive the real step-5 email entry through the real UIKit lifecycle, then
+    /// complete a sign-in elsewhere.
     @MainActor
     func testDismissingTheWholeSheetCancelsAStepFiveEmailSignIn() {
         let coordinator = LoginCoordinator(setupDefaults: scratch)
-        let emailScreen = NewEmailViewController()
-        emailScreen.delegate = coordinator
-        let navigationController = UINavigationController(rootViewController: emailScreen)
+        let navigationController = UINavigationController()
         coordinator.navigationController = navigationController
 
         // The nav has to be a presented sheet for the dismissal to be real: give it a window.
@@ -277,14 +275,22 @@ final class SetupSignInCompletionTests: XCTestCase {
         window.rootViewController = root
         window.makeKeyAndVisible()
         root.present(navigationController, animated: false)
-        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-        XCTAssertTrue(emailScreen.viewIfLoaded?.window != nil, "premise: the email screen is on screen before the dismissal")
 
         coordinator.startSignInFromSetup(.email)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        let emailScreen = navigationController.topViewController
+        guard emailScreen != nil else {
+            XCTFail("premise: the step-5 email entry pushed the email screen")
+            return
+        }
+        XCTAssertTrue(emailScreen!.viewIfLoaded?.window != nil, "premise: the email screen is on screen before the dismissal")
+
         // The sheet goes away with the email screen on top of the nav.
         navigationController.dismiss(animated: false)
-        // viewDidDisappear fires in the dismissal's animation-completion hop; wait for it to land.
+        // viewDidDisappear fires in the dismissal's animation-completion hop; wait for it to
+        // land, then let the screen's onDisappear hop drain too.
         spin { navigationController.presentedViewController == nil }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
 
         coordinator.signingProcessCompleted()
 

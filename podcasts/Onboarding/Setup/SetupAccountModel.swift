@@ -1,10 +1,8 @@
 import Foundation
-import UIKit
-import SafariServices
 import PocketCastsServer
 
 /// Step 5 — the optional account. Providers come first (Apple, then Google when a client ID is
-/// configured), email second, "Continue as guest" last, with the terms line above the choices.
+/// configured), email second, "Continue as guest" last, with the agreement line above the choices.
 enum SetupSignInProvider: String, CaseIterable {
     case apple
     case google
@@ -132,36 +130,8 @@ enum SetupVoiceReadiness {
     }
 }
 
-/// The Terms and Privacy pages the setup terms line links to. They are the Auris pages, not the
-/// inherited support articles: they go live with the accounts release.
-///
-/// The page presents over the topmost controller, as `SignInSheetPresenter` does: the setup
-/// screen is itself presented, so its own presenting controller cannot put a page over it (UIKit
-/// refuses a second presentation).
-struct SetupLegalLinks {
-    static let terms = "https://auris.fm/terms"
-    static let privacy = "https://auris.fm/privacy"
-
-    /// The topmost controller to present over (SceneHelper.rootViewController()).
-    private let topMost: () -> UIViewController?
-    /// Builds the page for a URL (an SFSafariViewController in the app), injectable for tests.
-    private let makePage: (URL) -> UIViewController
-
-    init(topMost: @escaping () -> UIViewController? = { @MainActor in SceneHelper.rootViewController() },
-         makePage: @escaping (URL) -> UIViewController = { SFSafariViewController(url: $0) }) {
-        self.topMost = topMost
-        self.makePage = makePage
-    }
-
-    /// The page for the setup screen's terms line: reads SceneHelper and presents over it.
-    @MainActor
-    func open(_ urlString: String) {
-        guard let url = URL(string: urlString), let top = topMost() else { return }
-        top.present(makePage(url), animated: true)
-    }
-
-    @MainActor
-    static func open(_ urlString: String) {
-        SetupLegalLinks().open(urlString)
-    }
+/// The setup step-5 agreement line is `SignInAgreement.text()` (accounts.md "Sign-in"): it
+/// names the providers this build offers and links `ServerConstants.Urls.termsOfUse` /
+/// `privacyPolicy`, the Auris pages, which go live with the accounts release.
+/// `SignInAgreementTests` covers that the links resolve to auris.fm.
 }

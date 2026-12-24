@@ -243,6 +243,56 @@
     <string>存档</string>
     <key>are_you_sure</key>
     <string>是否确定？</string>
+    <key>auris_code_field_placeholder</key>
+    <string>6位验证码</string>
+    <key>auris_email_code_send_failed</key>
+    <string>无法发送验证码。请检查地址后重试。</string>
+    <key>auris_email_code_subtitle</key>
+    <string>我们已向 %@ 发送了一个6位验证码。请在下方输入。</string>
+    <key>auris_email_code_title</key>
+    <string>查收邮件</string>
+    <key>auris_email_field_placeholder</key>
+    <string>电子邮件</string>
+    <key>auris_email_resend_code</key>
+    <string>重新发送验证码</string>
+    <key>auris_email_send_code</key>
+    <string>继续</string>
+    <key>auris_email_sign_in_button</key>
+    <string>登录</string>
+    <key>auris_email_sign_in_failed</key>
+    <string>该验证码无效。请重试。</string>
+    <key>auris_email_sign_in_subtitle</key>
+    <string>输入您的电子邮件地址，我们会向您发送一个6位验证码。</string>
+    <key>auris_email_sign_in_title</key>
+    <string>登录以同步</string>
+    <key>auris_signin_agreement_apple_email</key>
+    <string>您必须年满18岁才能登录。如果您是新用户，通过 Apple 或电子邮件继续将创建账户，即表示您同意[服务条款](%@)。</string>
+    <key>auris_signin_agreement_apple_google_email</key>
+    <string>您必须年满18岁才能登录。如果您是新用户，通过 Apple、Google 或电子邮件继续将创建账户，即表示您同意[服务条款](%@)。</string>
+    <key>auris_signin_agreement_email</key>
+    <string>您必须年满18岁才能登录。如果您是新用户，通过电子邮件继续将创建账户，即表示您同意[服务条款](%@)。</string>
+    <key>auris_signin_agreement_google_email</key>
+    <string>您必须年满18岁才能登录。如果您是新用户，通过 Google 或电子邮件继续将创建账户，即表示您同意[服务条款](%@)。</string>
+    <key>auris_signin_agreement_privacy</key>
+    <string>[隐私政策](%@)</string>
+    <key>auris_terms_notice_agree</key>
+    <string>同意更新后的条款</string>
+    <key>auris_terms_notice_failed_message</key>
+    <string>无法记录您的同意。请重试。</string>
+    <key>auris_terms_notice_failed_title</key>
+    <string>无法同意条款</string>
+    <key>auris_terms_notice_message</key>
+    <string>我们更新了服务条款。请查看变更内容并同意，以继续使用 Auris。</string>
+    <key>auris_terms_notice_no_session</key>
+    <string>请重新登录以接受更新后的条款。</string>
+    <key>auris_terms_notice_not_now</key>
+    <string>暂不</string>
+    <key>auris_terms_notice_outdated_again</key>
+    <string>条款已再次更新。请重新打开应用以查看最新版本。</string>
+    <key>auris_terms_notice_see_changes</key>
+    <string>查看变更</string>
+    <key>auris_terms_notice_title</key>
+    <string>服务条款已更新</string>
     <key>auto_add</key>
     <string>自动添加到</string>
     <key>auto_add_to_bottom</key>

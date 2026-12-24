@@ -1,4 +1,5 @@
 import Foundation
+import PocketCastsServer
 @preconcurrency import Fingerprint
 
 /// What the timing manager needs from a reference fetcher. Injected so a test can supply one
@@ -68,6 +69,7 @@ final class CloudFingerprintReferenceFetcher: CloudReferenceFetching {
             guard let token = await tokenProvider.token(), !token.isEmpty else { return nil }
             if attempt > 0, token == rejectedToken { return nil }
             var request = URLRequest(url: url)
+            AurisRequestID.apply(to: &request, label: "Fingerprint")
             request.timeoutInterval = timeoutSeconds
             request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
 
