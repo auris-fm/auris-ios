@@ -407,7 +407,7 @@ class VoiceControlService: ObservableObject {
         /// acted. Nil in production, where nothing needs to be told.
         onInputRoutingFinished: (@MainActor (IntentRoutingInput) -> Void)? = nil,
         /// Injected scheduling for the listening backstop's tick (constructor
-        /// injection, review round 2 — no test accessors on the service). The
+        /// injection — no test accessors on the service). The
         /// production default schedules the 60 s timer task inside `arm`;
         /// a control supplies its own scheduler and drives the tick closure
         /// itself. Nil in production — the built-in loop runs.
@@ -615,7 +615,7 @@ class VoiceControlService: ObservableObject {
                 }
             )
             self.recoveryMonitor = recovery
-            // One scheduler for both paths (review round 4): production's
+            // One scheduler for both paths: production's
             // default starts the 60 s timer task and returns its cancel; an
             // injected control drives the tick itself and returns a handle it
             // controls. Either way the service stores the handle and only

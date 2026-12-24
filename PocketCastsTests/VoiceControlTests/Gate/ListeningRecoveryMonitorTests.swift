@@ -69,7 +69,7 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
 
     /// Listening (gate not off) never emits, and the clock measures the OFF
     /// stretch: back on, then off again, nothing emits until five minutes
-    /// into the SECOND stretch (review round 2).
+    /// into the SECOND stretch.
     func test_theClockMeasuresTheOffStretch_notPlayback() {
         var emissions: [Int] = []
         var off = false
@@ -212,7 +212,7 @@ extension ListeningRecoveryMonitorTests {
 
 /// A pause/resume while still off resets only the clock: the dedup survives,
 /// so the event does not re-emit without capture having run in between
-/// (review round 3).
+
 extension ListeningRecoveryMonitorTests {
 
     func test_pauseAndResumeWhileStillOff_doesNotReEmit() {

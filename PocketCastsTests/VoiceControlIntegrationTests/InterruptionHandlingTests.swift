@@ -138,9 +138,9 @@ final class InterruptionHandlingTests: XCTestCase {
         // The capture stop must not have cancelled the backstop's handle:
         // the tick is needed precisely when the gate goes off. Then one backstop
         // tick re-samples the conflicts from the live source, and the recovery
-        // runs through the normal gate path. (Review round 4: with the cancel
-        // restored inside `stopCapture`, the cancelled assert here goes red —
-        // the injected scheduler's handle records it.)
+        // runs through the normal gate path. (With a cancel restored inside
+        // `stopCapture`, the cancelled assert here goes red — the injected
+        // scheduler's handle records it.)
         XCTAssertFalse(tickBox.cancelled, "a capture stop must not cancel the backstop")
         tickBox.fire()
         let returned = await waitUntil(timeout: 5) { service.isListening }

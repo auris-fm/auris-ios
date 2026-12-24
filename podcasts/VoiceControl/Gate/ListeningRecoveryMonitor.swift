@@ -64,7 +64,7 @@ final class ListeningRecoveryMonitor {
 
     /// When the current off-while-playing stretch started, as observed by the
     /// ticks. Nil while playing but not off-and-recoverable: the clock
-    /// measures the OFF stretch (review round 2), not playback.
+    /// measures the OFF stretch, not playback.
     private var offStretchStarted: Date?
     /// The event is emitted once per off stretch; capture running in between
     /// (the gate leaving off) resets the dedup, so a later stretch can emit
@@ -92,7 +92,7 @@ final class ListeningRecoveryMonitor {
         guard isPlaybackActive() else {
             // A pause mid-off-stretch resets the clock only: the dedup
             // survives, so the event does not re-emit without capture having
-            // run in between (review round 3).
+            // run in between.
             offStretchStarted = nil
             return
         }
