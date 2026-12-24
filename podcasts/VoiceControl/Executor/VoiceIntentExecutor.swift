@@ -329,7 +329,7 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
         var response: (response: VoiceResponse, fact: SinkActionFact?)
         var cloudOutcome: CloudRouteOutcome?
         switch intent {
-        case let p as PlaybackIntent: response = await executePlayback(p)
+        case let p as PlaybackIntent: response = executePlayback(p)
         case let e as EffectsIntent: response = (executeEffects(e), nil)
         case let v as VolumeIntent: response = (executeVolume(v), nil)
         case let s as SleepIntent: response = (executeSleep(s), nil)
@@ -518,7 +518,24 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
         response == .earcon(.error) ? "localActionFailed" : "localActionExecuted"
     }
 
-    private func executePlayback(_ intent: PlaybackIntent) async -> (response: VoiceResponse, fact: SinkActionFact?) {
+    private func executePlayback(_ intent: PlaybackIntent) -> (response: VoiceResponse, fact: SinkActionFact?) {
+        // One of the guided first try's three commands ran by voice (onboarding.md: a line is
+        // ticked only when a recognized voice command runs and the player's real state confirms
+        // it). The apply is bracketed: ARM before the sink call, DISARM after it returns. The
+        // sinks post the player-state events synchronously inside the call, so the sheet sees
+        // arm → state — the only order that can tick. State outside the bracket (a tap, a
+        // headset disconnect, a manual seek) arms nothing; a command whose state never arrives
+        // (a voice pause on an already-paused player) leaves nothing armed behind.
+        let counts: Bool
+        switch intent {
+        case .pause, .resume, .seekRelative(_, .forward): counts = true
+        default: counts = false
+        }
+        if counts {
+            NotificationCenter.default.post(name: Constants.Notifications.voiceCommandWillApply,
+                                            object: nil,
+                                            userInfo: [Constants.Notifications.voiceCommandIntentKey: intent])
+        }
         let applied: (response: VoiceResponse, fact: SinkActionFact?)
         switch intent {
         case .pause:
@@ -531,16 +548,10 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
             applied = (playbackSink.seekRelative(deltaSeconds: delta, direction: direction), nil)
         case .seekTo(let pos): applied = (playbackSink.seekTo(positionSeconds: pos), nil)
         }
-        // One of the guided first try's three commands ran by voice (onboarding.md: a line is
-        // ticked only when a recognized voice command runs and the player's real state confirms
-        // it). The sheet listens for this and then waits for the state on top; taps and manual
-        // seeks reach the same player without it.
-        switch intent {
-        case .pause, .resume, .seekRelative(_, .forward):
-            NotificationCenter.default.post(name: Constants.Notifications.voiceCommandApplied,
+        if counts {
+            NotificationCenter.default.post(name: Constants.Notifications.voiceCommandDidApply,
                                             object: nil,
-                                            userInfo: [Constants.Notifications.voiceCommandAppliedIntentKey: intent])
-        default: break
+                                            userInfo: [Constants.Notifications.voiceCommandIntentKey: intent])
         }
         return applied
     }

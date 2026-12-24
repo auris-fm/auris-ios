@@ -28,11 +28,17 @@ struct GuidedFirstTryProgress: Equatable {
         isDone ? nil : GuidedCommand.allCases[confirmed.count]
     }
 
-    /// A recognized voice command ran for one of the three lines (in order: a run for a line
-    /// that is not the next one arms nothing).
-    mutating func voiceCommandDidRun(_ command: GuidedCommand) {
+    /// A recognized voice command is about to be applied (the bracket opens): its line waits
+    /// for the player's real state to confirm it.
+    mutating func voiceCommandWillRun(_ command: GuidedCommand) {
         guard command == awaiting else { return }
         armed = command
+    }
+
+    /// The bracket closed: whatever state did not arrive inside it arms nothing any more (a
+    /// voice pause on an already-paused player never sees its state).
+    mutating func voiceCommandEnded() {
+        armed = nil
     }
 
     mutating func playerDidPause() {

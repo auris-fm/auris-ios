@@ -190,7 +190,7 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
         XCTAssertEqual(progress.confirmed, [])
 
         // The recognized pause command arms the line; the player's pause confirms it.
-        progress.voiceCommandDidRun(.pause)
+        progress.voiceCommandWillRun(.pause)
         XCTAssertEqual(progress.confirmed, [], "the command alone is not a tick either")
         progress.playerDidPause()
         XCTAssertEqual(progress.confirmed, [.pause])
@@ -200,10 +200,17 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
         // play command followed by the player starting does.
         progress.playerDidPause()
         XCTAssertEqual(progress.confirmed, [.pause])
-        progress.voiceCommandDidRun(.play)
+        progress.voiceCommandWillRun(.play)
         progress.playerDidPlay()
         XCTAssertEqual(progress.confirmed, [.pause, .play])
         XCTAssertEqual(progress.awaiting, .skipAhead)
+
+        // The bracket closes when the apply returns: state arriving after it is a tap's
+        // world, not the command's, and confirms nothing.
+        progress.voiceCommandWillRun(.skipAhead)
+        progress.voiceCommandEnded()
+        progress.playerDidSkip(by: 30)
+        XCTAssertEqual(progress.confirmed, [.pause, .play], "a state after the bracket confirms nothing")
         progress.playerDidPlay()
         XCTAssertEqual(progress.confirmed, [.pause, .play], "a repeat state confirms nothing twice")
     }
@@ -212,8 +219,8 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
     /// asked 30 seconds; a scrub (manual seek) is state without a command and ticks nothing.
     func testTheSkipTickWantsItsVoiceCommandAndThirtySeconds() {
         var progress = GuidedFirstTryProgress()
-        progress.voiceCommandDidRun(.pause); progress.playerDidPause()
-        progress.voiceCommandDidRun(.play); progress.playerDidPlay()
+        progress.voiceCommandWillRun(.pause); progress.playerDidPause()
+        progress.voiceCommandWillRun(.play); progress.playerDidPlay()
         XCTAssertEqual(progress.awaiting, .skipAhead)
 
         // A manual seek of exactly 30 s: state alone, no voice command ran.
@@ -222,18 +229,18 @@ final class SetupAccountAndFirstTryTests: XCTestCase {
 
         // The voice skip runs, but the person's position moved by 12 s in between (a scrub
         // before the seek applies is not the asked move).
-        progress.voiceCommandDidRun(.skipAhead)
+        progress.voiceCommandWillRun(.skipAhead)
         progress.playerDidSkip(by: 12)
         XCTAssertFalse(progress.isDone, "a 12-second move does not confirm the asked thirty")
 
         // And when the player's real state lands on the asked move, the line ticks.
-        progress.voiceCommandDidRun(.skipAhead)
+        progress.voiceCommandWillRun(.skipAhead)
         progress.playerDidSkip(by: 31)
         XCTAssertTrue(progress.isDone)
 
         // A run for a line that is not next arms nothing.
         var outOfOrder = GuidedFirstTryProgress()
-        outOfOrder.voiceCommandDidRun(.skipAhead)
+        outOfOrder.voiceCommandWillRun(.skipAhead)
         outOfOrder.playerDidSkip(by: 30)
         XCTAssertEqual(outOfOrder.confirmed, [])
     }

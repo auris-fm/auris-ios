@@ -1,7 +1,7 @@
 import Foundation
 import PocketCastsServer
 
-/// Step 5 — the optional account. Providers come first (Apple, then Google when a client ID is
+/// Step 4 — the optional account. Providers come first (Apple, then Google when a client ID is
 /// configured), email second, "Continue as guest" last, with the agreement line above the choices.
 enum SetupSignInProvider: String, CaseIterable {
     case apple
@@ -53,7 +53,7 @@ struct SetupAccountModel {
     static var googleClientId: String { ApiCredentials.googleSignInSecret }
 
     /// A provider tap only hands the sign-in off. Setup is finished when the sign-in actually
-    /// succeeds: a sheet the person cancels must leave them on step 5, not past it.
+    /// succeeds: a sheet the person cancels must leave them on step 4, not past it.
     func providerTapped(_ provider: SetupSignInProvider) -> Action {
         Action.signIn(provider)
     }
@@ -63,7 +63,7 @@ struct SetupAccountModel {
         .email
     }
 
-    /// A sign-in through step 5 came back: setup is finished, whatever the person does later with
+    /// A sign-in through step 4 came back: setup is finished, whatever the person does later with
     /// their account. One path for both the screen and the coordinator's success callback.
     static func markSetupDone(defaults: UserDefaults = .standard) {
         var flow = SetupFlowModel(defaults: defaults)
@@ -96,9 +96,9 @@ struct GuidedFirstTryState {
     var externalMicrophoneConnected: Bool
     /// Already offered once — finished or dismissed, it never comes back.
     var offered: Bool
-    /// Seconds left in the episode playback starts on. Under a minute, the sheet is not
-    /// offered on this playback (onboarding.md: "It is not offered when less than a minute
-    /// of the episode remains").
+    /// Seconds left in the episode playback starts on. Under a minute, this start is not the
+    /// one: the sheet waits for the next start that meets both (on screen, a minute left), and
+    /// nothing is spent.
     var episodeRemainingSeconds: Double
 }
 
@@ -136,7 +136,7 @@ enum SetupVoiceReadiness {
     }
 }
 
-/// The setup step-5 agreement line is `SignInAgreement.text()` (accounts.md "Sign-in"): it
+/// The setup step-4 agreement line is `SignInAgreement.text()` (accounts.md "Sign-in"): it
 /// names the providers this build offers and links `ServerConstants.Urls.termsOfUse` /
 /// `privacyPolicy`, the Auris pages, which go live with the accounts release.
 /// `SignInAgreementTests` covers that the links resolve to auris.fm.

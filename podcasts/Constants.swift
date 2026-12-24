@@ -30,12 +30,17 @@ struct Constants {
         /// key `playbackSeekTargetSecondsKey` carries the target as a `TimeInterval`.
         static let playbackSeekPerformed = NSNotification.Name(rawValue: "SJPlaybackSeek")
         static let playbackSeekTargetSecondsKey = "PCPlaybackSeekTargetSeconds"
-        /// A recognized voice command was applied to playback. Only the commands the guided
-        /// first try counts post it (pause, resume, a relative seek forward); `userInfo` key
-        /// `voiceCommandAppliedIntentKey` carries the `PlaybackIntent`. Player-state events
-        /// alone (a tap, a focus loss, a manual seek) never post it.
-        static let voiceCommandApplied = NSNotification.Name(rawValue: "SJVoiceCommandApplied")
-        static let voiceCommandAppliedIntentKey = "PCVoiceCommandAppliedIntent"
+        /// A recognized voice command is about to be applied to playback — the ARM half of the
+        /// guided first try's bracket (`VoiceIntentExecutor.executePlayback` posts it before the
+        /// sink call, because the sinks post the player-state events synchronously inside it).
+        /// Only the commands the sheet counts post it (pause, resume, a relative seek forward);
+        /// `userInfo` key `voiceCommandIntentKey` carries the `PlaybackIntent`. Player-state
+        /// events alone (a tap, a focus loss, a manual seek) never post it.
+        static let voiceCommandWillApply = NSNotification.Name(rawValue: "SJVoiceCommandWillApply")
+        /// The DISARM half: posted after the sink call returns, so state that never arrived
+        /// (a voice pause on an already-paused player) leaves nothing armed behind.
+        static let voiceCommandDidApply = NSNotification.Name(rawValue: "SJVoiceCommandDidApply")
+        static let voiceCommandIntentKey = "PCVoiceCommandIntent"
         static let viewWillTransitionToSize = NSNotification.Name(rawValue: "SJViewSizeChange")
         static let googleCastStatusChanged = NSNotification.Name(rawValue: "SJGCStatusChanged")
         static let googleCastMultiZoneStatusChanged = NSNotification.Name(rawValue: "SJGCMultiStatusChanged")

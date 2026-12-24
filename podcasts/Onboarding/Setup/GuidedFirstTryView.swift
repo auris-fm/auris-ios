@@ -27,12 +27,15 @@ struct GuidedFirstTryView: View {
             Spacer()
         }
         .padding(24)
-        .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.voiceCommandApplied)) { note in
+        .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.voiceCommandWillApply)) { note in
             // The recognized command arms its line; the tick itself still waits for the
-            // player's real state below.
-            guard let intent = note.userInfo?[Constants.Notifications.voiceCommandAppliedIntentKey] as? PlaybackIntent,
+            // player's real state below (which arrives inside the bracket).
+            guard let intent = note.userInfo?[Constants.Notifications.voiceCommandIntentKey] as? PlaybackIntent,
                   let command = guidedCommand(for: intent) else { return }
-            progress.voiceCommandDidRun(command)
+            progress.voiceCommandWillRun(command)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.voiceCommandDidApply)) { _ in
+            progress.voiceCommandEnded()
         }
         .onReceive(NotificationCenter.default.publisher(for: Constants.Notifications.playbackPaused)) { _ in
             progress.playerDidPause()

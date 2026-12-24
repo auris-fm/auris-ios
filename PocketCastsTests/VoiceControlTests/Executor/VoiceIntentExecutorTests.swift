@@ -427,7 +427,7 @@ final class VoiceIntentExecutorTests: XCTestCase {
         )
         mockPlaybackContextProvider.context = context
         let intent = CloudRouteIntent(request: "find similar", tier: .premium, latency: LatencyHandle())
-        _ = await executor.execute(intent)
+        _ = await executor.execute(intent as VoiceIntent)
         XCTAssertTrue(mockCloudRouteSink.routeToCloudCalled)
         XCTAssertEqual(mockCloudRouteSink.lastRequest, "find similar")
         XCTAssertEqual(mockCloudRouteSink.lastContext, context)
@@ -776,4 +776,240 @@ private struct MockFingerprintMapper: FingerprintMappingProviding {
     func observedOffsetSeconds(beforeReferenceTime referenceTime: TimeInterval) -> Double? { nil }
 
     func isBracketedReference(_ referenceTime: TimeInterval) -> Bool { false }
+}
+
+// MARK: - Guided first try bracket (production order)
+
+/// The real sink posts the player-state events synchronously inside the apply call
+/// (`PlaybackManager.pause` posts `playbackPaused` on main before returning), so the guided
+/// first try's ARM must be posted BEFORE the sink call. This fake mirrors that order: the
+/// state notification fires inside the method, before the executor's DISARM.
+private final class SyncStatePlaybackSink: VoicePlaybackSink {
+    var isPlaying = true
+    var paused = false
+    var seekPosted = false
+
+    func pause() -> VoiceResponse { pauseWithFact().response }
+    func pauseWithFact() -> (response: VoiceResponse, fact: SinkActionFact?) {
+        paused = true
+        // Like PlaybackManager: the state event is posted synchronously inside the call.
+        NotificationCenter.default.post(name: Constants.Notifications.playbackPaused, object: nil)
+        return (.earcon(.success), SinkActionFact(state: "completed", reason: nil))
+    }
+    func resume() -> VoiceResponse {
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        return .silent
+    }
+    func seekRelative(deltaSeconds: Int?, direction: SeekDirection) -> VoiceResponse {
+        // Like PlaybackManager.seekTo: the seek event posts before the seek applies, target in
+        // the userInfo.
+        seekPosted = true
+        NotificationCenter.default.post(name: Constants.Notifications.playbackSeekPerformed, object: nil,
+                                        userInfo: [Constants.Notifications.playbackSeekTargetSecondsKey: TimeInterval(44)])
+        return .silent
+    }
+    func seekTo(positionSeconds: Int) -> VoiceResponse { .silent }
+    func seekTo(positionSeconds: Int, episodeDurationSeconds: Int) -> VoiceResponse { .silent }
+    func nextEpisode() -> VoiceResponse { nextEpisodeWithFact().response }
+    func nextEpisodeWithFact() -> (response: VoiceResponse, fact: SinkActionFact?) {
+        (.earcon(.nextEpisode), SinkActionFact(state: "completed", reason: nil))
+    }
+}
+
+extension VoiceIntentExecutorTests {
+    /// Drives the REAL `VoiceIntentExecutor` against a sink that posts the player's state
+    /// synchronously inside the apply, with an observer wired exactly like the sheet's
+    /// `onReceive` chain — and asserts the tick. Red against `320c15c054`, where the arm was
+    /// posted after the state had already flown by.
+    private func tickThrough(_ intent: PlaybackIntent, line: String) async {
+        let syncSink = SyncStatePlaybackSink()
+        let executor = VoiceIntentExecutor(
+            playbackSink: syncSink,
+            effectsSink: mockEffectsSink,
+            volumeSink: mockVolumeSink,
+            sleepSink: mockSleepSink,
+            chapterSink: mockChapterSink,
+            bookmarkSink: mockBookmarkSink,
+            queueSink: mockQueueSink,
+            playbackQuerySink: mockPlaybackQuerySink,
+            statsQuerySink: mockStatsQuerySink,
+            cloudRouteSink: mockCloudRouteSink,
+            playbackContextProvider: mockPlaybackContextProvider,
+            gracePeriodSignal: gracePeriodSignal
+        )
+
+        var progress = GuidedFirstTryProgress()
+        var currentTime: TimeInterval = 14 // where the player sits when the seek runs
+        let center = NotificationCenter.default
+        let will = center.addObserver(forName: Constants.Notifications.voiceCommandWillApply, object: nil, queue: nil) { note in
+            guard let intent = note.userInfo?[Constants.Notifications.voiceCommandIntentKey] as? PlaybackIntent else { return }
+            let command: GuidedCommand
+            switch intent {
+            case .pause: command = .pause
+            case .resume: command = .play
+            case .seekRelative(_, .forward): command = .skipAhead
+            default: return
+            }
+            progress.voiceCommandWillRun(command)
+        }
+        let did = center.addObserver(forName: Constants.Notifications.voiceCommandDidApply, object: nil, queue: nil) { _ in
+            progress.voiceCommandEnded()
+        }
+        let paused = center.addObserver(forName: Constants.Notifications.playbackPaused, object: nil, queue: nil) { _ in
+            progress.playerDidPause()
+        }
+        let started = center.addObserver(forName: Constants.Notifications.playbackStarted, object: nil, queue: nil) { _ in
+            progress.playerDidPlay()
+        }
+        let seeked = center.addObserver(forName: Constants.Notifications.playbackSeekPerformed, object: nil, queue: nil) { note in
+            guard let target = note.userInfo?[Constants.Notifications.playbackSeekTargetSecondsKey] as? TimeInterval else { return }
+            progress.playerDidSkip(by: Int(target - currentTime))
+        }
+        defer {
+            for token in [will, did, paused, started, seeked] { center.removeObserver(token) }
+        }
+
+        _ = await executor.execute(intent as VoiceIntent)
+        XCTAssertEqual(progress.confirmed, [GuidedCommand.allCases[0]], "\(line): the tick must land")
+    }
+
+    func test_guidedFirstTry_aVoicePauseTicksthroughTheProductionOrder() async {
+        await tickThrough(.pause, line: "pause")
+    }
+
+    func test_guidedFirstTry_aVoicePlayTicksThroughTheProductionOrder() async {
+        // The first line must already be confirmed for the play line to tick: run the pause
+        // first (its state arrives the same way), then the resume.
+        let syncSink = SyncStatePlaybackSink()
+        let executor = VoiceIntentExecutor(
+            playbackSink: syncSink,
+            effectsSink: mockEffectsSink,
+            volumeSink: mockVolumeSink,
+            sleepSink: mockSleepSink,
+            chapterSink: mockChapterSink,
+            bookmarkSink: mockBookmarkSink,
+            queueSink: mockQueueSink,
+            playbackQuerySink: mockPlaybackQuerySink,
+            statsQuerySink: mockStatsQuerySink,
+            cloudRouteSink: mockCloudRouteSink,
+            playbackContextProvider: mockPlaybackContextProvider,
+            gracePeriodSignal: gracePeriodSignal
+        )
+        var progress = GuidedFirstTryProgress()
+        let center = NotificationCenter.default
+        let will = center.addObserver(forName: Constants.Notifications.voiceCommandWillApply, object: nil, queue: nil) { note in
+            guard let intent = note.userInfo?[Constants.Notifications.voiceCommandIntentKey] as? PlaybackIntent else { return }
+            progress.voiceCommandWillRun(intent == .pause ? .pause : .play)
+        }
+        let did = center.addObserver(forName: Constants.Notifications.voiceCommandDidApply, object: nil, queue: nil) { _ in
+            progress.voiceCommandEnded()
+        }
+        let paused = center.addObserver(forName: Constants.Notifications.playbackPaused, object: nil, queue: nil) { _ in
+            progress.playerDidPause()
+        }
+        let started = center.addObserver(forName: Constants.Notifications.playbackStarted, object: nil, queue: nil) { _ in
+            progress.playerDidPlay()
+        }
+        defer {
+            for token in [will, did, paused, started] { center.removeObserver(token) }
+        }
+
+        _ = await executor.execute(PlaybackIntent.pause)
+        _ = await executor.execute(PlaybackIntent.resume)
+        XCTAssertEqual(progress.confirmed, [.pause, .play], "play ticks in the production order too")
+    }
+
+    func test_guidedFirstTry_aVoiceSkipTicksThroughTheProductionOrder() async {
+        // Same preamble: pause and play confirmed in order, then the forward skip.
+        let syncSink = SyncStatePlaybackSink()
+        let executor = VoiceIntentExecutor(
+            playbackSink: syncSink,
+            effectsSink: mockEffectsSink,
+            volumeSink: mockVolumeSink,
+            sleepSink: mockSleepSink,
+            chapterSink: mockChapterSink,
+            bookmarkSink: mockBookmarkSink,
+            queueSink: mockQueueSink,
+            playbackQuerySink: mockPlaybackQuerySink,
+            statsQuerySink: mockStatsQuerySink,
+            cloudRouteSink: mockCloudRouteSink,
+            playbackContextProvider: mockPlaybackContextProvider,
+            gracePeriodSignal: gracePeriodSignal
+        )
+        var progress = GuidedFirstTryProgress()
+        let center = NotificationCenter.default
+        let will = center.addObserver(forName: Constants.Notifications.voiceCommandWillApply, object: nil, queue: nil) { note in
+            guard let intent = note.userInfo?[Constants.Notifications.voiceCommandIntentKey] as? PlaybackIntent else { return }
+            let command: GuidedCommand
+            switch intent {
+            case .pause: command = .pause
+            case .resume: command = .play
+            case .seekRelative(_, .forward): command = .skipAhead
+            default: return
+            }
+            progress.voiceCommandWillRun(command)
+        }
+        let did = center.addObserver(forName: Constants.Notifications.voiceCommandDidApply, object: nil, queue: nil) { _ in
+            progress.voiceCommandEnded()
+        }
+        let paused = center.addObserver(forName: Constants.Notifications.playbackPaused, object: nil, queue: nil) { _ in
+            progress.playerDidPause()
+        }
+        let started = center.addObserver(forName: Constants.Notifications.playbackStarted, object: nil, queue: nil) { _ in
+            progress.playerDidPlay()
+        }
+        let seeked = center.addObserver(forName: Constants.Notifications.playbackSeekPerformed, object: nil, queue: nil) { note in
+            guard let target = note.userInfo?[Constants.Notifications.playbackSeekTargetSecondsKey] as? TimeInterval else { return }
+            progress.playerDidSkip(by: Int(target - 14))
+        }
+        defer {
+            for token in [will, did, paused, started, seeked] { center.removeObserver(token) }
+        }
+
+        _ = await executor.execute(PlaybackIntent.pause)
+        _ = await executor.execute(PlaybackIntent.resume)
+        _ = await executor.execute(PlaybackIntent.seekRelative(deltaSeconds: 30, direction: .forward))
+        XCTAssertTrue(progress.isDone, "skip ticks last, and the sheet is done")
+    }
+
+    /// A voice pause on an already-paused player: the sink posts no state inside the bracket,
+    /// and the DISARM must leave nothing armed — a tap's pause after it confirms nothing.
+    func test_guidedFirstTry_aVoicePauseWithNoStateArmsNothingAfterwards() async {
+        let syncSink = SyncStatePlaybackSink()
+        let executor = VoiceIntentExecutor(
+            playbackSink: syncSink,
+            effectsSink: mockEffectsSink,
+            volumeSink: mockVolumeSink,
+            sleepSink: mockSleepSink,
+            chapterSink: mockChapterSink,
+            bookmarkSink: mockBookmarkSink,
+            queueSink: mockQueueSink,
+            playbackQuerySink: mockPlaybackQuerySink,
+            statsQuerySink: mockStatsQuerySink,
+            cloudRouteSink: mockCloudRouteSink,
+            playbackContextProvider: mockPlaybackContextProvider,
+            gracePeriodSignal: gracePeriodSignal
+        )
+        // The fake always posts on pause; model the already-paused player by swallowing the
+        // state event (a paused player posts nothing).
+        let center = NotificationCenter.default
+        let swallow = center.addObserver(forName: Constants.Notifications.playbackPaused, object: nil, queue: nil) { _ in }
+        defer { center.removeObserver(swallow) }
+
+        var progress = GuidedFirstTryProgress()
+        let will = center.addObserver(forName: Constants.Notifications.voiceCommandWillApply, object: nil, queue: nil) { note in
+            guard (note.userInfo?[Constants.Notifications.voiceCommandIntentKey] as? PlaybackIntent) == .pause else { return }
+            progress.voiceCommandWillRun(.pause)
+        }
+        let did = center.addObserver(forName: Constants.Notifications.voiceCommandDidApply, object: nil, queue: nil) { _ in
+            progress.voiceCommandEnded()
+        }
+        defer {
+            for token in [will, did] { center.removeObserver(token) }
+        }
+
+        _ = await executor.execute(PlaybackIntent.pause) // no state arrived inside the bracket
+        progress.playerDidPause() // a tap, later
+        XCTAssertEqual(progress.confirmed, [], "the disarm leaves nothing for a later tap to confirm")
+    }
 }
