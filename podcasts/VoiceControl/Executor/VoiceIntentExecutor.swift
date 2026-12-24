@@ -285,7 +285,6 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
     private let analytics: VoiceAnalytics?
     /// The snapshot source for the guided first try's pre-call announcement (read before the
     /// sink call, on the turn's thread). Injectable so tests need no real player.
-    private let playbackSnapshotSeconds: () -> Double
 
     init(
         playbackSink: VoicePlaybackSink,
@@ -301,7 +300,6 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
         playbackContextProvider: PlaybackContextProvider,
         gracePeriodSignal: GracePeriodSignal,
         analytics: VoiceAnalytics? = nil,
-        playbackSnapshotSeconds: @escaping () -> Double = { PlaybackManager.shared.currentTime }
     ) {
         self.playbackSink = playbackSink
         self.effectsSink = effectsSink
@@ -316,7 +314,6 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
         self.playbackContextProvider = playbackContextProvider
         self.gracePeriodSignal = gracePeriodSignal
         self.analytics = analytics
-        self.playbackSnapshotSeconds = playbackSnapshotSeconds
     }
 
     func execute(_ intent: any VoiceIntent) async -> VoiceResponse {
@@ -526,7 +523,7 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
     private func executePlayback(_ intent: PlaybackIntent) -> (response: VoiceResponse, fact: SinkActionFact?) {
         // One of the guided first try's three commands ran by voice (onboarding.md: a line is
         // ticked only when a recognized voice command runs and the player's real state confirms
-        // it). The apply is bracketed: ARM before the sink call, DISARM after it returns. The
+        // it).
         let counts: Bool
         switch intent {
         case .pause, .resume, .seekRelative(_, .forward): counts = true
@@ -543,7 +540,7 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
                                             object: nil,
                                             userInfo: [Constants.Notifications.voiceCommandIntentKey: intent,
                                                        Constants.Notifications.voiceCommandSnapshotIsPlayingKey: playbackSink.isPlaying,
-                                                       Constants.Notifications.voiceCommandSnapshotSecondsKey: playbackSnapshotSeconds()])
+                                                       Constants.Notifications.voiceCommandSnapshotSecondsKey: playbackSink.currentTime])
         }
         let applied: (response: VoiceResponse, fact: SinkActionFact?)
         switch intent {

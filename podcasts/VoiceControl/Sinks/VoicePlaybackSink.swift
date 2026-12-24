@@ -21,6 +21,10 @@ protocol VoicePlaybackSink {
     /// hold: a pause of ours may only be released if it stopped playback that
     /// was already running.
     var isPlaying: Bool { get }
+
+    /// Current playback position in seconds, read at the moment of a voice command
+    /// (the guided first try's snapshot rides the will-apply notification).
+    var currentTime: TimeInterval { get }
     func pause() -> VoiceResponse
     func resume() -> VoiceResponse
     /// Seek relative to the current position.
@@ -56,4 +60,10 @@ extension VoicePlaybackSink {
     func nextEpisodeWithFact() -> (response: VoiceResponse, fact: SinkActionFact?) {
         (nextEpisode(), nil)
     }
+}
+
+/// Test stubs that don't care about the position keep compiling; the real sink
+/// (and fakes that model position) provide the real value.
+extension VoicePlaybackSink {
+    var currentTime: TimeInterval { 0 }
 }
