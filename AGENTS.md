@@ -128,7 +128,7 @@ the cache and costs one full rebuild.
 - `PocketCastsTests/`: app unit tests.
 - `BuildTools/`: pins the SwiftLint and SwiftGen versions.
 - `Modules/Package.swift`: a single Swift package, with targets in `Modules/Sources/` and tests in `Modules/Tests/`:
-  - **PocketCastsDataModel**: GRDB persistence. All data access goes through `DataManager.shared` (`Public/DataManager.swift`).
+  - **PocketCastsDataModel**: GRDB persistence. All data access goes through `DataManager.shared` (`Modules/Sources/PocketCastsDataModel/Public/DataManager.swift`).
   - **PocketCastsServer**: the API client, using Protocol Buffers.
   - **PocketCastsUtils**: shared utilities.
   - **PocketCastsAnalytics**: `Analytics`, the Tracks and logging adapters, and the A/B test provider. Add new events to `AnalyticsEvent.swift`.
