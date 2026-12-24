@@ -162,8 +162,8 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
     }
 }
 
-/// The spec's recoverability decision, covering the reviewer's stable-state
-/// arms: NoMic, built-in mic only (ExposedMic with no external candidate),
+/// The spec's recoverability decision, covering the stable off states —
+/// NoMic, built-in mic only (ExposedMic with no external candidate),
 /// permission denied — versus a recoverable ExposedMic with a candidate.
 extension ListeningRecoveryMonitorTests {
 

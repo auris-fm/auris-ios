@@ -20,10 +20,10 @@ final class InterruptionHandlingTests: XCTestCase {
     /// Shared offline fixture: fake session with an isolated route, offline
     /// ASR/router model doubles, loopback client, injected reactivation. No host
     /// audio hardware, no live downloads, on any cache state. The backstop's
-    /// tick scheduling and mic permission are constructor-injected (review
-    /// round 2: no test accessors on the service): the monitor instance comes
-    /// back so a control can block a condition through its published state,
-    /// and the tick closure is captured for a manual, deterministic tick.
+    /// tick scheduling and mic permission are constructor-injected, with no
+    /// test accessors on the service: the monitor instance comes back so a
+    /// control can block a condition through its published state, and the
+    /// tick closure is captured for a manual, deterministic tick.
     private func makeOfflineGateService(
         session: FakeAudioSessionControlling,
         capture: SessionAwareCapture,
