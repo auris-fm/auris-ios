@@ -12,18 +12,31 @@ private final class ContinuousWakeStub: WakeWordDetectorProtocol {
 private final class StubAsrBackend: AsrBackend {
     let result: AsrResult
     let canTranslate = false
+    /// Runs inside `transcribe` before the result is handed back: the test's own
+    /// controllable completion. A scenario that needs something to have happened
+    /// before ASR completes (the same-speaker check's verdict, above all) holds
+    /// ASR HERE rather than hoping the host is fast enough.
+    private let beforeCompleting: (() async -> Void)?
 
-    init(result: AsrResult, canTranslate: Bool) {
+    init(result: AsrResult, canTranslate: Bool, beforeCompleting: (() async -> Void)? = nil) {
         self.result = result
+        self.beforeCompleting = beforeCompleting
+    }
+
+    private func completing() async -> AsrResult {
+        if let beforeCompleting { await beforeCompleting() }
+        return result
     }
 
     func ensureReady() async -> Result<Void, Error> { .success(()) }
 
-    func transcribe(samples: [Float], sampleRateHz: Int) async -> AsrResult { result }
+    func transcribe(samples: [Float], sampleRateHz: Int) async -> AsrResult {
+        await completing()
+    }
 
     func transcribe(samples: [Float], sampleRateHz: Int,
                     modelUsed: @escaping (VoiceSharingContributionEncoder.ModelRef?, Bool) -> Void) async -> AsrResult {
-        result
+        await completing()
     }
 
     var requiredModel: ModelSpec {
@@ -92,11 +105,23 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         // chunk and zero seconds, changing nothing a later check reads).
         let probe = Answer()
         controller.submit(.check(speechSeconds: 0, audio: [], threshold: 0, answer: probe))
-        for _ in 0..<4_000 {
-            await Task.yield()
-            if probe.read() != nil { break }
-        }
+        await awaitAnswer(probe)
         return controller
+    }
+
+    /// Holds ASR's completion until the utterance's same-speaker check has its
+    /// verdict. The controller answers its events in the order they were
+    /// submitted, so a probe submitted from inside `transcribe` — after the check
+    /// the engine started — is answered strictly AFTER that check: once the
+    /// probe's answer is in, the check's is too. That is what makes "the verdict
+    /// is known before ASR completes" hold on a loaded host, with no timer and no
+    /// production seam.
+    private func verdictBeforeASRCompletes(_ controller: SpeakerCheckController) -> () async -> Void {
+        { [controller] in
+            let probe = Answer()
+            controller.submit(.check(speechSeconds: 0, audio: [], threshold: 0, answer: probe))
+            await awaitAnswer(probe)
+        }
     }
 
     /// Two seconds of speech: long enough to be CHECKED (the 1.2 s minimum), and
@@ -107,8 +132,10 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
     }
 
     func test_aDifferentSpeaker_isDroppedBeforeRouting_silently() async {
-        let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false)
-        let engine = makeEngine(backend: backend, controller: await makeController(score: { 0.05 }))
+        let controller = await makeController(score: { 0.05 })
+        let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false,
+                                     beforeCompleting: verdictBeforeASRCompletes(controller))
+        let engine = makeEngine(backend: backend, controller: controller)
         var routed: [String] = []
         var unroutable = 0
         engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(utteranceId: input.utteranceId); routed.append(input.routerTranscript); return true }
@@ -120,14 +147,19 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
     }
 
     func test_onlyCheckedUtterances_emitAnalytics_aDropCountsBoth() async {
-        let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false)
-        let engine = makeEngine(backend: backend, controller: await makeController(score: { 0.05 }))
+        let droppingController = await makeController(score: { 0.05 })
+        let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false,
+                                     beforeCompleting: verdictBeforeASRCompletes(droppingController))
+        let engine = makeEngine(backend: backend, controller: droppingController)
         var checks: [Bool] = []
         engine.onSpeakerCheck = { checks.append($0) }
         await process(engine, utterance(), speechSeconds: 2.0) // different speaker → checked and dropped
         XCTAssertEqual(checks, [true])
 
-        let unchecked = makeEngine(backend: backend, controller: await makeController(score: { 0.9 }))
+        let uncheckedController = await makeController(score: { 0.9 })
+        let uncheckedBackend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false,
+                                              beforeCompleting: verdictBeforeASRCompletes(uncheckedController))
+        let unchecked = makeEngine(backend: uncheckedBackend, controller: uncheckedController)
         var checks2: [Bool] = []
         unchecked.onSpeakerCheck = { checks2.append($0) }
         await process(unchecked, [Float](repeating: 0.05, count: 16_000), speechSeconds: 1.0)
@@ -148,8 +180,10 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
     }
 
     func test_theWearer_stillRoutes() async {
-        let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false)
-        let engine = makeEngine(backend: backend, controller: await makeController(score: { 0.9 }))
+        let controller = await makeController(score: { 0.9 })
+        let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false,
+                                     beforeCompleting: verdictBeforeASRCompletes(controller))
+        let engine = makeEngine(backend: backend, controller: controller)
         var routed: [String] = []
         engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(utteranceId: input.utteranceId); routed.append(input.routerTranscript); return true }
         engine.onUnroutable = { routed.append("<unroutable>") }
@@ -157,11 +191,43 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         XCTAssertEqual(routed, ["pause"])
     }
 
+    /// The spec's deadline, end to end: a check STILL RUNNING when ASR completes
+    /// counts as an error — the wearer's command proceeds as if the check did not
+    /// exist, and the check is cancelled (it answers nothing later and never
+    /// counts as a drop).
+    func test_aCheckStillRunningWhenASRCompletes_proceedsAndIsCancelled() async {
+        let entered = Started()
+        let blocking = BlockingFollowUpPass(entered: entered)
+        let controller = SpeakerCheckController(loadEngine: { blocking })
+        controller.graceOpened()
+        controller.openerClosed(speechSeconds: 2.0,
+                                audio: [Float](repeating: 0.1, count: FixedScoreModel.referenceLength))
+        // ASR completes as soon as the check has entered its follow-up pass —
+        // never after it has answered (it is held there): the check is provably
+        // still running at the deadline. The wait is timed: a check that never
+        // enters fails the test instead of hanging the suite.
+        let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false,
+                                     beforeCompleting: { await entered.wait(within: speakerCheckWait) })
+        let engine = makeEngine(backend: backend, controller: controller)
+        var routed: [String] = []
+        var checks: [Bool] = []
+        engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(utteranceId: input.utteranceId); routed.append(input.routerTranscript); return true }
+        engine.onUnroutable = { routed.append("<unroutable>") }
+        engine.onSpeakerCheck = { checks.append($0) }
+
+        await process(engine, utterance(), speechSeconds: 2.0)
+        XCTAssertEqual(routed, ["pause"], "a slow check must not cost the wearer a command")
+        XCTAssertEqual(checks, [false], "a missed deadline is no drop: the check was abandoned, not concluded")
+        blocking.release()
+    }
+
     func test_aFailedModelLoad_proceedsAsIfTheCheckDidNotExist() async {
         // One engine per test: the routing-return fence is keyed on the capture
         // session, so a second engine in the same test would be fenced out.
-        let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false)
-        let engine = makeEngine(backend: backend, controller: SpeakerCheckController(loadEngine: { nil }))
+        let controller = SpeakerCheckController(loadEngine: { nil })
+        let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false,
+                                     beforeCompleting: verdictBeforeASRCompletes(controller))
+        let engine = makeEngine(backend: backend, controller: controller)
         var routed: [String] = []
         engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(utteranceId: input.utteranceId); routed.append(input.routerTranscript); return true }
         engine.onUnroutable = { routed.append("<unroutable>") }
@@ -207,10 +273,7 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         // would accept the same utterance unchecked.
         let probe = Answer()
         controller.submit(.check(speechSeconds: 0, audio: [], threshold: 0, answer: probe))
-        for _ in 0..<4_000 {
-            await Task.yield()
-            if probe.read() != nil { break }
-        }
+        await awaitAnswer(probe)
         let check = SpeakerCheckKickoff.start(
             enabled: true, speechSeconds: 2.0, audio: utterance(), controller: controller)
         // `decisionAtDeadline()` CANCELS the check when it reads no answer, so it is
@@ -219,13 +282,44 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         // answer is in (a busy CI host would otherwise flake on a poll).
         let settled = Answer()
         controller.submit(.check(speechSeconds: 0, audio: [], threshold: 0, answer: settled))
-        for _ in 0..<4_000 {
-            await Task.yield()
-            if settled.read() != nil { break }
-        }
+        await awaitAnswer(settled)
         let verdict = check?.decisionAtDeadline() ?? .error
         XCTAssertEqual(verdict, .differentSpeaker, "the wiring never touched the reference")
         check?.cancel()
+    }
+}
+
+/// A model whose follow-up embedding never answers until the test releases it,
+/// so a check is STILL RUNNING when the turn's ASR completes. The opener's
+/// embedding (the reference length) answers at once.
+private final class BlockingFollowUpPass: EmbeddingPass, @unchecked Sendable {
+    private let entered: Started
+    private let lock = NSLock()
+    private var released = false
+
+    init(entered: Started) { self.entered = entered }
+
+    func embedding(_ audio: [Float]) -> [Float]? {
+        guard audio.count != FixedScoreModel.referenceLength else { return [1, 0] }
+        entered.signal()
+        // A framework pass cannot be interrupted: the test releases it, and the
+        // timeout only keeps a failure from hanging the suite.
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline, !isReleased {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        return [0, 1]
+    }
+
+    private var isReleased: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return released
+    }
+
+    func release() {
+        lock.lock()
+        released = true
+        lock.unlock()
     }
 }
 
