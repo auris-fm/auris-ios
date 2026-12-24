@@ -1,7 +1,7 @@
 import XCTest
 @testable import podcasts
 
-/// Item 5 (iOS half), slice 3 — best-effort `POST /api/v1/cloud/context/prefetch`.
+/// Item 5 (iOS half), slice 3 — best-effort `POST /api/v1/assistant/prefetch`.
 ///
 /// Contract (`cloud-assistant.md` → prefetch): body `{episode_id, podcast_id?}`
 /// with verified identity; `202 {status: accepted|skipped}`; 400 malformed, 401
@@ -21,7 +21,7 @@ final class CloudPrefetchClientTests: XCTestCase {
         let outcome = await makeClient().prefetch(episodeId: "ep-1", podcastId: "pod-1")
 
         XCTAssertEqual(outcome, .accepted)
-        XCTAssertEqual(paths, ["/api/v1/cloud/context/prefetch"])
+        XCTAssertEqual(paths, ["/api/v1/assistant/prefetch"])
     }
 
     func testSkippedStatusMapsToSkipped() async {

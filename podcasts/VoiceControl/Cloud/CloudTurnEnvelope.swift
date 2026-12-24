@@ -1,6 +1,6 @@
 import Foundation
 
-/// Item 5 (iOS half) — the per-logical-turn envelope for `POST /api/v1/cloud/route`.
+/// Item 5 (iOS half) — the per-logical-turn envelope for `GET /api/v1/assistant/turn`.
 ///
 /// Contract (`docs/specs/cloud-assistant.md` → "Turn control fields"):
 /// - `request_id`: client-assigned UUID, stable for the logical turn, reused

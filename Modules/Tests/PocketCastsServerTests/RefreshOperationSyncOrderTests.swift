@@ -49,12 +49,12 @@ final class RefreshOperationSyncOrderTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
+        ServerSettings.userId = "test-user"
+        defer { ServerSettings.userId = nil }
+
         XCTAssertTrue(SyncTask.isFullSyncPending(defaults: defaults))
 
-        defaults.set("", forKey: ServerConstants.UserDefaults.lastModifiedServerDate)
-        XCTAssertTrue(SyncTask.isFullSyncPending(defaults: defaults))
-
-        defaults.set("1791558699655", forKey: ServerConstants.UserDefaults.lastModifiedServerDate)
+        SyncAccountState.setSyncCursor(1791558699655, defaults: defaults)
         XCTAssertFalse(SyncTask.isFullSyncPending(defaults: defaults))
     }
 }

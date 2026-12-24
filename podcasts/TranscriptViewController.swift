@@ -76,9 +76,12 @@ class TranscriptViewController: PlayerItemViewController, AnalyticsSourceProvide
     private var bannerLabelTrailingConstraint: NSLayoutConstraint?
 
     /// Whether generated transcripts show the Plus paywall instead of their text.
+    /// Their text comes from Pocket Casts' show-notes service, so the path is off
+    /// whatever the Plus entitlement says. While it is off, `ShowInfoCoordinator`
+    /// offers no generated transcript at all and the overlay is never shown.
     static var generatedTranscriptsRequirePlus: Bool {
-        return FeatureFlag.generatedTranscripts.enabled &&
-        (!SubscriptionHelper.hasActiveSubscription() || !SyncManager.isUserLoggedIn())
+        FeatureFlag.generatedTranscripts.enabled &&
+            SubscriptionHelper.pocketCastsServerPathEnabled(.generatedTranscripts)
     }
 
     private var shouldShowPremiumView: Bool {
@@ -775,7 +778,9 @@ class TranscriptViewController: PlayerItemViewController, AnalyticsSourceProvide
 
             do {
                 let transcript = try await transcriptManager.loadTranscript()
-                let hasGeneratedTranscripts = FeatureFlag.generatedTranscripts.enabled && transcriptManager.hasGeneratedTranscripts
+                let hasGeneratedTranscripts = FeatureFlag.generatedTranscripts.enabled
+                    && SubscriptionHelper.pocketCastsServerPathEnabled(.generatedTranscripts)
+                    && transcriptManager.hasGeneratedTranscripts
                 let isDisplayingGenerated = transcriptManager.isDisplayingGeneratedTranscript
                 await MainActor.run {
                     self.setHasGeneratedTranscripts(hasGeneratedTranscripts)

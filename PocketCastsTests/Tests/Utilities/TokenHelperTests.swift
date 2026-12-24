@@ -6,10 +6,10 @@ import PocketCastsUtils
 
 fileprivate extension URL {
     static var userLogin: URL {
-        return ServerHelper.asUrl(ServerConstants.Urls.api() + "user/login_pocket_casts")
+        return ServerHelper.asUrl("https://api-staging.auris.fm/user/login_pocket_casts")
     }
     static var userUpdate: URL {
-        return ServerHelper.asUrl(ServerConstants.Urls.main() + "user/update")
+        return ServerHelper.asUrl("https://api-staging.auris.fm/user/update")
     }
 }
 
@@ -182,32 +182,38 @@ class TokenHelperTests: XCTestCase {
         XCTAssertTrue(SyncManager.isUserLoggedIn())
     }
 
-    func testRejectedStoredPasswordSignsOutForDefinitiveAccountErrors() {
-        for error in [APIError.INCORRECT_PASSWORD, .EMAIL_NOT_FOUND] {
-            ServerSettings.setSyncingEmail(email: "test@test.com")
-            ServerSettings.saveSyncingPassword("rejected-password")
-            UserDefaults.standard.set(false, forKey: "AurisIncompleteCredentialWrite")
-            XCTAssertTrue(SyncManager.isUserLoggedIn(), "test premise: an existing password session")
-            let helper = TokenHelper(urlConnection: URLConnection { request in
-                let data = try JSONSerialization.data(withJSONObject: ["errorMessageId": error.rawValue])
-                return (data, HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil))
-            }, backgroundState: { false })
-            XCTAssertNil(helper.acquireToken())
-            XCTAssertFalse(SyncManager.isUserLoggedIn())
-            XCTAssertNil(ServerSettings.syncingPassword())
-        }
+    func testRejectedRefreshSignsOutOnDefinitiveRejection() {
+        // Password sessions are gone: the only credential is the session refresh
+        // token, and a definitive rejection (TOKEN_DEAUTH) from the account
+        // refresh signs the user out.
+        ServerSettings.setSyncingEmail(email: "test@test.com")
+        ServerSettings.setRefreshToken("stored-refresh")
+        UserDefaults.standard.set(false, forKey: "AurisIncompleteCredentialWrite")
+        XCTAssertTrue(SyncManager.isUserLoggedIn(), "test premise: an existing session")
+        let helper = TokenHelper(urlConnection: URLConnection { request in
+            XCTFail("no legacy request expected")
+            throw NSError()
+        }, backgroundState: { false }, accountRefresh: { _ in
+            throw APIError.TOKEN_DEAUTH
+        })
+        XCTAssertNil(helper.acquireToken())
+        XCTAssertFalse(SyncManager.isUserLoggedIn())
     }
 
-    func testRejectedPasswordResponseCannotSignOutASupersedingLogin() throws {
+    func testRejectedRefreshCannotSignOutASupersedingLogin() throws {
         ServerSettings.setSyncingEmail(email: "test@test.com")
-        ServerSettings.saveSyncingPassword("old-password")
+        ServerSettings.setRefreshToken("stored-refresh")
         let helper = TokenHelper(urlConnection: URLConnection { request in
+            XCTFail("no legacy request expected")
+            throw NSError()
+        }, backgroundState: { false }, accountRefresh: { _ in
+            // A superseding login commits while this renewal is in flight; its
+            // rejection afterwards must not sign that login out.
             let login = try XCTUnwrap(ServerSettings.beginAuthentication(email: "new@example.com"))
             let response = AuthenticationResponse(token: "new-access", uuid: "new-account", email: "new@example.com", refreshToken: "new-refresh")
-            XCTAssertTrue(ServerSettings.commitAuthentication(response, for: login, password: "new-password"))
-            let data = try JSONSerialization.data(withJSONObject: ["errorMessageId": APIError.INCORRECT_PASSWORD.rawValue])
-            return (data, HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil))
-        }, backgroundState: { false })
+            XCTAssertTrue(ServerSettings.commitAuthentication(response, for: login))
+            throw APIError.TOKEN_DEAUTH
+        })
         XCTAssertNil(helper.acquireToken())
         XCTAssertEqual(ServerSettings.syncingEmail(), "new@example.com")
         XCTAssertEqual(ServerSettings.syncingV2Token, "new-access")
@@ -297,12 +303,11 @@ class TokenHelperTests: XCTestCase {
             ServerSettings.setRefreshToken("refresh-existing")
             ServerSettings.syncingV2Token = "access-existing"
             let helper = TokenHelper(urlConnection: URLConnection { request in
-                var response = Api_TokenLoginResponse()
-                response.accessToken = "access-renewed"
-                if let email { response.email = email }
-                if let uuid { response.uuid = uuid }
-                return (try response.serializedData(), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil))
-            }, backgroundState: { true })
+                XCTFail("no legacy request expected")
+                throw NSError()
+            }, backgroundState: { true }, accountRefresh: { _ in
+                AuthenticationResponse(token: "access-renewed", uuid: uuid, email: email, refreshToken: nil)
+            })
             XCTAssertEqual(helper.acquireToken(), accepted ? "access-renewed" : nil)
             XCTAssertEqual(ServerSettings.syncingV2Token, accepted ? "access-renewed" : "access-existing")
             XCTAssertEqual(try ServerSettings.refreshToken(), "refresh-existing")
@@ -320,84 +325,45 @@ class TokenHelperTests: XCTestCase {
         ServerSettings.syncingV2Token = "access-existing"
         XCTAssertTrue(SyncManager.isUserLoggedIn())
         XCTAssertEqual(try ServerSettings.refreshToken(), "refresh-existing")
-        var requests = 0
+        var refreshes = 0
         let helper = TokenHelper(urlConnection: URLConnection { request in
-            requests += 1
-            XCTAssertEqual(request.url, ServerHelper.asUrl(ServerConstants.Urls.api() + "user/token"))
-            let body = try Api_UserTokenRequest(serializedBytes: XCTUnwrap(request.httpBody))
-            XCTAssertEqual(body.refreshToken, "refresh-existing")
-            XCTAssertEqual(body.grantType, "refresh_token")
-            var response = Api_TokenLoginResponse()
-            response.accessToken = "access-renewed"
-            response.uuid = "uuid-test"
-            response.email = "test@test.com"
-            return (try response.serializedData(), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil))
-        }, backgroundState: { true })
+            XCTFail("no legacy request expected")
+            throw NSError()
+        }, backgroundState: { true }, accountRefresh: { refreshToken in
+            refreshes += 1
+            XCTAssertEqual(refreshToken, "refresh-existing")
+            return AuthenticationResponse(token: "access-renewed", uuid: "uuid-test", email: "test@test.com", refreshToken: nil)
+        })
         XCTAssertEqual(helper.acquireToken(), "access-renewed")
         XCTAssertEqual(try ServerSettings.refreshToken(), "refresh-existing")
         XCTAssertEqual(ServerSettings.syncingV2Token, "access-renewed")
-        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(refreshes, 1)
     }
 
-    /// Tests the acquirePasswordToken function
-    func testAcquirePasswordToken() {
-        ServerSettings.setSyncingEmail(email: "test@test.com")
-        ServerSettings.saveSyncingPassword("1234")
-
-        let tokenHelper = TokenHelper(urlConnection: URLConnection { request in
-            let url = ServerHelper.asUrl(ServerConstants.Urls.api() + "user/login_pocket_casts")
-            if request.url == url {
-                let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)
-                XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json; charset=UTF8")
-                let body = try XCTUnwrap(request.httpBody)
-                let decoded = try JSONSerialization.jsonObject(with: body) as? [String: String]
-                XCTAssertEqual(decoded?["email"], "test@test.com")
-                XCTAssertEqual(decoded?["password"], "1234")
-                let data = try JSONSerialization.data(withJSONObject: ["accessToken": "1234", "refreshToken": "refresh-1234", "uuid": "uuid-test", "email": "test@test.com"])
-                return (data, response)
-            } else {
-                throw NSError()
-            }
-        })
-        do {
-            let response = try tokenHelper.acquirePasswordToken()
-            XCTAssertEqual(response?.token, "1234")
-            XCTAssertEqual(response?.email, "test@test.com")
-            XCTAssertEqual(response?.refreshToken, "refresh-1234")
-            XCTAssertNotNil(response?.uuid, "Should receive UUID")
-        } catch {
-            XCTFail("Acquire Password Token shouldn't fail: \(error)")
-        }
-    }
-
-    /// Tests the acquireAsyncToken function with
+    /// Password sessions are gone (accounts.md): acquire now only exchanges the
+    /// refresh token through /api/v1/account/refresh, even when stale password
+    /// credentials linger in settings.
     func testAcquireAsyncToken() {
         ServerSettings.setSyncingEmail(email: "test@test.com")
         ServerSettings.saveSyncingPassword("1234")
+        ServerSettings.setRefreshToken("refresh-existing")
+        defer { ServerSettings.setRefreshToken(nil) }
 
         let tokenHelper = TokenHelper(urlConnection: URLConnection { request in
-            let url = ServerHelper.asUrl(ServerConstants.Urls.api() + "user/login_pocket_casts")
-            if request.url == url {
-                let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)
-                XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json; charset=UTF8")
-                let body = try XCTUnwrap(request.httpBody)
-                let decoded = try JSONSerialization.jsonObject(with: body) as? [String: String]
-                XCTAssertEqual(decoded?["email"], "test@test.com")
-                XCTAssertEqual(decoded?["password"], "1234")
-                let data = try JSONSerialization.data(withJSONObject: ["accessToken": "1234", "refreshToken": "refresh-1234", "uuid": "uuid-test", "email": "test@test.com"])
-                return (data, response)
-            } else {
-                throw NSError()
-            }
+            XCTFail("no legacy request expected, got \(request.url?.absoluteString ?? "nil")")
+            throw NSError()
+        }, accountRefresh: { refreshToken in
+            XCTAssertEqual(refreshToken, "refresh-existing")
+            return AuthenticationResponse(token: "access-renewed", uuid: "uuid-test", email: "test@test.com", refreshToken: "refresh-rotated")
         })
 
         let expectation = XCTestExpectation(description: "Waiting on asyncAcquireToken to complete")
         tokenHelper.asyncAcquireToken { result in
             switch result {
             case .success(let response):
-                XCTAssertEqual(response?.token, "1234")
+                XCTAssertEqual(response?.token, "access-renewed")
                 XCTAssertEqual(response?.email, "test@test.com")
-            XCTAssertEqual(response?.refreshToken, "refresh-1234")
+                XCTAssertEqual(response?.refreshToken, "refresh-rotated")
                 XCTAssertNotNil(response?.uuid, "Should receive UUID")
             case .failure(let error):
                 XCTFail("Failed async acquire with error: \(error)")

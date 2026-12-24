@@ -37,7 +37,7 @@ final class VoiceSharingUnauthorizedRecoveryControls: XCTestCase {
     // MARK: - Fixtures
 
     /// A provider that hands out one stable token and counts 401 recoveries — the shape
-    /// `CloudAuthTokenProvider.handleUnauthorized` presents to callers.
+    /// `CloudSyncSessionTokenProvider.handleUnauthorized` presents to callers.
     private final class StaticRecoveryTokenProvider: CloudTokenProviding {
         func token() async -> String? { "tok" }
         func handleUnauthorized(rejectedToken: String?) async {}

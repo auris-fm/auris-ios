@@ -3511,6 +3511,85 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     }
 
 
+    // MARK: - Terms-not-current questions (accounts.md "Updated terms")
+
+    private func makeTermsHoldSink(
+        isTermsCurrent: @escaping () -> Bool,
+        onTermsNotCurrent: @escaping () -> Void
+    ) -> (sink: CloudRouteSink, creations: () -> Int) {
+        let cloudConfig = CloudConfig(defaults: defaults)
+        var creations = 0
+        let sink = CloudRouteSink(
+            clientFactory: {
+                creations += 1
+                let built = CloudRouteClient.stubbed(
+                    baseURL: cloudConfig.baseUrl,
+                    fixture: Self.injectOperationIdentity(self.nextFixture())
+                )
+                self.capturedTask = built.task
+                return built.client
+            },
+            isConfigured: { !cloudConfig.baseUrl.isEmpty },
+            isTermsCurrent: isTermsCurrent,
+            onTermsNotCurrent: onTermsNotCurrent,
+            audioPlayer: nil,
+            playbackSink: playback,
+            fingerprintMapper: mapper,
+            playbackPositionMs: { self.playback.positionMs },
+            cloudPlaybackContextState: contextState,
+            analytics: voiceAnalytics,
+            conversationManager: testConversationManager(),
+            hostPauseObserver: NoHostPauseObserving()
+        )
+        return (sink, { creations })
+    }
+
+    /// While `terms_current` is false a cloud question is HELD on the phone (accounts.md
+    /// "Updated terms"): no client is created and no socket dials, the interim cloud-error
+    /// line is spoken in the user's locale, the notice hook fires once, and the turn is refused.
+    func test_termsNotCurrentQuestion_isHeldLocally_speaksTheLine_callsTheNoticeHook_andNeverDials() async {
+        var hookCount = 0
+        let (sink, creations) = makeTermsHoldSink(
+            isTermsCurrent: { false }, onTermsNotCurrent: { hookCount += 1 })
+
+        let result = await sink.routeToCloud(
+            request: "how long does a habit take to stick", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-terms-1")
+
+        let interim = SpokenTemplateResolver().resolveForUserLocale("cloud_error_internal_error")
+        let expected: VoiceResponse = interim.isEmpty ? .earcon(.error) : .spoken(interim)
+        XCTAssertEqual(result.response, expected, "the interim cloud-error line is spoken")
+        XCTAssertEqual(result.outcome, .refused)
+        XCTAssertEqual(hookCount, 1, "the notice opens again, once per held question")
+        XCTAssertEqual(creations(), 0, "a held question must not create a client or touch the wire")
+    }
+
+    /// Trailing silence opens the early connection without an utterance id: the hold must live
+    /// there too, or a held question opens a socket the question-time refusal never sends on.
+    func test_termsNotCurrent_opensNoEarlyConnection() async {
+        let (sink, creations) = makeTermsHoldSink(isTermsCurrent: { false }, onTermsNotCurrent: {})
+
+        let tag = await sink.beginEarlyConnection(tag: CloudRouteSink.mintEarlyConnectionTag())
+
+        XCTAssertNil(tag, "held, trailing silence must not open an early connection")
+        XCTAssertEqual(creations(), 0, "held, no client may be created for an early connection")
+    }
+
+    /// A question while the terms are current dispatches normally: no hook, the wire is used.
+    func test_termsCurrentQuestion_dispatchesNormally() async {
+        var hookCount = 0
+        let (sink, creations) = makeTermsHoldSink(
+            isTermsCurrent: { true }, onTermsNotCurrent: { hookCount += 1 })
+
+        let result = await sink.routeToCloud(
+            request: "how long does a habit take to stick", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-terms-2")
+
+        XCTAssertNotEqual(result.outcome, .refused, "a question with current terms must not be held")
+        XCTAssertEqual(hookCount, 0)
+        XCTAssertGreaterThan(creations(), 0, "the question must reach the wire")
+    }
+
     private func makeSink(
         rendersStructuredResults: Bool = false,
         routeHint: CloudRouteHint? = nil,

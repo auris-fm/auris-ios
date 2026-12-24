@@ -1,5 +1,6 @@
 import Foundation
 import PocketCastsUtils
+import PocketCastsServer
 import QuartzCore
 
 /// Real cloud route sink: WebSocket client → audio player → action dispatch.
@@ -191,6 +192,14 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             pendingEarlyConnectionClaim = nil
             held.discardEarlyConnection(reason: "replaced by a later utterance")
         }
+        // TERMS HOLD (accounts.md "Updated terms"): the fact is false, so the account is held
+        // on the phone — trailing silence has no utterance id yet, so the question-time refusal
+        // cannot cover it, and the gate must hold here too or the held question dials a socket
+        // the refusal never sends on.
+        guard isTermsCurrent() else {
+            FileLog.shared.addMessage("[VoicePipeline] early connection skipped — updated terms not accepted")
+            return nil
+        }
         guard isConfigured() else {
             FileLog.shared.addMessage("[VoicePipeline] early connection skipped — cloud not configured")
             return nil
@@ -307,6 +316,13 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     private var earlyRouteTag: String?
 
     private let isConfigured: () -> Bool
+    /// accounts.md "Updated terms": whether the account has accepted the current Terms. A
+    /// closure like `isConfigured` so the fact is read at the moment of use (it can flip from
+    /// a refresh) and tests inject it instead of touching the stored defaults.
+    private let isTermsCurrent: () -> Bool
+    /// Called when a question is refused because the account has not accepted the current
+    /// terms. Production re-opens the updated-terms notice; nil in direct-constructed tests.
+    private let onTermsNotCurrent: (() -> Void)?
     /// Prepares the conversation identity for each turn.
     private let conversationManager: CloudConversationManager
     /// Consulted by the dispatch fence: does this exact turn still hold admitted work under
@@ -734,6 +750,8 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     nonisolated init(
         clientFactory: @escaping () -> CloudRouteClient = CloudRouteSink.productionClientFactory(),
         isConfigured: @escaping () -> Bool = { !CloudConfig.shared.baseUrl.isEmpty },
+        isTermsCurrent: @escaping () -> Bool = { ServerSettings.accountTermsCurrent(defaults: .standard) },
+        onTermsNotCurrent: (() -> Void)? = nil,
         audioPlayer: CloudAudioPlayer? = nil,
         playbackManager: PlaybackManager? = nil,
         playbackSink: VoicePlaybackSink,
@@ -808,6 +826,8 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         self.hostPauseObserver = hostPauseObserver
         self.clientFactory = clientFactory
         self.isConfigured = isConfigured
+        self.isTermsCurrent = isTermsCurrent
+        self.onTermsNotCurrent = onTermsNotCurrent
         self.conversationManager = conversationManager
         self.conversationSelectionProvider = conversationSelectionProvider
         self.interruptionState = interruptionState
@@ -1273,6 +1293,21 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // never lets the turn reach the wire under a fabricated identity.
         guard let utteranceId else {
             return CloudRouteResult(response: .silent, outcome: .refused)
+        }
+        // TERMS HOLD (accounts.md "Updated terms"): while the account has not accepted the
+        // current terms, a cloud question is HELD on the phone — refused here, BEFORE prepare
+        // and before the wire, so nothing dials and waits for the server's 403. The person
+        // hears the interim cloud-error line (the existing template until a wording is chosen)
+        // in their own locale; an untranslated locale keeps the error earcon per the
+        // spoken-template rule. Local playback commands never reach this sink, so they keep
+        // working, and the notice opens again through the hook.
+        if !isTermsCurrent() {
+            let line = spokenTemplates.resolveForUserLocale("cloud_error_internal_error")
+            onTermsNotCurrent?()
+            return CloudRouteResult(
+                response: line.isEmpty ? .earcon(.error) : .spoken(line),
+                outcome: .refused
+            )
         }
         guard isConfigured() else {
             // Same rule as the error path: a client-authored message is spoken

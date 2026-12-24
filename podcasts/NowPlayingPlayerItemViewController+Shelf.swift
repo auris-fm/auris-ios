@@ -251,8 +251,6 @@ extension NowPlayingPlayerItemViewController: NowPlayingActionsDelegate {
         #if !APPCLIP
         if PlaybackManager.shared.currentEpisode is Episode {
             goToPodcast()
-        } else if PlaybackManager.shared.currentEpisode is UserEpisode {
-            goToFiles()
         }
         #endif
     }
@@ -480,10 +478,6 @@ extension NowPlayingPlayerItemViewController: NowPlayingActionsDelegate {
     // MARK: - Actions Implementation
 
     #if !APPCLIP
-    private func goToFiles() {
-        NavigationManager.shared.navigateTo(NavigationManager.filesPageKey, data: nil)
-    }
-
     private func goToPodcast() {
         guard let episode = PlaybackManager.shared.currentEpisode as? Episode else { return }
 

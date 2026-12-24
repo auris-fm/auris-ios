@@ -309,6 +309,10 @@ class VoiceControlAssembly {
         let uploadAuthorized: () -> Bool = {
             ServerSettings.userId != nil
                 && VoiceSharingEnrollmentStore.shared.consentAllowsCollection
+                // accounts.md "Terms acceptance": automatic uploads pause while
+                // the account has not accepted the current terms. One gate, so
+                // queue admission, collection and the upload pass all hold.
+                && ServerSettings.accountTermsCurrent
         }
         // ONE identity reader for the whole upload path: queue, uploader and transport all
         // consult it, so the fence spans admission, credential acquisition and settlement.
@@ -507,6 +511,10 @@ class VoiceControlAssembly {
                 // Grace contract: expiry holds while the answer is actually draining/playing and
                 // resumes exactly once at the real stop — identity-bound to the turn's window.
                 isConfigured: { !(injectedCloudConfig ?? CloudConfig.shared).baseUrl.isEmpty },
+                // accounts.md "Updated terms": a cloud question while the terms are not
+                // current re-opens the updated-terms notice (the sink has already refused it
+                // locally and spoken the interim line).
+                onTermsNotCurrent: { Task { @MainActor in TermsNoticePresenter.presentFromKeyWindow() } },
                 audioPlayer: cloudAudioPlayer,
                 playbackManager: playbackManager,
                 playbackSink: playbackSink,

@@ -1,0 +1,29 @@
+/* Auris account sign-in and updated-terms notice (accounts.md).
+   Only the keys the Auris account flow uses; every other key falls back to English
+   (development region) via L10n.localizedFormat. */
+
+"auris_code_field_placeholder" = "6 位數字驗證碼";
+"auris_email_code_send_failed" = "寄唔到驗證碼。請檢查電郵地址再試一次。";
+"auris_email_code_subtitle" = "我哋已經寄咗一個 6 位數字驗證碼去 %@。請喺下面輸入。";
+"auris_email_code_title" = "睇吓你嘅電郵";
+"auris_email_field_placeholder" = "電郵";
+"auris_email_resend_code" = "重新寄驗證碼";
+"auris_email_send_code" = "繼續";
+"auris_email_sign_in_button" = "登入";
+"auris_email_sign_in_failed" = "驗證碼唔啱。唔該再試一次。";
+"auris_email_sign_in_subtitle" = "輸入你嘅電郵，我哋會寄一個 6 位數字驗證碼畀你。";
+"auris_email_sign_in_title" = "登入以同步";
+"auris_signin_agreement_apple_email" = "要登入就要滿 18 歲。如果你係新用戶，用 Apple 或者電郵繼續就會建立帳戶，並代表你同意[服務條款](%@)。";
+"auris_signin_agreement_apple_google_email" = "要登入就要滿 18 歲。如果你係新用戶，用 Apple、Google 或者電郵繼續就會建立帳戶，並代表你同意[服務條款](%@)。";
+"auris_signin_agreement_email" = "要登入就要滿 18 歲。如果你係新用戶，用電郵繼續就會建立帳戶，並代表你同意[服務條款](%@)。";
+"auris_signin_agreement_google_email" = "要登入就要滿 18 歲。如果你係新用戶，用 Google 或者電郵繼續就會建立帳戶，並代表你同意[服務條款](%@)。";
+"auris_signin_agreement_privacy" = "[私隱政策](%@)";
+"auris_terms_notice_agree" = "同意更新咗嘅條款";
+"auris_terms_notice_failed_message" = "記錄唔到你嘅同意。唔該再試一次。";
+"auris_terms_notice_failed_title" = "同意唔到條款";
+"auris_terms_notice_message" = "我哋更新咗服務條款。請睇吓有咩改咗，並同意之後繼續用 Auris。";
+"auris_terms_notice_no_session" = "唔該再登入一次嚟接受更新咗嘅條款。";
+"auris_terms_notice_not_now" = "而家唔需要";
+"auris_terms_notice_outdated_again" = "條款又再更新咗。唔該重新開過個 app 嚟睇最新版本。";
+"auris_terms_notice_see_changes" = "睇吓有咩改咗";
+"auris_terms_notice_title" = "服務條款已經更新";
