@@ -39,6 +39,7 @@ class PlaybackManagerSink: VoicePlaybackSink {
     }
 
     var isPlaying: Bool { playbackManager.isPlaying }
+    var currentTime: TimeInterval { playbackManager.currentTime }
 
     func pause() -> VoiceResponse {
         AnalyticsPlaybackHelper.shared.currentSource = .voiceCommands

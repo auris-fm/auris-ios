@@ -283,8 +283,6 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
     private let playbackContextProvider: PlaybackContextProvider
     private let gracePeriodSignal: GracePeriodSignal
     private let analytics: VoiceAnalytics?
-    /// The snapshot source for the guided first try's pre-call announcement (read before the
-    /// sink call, on the turn's thread). Injectable so tests need no real player.
 
     init(
         playbackSink: VoicePlaybackSink,
@@ -299,7 +297,7 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
         cloudRouteSink: VoiceCloudRouteSink,
         playbackContextProvider: PlaybackContextProvider,
         gracePeriodSignal: GracePeriodSignal,
-        analytics: VoiceAnalytics? = nil,
+        analytics: VoiceAnalytics? = nil
     ) {
         self.playbackSink = playbackSink
         self.effectsSink = effectsSink

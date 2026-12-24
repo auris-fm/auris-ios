@@ -5095,6 +5095,7 @@ private final class RecordingPlaybackSink: VoicePlaybackSink, @unchecked Sendabl
     /// poll a snapshot that may predate it.
     private let resumeLatch = NSCondition()
 
+    var currentTime: TimeInterval = 0
     var isPlaying: Bool {
         lock.lock(); defer { lock.unlock() }
         return storedIsPlaying
@@ -11399,6 +11400,7 @@ private struct NoOpCloudPlaybackContextProvider: PlaybackContextProvider {
 
 private final class NoOpCloudPlaybackSink: VoicePlaybackSink {
     var isPlaying: Bool { false }
+    var currentTime: TimeInterval = 0
     func pause() -> VoiceResponse { .silent }
     func resume() -> VoiceResponse { .silent }
     func seekRelative(deltaSeconds: Int?, direction: SeekDirection) -> VoiceResponse { .silent }

@@ -61,9 +61,3 @@ extension VoicePlaybackSink {
         (nextEpisode(), nil)
     }
 }
-
-/// Test stubs that don't care about the position keep compiling; the real sink
-/// (and fakes that model position) provide the real value.
-extension VoicePlaybackSink {
-    var currentTime: TimeInterval { 0 }
-}

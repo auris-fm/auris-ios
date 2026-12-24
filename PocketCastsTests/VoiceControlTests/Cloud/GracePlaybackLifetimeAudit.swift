@@ -26,6 +26,7 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
         /// Playback is RUNNING before the turn, so the sink takes a real hold (its
         /// hold-and-restore path keys on `isPlaying` at dispatch).
         var isPlaying = true
+        var currentTime: TimeInterval = 0
         func pause() -> VoiceResponse { pauseCalls += 1; return .earcon(.success) }
         func resume() -> VoiceResponse { resumeCalls += 1; return .silent }
         func seekRelative(deltaSeconds: Int?, direction: SeekDirection) -> VoiceResponse { .silent }

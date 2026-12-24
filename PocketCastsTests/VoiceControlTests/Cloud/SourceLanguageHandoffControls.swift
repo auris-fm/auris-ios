@@ -346,6 +346,7 @@ final class SourceLanguageHandoffControls: XCTestCase {
     final class RecordingPlaybackSink: VoicePlaybackSink {
         private(set) var pauseCalls = 0
         var isPlaying = false
+        var currentTime: TimeInterval = 0
         func pause() -> VoiceResponse { pauseCalls += 1; return .earcon(.success) }
         func resume() -> VoiceResponse { .silent }
         func seekRelative(deltaSeconds: Int?, direction: SeekDirection) -> VoiceResponse { .silent }
