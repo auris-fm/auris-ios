@@ -26,7 +26,7 @@ final class InterruptionHandlingTests: XCTestCase {
     /// tick closure is captured for a manual, deterministic tick.
     private func makeOfflineGateService(
         session: FakeAudioSessionControlling,
-        capture: SessionAwareCapture,
+        capture: (any AudioCaptureSource)?,
         handler: AudioSessionInterruptionHandler,
         prefix: String,
         isPlaybackActive: (() -> Bool)? = nil
@@ -49,7 +49,7 @@ final class InterruptionHandlingTests: XCTestCase {
     /// deterministic tick and reads the handle's cancellation.
     private func makeOfflineGateService(
         session: FakeAudioSessionControlling,
-        capture: SessionAwareCapture,
+        capture: (any AudioCaptureSource)?,
         handler: AudioSessionInterruptionHandler,
         prefix: String,
         isPlaybackActive: (() -> Bool)? = nil,
@@ -91,26 +91,25 @@ final class InterruptionHandlingTests: XCTestCase {
         return service
     }
 
-    /// Task 10's gate-level red test: the gate is stuck off with no event —
-    /// the conflict's live source already recovered, but no notification
-    /// fired, so no gate emission happens — and listening comes back only
-    /// through the backstop tick (fails with the tick unwired: the pre-tick
-    /// assert pins the stuck state).
-    /// The re-arm must precede the hold release: the release re-runs the gate
-    /// synchronously, and that re-entrant delivery must see the fresh restart
-    /// budget. Here the budget is a withhold (the capture stopped autonomously
-    /// under a minute before the call) — with the old order (release, then
-    /// re-arm), the synchronous delivery runs on the stale withhold and
-    /// listening never comes back (bot round 1, ordering).
+    /// The playback-start sink is a genuine trigger: it re-arms (clearing a
+    /// withhold), clears the dedups, THEN releases the hold — so the
+    /// re-entrant gate delivery the release causes sees the fresh budget.
+    /// The withhold here has no trigger before the play: the capture died on
+    /// its own, the granted restart died again quickly (withheld), and the
+    /// call came and went with capture already off — no device change, no
+    /// blocker change. With a sink that only calls
+    /// `stopWasUserOrInterruption` (or re-arms after the release), listening
+    /// never comes back.
     func test_aPlaybackStartUnderAnActiveWithhold_stillRestartsListening() async {
+        let capture = InterruptibleCapture()
         let session = FakeAudioSessionControlling()
         session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
         session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
         session.available = [hfpPort("bt-mic", .bluetoothHFP)]
         session.availableAfterConfigure = [hfpPort("bt-mic", .bluetoothHFP)]
-        let capture = SessionAwareCapture(monitorSession: session)
         let handler = AudioSessionInterruptionHandler()
         var monitor: LiveConditionMonitor?
+        let tickBox = TickBox()
         let service = makeOfflineGateService(
             session: session,
             capture: capture,
@@ -118,39 +117,35 @@ final class InterruptionHandlingTests: XCTestCase {
             prefix: "interruption_playback_withhold",
             isPlaybackActive: { true },
             conditionMonitorOut: &monitor,
-            tickBox: TickBox()
+            tickBox: tickBox
         )
         service.startIfAllowed()
         let listening = await waitUntil(timeout: 5) { service.isListening }
         XCTAssertTrue(listening, "precondition: listening on the fake isolated route")
 
-        // A conflict stop of a young capture: the restart policy is now in a
-        // withhold.
-        monitor?.conflicts = GateConflicts(
-            notOnCall: .allowed, notCasting: .allowed,
-            batteryOk: .allowed, otherAppPlaying: .blocked(reason: "other_app_playing")
-        )
-        let stopped = await waitUntil(timeout: 5) { !service.isListening }
-        XCTAssertTrue(stopped, "the conflict block takes listening off")
-        let gateOff = await waitUntil(timeout: 5) { service.gateStateForTesting.contains("off") }
-        XCTAssertTrue(gateOff, "precondition: the gate is off")
-        monitor?.conflicts = GateConflicts(
-            notOnCall: .allowed, notCasting: .allowed,
-            batteryOk: .allowed, otherAppPlaying: .allowed
-        )
+        // Death 1: the engine is reconfigured — an autonomous end, one
+        // restart granted. Death 2: the granted restart dies quickly — the
+        // budget is spent, restarts withheld. No device, blocker or user
+        // change follows, so no trigger re-arms the policy.
+        capture.fireEngineConfigurationChange()
+        await waitUntil(timeout: 5) { capture.tapSession != 1 }
+        capture.fireEngineConfigurationChange()
+        let withheld = await waitUntil(timeout: 5) { !service.isListening }
+        XCTAssertTrue(withheld, "precondition: the second quick death withholds restarts")
+        await drainMainQueue()
+        XCTAssertFalse(service.isListening, "still withheld: the budget is spent")
 
-        // The call: began, ended without resume. The hold now closes the gate
-        // on top of the withheld restart budget.
+        // The call comes and goes while capture is off: the began interruption
+        // does not touch the policy (nothing to stop), and the ended-without-
+        // resume records the hold.
         postInterruption(.began)
         await drainMainQueue()
         postEnded(shouldResume: false)
-        let heldOff = await waitUntil(timeout: 5) { handler.endedWithoutResume }
-        XCTAssertTrue(heldOff, "an ended without resume records the hold")
         await drainMainQueue()
-        XCTAssertFalse(service.isListening, "precondition: still off under the hold")
+        XCTAssertFalse(service.isListening, "the hold keeps the gate closed under the withhold")
 
-        // The user taps play. The fresh budget must reach the re-entrant
-        // delivery: listening returns despite the withhold.
+        // The user taps play: the sink is the trigger — re-arm first, then
+        // release, so the re-entrant delivery restarts listening.
         NotificationCenter.default.post(
             name: Constants.Notifications.playbackStarted,
             object: nil
@@ -160,6 +155,11 @@ final class InterruptionHandlingTests: XCTestCase {
                       "the re-arm precedes the release, so the re-entrant delivery restarts listening")
     }
 
+    /// Task 10's gate-level red test: the gate is stuck off with no event —
+    /// the conflict's live source already recovered, but no notification
+    /// fired, so no gate emission happens — and listening comes back only
+    /// through the backstop tick (fails with the tick unwired: the pre-tick
+    /// assert pins the stuck state).
     func test_gateStuckOffWithNoEvent_recoversOnlyThroughTheBackstopTick() async {
         let session = FakeAudioSessionControlling()
         session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]

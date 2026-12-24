@@ -648,15 +648,17 @@ class VoiceControlService: ObservableObject {
             .sink { @MainActor [weak self] _ in
                 guard let self else { return }
                 guard self.interruptionHandler.endedWithoutResume else { return }
-                // Re-arm and clear the dedup BEFORE the release: the release
-                // flips `isInterrupted`, and the gate re-runs synchronously —
-                // re-entrant delivery lands before this sink returns. That
-                // delivery must see the fresh restart budget and the cleared
-                // dedup, exactly as `processRestartTriggers` re-arms before
-                // its emission; re-arming afterwards would leave the delivery
-                // on a stale withhold, or wipe the dedup entry it just
-                // recorded (bot round 1, ordering).
-                self.restartPolicy.stopWasUserOrInterruption()
+                // A genuine trigger: re-arm, clear the start-failure and
+                // attempted-route dedups, THEN release. The release flips
+                // `isInterrupted`, and the gate re-runs synchronously — the
+                // re-entrant delivery lands before this sink returns and must
+                // see the fresh restart budget, exactly as
+                // `processRestartTriggers` re-arms before its emission. Under
+                // a real withhold (`isArmed == false`), re-arm alone clears
+                // it: `stopWasUserOrInterruption` would leave `mayStart`
+                // false in either order.
+                self.restartPolicy.reArm()
+                self.captureStartFailedInputUID = nil
                 self.acquisitionAttemptedRoute = nil
                 self.interruptionHandler.releaseEndedWithoutResumeHold(releasedBy: "playback started")
             }
