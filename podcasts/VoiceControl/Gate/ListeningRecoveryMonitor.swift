@@ -19,7 +19,9 @@ import PocketCastsUtils
 /// recovery attempt. The 5-minute `listening_off_while_playing` line fires
 /// for both: ERROR when recoverable, INFO for a stable off state, once per
 /// off stretch and per kind (a stretch that starts stable and becomes
-/// recoverable still emits the ERROR). Recovery through the tick goes
+/// recoverable still emits the ERROR — the recoverable clock starts when the
+/// stretch becomes recoverable, so the ERROR means five minutes recoverable
+/// and stuck, not five minutes off). Recovery through the tick goes
 /// through the normal gate path, so the existing one-attempt bounds hold: no
 /// acquisition after a failed attempt on the same route identity, and no
 /// restart re-arm after a failed start on it. The 5-minute clock measures
@@ -79,6 +81,12 @@ final class ListeningRecoveryMonitor {
     /// ticks. Nil while playing: the clock measures the OFF stretch, not
     /// playback. (A gate that is listening is not an off stretch either.)
     private var offStretchStarted: Date?
+    /// When the current off stretch became recoverable: the ERROR means five
+    /// minutes recoverable-but-stuck, so its clock starts here, not at the
+    /// off arrival — a stretch stable for ten minutes then recoverable emits
+    /// the ERROR only after five recoverable minutes. Nil while the off
+    /// stretch is stable.
+    private var recoverableSince: Date?
     /// The dedup, per kind and per off stretch: a stable stretch emits its
     /// INFO line once, and a recoverable stretch its ERROR once. A stretch
     /// that starts stable (built-in only) and becomes recoverable but stuck
@@ -116,10 +124,12 @@ final class ListeningRecoveryMonitor {
             // survives, so the event does not re-emit without capture having
             // run in between.
             offStretchStarted = nil
+            recoverableSince = nil
             return
         }
         guard gateIsOff() else {
             offStretchStarted = nil
+            recoverableSince = nil
             // Only capture running in between re-arms the event: the gate
             // leaving off is what means capture ran (or is about to).
             emittedStableThisStretch = false
@@ -137,7 +147,18 @@ final class ListeningRecoveryMonitor {
         if recoverable { recheck() }
         let since = offStretchStarted ?? now
         offStretchStarted = since
-        guard now.timeIntervalSince(since) >= Self.silentPlayLogThreshold else { return }
+        // The two clocks: the OFF stretch (the stable INFO line) and, once
+        // the stretch is recoverable, the recoverable clock (the ERROR).
+        let measuredSince: Date
+        if recoverable {
+            let recoverableStart = recoverableSince ?? now
+            recoverableSince = recoverableStart
+            measuredSince = recoverableStart
+        } else {
+            recoverableSince = nil
+            measuredSince = since
+        }
+        guard now.timeIntervalSince(measuredSince) >= Self.silentPlayLogThreshold else { return }
         if recoverable {
             guard !emittedRecoverableThisStretch else { return }
             emittedRecoverableThisStretch = true
@@ -145,6 +166,6 @@ final class ListeningRecoveryMonitor {
             guard !emittedStableThisStretch else { return }
             emittedStableThisStretch = true
         }
-        emitOffWhilePlaying(Int(now.timeIntervalSince(since) / 60), recoverable)
+        emitOffWhilePlaying(Int(now.timeIntervalSince(measuredSince) / 60), recoverable)
     }
 }

@@ -169,9 +169,12 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
         recoverable = true
         monitor.tick(now: start.addingTimeInterval(420))
         XCTAssertEqual(recheckCalls, 1, "a recoverable off ticks")
+        XCTAssertEqual(recoverableFlags, [false],
+                       "the recoverable clock starts now: the ERROR waits five recoverable minutes")
+        monitor.tick(now: start.addingTimeInterval(730))
         XCTAssertEqual(recoverableFlags, [false, true],
                        "the stretch turning recoverable emits its own ERROR line — the INFO did not spend it")
-        monitor.tick(now: start.addingTimeInterval(730))
+        monitor.tick(now: start.addingTimeInterval(800))
         XCTAssertEqual(recoverableFlags, [false, true], "and the ERROR is not repeated")
     }
 }
@@ -256,9 +259,12 @@ extension ListeningRecoveryMonitorTests {
 
     /// One off stretch, stable (built-in only) then recoverable but stuck:
     /// the stretch's INFO line does not spend the ERROR slot — the incident
-    /// class this event exists for still gets its ERROR.
+    /// class this event exists for still gets its ERROR. The recoverable
+    /// clock starts when the stretch BECOMES recoverable: the ERROR means
+    /// five minutes recoverable and stuck, not five minutes off, so after
+    /// ten stable minutes the ERROR waits five more recoverable minutes.
     func test_stableToRecoverableWithinOneStretch_stillEmitsTheError() {
-        var recoverableFlags: [Bool] = []
+        var emissions: [(minutes: Int, recoverable: Bool)] = []
         var recoverable = false
         let monitor = ListeningRecoveryMonitor(
             refreshRoute: {},
@@ -266,20 +272,49 @@ extension ListeningRecoveryMonitorTests {
             gateIsOff: { true },
             offIsRecoverable: { recoverable },
             isPlaybackActive: { true },
-            emitOffWhilePlaying: { _, flag in recoverableFlags.append(flag) }
+            emitOffWhilePlaying: { minutes, flag in emissions.append((minutes, flag)) }
         )
 
         let start = Date()
         monitor.tick(now: start)
-        monitor.tick(now: start.addingTimeInterval(320))
-        XCTAssertEqual(recoverableFlags, [false], "the stable stretch's INFO line")
+        monitor.tick(now: start.addingTimeInterval(600)) // 10 min stable
+        XCTAssertEqual(emissions.map(\.recoverable), [false], "the stable stretch's INFO line")
 
         recoverable = true
-        monitor.tick(now: start.addingTimeInterval(400))
-        XCTAssertEqual(recoverableFlags, [false, true],
+        monitor.tick(now: start.addingTimeInterval(610)) // becomes recoverable here
+        XCTAssertEqual(emissions.map(\.recoverable), [false],
+                       "the recoverable clock starts now: not five minutes yet")
+        monitor.tick(now: start.addingTimeInterval(850)) // 4 min recoverable
+        XCTAssertEqual(emissions.map(\.recoverable), [false], "still below five recoverable minutes")
+
+        monitor.tick(now: start.addingTimeInterval(920)) // 5+ min recoverable
+        XCTAssertEqual(emissions.map(\.recoverable), [false, true],
                        "the same stretch turning recoverable still gets its ERROR")
-        monitor.tick(now: start.addingTimeInterval(470))
-        XCTAssertEqual(recoverableFlags, [false, true], "and only once")
+        XCTAssertEqual(emissions.last?.minutes, 5,
+                       "the ERROR reports the recoverable minutes, not the off stretch")
+        monitor.tick(now: start.addingTimeInterval(1000))
+        XCTAssertEqual(emissions.map(\.recoverable), [false, true], "and only once")
+    }
+
+    /// A stretch that is recoverable from the start emits its ERROR five
+    /// minutes into the stretch, with the stretch's minutes.
+    func test_recoverableFromTheStart_emitsAfterFiveMinutes() {
+        var emissions: [Int] = []
+        let monitor = ListeningRecoveryMonitor(
+            refreshRoute: {},
+            recheck: {},
+            gateIsOff: { true },
+            offIsRecoverable: { true },
+            isPlaybackActive: { true },
+            emitOffWhilePlaying: { minutes, _ in emissions.append(minutes) }
+        )
+
+        let start = Date()
+        monitor.tick(now: start)
+        monitor.tick(now: start.addingTimeInterval(290))
+        XCTAssertTrue(emissions.isEmpty)
+        monitor.tick(now: start.addingTimeInterval(310))
+        XCTAssertEqual(emissions, [5])
     }
 
     func test_fiveMinutesOffWhilePlaying_recoverableStateStaysError() {
