@@ -226,6 +226,13 @@ class VoiceControlService: ObservableObject {
     /// specific input while the window state changes around it and then release it. Nil in
     /// production, where it is never set, so the chain is unmodified.
     private let testInputBarrier: (@Sendable (IntentRoutingInput) async throws -> Void)?
+    /// Injected backstop tick scheduling and mic-permission source (see init).
+    private let scheduleRecoveryTick: (@MainActor (_ interval: TimeInterval, _ tick: @escaping @MainActor () -> Void) -> (() -> Void)?)?
+    private let isMicPermissionGranted: () -> Bool
+    /// The tick handle's cancellable, from the scheduler (production: the
+    /// timer Task's cancel). Stored so only service teardown cancels it —
+    /// never a capture stop, which is when the tick is needed.
+    private var recoveryTickCancel: (() -> Void)?
     /// Reports what the BARRIER decided for an input, before any classification: `.arrived`,
     /// `.cancelled`, or `.refused`. A test needs these as events distinct from routing completion —
     /// otherwise a cancelled or refused input is indistinguishable from one that simply routed and
@@ -286,6 +293,16 @@ class VoiceControlService: ObservableObject {
     private var latestRouterMetrics: RouterClassificationMetrics?
 
     private var cancellables = Set<AnyCancellable>()
+
+    deinit {
+        // The backstop's tick outlives every capture stop — capture stopping
+        // is exactly when the gate goes off and the tick is needed. Cancelled
+        // only at service teardown.
+        recoveryTickCancel?()
+    }
+    /// The listening backstop (spec Task 10), owned by the service from first
+    /// arm.
+    private var recoveryMonitor: ListeningRecoveryMonitor?
     /// Serializes classify+generate; locked so overlapping ASR callbacks cannot
     /// race the task-chain pointer. Bumped on `stop` so earlier chained tasks
     /// (which cancellation does not reach through `await previous?.value`) bail
@@ -389,6 +406,16 @@ class VoiceControlService: ObservableObject {
         /// preparation observer fires before routing completes and so cannot say whether the turn
         /// acted. Nil in production, where nothing needs to be told.
         onInputRoutingFinished: (@MainActor (IntentRoutingInput) -> Void)? = nil,
+        /// Injected scheduling for the listening backstop's tick (constructor
+        /// injection — no test accessors on the service). The
+        /// production default schedules the 60 s timer task inside `arm`;
+        /// a control supplies its own scheduler and drives the tick closure
+        /// itself. Nil in production — the built-in loop runs.
+        scheduleRecoveryTick: (@MainActor (_ interval: TimeInterval, _ tick: @escaping @MainActor () -> Void) -> (() -> Void)?)? = nil,
+        /// Microphone permission, as the recoverability rule reads it (spec
+        /// listening recovery: "microphone permission is granted"). Default is
+        /// the real session permission; a test injects its own.
+        isMicPermissionGranted: @escaping () -> Bool = { AVAudioSession.sharedInstance().recordPermission == .granted },
         testInputBarrier: (@Sendable (IntentRoutingInput) async throws -> Void)? = nil,
         onInputBarrierSettled: (@Sendable (IntentRoutingInput, InputBarrierOutcome) -> Void)? = nil,
         onInputTerminal: (@Sendable (IntentRoutingInput, InputTerminalOutcome) -> Void)? = nil,
@@ -422,6 +449,8 @@ class VoiceControlService: ObservableObject {
         self.parsedIntentObserverFactory = parsedIntentObserverFactory
         self.preparedObserverFactory = preparedObserverFactory
         self.testInputBarrier = testInputBarrier
+        self.scheduleRecoveryTick = scheduleRecoveryTick
+        self.isMicPermissionGranted = isMicPermissionGranted
 
         interruptionHandler.onInterruptionBegan = { @MainActor [weak self] in
             guard let self else { return }
@@ -539,6 +568,101 @@ class VoiceControlService: ObservableObject {
         // re-processes through (spec 0443b70) — armed at FIRST ARM, exactly as before the
         // extraction: same lifecycle, only the function boundary moved.
         wireAsrCallbacks()
+
+        // BACKSTOP (Task 10, listening recovery): one gate re-evaluation per
+        // tick while an episode plays, the gate is off and the off state is
+        // recoverable — re-sampling conflicts via `LiveConditionMonitor.recheck()`
+        // and the route via `refreshRoute()`. Recovery runs through the normal
+        // gate path, so the standing bounds hold: `processRestartTriggers` sees
+        // the blocker clearing as one genuine trigger (one attempt), and the
+        // attempted-route dedup plus `restartPolicy.mayStart` still veto a retry
+        // on a failed route identity or after a failed start. Once capture has
+        // been off for 5 minutes while recoverable and playing, the tick emits
+        // the spec's `listening_off_while_playing` ERROR event (once per off
+        // stretch). Armed on the main actor: the monitor and the tick both read
+        // and write main-actor state (gate state, posture, exposure).
+        Task { @MainActor in
+            let recovery = ListeningRecoveryMonitor(
+                recheck: { [weak conditionMonitor, weak routeMonitor] in
+                    conditionMonitor?.recheck()
+                    routeMonitor?.refreshRoute()
+                },
+                gateIsOff: { [weak self] in
+                    guard let self, case .off = self.gateState else { return false }
+                    return true
+                },
+                offIsRecoverable: { [weak self] in
+                    guard let self else { return false }
+                    // The decision is the tested helper; this reads the live
+                    // sources it needs (posture blockers, route exposure and
+                    // its external candidate, mic permission).
+                    return ListeningRecoveryMonitor.isRecoverable(
+                        blockers: MicLifecycleLogger.blockers(for: self.gatePosture),
+                        exposure: self.routeMonitor.micExposure,
+                        externalCandidatePresent: self.routeMonitor.currentExternalInputUID != nil,
+                        micPermissionGranted: self.isMicPermissionGranted()
+                    )
+                },
+                isPlaybackActive: { [weak self] in self?.isPlaybackActive() ?? false },
+                emitOffWhilePlaying: { [weak self] minutes in
+                    guard let self else { return }
+                    self.lifecycleLogger.listeningOffWhilePlaying(
+                        minutes: minutes,
+                        reasons: MicLifecycleLogger.blockers(for: self.gatePosture),
+                        posture: self.gatePosture,
+                        route: self.routeDescription()
+                    )
+                }
+            )
+            self.recoveryMonitor = recovery
+            // One scheduler for both paths: production's
+            // default starts the 60 s timer task and returns its cancel; an
+            // injected control drives the tick itself and returns a handle it
+            // controls. Either way the service stores the handle and only
+            // teardown cancels it.
+            let tick: @MainActor () -> Void = { [weak recovery] in recovery?.tick() }
+            if let scheduleRecoveryTick = self.scheduleRecoveryTick {
+                self.recoveryTickCancel = scheduleRecoveryTick(ListeningRecoveryMonitor.tickInterval, tick)
+            } else {
+                let task = Task { [weak recovery] in
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(ListeningRecoveryMonitor.tickInterval))
+                        guard !Task.isCancelled else { return }
+                        recovery?.tick()
+                    }
+                }
+                self.recoveryTickCancel = { task.cancel() }
+            }
+        }
+
+        // OUR playback starting is the event that clears a stale ended-without-
+        // resume interruption hold: the user tapping play is itself the signal
+        // the interruption's cause is gone. The release flips `isInterrupted`,
+        // which re-runs the gate through the normal path; the restart policy is
+        // re-armed and the acquisition dedup cleared, because the user's action
+        // is a trigger and grants one fresh attempt (the route it retries may
+        // be the same one the interrupted stop released).
+        NotificationCenter.default
+            .publisher(for: Constants.Notifications.playbackStarted)
+            .receive(on: DispatchQueue.main)
+            .sink { @MainActor [weak self] _ in
+                guard let self else { return }
+                guard self.interruptionHandler.endedWithoutResume else { return }
+                // A genuine trigger: re-arm, clear the start-failure and
+                // attempted-route dedups, THEN release. The release flips
+                // `isInterrupted`, and the gate re-runs synchronously — the
+                // re-entrant delivery lands before this sink returns and must
+                // see the fresh restart budget, exactly as
+                // `processRestartTriggers` re-arms before its emission. Under
+                // a real withhold (`isArmed == false`), re-arm alone clears
+                // it: `stopWasUserOrInterruption` would leave `mayStart`
+                // false in either order.
+                self.restartPolicy.reArm()
+                self.captureStartFailedInputUID = nil
+                self.acquisitionAttemptedRoute = nil
+                self.interruptionHandler.releaseEndedWithoutResumeHold(releasedBy: "playback started")
+            }
+            .store(in: &cancellables)
     }
 
     /// Applies one gate emission. Main-actor because it mutates service state and
@@ -2380,6 +2504,17 @@ final class MicLifecycleLogger {
     /// restarts"). Always ERROR. `reasons` is why the restarted capture ended
     /// or, if the restart never started, why the start failed; `ranMs` is how
     /// long the restarted capture ran, or 0 if it never started.
+    /// Core spec "Listening recovery": capture has been off for 5 minutes
+    /// while recoverable and playing. Always ERROR, carrying the current
+    /// blocking `reasons` set. Once per off stretch: emitted again only after
+    /// capture has run in between (the monitor's dedup, reset when the gate
+    /// leaves off).
+    func listeningOffWhilePlaying(minutes: Int, reasons: [String], posture: GatePosture, route: String) {
+        FileLog.shared.addMessage("listening off while playing > \(minutes) min, reason: \(reasons.joined(separator: ", "))")
+        emit(event: "listening_off_while_playing", level: .error, reasons: reasons,
+             posture: posture, route: route, priorCapture: true)
+    }
+
     func withheldRestart(reasons: [String], ranMs: Int, posture: GatePosture, route: String) {
         // Deliberately does NOT reset `loggedSkippedReasons`: the withheld
         // posture's blocker set is unchanged, so re-emitting

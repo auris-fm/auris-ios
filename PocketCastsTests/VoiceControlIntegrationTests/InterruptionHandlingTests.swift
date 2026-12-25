@@ -2,17 +2,59 @@ import XCTest
 import AVFoundation
 @testable import podcasts
 
+/// Holds the backstop tick closure the injected scheduler installed, so a
+/// control can fire one deterministic tick (escaping closures may not capture
+/// inout parameters, hence the box).
+@MainActor
+private final class TickBox {
+    private var storedTick: (() -> Void)?
+    private(set) var cancelled = false
+    func install(_ tick: @escaping () -> Void) { self.storedTick = tick }
+    func fire() { storedTick?() }
+    func cancel() { cancelled = true }
+}
+
 @MainActor
 final class InterruptionHandlingTests: XCTestCase {
 
     /// Shared offline fixture: fake session with an isolated route, offline
     /// ASR/router model doubles, loopback client, injected reactivation. No host
-    /// audio hardware, no live downloads, on any cache state.
+    /// audio hardware, no live downloads, on any cache state. The backstop's
+    /// tick scheduling and mic permission are constructor-injected, with no
+    /// test accessors on the service: the monitor instance comes back so a
+    /// control can block a condition through its published state, and the
+    /// tick closure is captured for a manual, deterministic tick.
     private func makeOfflineGateService(
         session: FakeAudioSessionControlling,
-        capture: SessionAwareCapture,
+        capture: (any AudioCaptureSource)?,
         handler: AudioSessionInterruptionHandler,
-        prefix: String
+        prefix: String,
+        isPlaybackActive: (() -> Bool)? = nil
+    ) -> VoiceControlService {
+        var ignoredMonitor: LiveConditionMonitor?
+        return makeOfflineGateService(
+            session: session,
+            capture: capture,
+            handler: handler,
+            prefix: prefix,
+            isPlaybackActive: isPlaybackActive,
+            conditionMonitorOut: &ignoredMonitor,
+            tickBox: TickBox()
+        )
+    }
+
+    /// Backstop-testing variant: returns the injected condition monitor (so a
+    /// control blocks a condition through its published state) and hands the
+    /// box the injected scheduler installed, so a control fires one
+    /// deterministic tick and reads the handle's cancellation.
+    private func makeOfflineGateService(
+        session: FakeAudioSessionControlling,
+        capture: (any AudioCaptureSource)?,
+        handler: AudioSessionInterruptionHandler,
+        prefix: String,
+        isPlaybackActive: (() -> Bool)? = nil,
+        conditionMonitorOut: inout LiveConditionMonitor?,
+        tickBox: TickBox
     ) -> VoiceControlService {
         let modelManager = ModelManager(
             storageDir: FileManager.default.temporaryDirectory
@@ -23,19 +65,150 @@ final class InterruptionHandlingTests: XCTestCase {
         let cloudDefaults = UserDefaults(suiteName: suiteName)!
         cloudDefaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)
         addTeardownBlock { cloudDefaults.removePersistentDomain(forName: suiteName) }
+        let monitor = eligibleConditionMonitor()
+        conditionMonitorOut = monitor
+        // Copy out first: the scheduleRecoveryTick closure escapes, and an
+        // escaping closure may not capture an inout parameter.
         let assembly = VoiceControlAssembly(interruptionHandler: handler)
-        return assembly.buildVoiceControlService(
+        let service = assembly.buildVoiceControlService(
             ttsEngine: StubTtsEngine(),
             audioSession: session,
             sessionReactivator: { [session] in try session.setSessionActive(true) },
-            conditionMonitor: eligibleConditionMonitor(),
+            conditionMonitor: monitor,
             capture: capture,
             inference: FakeLfmInference(),
             modelManager: modelManager,
             clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
             cloudConfig: CloudConfig(defaults: cloudDefaults),
-            asrBackend: { FakeAsrBackend() }
+            asrBackend: { FakeAsrBackend() },
+            scheduleRecoveryTick: { _, tick in
+                tickBox.install(tick)
+                return { tickBox.cancel() }
+            },
+            isMicPermissionGranted: { true },
+            isPlaybackActive: isPlaybackActive ?? { PlaybackManager.shared.isAudioSessionInUse }
         )!
+        return service
+    }
+
+    /// The playback-start sink is a genuine trigger: it re-arms (clearing a
+    /// withhold), clears the dedups, THEN releases the hold — so the
+    /// re-entrant gate delivery the release causes sees the fresh budget.
+    /// The withhold here has no trigger before the play: the capture died on
+    /// its own, the granted restart died again quickly (withheld), and the
+    /// call came and went with capture already off — no device change, no
+    /// blocker change. With a sink that only calls
+    /// `stopWasUserOrInterruption` (or re-arms after the release), listening
+    /// never comes back.
+    func test_aPlaybackStartUnderAnActiveWithhold_stillRestartsListening() async {
+        let capture = InterruptibleCapture()
+        let session = FakeAudioSessionControlling()
+        session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
+        session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.available = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.availableAfterConfigure = [hfpPort("bt-mic", .bluetoothHFP)]
+        let handler = AudioSessionInterruptionHandler()
+        var monitor: LiveConditionMonitor?
+        let tickBox = TickBox()
+        let service = makeOfflineGateService(
+            session: session,
+            capture: capture,
+            handler: handler,
+            prefix: "interruption_playback_withhold",
+            isPlaybackActive: { true },
+            conditionMonitorOut: &monitor,
+            tickBox: tickBox
+        )
+        service.startIfAllowed()
+        let listening = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(listening, "precondition: listening on the fake isolated route")
+
+        // Death 1: the engine is reconfigured — an autonomous end, one
+        // restart granted. Death 2: the granted restart dies quickly — the
+        // budget is spent, restarts withheld. No device, blocker or user
+        // change follows, so no trigger re-arms the policy.
+        capture.fireEngineConfigurationChange()
+        await waitUntil(timeout: 5) { capture.tapSession != 1 }
+        capture.fireEngineConfigurationChange()
+        let withheld = await waitUntil(timeout: 5) { !service.isListening }
+        XCTAssertTrue(withheld, "precondition: the second quick death withholds restarts")
+        await drainMainQueue()
+        XCTAssertFalse(service.isListening, "still withheld: the budget is spent")
+
+        // The call comes and goes while capture is off: the began interruption
+        // does not touch the policy (nothing to stop), and the ended-without-
+        // resume records the hold.
+        postInterruption(.began)
+        await drainMainQueue()
+        postEnded(shouldResume: false)
+        await drainMainQueue()
+        XCTAssertFalse(service.isListening, "the hold keeps the gate closed under the withhold")
+
+        // The user taps play: the sink is the trigger — re-arm first, then
+        // release, so the re-entrant delivery restarts listening.
+        NotificationCenter.default.post(
+            name: Constants.Notifications.playbackStarted,
+            object: nil
+        )
+        let returned = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(returned,
+                      "the re-arm precedes the release, so the re-entrant delivery restarts listening")
+    }
+
+    /// Task 10's gate-level red test: the gate is stuck off with no event —
+    /// the conflict's live source already recovered, but no notification
+    /// fired, so no gate emission happens — and listening comes back only
+    /// through the backstop tick (fails with the tick unwired: the pre-tick
+    /// assert pins the stuck state).
+    func test_gateStuckOffWithNoEvent_recoversOnlyThroughTheBackstopTick() async {
+        let session = FakeAudioSessionControlling()
+        session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
+        session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.available = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.availableAfterConfigure = [hfpPort("bt-mic", .bluetoothHFP)]
+        let capture = SessionAwareCapture(monitorSession: session)
+        var monitor: LiveConditionMonitor?
+        let tickBox = TickBox()
+        let service = makeOfflineGateService(
+            session: session,
+            capture: capture,
+            handler: AudioSessionInterruptionHandler(),
+            prefix: "backstop_tick_recovery",
+            isPlaybackActive: { true },
+            conditionMonitorOut: &monitor,
+            tickBox: tickBox
+        )
+        service.startIfAllowed()
+
+        let listening = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(listening, "precondition: listening on the fake isolated route")
+
+        // The gate turns off through a conflict block. The live source it is
+        // sampled from is already `allowed` (no other audio in the test
+        // session) — but no notification reports the recovery, so the gate
+        // never re-emits on its own: this is the stuck state.
+        monitor?.conflicts = GateConflicts(
+            notOnCall: .allowed,
+            notCasting: .allowed,
+            batteryOk: .allowed,
+            otherAppPlaying: .blocked(reason: "other_app_playing")
+        )
+        let stopped = await waitUntil(timeout: 5) { !service.isListening }
+        XCTAssertTrue(stopped, "the conflict block takes listening off")
+        await drainMainQueue()
+        XCTAssertFalse(service.isListening,
+                       "with no event the gate stays off — the state the backstop exists for")
+
+        // The capture stop must not have cancelled the backstop's handle:
+        // the tick is needed precisely when the gate goes off. Then one backstop
+        // tick re-samples the conflicts from the live source, and the recovery
+        // runs through the normal gate path. (With a cancel restored inside
+        // `stopCapture`, the cancelled assert here goes red — the injected
+        // scheduler's handle records it.)
+        XCTAssertFalse(tickBox.cancelled, "a capture stop must not cancel the backstop")
+        tickBox.fire()
+        let returned = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(returned, "the tick re-samples the stale conflict and listening returns")
     }
 
     func test_beganInterruption_stopsService() async {
@@ -436,6 +609,55 @@ final class InterruptionHandlingTests: XCTestCase {
                        "the gate must land off the interruption after the release, not keep the stale posture")
         XCTAssertNotEqual(service.gateStateForTesting, "off(audioSessionInterrupted)",
                           "explicitly not the interruption posture, so a gateDescription rename fails clearly")
+    }
+
+    /// A call ends WITHOUT resume (the system declined; the hold is recorded).
+    /// Nothing else changes — no route change, no blocker clearing — so the old
+    /// release path ("the next unrelated emission") never fires and listening
+    /// would stay off indefinitely. The user tapping play on our own episode is
+    /// the event that releases the hold: listening comes back.
+    func test_aPlaybackStartReleasesTheNoResumeHold_listeningReturns() async {
+        let session = FakeAudioSessionControlling()
+        session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
+        session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
+        // The release's re-run re-acquires; give the fake session the candidate
+        // the acquisition confirms against (same shape as the resume test).
+        session.available = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.availableAfterConfigure = [hfpPort("bt-mic", .bluetoothHFP)]
+        let capture = SessionAwareCapture(monitorSession: session)
+        let handler = AudioSessionInterruptionHandler()
+        let service = makeOfflineGateService(
+            session: session,
+            capture: capture,
+            handler: handler,
+            prefix: "interruption_playback_release"
+        )
+        service.startIfAllowed()
+
+        let listening = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(listening, "precondition: listening on the fake isolated route")
+        let routerReady = await waitUntil(timeout: 5) { service.intentRouterIsReadyForTesting }
+        XCTAssertTrue(routerReady, "precondition: the router settled before the interruption")
+
+        postInterruption(.began)
+        let stopped = await waitUntil(timeout: 5) { !service.isListening }
+        XCTAssertTrue(stopped, "began stops listening")
+
+        postEnded(shouldResume: false)
+        let held = await waitUntil(timeout: 5) { handler.endedWithoutResume }
+        XCTAssertTrue(held, "an ended without resume records the hold")
+        await drainMainQueue()
+        XCTAssertFalse(service.isListening,
+                       "the condition under test: nothing else changed, so listening stays off")
+
+        // The user taps play on our own episode.
+        NotificationCenter.default.post(
+            name: Constants.Notifications.playbackStarted,
+            object: nil
+        )
+        let returned = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(returned,
+                      "our playback starting releases the hold and listening comes back")
     }
 
     /// Ordered main-queue drain: enqueue a marker behind everything already

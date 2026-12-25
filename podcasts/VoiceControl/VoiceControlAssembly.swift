@@ -101,6 +101,12 @@ class VoiceControlAssembly {
         cloudConfig injectedCloudConfig: CloudConfig? = nil,
         asrBackend injectedBackend: (() -> AsrBackend?)? = nil,
         onInputRoutingFinished: (@MainActor (IntentRoutingInput) -> Void)? = nil,
+        // Listening backstop (spec Task 10), constructor-injected like every
+        // other hook: a control supplies its own tick scheduler (and drives
+        // the tick closure itself) and mic-permission source; nil/production
+        // defaults run the 60 s timer and the real session permission.
+        scheduleRecoveryTick: (@MainActor (_ interval: TimeInterval, _ tick: @escaping @MainActor () -> Void) -> (() -> Void)?)? = nil,
+        isMicPermissionGranted: (() -> Bool)? = nil,
         testInputBarrier: (@Sendable (IntentRoutingInput) async throws -> Void)? = nil,
         onInputBarrierSettled: (@Sendable (IntentRoutingInput, VoiceControlService.InputBarrierOutcome) -> Void)? = nil,
         onInputTerminal: (@Sendable (IntentRoutingInput, VoiceControlService.InputTerminalOutcome) -> Void)? = nil,
@@ -613,6 +619,8 @@ class VoiceControlAssembly {
             contributionCollector: contributionCollector,
             isPlaybackActive: isPlaybackActive,
             onInputRoutingFinished: onInputRoutingFinished,
+            scheduleRecoveryTick: scheduleRecoveryTick,
+            isMicPermissionGranted: isMicPermissionGranted ?? { AVAudioSession.sharedInstance().recordPermission == .granted },
             testInputBarrier: testInputBarrier,
             onInputBarrierSettled: onInputBarrierSettled,
             onInputTerminal: onInputTerminal,
