@@ -2,6 +2,106 @@ import Foundation
 
 /// Lightweight port of training `_slot_repair.py` / Android `SlotRepair`.
 enum SlotRepair {
+    /// Extract a call from the transcript alone, given the classified
+    /// (tool, action). The product path (classify-then-extract): no model
+    /// output is consulted. Returns nil for a slot failure — the caller
+    /// defers to the cloud; it is never mapped to `no_match`.
+    static func extract(tool: String, action: String, transcript: String) -> ToolCall? {
+        if tool == "no_match" {
+            return ToolCall(name: "no_match", arguments: [:])
+        }
+        if isDeferredCondition(transcript: transcript, tool: tool, action: action) {
+            return nil
+        }
+
+        let utterance = transcript
+        var params: [String: Any] = [:]
+
+        if action == "adjust_volume" || action == "adjust_speed" {
+            guard let delta = extractAdjustDelta(action: action, utterance: utterance) else {
+                return nil
+            }
+            params["delta"] = delta
+        } else {
+            params = repairNumericParams(tool: tool, action: action, params: params, utterance: utterance)
+            params = repairStringParams(tool: tool, action: action, params: params, utterance: utterance)
+        }
+
+        if tool == "dialog_control", action == "provide_slot" {
+            repairProvideSlotValue(&params, utterance: utterance, quotes: quotedSpans(utterance))
+        }
+
+        // Fill string slots from the transcript alone: a quoted span names
+        // the slot ("bookmark this as \"Key Insight\""); nothing is guessed.
+        let allowed = allowedParams(tool: tool, action: action)
+        let quotes = quotedSpans(utterance)
+        if let quote = quotes.last {
+            for key in stringKeys where allowed.contains(key) && params[key] == nil {
+                params[key] = quote
+            }
+        }
+
+        guard let finalParams = fillSeekRelativeDefault(tool: tool, action: action, params: params, utterance: utterance) else {
+            return nil
+        }
+        params = finalParams
+
+        var arguments = params
+        if !action.isEmpty {
+            arguments["action"] = action
+        }
+        return ToolCall(name: tool, arguments: arguments)
+    }
+
+    /// A command conditioned on when to act ("when this ends, rewind ten
+    /// seconds") is a slot failure with or without an amount: executing now
+    /// ignores the condition. The sleep timer's end-of-episode and
+    /// end-of-chapter settings are their own actions, not conditions.
+    private static let conditionRegex = try! NSRegularExpression(
+        pattern: #"\b(when|after|once)\s+(this|it|the\s+episode|the\s+chapter)\s+(ends|is\s+over|finishes|completes|concludes)\b"#,
+        options: [.caseInsensitive]
+    )
+    private static func isDeferredCondition(transcript: String, tool: String, action: String) -> Bool {
+        if tool == "sleep", action == "end_of_episode" || action == "end_of_chapter" {
+            return false
+        }
+        let range = NSRange(transcript.startIndex..., in: transcript)
+        return conditionRegex.firstMatch(in: transcript, options: [], range: range) != nil
+    }
+
+    /// `adjust_volume` / `adjust_speed`: `delta` is always signed and
+    /// non-zero. A stated in-bound amount and direction give that signed
+    /// amount; a direction without an amount gives the signed default step
+    /// (volume 2, speed 0.25); no stated direction is a slot failure; a
+    /// stated amount outside the bound is a slot failure.
+    private static func extractAdjustDelta(action: String, utterance: String) -> Double? {
+        let lower = utterance.lowercased()
+        let range = NSRange(lower.startIndex..., in: lower)
+        let upRegex = try! NSRegularExpression(pattern: #"\b(up|increase|louder|raise|higher|faster|speed\s*it\s*up|speed\s*up)\b"#)
+        let downRegex = try! NSRegularExpression(pattern: #"\b(down|decrease|lower|quieter|reduce|slower|slow\s*(it\s*)?down)\b"#)
+        let up = upRegex.firstMatch(in: lower, options: [], range: range) != nil
+        let down = downRegex.firstMatch(in: lower, options: [], range: range) != nil
+        guard up != down else { return nil } // no stated direction (or ambiguous both)
+
+        let bound: Double = action == "adjust_volume" ? 100 : 4.5
+        let defaultStep: Double = action == "adjust_volume" ? 2 : 0.25
+
+        // A stated amount: bare number or a number with a unit. Hedges bind
+        // the number to its amount, not to the unit search.
+        var amount: Double?
+        let nsRange = NSRange(utterance.startIndex..., in: utterance)
+        numberRegex.enumerateMatches(in: utterance, options: [], range: nsRange) { match, _, _ in
+            guard amount == nil, let match,
+                  let numberRange = Range(match.range, in: utterance),
+                  let value = parseNumberPhrase(String(utterance[numberRange]))
+            else { return }
+            amount = value.doubleValue
+        }
+        guard let amount else { return up ? defaultStep : -defaultStep }
+        guard amount <= bound else { return nil }
+        return up ? amount : -amount
+    }
+
     static func repair(
         raw: String,
         utterance: String,
@@ -332,14 +432,39 @@ enum SlotRepair {
 
     private static func extractDeltaSeconds(_ utterance: String) -> Int? {
         let lower = utterance.lowercased()
-        let pairs = durationPairs(utterance)
-        let seconds: Int
-        if pairs.isEmpty, aMinuteRegex.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)) != nil {
-            seconds = 60
-        } else if let fromPairs = secondsFromPairs(pairs) {
+
+        // "a minute", "an hour": the article is the number one.
+        let articleRange = NSRange(lower.startIndex..., in: lower)
+        let normalized = articleUnitRegex.stringByReplacingMatches(
+            in: lower, options: [], range: articleRange, withTemplate: "one $2"
+        )
+        var pairs = durationPairs(normalized)
+
+        // Alternatives and self-corrections take the last stated amount:
+        // "skip ten or twenty seconds" and "skip ten, no, twenty seconds"
+        // give twenty. A compound duration (no "or"/"no" between the pairs)
+        // still sums — "one minute thirty seconds" is one amount.
+        if pairs.count >= 2,
+           let firstRange = alternativeSpanRange(pairs: pairs, in: normalized),
+           alternativeJoinRegex.firstMatch(in: normalized, options: [], range: firstRange) != nil
+        {
+            pairs = [pairs.last!]
+        }
+
+        var seconds: Int
+        if let fromPairs = secondsFromPairs(pairs) {
             seconds = fromPairs
+        } else if pairs.isEmpty, aMinuteRegex.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)) != nil {
+            seconds = 60
         } else {
             return nil
+        }
+
+        // "a minute and a half": the trailing half is half the last unit.
+        let lowerNormalized = NSRange(normalized.startIndex..., in: normalized)
+        if andAHalfRegex.firstMatch(in: normalized, options: [], range: lowerNormalized) != nil,
+           let last = pairs.last {
+            seconds += Int((toSeconds(last.0.doubleValue, unit: last.1) / 2).rounded())
         }
         if backRegex.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)) != nil {
             return -seconds
@@ -361,9 +486,13 @@ enum SlotRepair {
             // prevent binding unrelated numbers to later units.
             // `NSRange.location` is already `Int`, so no cast is needed and the
             // offset cannot be negative for a match inside `unitSearch`.
-            guard let unitMatch = unitRegex.firstMatch(in: utterance, options: [], range: unitSearch),
-                  let unitRange = Range(unitMatch.range(at: 1), in: utterance),
-                  unitMatch.range(at: 0).location - afterNumber <= 1
+            // A hedge between the number and the unit ("ten or so seconds",
+            // "about ten seconds") binds the pair anyway — a hedged amount is
+            // that amount, never a direction-only seek. The window is bounded
+            // so an unrelated later number does not bind to this unit.
+            guard let unitMatch = hedgeUnitRegex.firstMatch(in: utterance, options: [], range: unitSearch),
+                  let unitRange = Range(unitMatch.range(at: unitMatch.numberOfRanges - 1), in: utterance),
+                  (unitMatch.range(at: 0).location - afterNumber) <= hedgeWindow
             else { return }
             pairs.append((value, String(utterance[unitRange]).lowercased()))
         }
@@ -662,6 +791,44 @@ enum SlotRepair {
         options: [.caseInsensitive]
     )
     private static let aMinuteRegex = try! NSRegularExpression(pattern: #"\ba\s+minute\b"#)
+    // "a minute", "an hour": the article is the number one. Group 2 is the unit.
+    private static let articleUnitRegex = try! NSRegularExpression(
+        pattern: #"\b(a|an)(\s+(?:seconds?|secs?|minutes?|mins?|hours?|hrs?))\b"#,
+        options: [.caseInsensitive]
+    )
+    // "… and a half": half of the last stated unit.
+    private static let andAHalfRegex = try! NSRegularExpression(
+        pattern: #"\band\s+a\s+half\b"#, options: [.caseInsensitive]
+    )
+    // Alternatives ("or") and self-corrections ("no,"): the last amount wins.
+    private static let alternativeJoinRegex = try! NSRegularExpression(
+        pattern: #"\b(or|no)\b"#, options: [.caseInsensitive]
+    )
+    // A hedge between the number and its unit still binds the pair; the
+    // window bounds the gap so an unrelated later number does not bind.
+    private static let hedgeUnitRegex = try! NSRegularExpression(
+        pattern: #"\s*(?:(?:or\s+(?:so|about|thereabouts)|about|roughly|approximately|around|some)\s*)?(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b"#,
+        options: [.caseInsensitive]
+    )
+    private static let hedgeWindow = 11
+
+    /// The range in the normalized text from just after the first duration
+    /// pair's number to the last pair's number — where an "or"/"no" decides
+    /// between a compound duration and alternatives.
+    private static func alternativeSpanRange(pairs: [(NSNumber, String)], in text: String) -> NSRange? {
+        guard pairs.count >= 2 else { return nil }
+        // Find the first and last number+unit positions by rescanning.
+        let range = NSRange(text.startIndex..., in: text)
+        var positions: [Int] = []
+        numberRegex.enumerateMatches(in: text, options: [], range: range) { match, _, _ in
+            guard let match else { return }
+            positions.append(match.range.location)
+        }
+        guard positions.count >= 2 else { return nil }
+        let start = positions[0]
+        let end = positions.last!
+        return NSRange(location: start, length: end - start)
+    }
     // Include backward/backwards — `\bback\b` does not match inside those words.
     private static let backRegex = try! NSRegularExpression(pattern: #"\b(back|backward|backwards|rewind|behind)\b"#)
     // Forward direction cues — ahead, forward, skip ahead, next.
@@ -671,10 +838,6 @@ enum SlotRepair {
     // a second source of truth and is dead code.
     private static let numberRegex = try! NSRegularExpression(
         pattern: #"(?<![A-Za-z])(?:\d+(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s](?:one|two|three|four|five|six|seven|eight|nine))?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|oh))(?![A-Za-z])"#,
-        options: [.caseInsensitive]
-    )
-    private static let unitRegex = try! NSRegularExpression(
-        pattern: #"\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b"#,
         options: [.caseInsensitive]
     )
     private static let thisOneRegex = try! NSRegularExpression(
