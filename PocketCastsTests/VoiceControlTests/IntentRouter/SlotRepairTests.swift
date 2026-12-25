@@ -268,4 +268,36 @@ final class SlotRepairTests: XCTestCase {
         XCTAssertEqual(call?.arguments["title"] as? String, "Key Insight")
     }
 
+    // MARK: Round 3 — shared-rule amendments (core PR 410)
+
+    func test_extract_onceMoreIsNotACondition() {
+        XCTAssertFalse(SlotRepair.isDeferredCondition(transcript: "skip ahead once more", tool: "playback", action: "seek_relative"),
+                       "\"once more\" repeats the request, it does not defer it")
+        XCTAssertEqual(extract("playback", "seek_relative", "skip ahead once more")?.arguments["direction"] as? String, "forward")
+        XCTAssertNotNil(extract("playback", "seek_relative", "do that once again"))
+        XCTAssertTrue(SlotRepair.isDeferredCondition(transcript: "skip ahead after this chapter", tool: "playback", action: "seek_relative"),
+                      "\"after this\" away from queue placement still defers")
+    }
+
+    func test_extract_fractionWordsReadAsFractions() {
+        XCTAssertEqual(extract("effects", "adjust_speed", "speed up three quarters")?.arguments["delta"] as? NSNumber, NSNumber(value: 0.75),
+                       "three quarters is 0.75, not the numerator")
+        XCTAssertEqual(extract("playback", "seek_relative", "skip ahead three quarters of a minute")?.arguments["delta_seconds"] as? Int, 45)
+        XCTAssertEqual(extract("playback", "seek_to", "go to minute 1.5")?.arguments["position_seconds"] as? Int, 90,
+                       "a fractional minute mark reads as 90 s, not its whole part")
+    }
+
+    func test_extract_minuteMarkCompoundReadsMinutesAndSeconds() {
+        XCTAssertEqual(extract("playback", "seek_to", "go to minute ten thirty")?.arguments["position_seconds"] as? Int, 630)
+        XCTAssertEqual(extract("playback", "seek_to", "go to minute ten")?.arguments["position_seconds"] as? Int, 600)
+    }
+
+    func test_extract_queuePlacementAfterThisOneIsNotACondition() {
+        XCTAssertEqual(extract("queue", "add_top", "play the daily after this one")?.arguments["episode"] as? String, "the daily",
+                       "queue placement \"after this one\" is the placement, not a trigger")
+        XCTAssertEqual(extract("queue", "add_top", "queue up 'The Daily' after this episode")?.arguments["episode"] as? String, "The Daily")
+        XCTAssertFalse(SlotRepair.isDeferredCondition(transcript: "add the daily to the queue after this one", tool: "queue", action: "add_bottom"),
+                       "placement exemption applies on add_bottom too")
+        XCTAssertEqual(extract("queue", "move_to_top", "move the daily after the current one")?.arguments["episode"] as? String, "the daily")
+    }
 }

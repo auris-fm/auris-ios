@@ -57,6 +57,43 @@ enum SlotRepair {
             params[key] = quote
         }
 
+        // Fractional chapter indexes ("chapter 3.5", "three point five",
+        // "three quarters") are unreadable: a stated but invalid index fails
+        // the call even though open_link's index is optional.
+        if tool == "chapter",
+           let fractional = fractionalChapterRegex.firstMatch(
+               in: utterance, options: [],
+               range: NSRange(utterance.startIndex..., in: utterance)
+           ),
+           let span = Range(fractional.range(at: 1), in: utterance),
+           let value = parseNumberPhrase(String(utterance[span]))?.doubleValue,
+           value.truncatingRemainder(dividingBy: 1) != 0
+        {
+            return nil
+        }
+
+        // Queue placement: the unquoted name directly before "after this
+        // one/episode/the current one" names the episode (narrow: only on
+        // queue add/move, only those placement phrases).
+        if tool == "queue",
+           ["add_top", "add_bottom", "move_to_top", "move_to_bottom"].contains(action),
+           params["episode"] == nil,
+           let mention = queueMentionRegex.firstMatch(
+               in: utterance, options: [],
+               range: NSRange(utterance.startIndex..., in: utterance)
+           ),
+           let nameRange = Range(mention.range(at: 1), in: utterance)
+        {
+            var name = String(utterance[nameRange]).trimmingCharacters(in: .whitespaces)
+            if let strip = queueNameTailRegex.firstMatch(
+                in: name, options: [],
+                range: NSRange(name.startIndex..., in: name)
+            ), let stripRange = Range(strip.range, in: name) {
+                name = String(name[..<stripRange.lowerBound]).trimmingCharacters(in: .whitespaces)
+            }
+            if !name.isEmpty { params["episode"] = name }
+        }
+
         // A classified action whose slot the transcript never states (or
         // states out of bound) is a slot failure: the mapper could not
         // dispatch it, so the request defers to the cloud instead.
@@ -90,7 +127,7 @@ enum SlotRepair {
     /// "if you don't mind", "if that's okay", "when you get a chance"), and
     /// the sleep timer, whose delay is its own slot.
     private static let conditionMarkersRegex = try! NSRegularExpression(
-        pattern: #"\b(when|once|after|as\s+soon\s+as|until|if)\b"#,
+        pattern: #"\b(when|once(?!\s+(?:more|again|twice))|after|as\s+soon\s+as|until|if)\b"#,
         options: [.caseInsensitive]
     )
     private static let inDurationRegex = try! NSRegularExpression(
@@ -120,18 +157,29 @@ enum SlotRepair {
         {
             return false
         }
-        let range = NSRange(transcript.startIndex..., in: transcript)
-        if inDurationRegex.firstMatch(in: transcript, options: [], range: range) != nil {
+        // Queue placement: for queue add/move, "after this one/episode/the
+        // current one" IS the placement, not a trigger.
+        var text = transcript
+        if tool == "queue",
+           ["add_top", "add_bottom", "move_to_top", "move_to_bottom"].contains(action),
+           let placement = queuePlacementRegex.firstMatch(
+               in: text, options: [], range: NSRange(text.startIndex..., in: text)
+           ), let placementRange = Range(placement.range, in: text)
+        {
+            text = text.replacingCharacters(in: placementRange, with: " ")
+        }
+        let range = NSRange(text.startIndex..., in: text)
+        if inDurationRegex.firstMatch(in: text, options: [], range: range) != nil {
             return true
         }
         var deferred = false
-        conditionMarkersRegex.enumerateMatches(in: transcript, options: [], range: range) { match, _, _ in
-            guard let match, let matchRange = Range(match.range, in: transcript) else { return }
-            let rest = String(transcript[matchRange.lowerBound...])
+        conditionMarkersRegex.enumerateMatches(in: text, options: [], range: range) { match, _, _ in
+            guard let match, let matchRange = Range(match.range, in: text) else { return }
+            let rest = String(text[matchRange.lowerBound...])
             if politenessRegex.firstMatch(in: rest, options: [], range: NSRange(rest.startIndex..., in: rest)) != nil {
                 return
             }
-            let before = String(transcript[..<matchRange.lowerBound])
+            let before = String(text[..<matchRange.lowerBound])
             let beforeRange = NSRange(before.startIndex..., in: before)
             if seekTargetRegex.firstMatch(in: before, options: [], range: beforeRange) != nil {
                 return
@@ -252,7 +300,32 @@ enum SlotRepair {
         pattern: #"\b(?:(?:before|from)\s+(?:the\s+)?(?:end|last)|from\s+the\s+end)\b"#, options: [.caseInsensitive]
     )
     private static let minuteMarkRegex = try! NSRegularExpression(
-        pattern: #"\bminutes?\s+((?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty))\b"#,
+        pattern: #"\bminutes?\s+((?:\d+(?:\.\d+)?|\w+\s+point\s+\w+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty))\b"#,
+        options: [.caseInsensitive]
+    )
+    /// An optional trailing seconds word after a minute mark ("minute ten
+    /// thirty"); bounded so "minute ten" stops at ten.
+    private static let queuePlacementActions: Set<String> = ["add_top", "add_bottom", "move_to_top", "move_to_bottom"]
+    private static let queuePlacementRegex = try! NSRegularExpression(
+        pattern: #"\bafter\s+(?:this\s+(?:one|episode)|the\s+current\s+one)\b"#,
+        options: [.caseInsensitive]
+    )
+    private static let queueMentionRegex = try! NSRegularExpression(
+        pattern: #"\b(?:play|add|queue\s+up|move)\s+(.+?)\s+(?:to\s+(?:my\s+|the\s+)?queue\s+)?after\s+(?:this\s+(?:one|episode)|the\s+current\s+one)\b"#,
+        options: [.caseInsensitive]
+    )
+    private static let queueNameTailRegex = try! NSRegularExpression(
+        pattern: #"\s+to\s+(?:my\s+|the\s+)?queue$"#,
+        options: [.caseInsensitive]
+    )
+
+    private static let fractionalChapterRegex = try! NSRegularExpression(
+        pattern: #"\bchapters?\s+((?:\d+(?:\.\d+)?|\w+\s+point\s+\w+|\w+\s+quarters?))\b"#,
+        options: [.caseInsensitive]
+    )
+
+    private static let secondsWordRegex = try! NSRegularExpression(
+        pattern: #"^\s+((?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)(?:\s+(?:one|two|three|four|five|six|seven|eight|nine))?)\b"#,
         options: [.caseInsensitive]
     )
 
@@ -263,8 +336,8 @@ enum SlotRepair {
             return 0
         }
         let normalized = normalizedAmountText(lower)
-        if let atMinutes = firstMatchNumber(minuteMarkRegex, in: normalized) {
-            return atMinutes * 60
+        if let mark = minuteMarkSeconds(normalized) {
+            return mark
         }
         guard let seconds = durationSeconds(normalized) else { return nil }
         if beforeEndRegex.firstMatch(in: lower, options: [], range: lowerRange) != nil {
@@ -677,6 +750,28 @@ enum SlotRepair {
         return out
     }
 
+    /// "go to minute ten thirty" is 10:30 = 630 s; "go to minute 1.5" is
+    /// 90 s. The mark reads the minutes (fractional included) plus an
+    /// optional trailing seconds word.
+    private static func minuteMarkSeconds(_ text: String) -> Int? {
+        let range = NSRange(text.startIndex..., in: text)
+        guard let match = minuteMarkRegex.firstMatch(in: text, options: [], range: range),
+              let numberRange = Range(match.range(at: 1), in: text),
+              let minutes = parseNumberPhrase(String(text[numberRange]))?.doubleValue
+        else { return nil }
+        var seconds = Int((minutes * 60).rounded())
+        let after = String(text[numberRange.upperBound...])
+        if let secMatch = secondsWordRegex.firstMatch(
+            in: after, options: [],
+            range: NSRange(after.startIndex..., in: after)
+        ), let secRange = Range(secMatch.range(at: 1), in: after),
+           let sec = parseNumberPhrase(String(after[secRange]))?.doubleValue
+        {
+            seconds += Int(sec)
+        }
+        return seconds
+    }
+
     private static func firstMatchNumber(_ regex: NSRegularExpression, in text: String) -> Int? {
         let range = NSRange(text.startIndex..., in: text)
         guard let match = regex.firstMatch(in: text, options: [], range: range),
@@ -757,6 +852,9 @@ enum SlotRepair {
         }
         if parts.count == 1, raw == "half" { return NSNumber(value: 0.5) }
         if parts.count == 1, raw == "quarter" { return NSNumber(value: 0.25) }
+        if parts.count == 2, parts[1] == "quarters", let numerator = onesMap[parts[0]], numerator >= 1, numerator <= 3 {
+            return NSNumber(value: Double(numerator) * 0.25)
+        }
         guard parts.count == 1 else { return nil }
         if let ones = onesMap[parts[0]] { return NSNumber(value: ones) }
         if let tens = tensMap[parts[0]] { return NSNumber(value: tens) }
@@ -985,7 +1083,7 @@ enum SlotRepair {
 
     // "half an hour", "quarter of a minute": the fraction is the number.
     private static let fractionArticleRegex = try! NSRegularExpression(
-        pattern: #"\b(half|quarter)(?:\s+of)?\s+a(n)?\s+(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b"#,
+        pattern: #"\b(half|(?:one|two|three)\s+quarters?)(?:\s+of)?\s+a(n)?\s+(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b"#,
         options: [.caseInsensitive]
     )
     // "a minute", "an hour": the article is the number one. Group 2 is the unit.
@@ -1033,7 +1131,7 @@ enum SlotRepair {
     private static let upRegex = try! NSRegularExpression(pattern: #"\b(up|increase|louder|raise|higher|faster|speed\s*it\s*up|speed\s*up)\b"#)
     private static let downRegex = try! NSRegularExpression(pattern: #"\b(down|decrease|lower|quieter|reduce|slower|slow\s*(it\s*)?down)\b"#)
     private static let numberRegex = try! NSRegularExpression(
-        pattern: #"(?<![A-Za-z])(?:\d+(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s](?:one|two|three|four|five|six|seven|eight|nine))?(?:\s+hundred)?|(?:\w+\s+point\s+\w+|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|oh|hundred)(?:\s+hundred)?|half|quarter))(?![A-Za-z])"#,
+        pattern: #"(?<![A-Za-z])(?:\d+(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s](?:one|two|three|four|five|six|seven|eight|nine))?(?:\s+hundred)?|(?:\w+\s+point\s+\w+|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|oh|hundred)(?:\s+hundred)?(?!\s+quarters)|half|quarter|(?:one|two|three)\s+quarters))(?![A-Za-z])"#,
         options: [.caseInsensitive]
     )
     private static let doubleQuoteRegex = try! NSRegularExpression(pattern: #""([^"]{1,80})""#)

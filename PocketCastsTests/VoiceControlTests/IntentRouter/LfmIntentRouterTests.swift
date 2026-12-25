@@ -379,6 +379,24 @@ final class LfmIntentRouterTests: XCTestCase {
     }
 #endif
 
+    func test_mapperRejectedCall_reportsMapperDialogStage() async {
+        // An action the extractor accepts but the mapper has no case for
+        // (e.g. a label the schema no longer carries) reaches the mapper and
+        // is rejected there: the diagnostic must name the mapper/dialog
+        // stage, not parse_repair.
+        let inference = FakeLfmInference()
+        inference.classifyLabel = "chapter:jump"
+        let router = createRouter(inference: inference)
+        _ = await router.ensureReady()
+        var metrics: RouterStageDiagnostic?
+        router.onMetrics = { metrics = $0 }
+        let result = router.classify(transcript: "next chapter", utteranceId: "u-900")
+
+        if case .none = result {} else { XCTFail("expected .none") }
+        XCTAssertEqual(metrics?.finalOutcome, RouterStageDiagnostic.outcomeNoIntent)
+        XCTAssertEqual(metrics?.failedStage, RouterStageDiagnostic.stageMapperDialog)
+        XCTAssertEqual(metrics?.reason, RouterStageDiagnostic.reasonMapperOrDialogFailed)}
+
     private func createRouter(
         inference: FakeLfmInference,
         now: @escaping () -> CFTimeInterval = { CACurrentMediaTime() }
@@ -452,3 +470,4 @@ private final class FailingURLProtocol: URLProtocol {
     }
     override func stopLoading() {}
 }
+

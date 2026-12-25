@@ -326,5 +326,468 @@
     "action": "set_speed",
     "utterance": "set the speed to normal",
     "params": null
+  },
+  {
+    "rule": "conditions defer",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "when this ends rewind ten seconds",
+    "params": null
+  },
+  {
+    "rule": "conditions defer",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "when this ends, rewind",
+    "params": null
+  },
+  {
+    "rule": "conditions defer",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "rewind ten seconds when the ad starts",
+    "params": null
+  },
+  {
+    "rule": "conditions defer",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "in five minutes skip thirty seconds",
+    "params": null
+  },
+  {
+    "rule": "conditions defer",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "once the intro is over skip thirty seconds",
+    "params": null
+  },
+  {
+    "rule": "conditions defer",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "after this chapter skip ahead a minute",
+    "params": null
+  },
+  {
+    "rule": "condition negatives: politeness and seek targets",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip, if you can, thirty seconds",
+    "params": {
+      "delta_seconds": 30
+    }
+  },
+  {
+    "rule": "condition negatives: politeness and seek targets",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "when you get a chance, skip thirty seconds",
+    "params": {
+      "delta_seconds": 30
+    }
+  },
+  {
+    "rule": "condition negatives: politeness and seek targets",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "if that's okay, rewind thirty seconds",
+    "params": {
+      "delta_seconds": -30
+    }
+  },
+  {
+    "rule": "condition negatives: politeness and seek targets",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "go back to when they said hello",
+    "params": {
+      "direction": "backward"
+    }
+  },
+  {
+    "rule": "condition exemption: queries",
+    "tool": "playback",
+    "action": "query_next",
+    "utterance": "what comes after this chapter",
+    "params": {}
+  },
+  {
+    "rule": "delay is the slot (sleep.set)",
+    "tool": "sleep",
+    "action": "set",
+    "utterance": "stop playing in thirty minutes",
+    "params": {
+      "minutes": 30
+    }
+  },
+  {
+    "rule": "delay is the slot (sleep.set)",
+    "tool": "playback",
+    "action": "pause",
+    "utterance": "pause in five minutes",
+    "params": null
+  },
+  {
+    "rule": "alternatives keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ten or twenty seconds",
+    "params": {
+      "delta_seconds": 20
+    }
+  },
+  {
+    "rule": "alternatives keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ten seconds or twenty seconds",
+    "params": {
+      "delta_seconds": 20
+    }
+  },
+  {
+    "rule": "alternatives keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ten seconds or twenty",
+    "params": {
+      "delta_seconds": 20
+    }
+  },
+  {
+    "rule": "alternatives keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip thirty seconds or a minute",
+    "params": {
+      "delta_seconds": 60
+    }
+  },
+  {
+    "rule": "alternatives keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "go back one minute thirty seconds or two minutes",
+    "params": {
+      "delta_seconds": -120
+    }
+  },
+  {
+    "rule": "alternatives keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip a minute or thirty seconds",
+    "params": {
+      "delta_seconds": 30
+    }
+  },
+  {
+    "rule": "alternatives keep the last amount",
+    "tool": "effects",
+    "action": "set_speed",
+    "utterance": "set speed to 1.5 or 2",
+    "params": {
+      "speed": 2.0
+    }
+  },
+  {
+    "rule": "alternatives keep the last amount",
+    "tool": "effects",
+    "action": "adjust_speed",
+    "utterance": "speed up by 0.25 or 0.5",
+    "params": {
+      "delta": 0.5
+    }
+  },
+  {
+    "rule": "corrections keep the last amount",
+    "tool": "effects",
+    "action": "set_speed",
+    "utterance": "set speed to 1.25, no, 1.5",
+    "params": {
+      "speed": 1.5
+    }
+  },
+  {
+    "rule": "corrections keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ten seconds, actually twenty",
+    "params": {
+      "delta_seconds": 20
+    }
+  },
+  {
+    "rule": "corrections keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "listen, go back ten, no, twenty seconds",
+    "params": {
+      "delta_seconds": -20
+    }
+  },
+  {
+    "rule": "corrections keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ten, sorry, thirty seconds",
+    "params": {
+      "delta_seconds": 30
+    }
+  },
+  {
+    "rule": "hedges read as the stated amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ten or so seconds",
+    "params": {
+      "delta_seconds": 10
+    }
+  },
+  {
+    "rule": "hedges read as the stated amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "go back about ten seconds",
+    "params": {
+      "delta_seconds": -10
+    }
+  },
+  {
+    "rule": "bare number on a seek is seconds",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ten",
+    "params": {
+      "delta_seconds": 10
+    }
+  },
+  {
+    "rule": "bare number on a seek is seconds",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "go back fifteen",
+    "params": {
+      "delta_seconds": -15
+    }
+  },
+  {
+    "rule": "bare number on a seek is seconds",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ten or fifteen",
+    "params": {
+      "delta_seconds": 15
+    }
+  },
+  {
+    "rule": "bare number on a seek is seconds",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ten, no, twenty",
+    "params": {
+      "delta_seconds": 20
+    }
+  },
+  {
+    "rule": "hygiene: fractional chapter index",
+    "tool": "chapter",
+    "action": "open_link",
+    "utterance": "open chapter 3.5",
+    "params": null
+  },
+  {
+    "rule": "hygiene: quarter step",
+    "tool": "effects",
+    "action": "adjust_speed",
+    "utterance": "speed up a quarter",
+    "params": {
+      "delta": 0.25
+    }
+  },
+  {
+    "rule": "durations",
+    "tool": "sleep",
+    "action": "set",
+    "utterance": "set a sleep timer for half an hour",
+    "params": {
+      "minutes": 30
+    }
+  },
+  {
+    "rule": "durations",
+    "tool": "sleep",
+    "action": "set",
+    "utterance": "set a sleep timer for an hour and a half",
+    "params": {
+      "minutes": 90
+    }
+  },
+  {
+    "rule": "sleep timer: whole minutes only",
+    "tool": "sleep",
+    "action": "set",
+    "utterance": "set a sleep timer for 90 seconds",
+    "params": null
+  },
+  {
+    "rule": "percent is the volume unit",
+    "tool": "volume",
+    "action": "set_volume",
+    "utterance": "volume 40 percent",
+    "params": {
+      "volume": 40
+    }
+  },
+  {
+    "rule": "percent is the volume unit",
+    "tool": "volume",
+    "action": "set_volume",
+    "utterance": "set the volume to 40%",
+    "params": {
+      "volume": 40
+    }
+  },
+  {
+    "rule": "required set: refusals",
+    "tool": "bookmark",
+    "action": "play",
+    "utterance": "play my bookmark",
+    "params": null
+  },
+  {
+    "rule": "required set: refusals",
+    "tool": "queue",
+    "action": "sort",
+    "utterance": "sort the queue",
+    "params": null
+  },
+  {
+    "rule": "required set: defaults kept",
+    "tool": "bookmark",
+    "action": "add",
+    "utterance": "bookmark this",
+    "params": {}
+  },
+  {
+    "rule": "required set: defaults kept",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "go back",
+    "params": {
+      "direction": "backward"
+    }
+  },
+  {
+    "rule": "required set: defaults kept",
+    "tool": "sleep",
+    "action": "add_time",
+    "utterance": "add more time",
+    "params": {}
+  },
+  {
+    "rule": "corrections keep the last amount",
+    "tool": "effects",
+    "action": "set_speed",
+    "utterance": "make that 1.5",
+    "params": {
+      "speed": 1.5
+    }
+  },
+  {
+    "rule": "corrections keep the last amount",
+    "tool": "volume",
+    "action": "adjust_volume",
+    "utterance": "volume up five, no, ten",
+    "params": {
+      "delta": 10
+    }
+  },
+  {
+    "rule": "minute-N positions",
+    "tool": "playback",
+    "action": "seek_to",
+    "utterance": "go to minute ten",
+    "params": {
+      "position_seconds": 600
+    }
+  },
+  {
+    "rule": "minute-N positions",
+    "tool": "playback",
+    "action": "seek_to",
+    "utterance": "jump to minute 10",
+    "params": {
+      "position_seconds": 600
+    }
+  },
+  {
+    "rule": "minute-N positions",
+    "tool": "playback",
+    "action": "seek_to",
+    "utterance": "the ten minute mark",
+    "params": {
+      "position_seconds": 600
+    }
+  },
+  {
+    "rule": "where is not a condition",
+    "tool": "playback",
+    "action": "resume",
+    "utterance": "resume where I left off",
+    "params": {}
+  },
+  {
+    "rule": "once more/again are not conditions",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ahead once more",
+    "params": {
+      "direction": "forward"
+    }
+  },
+  {
+    "rule": "fractional adjusts",
+    "tool": "effects",
+    "action": "adjust_speed",
+    "utterance": "speed up three quarters",
+    "params": {
+      "delta": 0.75
+    }
+  },
+  {
+    "rule": "minute-N positions",
+    "tool": "playback",
+    "action": "seek_to",
+    "utterance": "go to minute ten thirty",
+    "params": {
+      "position_seconds": 630
+    }
+  },
+  {
+    "rule": "queue placement after this one",
+    "tool": "queue",
+    "action": "add_top",
+    "utterance": "play the daily after this one",
+    "params": {
+      "episode": "the daily"
+    }
+  },
+  {
+    "rule": "queue placement after this one",
+    "tool": "queue",
+    "action": "add_top",
+    "utterance": "queue up 'The Daily' after this episode",
+    "params": {
+      "episode": "The Daily"
+    }
+  },
+  {
+    "rule": "queue placement: other afters still defer",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ahead after this chapter",
+    "params": null
   }
 ]
