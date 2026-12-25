@@ -124,8 +124,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         // The REAL LFM model never loads in this environment; the suite's own seeded pattern supplies a ready router.
         let inference = FakeLfmInference()
         inference.classifyLabel = "cloud_route:"
-        inference.generateResult =
-            "<|tool_call_start|>[cloud_route(request='what did the host mean by that remark')]<|tool_call_end|>"
         let modelManager = ModelManager(storageDir: FileManager.default.temporaryDirectory.appendingPathComponent("lfm_seed_\(UUID().uuidString)"))
         seedLfmAssetsForTestingForPositive(manager: modelManager)
         let capture = FakeAudioCapture()
@@ -164,8 +162,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         // The REAL LFM model never loads in this environment; the suite's own seeded pattern supplies a ready router.
         let inference = FakeLfmInference()
         inference.classifyLabel = "cloud_route:"
-        inference.generateResult =
-            "<|tool_call_start|>[cloud_route(request='what did the host mean by that remark')]<|tool_call_end|>"
         let modelManager = ModelManager(storageDir: FileManager.default.temporaryDirectory.appendingPathComponent("lfm_seed_\(UUID().uuidString)"))
         seedLfmAssetsForTestingForPositive(manager: modelManager)
         let backend = TranscribingAsrBackend(text: "what did the host mean by that remark")
@@ -272,8 +268,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         // The REAL LFM model never loads in this environment; the suite's own seeded pattern supplies a ready router.
         let inference = FakeLfmInference()
         inference.classifyLabel = "cloud_route:"
-        inference.generateResult =
-            "<|tool_call_start|>[cloud_route(request='what did the host mean by that remark')]<|tool_call_end|>"
         let modelManager = ModelManager(storageDir: FileManager.default.temporaryDirectory.appendingPathComponent("lfm_seed_\(UUID().uuidString)"))
         seedLfmAssetsForTestingForPositive(manager: modelManager)
         let capture = FakeAudioCapture()
@@ -322,8 +316,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         // The REAL LFM model never loads in this environment; the suite's own seeded pattern supplies a ready router.
         let inference = FakeLfmInference()
         inference.classifyLabel = "cloud_route:"
-        inference.generateResult =
-            "<|tool_call_start|>[cloud_route(request='what did the host mean by that remark')]<|tool_call_end|>"
         let modelManager = ModelManager(storageDir: FileManager.default.temporaryDirectory.appendingPathComponent("lfm_seed_\(UUID().uuidString)"))
         seedLfmAssetsForTestingForPositive(manager: modelManager)
         let capture = FakeAudioCapture()
@@ -456,8 +448,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let inference = FakeLfmInference()
         // A begins the dialog; it is a dialog CONTROL, not a cloud route.
         inference.classifyLabel = "dialog_control:begin"
-        inference.generateResult =
-            "<|tool_call_start|>[dialog_control(action='begin', target_tool='bookmark', target_action='rename')]<|tool_call_end|>"
         let modelManager = ModelManager(storageDir: FileManager.default.temporaryDirectory.appendingPathComponent("lfm_seed_\(UUID().uuidString)"))
         seedLfmAssetsForTestingForPositive(manager: modelManager)
         let capture = FakeAudioCapture()
@@ -501,8 +491,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
                 if input.routerTranscript == "what did the host say about the merger" {
                     reprocessedSelectionObserved = input.selection
                     inference.classifyLabel = "cloud_route:route"
-                    inference.generateResult =
-                        "<|tool_call_start|>[cloud_route(request='what did the host say about the merger', tier='free')]<|tool_call_end|>"
                 }
             }
         ) else {
@@ -520,8 +508,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         // it, so B's follow-up reprocess has a conversation to RESUME — the discriminator between
         // the preserved followUp selection (resume) and a dropped selection (create).
         inference.classifyLabel = "cloud_route:route"
-        inference.generateResult =
-            "<|tool_call_start|>[cloud_route(request='what is this episode about', tier='free')]<|tool_call_end|>"
         let warmId = "7d1c22ab-51e0-4c6a-9f30-8b44c1d2e001"
         await service.handleRoutingInput(
             IntentRoutingInput.english(transcript: "what is this episode about", selection: .wakeWord, utteranceId: warmId),
@@ -541,8 +527,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         try? await Task.sleep(nanoseconds: 2_200_000_000)
 
         inference.classifyLabel = "dialog_control:begin"
-        inference.generateResult =
-            "<|tool_call_start|>[dialog_control(action='begin', target_tool='bookmark', target_action='rename')]<|tool_call_end|>"
 
         // A: begins the dialog (local control, admission id A-plan).
         let aId = "3e91c40b-27af-4d5e-8c16-0b2f7a4d9e83"
@@ -564,8 +548,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         // B: the model emits the REAL completion control (new_command) — the dialog closes
         // LOCALLY, and its value is re-processed as a fresh transcript.
         inference.classifyLabel = "dialog_control:new_command"
-        inference.generateResult =
-            "<|tool_call_start|>[dialog_control(action='new_command', value='what did the host say about the merger')]<|tool_call_end|>"
         let bId = "8a2bf59d-6c31-4e08-b7d4-5c91f0e37a26"
 
         await service.handleRoutingInput(
@@ -659,8 +641,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
     func testAWakeCaptureCompletingADialogReprocessesUnderItsWakeSelection() async throws {
         let inference = FakeLfmInference()
         inference.classifyLabel = "dialog_control:begin"
-        inference.generateResult =
-            "<|tool_call_start|>[dialog_control(action='begin', target_tool='bookmark', target_action='rename')]<|tool_call_end|>"
         let modelManager = ModelManager(storageDir: FileManager.default.temporaryDirectory.appendingPathComponent("lfm_seed_\(UUID().uuidString)"))
         seedLfmAssetsForTestingForPositive(manager: modelManager)
         let capture = FakeAudioCapture()
@@ -698,8 +678,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
                 if input.routerTranscript == "what did the host say about the merger" {
                     reprocessedSelectionObserved = input.selection
                     inference.classifyLabel = "cloud_route:route"
-                    inference.generateResult =
-                        "<|tool_call_start|>[cloud_route(request='what did the host say about the merger', tier='free')]<|tool_call_end|>"
                 }
             }
         ) else {
@@ -729,8 +707,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         XCTAssertEqual(stubs.count, 0, "A's dialog control performs no wire dispatch")
 
         inference.classifyLabel = "dialog_control:new_command"
-        inference.generateResult =
-            "<|tool_call_start|>[dialog_control(action='new_command', value='what did the host say about the merger')]<|tool_call_end|>"
         let bId = "8a2bf59d-6c31-4e08-b7d4-5c91f0e37a26"
 
         await service.handleRoutingInput(
@@ -766,8 +742,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         // A full, well-formed label+call so the mapper SUCCEEDS: this exercises the ROUTED
         // (model-chosen) stamping site, not the escalation fallback, which stamps elsewhere.
         inference.classifyLabel = "cloud_route:route"
-        inference.generateResult =
-            "<|tool_call_start|>[cloud_route(request='what did the host mean by that remark', tier='free')]<|tool_call_end|>"
         let modelManager = ModelManager(storageDir: FileManager.default.temporaryDirectory.appendingPathComponent("lfm_seed_\(UUID().uuidString)"))
         seedLfmAssetsForTestingForPositive(manager: modelManager)
         let capture = FakeAudioCapture()
@@ -841,8 +815,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         // The suite's own seeded router pattern: a ready LFM that classifies the free-text as a cloud route.
         let inference = FakeLfmInference()
         inference.classifyLabel = "cloud_route:"
-        inference.generateResult =
-            "<|tool_call_start|>[cloud_route(request='what did the host mean by that remark')]<|tool_call_end|>"
         let modelManager = ModelManager(storageDir: FileManager.default.temporaryDirectory.appendingPathComponent("lfm_seed_\(UUID().uuidString)"))
         seedLfmAssetsForTestingForPositive(manager: modelManager)
         let capture = FakeAudioCapture()
@@ -924,8 +896,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let capture = FakeAudioCapture()
         let inference = FakeLfmInference()
         inference.classifyLabel = "cloud_route:"
-        inference.generateResult =
-            "<|tool_call_start|>[cloud_route(request='what did the host mean by that remark')]<|tool_call_end|>"
 
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("lfm_seed_\(UUID().uuidString)")
@@ -1253,8 +1223,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let capture = FakeAudioCapture()
         let inference = FakeLfmInference()
         inference.classifyLabel = "cloud_route:"
-        inference.generateResult =
-            "<|tool_call_start|>[cloud_route(request='what did the host mean by that remark')]<|tool_call_end|>"
 
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("lfm_seed_\(UUID().uuidString)")
@@ -1412,8 +1380,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let capture = FakeAudioCapture()
         let inference = FakeLfmInference()
         inference.classifyLabel = "cloud_route:"
-        inference.generateResult =
-            "<|tool_call_start|>[cloud_route(request='what did the host mean by that remark')]<|tool_call_end|>"
 
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("lfm_seed_\(UUID().uuidString)")
@@ -1519,8 +1485,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let capture = FakeAudioCapture()
         let inference = FakeLfmInference()
         inference.classifyLabel = "cloud_route:route"
-        inference.generateResult =
-            "<|tool_call_start|>[cloud_route(request='what did the host mean by that remark')]<|tool_call_end|>"
 
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("lfm_seed_\(UUID().uuidString)")
@@ -1631,8 +1595,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let capture = FakeAudioCapture()
         let inference = FakeLfmInference()
         inference.classifyLabel = "cloud_route:route"
-        inference.generateResult =
-            "<|tool_call_start|>[cloud_route(request='what did the host mean by that remark')]<|tool_call_end|>"
 
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("lfm_seed_\(UUID().uuidString)")
@@ -1846,8 +1808,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let capture = FakeAudioCapture()
         let inference = FakeLfmInference()
         inference.classifyLabel = "cloud_route:route"
-        inference.generateResult =
-            "<|tool_call_start|>[cloud_route(request='what did the host mean by that remark')]<|tool_call_end|>"
 
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("lfm_seed_\(UUID().uuidString)")
@@ -2020,8 +1980,6 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
         let capture = FakeAudioCapture()
         let inference = FakeLfmInference()
         inference.classifyLabel = "cloud_route:route"
-        inference.generateResult =
-            "<|tool_call_start|>[cloud_route(request='what did the host mean by that remark')]<|tool_call_end|>"
 
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("lfm_seed_\(UUID().uuidString)")

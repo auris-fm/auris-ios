@@ -20,7 +20,6 @@ final class FakeLfmInference: LfmInference {
     var loadResult = true
     var lastErrorMessage = ""
     var classifyLabel: String? = "playback:pause"
-    var generateResult: String? = "<|tool_call_start|>[playback(action='pause')]<|tool_call_end|>"
     var onTokenize: (() -> Void)?
     var tokenizeThrows: Error?
     var classifyCount = 0
@@ -54,13 +53,6 @@ final class FakeLfmInference: LfmInference {
             throw LfmInferenceError.notReady
         }
         return classifyLabel
-    }
-
-    func generate(prefill: String, nPredict: Int) throws -> String {
-        guard let generateResult else {
-            throw LfmInferenceError.notReady
-        }
-        return generateResult
     }
 
     func reset() {

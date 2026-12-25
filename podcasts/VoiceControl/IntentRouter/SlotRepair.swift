@@ -7,6 +7,7 @@ enum SlotRepair {
     /// output is consulted. Returns nil for a slot failure — the caller
     /// defers to the cloud; it is never mapped to `no_match`.
     static func extract(tool: String, action: String, transcript: String) -> ToolCall? {
+        guard !tool.isEmpty else { return nil }
         if tool == "no_match" {
             return ToolCall(name: "no_match", arguments: [:])
         }
@@ -34,6 +35,14 @@ enum SlotRepair {
         // Fill string slots from the transcript alone: a quoted span names
         // the slot ("bookmark this as \"Key Insight\""); nothing is guessed.
         let allowed = allowedParams(tool: tool, action: action)
+
+        // cloud_route carries the preserved transcript as the request — the
+        // user's own words, never router output.
+        if tool == "cloud_route", allowed.contains("request") {
+            let trimmed = utterance.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { params["request"] = trimmed }
+        }
+
         let quotes = quotedSpans(utterance)
         if let quote = quotes.last {
             for key in stringKeys where allowed.contains(key) && params[key] == nil {
@@ -100,38 +109,6 @@ enum SlotRepair {
         guard let amount else { return up ? defaultStep : -defaultStep }
         guard amount <= bound else { return nil }
         return up ? amount : -amount
-    }
-
-    static func repair(
-        raw: String,
-        utterance: String,
-        tool: String,
-        action: String
-    ) -> ToolCall? {
-        guard !tool.isEmpty else { return nil }
-        if tool == "no_match" {
-            return ToolCall(name: "no_match", arguments: [:])
-        }
-
-        let parsed = LfmToolCallParser.parse(raw)
-        var params = parsed?.arguments ?? [:]
-        params = sanitizeParams(tool: tool, action: action, params: params)
-        params = dropNoneLike(params)
-        params = repairNumericParams(tool: tool, action: action, params: params, utterance: utterance)
-        params = repairStringParams(tool: tool, action: action, params: params, utterance: utterance)
-        params = sanitizeParams(tool: tool, action: action, params: params)
-        params = dropNoneLike(params)
-        guard let finalParams = fillSeekRelativeDefault(tool: tool, action: action, params: params, utterance: utterance) else {
-            // Unsupported spoken amount — no repaired call.
-            return nil
-        }
-        params = finalParams
-
-        var arguments = params
-        if !action.isEmpty {
-            arguments["action"] = action
-        }
-        return ToolCall(name: tool, arguments: arguments)
     }
 
     static func collapseRepetition(_ text: String) -> String {
@@ -264,25 +241,6 @@ enum SlotRepair {
 
     private static func allowedParams(tool: String, action: String) -> Set<String> {
         actionParams[tool]?[action] ?? []
-    }
-
-    private static func sanitizeParams(
-        tool: String,
-        action: String,
-        params: [String: Any]
-    ) -> [String: Any] {
-        let allowed = allowedParams(tool: tool, action: action)
-        return params.filter { allowed.contains($0.key) }
-    }
-
-    private static func dropNoneLike(_ params: [String: Any]) -> [String: Any] {
-        params.filter { _, value in
-            if let string = value as? String {
-                return !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    && string.compare("none", options: .caseInsensitive) != .orderedSame
-            }
-            return true
-        }
     }
 
     private static func repairNumericParams(
@@ -560,12 +518,6 @@ enum SlotRepair {
         if action == "provide_slot", allowed.contains("value") {
             repairProvideSlotValue(&out, utterance: utterance, quotes: quotes)
         }
-        for key in Array(out.keys) {
-            guard stringKeys.contains(key), let value = out[key] as? String else { continue }
-            if let repaired = repairOneString(key: key, value: value, utterance: utterance, quotes: quotes) {
-                out[key] = repaired
-            }
-        }
         return out
     }
 
@@ -596,27 +548,6 @@ enum SlotRepair {
         default:
             break
         }
-    }
-
-    private static func repairOneString(
-        key: String,
-        value: String,
-        utterance: String,
-        quotes: [String]
-    ) -> String? {
-        let cleaned = collapseRepetition(value.trimmingCharacters(in: .whitespacesAndNewlines))
-        if key == "title", let quote = quotes.last {
-            if looksGarbled(cleaned) || isBrokenCopy(cleaned, quote) {
-                return quote
-            }
-        }
-        if ["title", "value", "ref"].contains(key), !quotes.isEmpty {
-            let quote = quotes.count == 1 ? quotes[0] : quotes.last!
-            if isBrokenCopy(cleaned, quote) {
-                return quote
-            }
-        }
-        return cleaned != value ? cleaned : nil
     }
 
     static func quotedSpans(_ utterance: String) -> [String] {

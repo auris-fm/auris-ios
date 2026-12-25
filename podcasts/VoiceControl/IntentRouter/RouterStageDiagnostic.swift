@@ -5,7 +5,6 @@ import Foundation
 struct RouterStageLatencies: Equatable, Codable {
     var tokenizeMs: Double?
     var classifyMs: Double?
-    var generateMs: Double?
     var parseRepairMs: Double?
     var mapperDialogMs: Double?
 }
@@ -38,7 +37,6 @@ struct RouterStageDiagnostic: Equatable {
     static let stageTokenize = "tokenize"
     static let stageClassify = "classify"
     static let stageNoMatch = "no_match"
-    static let stageGenerate = "generate"
     static let stageParseRepair = "parse_repair"
     static let stageMapperDialog = "mapper_dialog"
     static let stageException = "exception"
@@ -49,8 +47,7 @@ struct RouterStageDiagnostic: Equatable {
     static let reasonTokenizeFailed = "tokenize_failed"
     static let reasonClassifyFailed = "classify_failed"
     static let reasonNoMatch = "no_match"
-    static let reasonGenerateFailed = "generate_failed"
-    static let reasonParseOrRepairFailed = "parse_or_repair_failed"
+    static let reasonSlotExtractionFailed = "slot_extraction_failed"
     static let reasonMapperOrDialogFailed = "mapper_or_dialog_failed"
     static let reasonInferenceException = "inference_exception"
     static let reasonUnsupportedInputFormat = "unsupported_input_format"

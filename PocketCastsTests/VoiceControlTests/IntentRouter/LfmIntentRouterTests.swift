@@ -37,19 +37,16 @@ final class LfmIntentRouterTests: XCTestCase {
 
     func test_dialogControl_returnsDialogAction() async {
         let inference = FakeLfmInference()
-        inference.classifyLabel = "dialog_control:begin"
-        inference.generateResult =
-            "<|tool_call_start|>[dialog_control(action='begin', target_tool='bookmark', target_action='rename')]<|tool_call_end|>"
+        inference.classifyLabel = "dialog_control:confirm"
         let router = createRouter(inference: inference)
         _ = await router.ensureReady()
 
-        let result = router.classify(transcript: "rename my bookmark", utteranceId: "u-400")
+        let result = router.classify(transcript: "yes, do it", utteranceId: "u-400")
         if case .dialogControl(let action) = result {
-            if case .begin(let tool, let actionName) = action {
-                XCTAssertEqual(tool, "bookmark")
-                XCTAssertEqual(actionName, "rename")
+            if case .confirm = action {
+                // expected
             } else {
-                XCTFail("expected begin, got \(action)")
+                XCTFail("expected confirm, got \(action)")
             }
         } else {
             XCTFail("expected dialogControl, got \(result)")
@@ -71,10 +68,9 @@ final class LfmIntentRouterTests: XCTestCase {
         XCTAssertEqual(inference.classifyCount, 0)
     }
 
-    func test_decodeFailure_returnsNoneWithoutGuessingTool() async {
+    func test_classifyFailure_returnsNoneWithoutGuessingTool() async {
         let inference = FakeLfmInference()
-        inference.classifyLabel = "playback:pause"
-        inference.generateResult = nil
+        inference.classifyLabel = nil // the classify call throws
         let router = createRouter(inference: inference)
         _ = await router.ensureReady()
 
@@ -113,8 +109,6 @@ final class LfmIntentRouterTests: XCTestCase {
     func test_pauseCommand_mapsToPlaybackPause() async {
         let inference = FakeLfmInference()
         inference.classifyLabel = "playback:pause"
-        inference.generateResult =
-            "<|tool_call_start|>[playback(action='pause')]<|tool_call_end|>"
         let router = createRouter(inference: inference)
         _ = await router.ensureReady()
 
@@ -172,18 +166,16 @@ final class LfmIntentRouterTests: XCTestCase {
         let inference = FakeLfmInference()
         // Empty tool → SlotRepair returns nil (only early-exit nil path).
         inference.classifyLabel = ":"
-        inference.generateResult = "not-a-tool-call"
         let router = createRouter(inference: inference)
         _ = await router.ensureReady()
         var metrics: RouterStageDiagnostic?
         router.onMetrics = { metrics = $0 }
         _ = router.classify(transcript: "pause", utteranceId: "u-400")
         XCTAssertEqual(metrics?.failedStage, RouterStageDiagnostic.stageParseRepair)
-        XCTAssertEqual(metrics?.reason, RouterStageDiagnostic.reasonParseOrRepairFailed)
+        XCTAssertEqual(metrics?.reason, RouterStageDiagnostic.reasonSlotExtractionFailed)
         XCTAssertEqual(metrics?.classifierLabel, ":")
         XCTAssertNotNil(metrics?.stageLatencies.tokenizeMs)
         XCTAssertNotNil(metrics?.stageLatencies.classifyMs)
-        XCTAssertNotNil(metrics?.stageLatencies.generateMs)
         XCTAssertNotNil(metrics?.stageLatencies.parseRepairMs)
         XCTAssertNil(metrics?.stageLatencies.mapperDialogMs)
     }
@@ -192,8 +184,6 @@ final class LfmIntentRouterTests: XCTestCase {
         let inference = FakeLfmInference()
         // seek_to without position_seconds → SlotRepair cannot invent absolute position → mapper nil.
         inference.classifyLabel = "playback:seek_to"
-        inference.generateResult =
-            "<|tool_call_start|>[playback(action='seek_to')]<|tool_call_end|>"
         let router = createRouter(inference: inference)
         _ = await router.ensureReady()
         var metrics: RouterStageDiagnostic?
@@ -221,8 +211,6 @@ final class LfmIntentRouterTests: XCTestCase {
     func test_diagnosticEmittedExactlyOnce_beforeReset() async {
         let inference = FakeLfmInference()
         inference.classifyLabel = "playback:pause"
-        inference.generateResult =
-            "<|tool_call_start|>[playback(action='pause')]<|tool_call_end|>"
         let router = createRouter(inference: inference)
         _ = await router.ensureReady()
         var events: [String] = []
@@ -236,8 +224,6 @@ final class LfmIntentRouterTests: XCTestCase {
     func test_success_includesPerStageLatencies() async {
         let inference = FakeLfmInference()
         inference.classifyLabel = "playback:pause"
-        inference.generateResult =
-            "<|tool_call_start|>[playback(action='pause')]<|tool_call_end|>"
         var tick: CFTimeInterval = 10.0
         let router = createRouter(inference: inference, now: {
             let value = tick
@@ -252,7 +238,6 @@ final class LfmIntentRouterTests: XCTestCase {
         XCTAssertEqual(stepped?.finalOutcome, RouterStageDiagnostic.outcomeIntent)
         XCTAssertNotNil(stepped?.stageLatencies.tokenizeMs)
         XCTAssertNotNil(stepped?.stageLatencies.classifyMs)
-        XCTAssertNotNil(stepped?.stageLatencies.generateMs)
         XCTAssertNotNil(stepped?.stageLatencies.parseRepairMs)
         XCTAssertNotNil(stepped?.stageLatencies.mapperDialogMs)
         XCTAssertGreaterThan(stepped?.totalLatencyMs ?? 0, 0)
@@ -301,18 +286,24 @@ final class LfmIntentRouterTests: XCTestCase {
         XCTAssertEqual(inference.classifyCount, 0)
     }
 
-    func test_generateFailure_emitsGenerateStage() async {
+    /// A slot failure defers: no repaired call, no no_match — the request
+    /// goes to the cloud with the preserved transcript.
+    func test_slotFailure_defersWithSlotExtractionStage() async {
         let inference = FakeLfmInference()
-        inference.classifyLabel = "playback:pause"
-        inference.generateResult = nil
+        inference.classifyLabel = "playback:seek_relative"
         let router = createRouter(inference: inference)
         _ = await router.ensureReady()
         var metrics: RouterStageDiagnostic?
         router.onMetrics = { metrics = $0 }
-        _ = router.classify(transcript: "pause", utteranceId: "u-400")
-        XCTAssertEqual(metrics?.failedStage, RouterStageDiagnostic.stageGenerate)
-        XCTAssertEqual(metrics?.reason, RouterStageDiagnostic.reasonGenerateFailed)
-        XCTAssertEqual(metrics?.classifierLabel, "playback:pause")
+        _ = router.classify(transcript: "when this ends, rewind ten seconds", utteranceId: "u-400")
+        if case .none = router.classify(transcript: "when this ends, rewind ten seconds", utteranceId: "u-401") {
+            // expected
+        } else {
+            XCTFail("a slot failure defers")
+        }
+        XCTAssertEqual(metrics?.failedStage, RouterStageDiagnostic.stageParseRepair)
+        XCTAssertEqual(metrics?.reason, RouterStageDiagnostic.reasonSlotExtractionFailed)
+        XCTAssertEqual(metrics?.classifierLabel, "playback:seek_relative")
     }
 
     func test_blankTranscript_emitsBlankStage() async {
@@ -338,8 +329,6 @@ final class LfmIntentRouterTests: XCTestCase {
     func test_explicitEnglishV1_reachesDiagnostics() async {
         let inference = FakeLfmInference()
         inference.classifyLabel = "playback:pause"
-        inference.generateResult =
-            "<|tool_call_start|>[playback(action='pause')]<|tool_call_end|>"
         let manager = ModelManager(storageDir: tempDir)
         seedLfmAssets(manager: manager, format: "english_v1")
         let router = LfmIntentRouter(modelManager: manager, inference: inference)

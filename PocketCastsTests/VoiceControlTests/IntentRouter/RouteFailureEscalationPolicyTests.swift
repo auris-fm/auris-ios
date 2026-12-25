@@ -8,8 +8,8 @@ final class RouteFailureEscalationPolicyTests: XCTestCase {
         let failures = [
             RouterStageDiagnostic.reasonTokenizeFailed,
             RouterStageDiagnostic.reasonClassifyFailed,
-            RouterStageDiagnostic.reasonGenerateFailed,
-            RouterStageDiagnostic.reasonParseOrRepairFailed,
+            RouterStageDiagnostic.reasonSlotExtractionFailed,
+            RouterStageDiagnostic.reasonMapperOrDialogFailed,
             RouterStageDiagnostic.reasonMapperOrDialogFailed,
             RouterStageDiagnostic.reasonInferenceException,
         ]
@@ -44,8 +44,8 @@ final class RouteFailureEscalationPolicyTests: XCTestCase {
         let failures = [
             RouterStageDiagnostic.reasonTokenizeFailed,
             RouterStageDiagnostic.reasonClassifyFailed,
-            RouterStageDiagnostic.reasonGenerateFailed,
-            RouterStageDiagnostic.reasonParseOrRepairFailed,
+            RouterStageDiagnostic.reasonSlotExtractionFailed,
+            RouterStageDiagnostic.reasonMapperOrDialogFailed,
             RouterStageDiagnostic.reasonMapperOrDialogFailed,
             RouterStageDiagnostic.reasonInferenceException,
             RouterStageDiagnostic.reasonNoMatch,

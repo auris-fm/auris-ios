@@ -10,7 +10,6 @@
 
 namespace {
 
-constexpr const char* kToolCallEnd = "<|tool_call_end|>";
 
 class LfmError : public std::runtime_error {
 public:
@@ -223,63 +222,6 @@ std::string LfmRuntime::classify(
     return labels[static_cast<std::size_t>(labelIndex)];
 }
 
-std::string LfmRuntime::generate(const std::string& prefill, int nPredict) {
-    if (context == nullptr || model == nullptr) {
-        throw LfmError("runtime not loaded");
-    }
-
-    const auto prefillTokens = toLlamaTokens(tokenize(prefill, false));
-    // Empty prefill leaves no decoded logits; sampling at -1 would be undefined.
-    if (prefillTokens.empty()) {
-        throw LfmError("empty prefill");
-    }
-    if (!decodeTokens(*this, prefillTokens, false)) {
-        throw LfmError("prefill decode failed");
-    }
-
-    llama_sampler* sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
-    llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
-
-    std::string generated = prefill;
-    const llama_vocab* vocab = llama_model_get_vocab(model);
-
-    for (int step = 0; step < nPredict; ++step) {
-        const llama_token next = llama_sampler_sample(sampler, context, -1);
-        llama_sampler_accept(sampler, next);
-
-        if (llama_vocab_is_eog(vocab, next)) {
-            break;
-        }
-
-        char piece[256];
-        const int32_t pieceLen = llama_token_to_piece(vocab, next, piece, sizeof(piece), 0, true);
-        if (pieceLen > 0) {
-            generated.append(piece, static_cast<std::size_t>(pieceLen));
-        }
-        if (generated.find(kToolCallEnd) != std::string::npos) {
-            break;
-        }
-
-        if (batchCapacity < 1) {
-            ensureBatch(*this, 1);
-        }
-        clearBatch(*this);
-        batch.token[0] = next;
-        batch.pos[0] = position;
-        batch.n_seq_id[0] = 1;
-        batch.seq_id[0][0] = 0;
-        batch.logits[0] = 1;
-        batch.n_tokens = 1;
-        if (llama_decode(context, batch) != 0) {
-            llama_sampler_free(sampler);
-            throw LfmError("generation decode failed");
-        }
-        position += 1;
-    }
-
-    llama_sampler_free(sampler);
-    return generated;
-}
 
 bool LfmRuntimeHolder::load(
     const std::string& modelPath,

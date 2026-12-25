@@ -30,7 +30,8 @@ extension IntentClassifying {
     }
 }
 
-/// Classify-then-generate intent router backed by CPU llama.cpp + LFMC head.
+/// Classify-then-extract intent router backed by CPU llama.cpp + LFMC head.
+/// No token is ever sampled: slots come from the transcript alone.
 final class LfmIntentRouter: IntentClassifying {
     private let modelManager: ModelManager
     private let inference: LfmInference
@@ -358,35 +359,14 @@ final class LfmIntentRouter: IntentClassifying {
                 return .none
             }
 
-            let generateStart = now()
-            let generated: String
-            do {
-                let prefill = LfmCallPrefill.render(tool: tool, action: action)
-                generated = try inference.generate(prefill: prefill, nPredict: 64)
-            } catch {
-                stages.generateMs = elapsedMs(since: generateStart)
-                FileLog.shared.addMessage("[VoicePipeline] LFM generate failed")
-                report(
-                    start: start,
-                    base: base,
-                    stages: stages,
-                    modelRelease: release,
-                    inputFormat: inputFormat.wireName,
-                    classifierLabel: label,
-                    finalOutcome: RouterStageDiagnostic.outcomeNoIntent,
-                    failedStage: RouterStageDiagnostic.stageGenerate,
-                    reason: RouterStageDiagnostic.reasonGenerateFailed
-                )
-                return .none
-            }
-            stages.generateMs = elapsedMs(since: generateStart)
-
+            // No sampling: slots are extracted from the transcript alone.
+            // A nil extract is a slot failure — the request defers to the
+            // cloud, never no_match.
             let parseStart = now()
-            guard let repaired = SlotRepair.repair(
-                raw: generated,
-                utterance: trimmed,
+            guard let repaired = SlotRepair.extract(
                 tool: tool,
-                action: action
+                action: action,
+                transcript: trimmed
             ) else {
                 stages.parseRepairMs = elapsedMs(since: parseStart)
                 report(
@@ -398,7 +378,7 @@ final class LfmIntentRouter: IntentClassifying {
                     classifierLabel: label,
                     finalOutcome: RouterStageDiagnostic.outcomeNoIntent,
                     failedStage: RouterStageDiagnostic.stageParseRepair,
-                    reason: RouterStageDiagnostic.reasonParseOrRepairFailed
+                    reason: RouterStageDiagnostic.reasonSlotExtractionFailed
                 )
                 return .none
             }
@@ -408,8 +388,7 @@ final class LfmIntentRouter: IntentClassifying {
                 pendingDialog: pendingDialog,
                 toolName: repaired.name,
                 arguments: repaired.arguments,
-                transcript: trimmed,
-                generated: generated
+                transcript: trimmed
             )
 
             FileLog.shared.addMessage("[VoicePipeline] Classified: \(repaired.name)(\(repaired.arguments))")
@@ -500,8 +479,7 @@ final class LfmIntentRouter: IntentClassifying {
         pendingDialog: PendingVoiceDialog?,
         toolName: String,
         arguments: [String: Any],
-        transcript: String,
-        generated: String
+        transcript: String
     ) {
         let shouldRecord = pendingDialog != nil || toolName == "dialog_control"
         guard shouldRecord else {
@@ -517,8 +495,9 @@ final class LfmIntentRouter: IntentClassifying {
            (arguments["action"] as? String) == "begin" {
             promptHistory = []
         }
+        // Only the user's own words enter later prompts. The router no longer
+        // produces text, and nothing it derives is fed back as dialog history.
         promptHistory.append(DialogPromptTurn(role: "user", content: transcript))
-        promptHistory.append(DialogPromptTurn(role: "assistant", content: generated))
         if promptHistory.count > 4 {
             promptHistory = Array(promptHistory.suffix(4))
         }

@@ -12,7 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT NSErrorDomain const LfmBridgeErrorDomain;
 
-/// Full LFM classify-then-generate runtime backed by CPU llama.cpp.
+/// Full LFM classify-then-extract runtime backed by CPU llama.cpp.
 @interface LfmRuntimeBridge : NSObject
 
 @property (nonatomic, readonly, copy) NSString *lastError;
@@ -31,10 +31,6 @@ FOUNDATION_EXPORT NSErrorDomain const LfmBridgeErrorDomain;
                                    poolStart:(NSInteger)poolStart
                                      poolEnd:(NSInteger)poolEnd
                                        error:(NSError *_Nullable *_Nullable)error;
-
-- (nullable NSString *)generateWithPrefill:(NSString *)prefill
-                                 nPredict:(NSInteger)nPredict
-                                    error:(NSError *_Nullable *_Nullable)error;
 
 - (void)reset;
 - (void)releaseRuntime;

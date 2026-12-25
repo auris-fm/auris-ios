@@ -51,11 +51,9 @@ final class AsrIntentPipelineTests: XCTestCase {
         XCTAssertNotNil(intent)
     }
 
-    func test_parser_integration() {
-        let output = "<|tool_call_start|>[playback(action='pause')]<|tool_call_end|>"
-        let toolCall = LfmToolCallParser.parse(output)
-        XCTAssertNotNil(toolCall)
-        let intent = ToolCallMapper().map(toolCall!)
+    func test_mapper_integration() {
+        let toolCall = ToolCall(name: "playback", arguments: ["action": "pause"])
+        let intent = ToolCallMapper().map(toolCall)
         XCTAssertNotNil(intent)
     }
 }

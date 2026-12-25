@@ -39,7 +39,6 @@ struct RepresentationBenchmarkCaseReport: Codable {
     let p95TotalMs: Double
     let medianTokenizeMs: Double?
     let medianClassifyMs: Double?
-    let medianGenerateMs: Double?
     /// Samples kept for the report (measured only, warm-up excluded).
     let samples: [Sample]
 
@@ -131,7 +130,6 @@ struct RepresentationBenchmarkDriver {
             p95TotalMs: nearestRankP95(sortedTotals) ?? 0,
             medianTokenizeMs: medianStage(\.tokenizeMs),
             medianClassifyMs: medianStage(\.classifyMs),
-            medianGenerateMs: medianStage(\.generateMs),
             samples: samples
         )
     }

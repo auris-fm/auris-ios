@@ -5,7 +5,6 @@ protocol LfmInference: AnyObject {
     func load(modelPath: String, classifierPath: String, labelMapPath: String, nCtx: Int) -> Bool
     func tokenize(_ text: String, addBos: Bool) throws -> [Int]
     func classify(promptTokenIds: [Int], poolStart: Int, poolEnd: Int) throws -> String
-    func generate(prefill: String, nPredict: Int) throws -> String
     func reset()
     func release()
 }
@@ -37,10 +36,6 @@ final class LfmNativeInference: LfmInference {
     func classify(promptTokenIds: [Int], poolStart: Int, poolEnd: Int) throws -> String {
         let numbers = promptTokenIds.map { NSNumber(value: $0) }
         return try bridge.classifyPromptTokenIds(numbers, poolStart: poolStart, poolEnd: poolEnd)
-    }
-
-    func generate(prefill: String, nPredict: Int) throws -> String {
-        try bridge.generate(withPrefill: prefill, nPredict: nPredict)
     }
 
     func reset() {
