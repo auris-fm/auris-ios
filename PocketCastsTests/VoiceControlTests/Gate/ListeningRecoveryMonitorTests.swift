@@ -19,7 +19,7 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
             gateIsOff: { true },
             offIsRecoverable: { true },
             isPlaybackActive: { true },
-            emitOffWhilePlaying: { emissions.append($0) }
+            emitOffWhilePlaying: { minutes, _ in emissions.append(minutes) }
         )
 
         monitor.tick(now: Date())
@@ -36,7 +36,7 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
             gateIsOff: { true },
             offIsRecoverable: { true },
             isPlaybackActive: { true },
-            emitOffWhilePlaying: { emissions.append($0) }
+            emitOffWhilePlaying: { minutes, _ in emissions.append(minutes) }
         )
 
         let start = Date()
@@ -57,7 +57,7 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
             gateIsOff: { true },
             offIsRecoverable: { true },
             isPlaybackActive: { true },
-            emitOffWhilePlaying: { emissions.append($0) }
+            emitOffWhilePlaying: { minutes, _ in emissions.append(minutes) }
         )
 
         let start = Date()
@@ -79,7 +79,7 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
             gateIsOff: { off },
             offIsRecoverable: { recoverable },
             isPlaybackActive: { true },
-            emitOffWhilePlaying: { emissions.append($0) }
+            emitOffWhilePlaying: { minutes, _ in emissions.append(minutes) }
         )
 
         let start = Date()
@@ -111,7 +111,7 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
             gateIsOff: { true },
             offIsRecoverable: { true },
             isPlaybackActive: { active },
-            emitOffWhilePlaying: { _ in }
+            emitOffWhilePlaying: { _, _ in }
         )
 
         monitor.tick(now: Date())
@@ -126,39 +126,136 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
             gateIsOff: { false },
             offIsRecoverable: { true },
             isPlaybackActive: { true },
-            emitOffWhilePlaying: { _ in }
+            emitOffWhilePlaying: { _, _ in }
         )
 
         monitor.tick(now: Date())
         XCTAssertEqual(recheckCalls, 0, "listening: the gate serves itself, no re-evaluation")
     }
 
-    /// Task 10: no tick on a user-chosen, permanent or stable off state, and
-    /// the 5-minute event waits for a recoverable off.
+    /// Task 10: no recovery attempt on a user-chosen, permanent or stable off
+    /// state; the 5-minute line fires there too (INFO — reported as not
+    /// recoverable — once per off stretch).
     func test_noTickWhenTheOffStateIsNotRecoverable() {
         var recheckCalls = 0
         var emissions: [Int] = []
+        var recoverableFlags: [Bool] = []
         var recoverable = false
         let monitor = ListeningRecoveryMonitor(
             recheck: { recheckCalls += 1 },
             gateIsOff: { true },
             offIsRecoverable: { recoverable },
             isPlaybackActive: { true },
-            emitOffWhilePlaying: { emissions.append($0) }
+            emitOffWhilePlaying: { minutes, recoverable in
+                emissions.append(minutes)
+                recoverableFlags.append(recoverable)
+            }
         )
 
         let start = Date()
         monitor.tick(now: start)
         monitor.tick(now: start.addingTimeInterval(400))
         XCTAssertEqual(recheckCalls, 0, "user-chosen/permanent off: no re-evaluation")
-        XCTAssertTrue(emissions.isEmpty, "the 5-minute event needs a recoverable off")
+        XCTAssertEqual(emissions.count, 1, "five minutes of a stable off while playing still logs the reason")
+        XCTAssertEqual(recoverableFlags, [false], "the stable state's line is the INFO one")
 
         recoverable = true
         monitor.tick(now: start.addingTimeInterval(420))
         XCTAssertEqual(recheckCalls, 1, "a recoverable off ticks")
-        XCTAssertTrue(emissions.isEmpty, "the clock starts at the recoverable arrival")
+        XCTAssertEqual(emissions.count, 1, "one emission per off stretch: the recovery does not re-emit")
         monitor.tick(now: start.addingTimeInterval(730))
-        XCTAssertEqual(emissions.count, 1, "five minutes after the arrival, the event is emitted once")
+        XCTAssertEqual(emissions.count, 1, "the stretch's emission is not repeated")
+    }
+}
+
+/// Finding 3 of the listening audit: the 5-minute off-while-playing event
+/// fires for the stable off states too (voice control off, permission
+/// denied, models not ready, NoMic, built-in only, no context) — once per
+/// off stretch, at INFO, carrying the reason, with no recovery attempt.
+extension ListeningRecoveryMonitorTests {
+
+    func test_fiveMinutesOffWhilePlaying_stableStateAlsoEmits() {
+        var recheckCalls = 0
+        var emissions: [Int] = []
+        var recoverableFlags: [Bool] = []
+        let monitor = ListeningRecoveryMonitor(
+            recheck: { recheckCalls += 1 },
+            gateIsOff: { true },
+            offIsRecoverable: { false },
+            isPlaybackActive: { true },
+            emitOffWhilePlaying: { minutes, recoverable in
+                emissions.append(minutes)
+                recoverableFlags.append(recoverable)
+            }
+        )
+
+        let start = Date()
+        monitor.tick(now: start)
+        monitor.tick(now: start.addingTimeInterval(240))
+        XCTAssertTrue(emissions.isEmpty, "no event before five minutes")
+
+        monitor.tick(now: start.addingTimeInterval(320))
+        XCTAssertEqual(emissions.count, 1, "the crossing emits the event once, even for a stable off state")
+        XCTAssertEqual(emissions[0], 5)
+        XCTAssertEqual(recoverableFlags, [false], "a stable off state is reported as not recoverable (the INFO line)")
+        XCTAssertEqual(recheckCalls, 0, "no recovery attempt for a stable off state")
+    }
+
+    func test_fiveMinutesOffWhilePlaying_recoverableStateStaysError() {
+        var recoverableFlags: [Bool] = []
+        let monitor = ListeningRecoveryMonitor(
+            recheck: {},
+            gateIsOff: { true },
+            offIsRecoverable: { true },
+            isPlaybackActive: { true },
+            emitOffWhilePlaying: { _, recoverable in recoverableFlags.append(recoverable) }
+        )
+
+        let start = Date()
+        monitor.tick(now: start)
+        monitor.tick(now: start.addingTimeInterval(320))
+        XCTAssertEqual(recoverableFlags, [true], "a recoverable off state is reported as recoverable (the ERROR line)")
+    }
+
+    func test_stableOffWhilePlaying_emitsOncePerOffStretch() {
+        var emissions: [Int] = []
+        let monitor = ListeningRecoveryMonitor(
+            recheck: {},
+            gateIsOff: { true },
+            offIsRecoverable: { false },
+            isPlaybackActive: { true },
+            emitOffWhilePlaying: { minutes, _ in emissions.append(minutes) }
+        )
+
+        let start = Date()
+        monitor.tick(now: start)
+        monitor.tick(now: start.addingTimeInterval(400))
+        monitor.tick(now: start.addingTimeInterval(470))
+        XCTAssertEqual(emissions.count, 1, "one crossing, one event")
+    }
+
+    func test_stableOffThenCaptureRuns_emitsAgainForTheNextStretch() {
+        var emissions: [Int] = []
+        var off = true
+        let monitor = ListeningRecoveryMonitor(
+            recheck: {},
+            gateIsOff: { off },
+            offIsRecoverable: { false },
+            isPlaybackActive: { true },
+            emitOffWhilePlaying: { minutes, _ in emissions.append(minutes) }
+        )
+
+        let start = Date()
+        monitor.tick(now: start)
+        monitor.tick(now: start.addingTimeInterval(400))
+        XCTAssertEqual(emissions.count, 1)
+
+        off = false // capture ran in between
+        monitor.tick(now: start.addingTimeInterval(410))
+        off = true
+        monitor.tick(now: start.addingTimeInterval(420))
+        monitor.tick(now: start.addingTimeInterval(730))
+        XCTAssertEqual(emissions.count, 2, "a later stretch emits again once capture ran in between")
     }
 }
 
@@ -228,7 +325,7 @@ extension ListeningRecoveryMonitorTests {
             gateIsOff: { true },
             offIsRecoverable: { true },
             isPlaybackActive: { active },
-            emitOffWhilePlaying: { emissions.append($0) }
+            emitOffWhilePlaying: { minutes, _ in emissions.append(minutes) }
         )
 
         let start = Date()

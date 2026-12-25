@@ -597,10 +597,11 @@ class VoiceControlService: ObservableObject {
                     )
                 },
                 isPlaybackActive: { [weak self] in self?.isPlaybackActive() ?? false },
-                emitOffWhilePlaying: { [weak self] minutes in
+                emitOffWhilePlaying: { [weak self] minutes, recoverable in
                     guard let self else { return }
                     self.lifecycleLogger.listeningOffWhilePlaying(
                         minutes: minutes,
+                        recoverable: recoverable,
                         reasons: MicLifecycleLogger.blockers(for: self.gatePosture),
                         posture: self.gatePosture,
                         route: self.routeDescription()
@@ -2422,13 +2423,15 @@ final class MicLifecycleLogger {
     /// or, if the restart never started, why the start failed; `ranMs` is how
     /// long the restarted capture ran, or 0 if it never started.
     /// Core spec "Listening recovery": capture has been off for 5 minutes
-    /// while recoverable and playing. Always ERROR, carrying the current
-    /// blocking `reasons` set. Once per off stretch: emitted again only after
-    /// capture has run in between (the monitor's dedup, reset when the gate
-    /// leaves off).
-    func listeningOffWhilePlaying(minutes: Int, reasons: [String], posture: GatePosture, route: String) {
+    /// while playing. ERROR when the off state is recoverable, INFO for a
+    /// stable off state (user toggle, unsupported device, models not ready,
+    /// no context, permission denied, `NoMic`, built-in mic only) so a long
+    /// silent stretch always leaves a line naming the reason. Once per off
+    /// stretch: emitted again only after capture has run in between (the
+    /// monitor's dedup, reset when the gate leaves off).
+    func listeningOffWhilePlaying(minutes: Int, recoverable: Bool, reasons: [String], posture: GatePosture, route: String) {
         FileLog.shared.addMessage("listening off while playing > \(minutes) min, reason: \(reasons.joined(separator: ", "))")
-        emit(event: "listening_off_while_playing", level: .error, reasons: reasons,
+        emit(event: "listening_off_while_playing", level: recoverable ? .error : .info, reasons: reasons,
              posture: posture, route: route, priorCapture: true)
     }
 

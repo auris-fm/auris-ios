@@ -10,16 +10,18 @@ import PocketCastsUtils
 /// `reasons` set, through the lifecycle logger.
 ///
 /// The tick is deliberately narrow (spec, Task 10): it runs only while an
-/// episode plays, the gate is off, and the off state is recoverable — no tick
-/// while capture runs, while nothing plays, or when the off state is
-/// user-chosen or permanent (user toggle, unsupported device, models not
-/// ready, wake-word context required, permission denied, `NoMic`, built-in
-/// mic only). Recovery through the tick goes through the normal gate path, so
-/// the existing one-attempt bounds hold: no acquisition after a failed
-/// attempt on the same route identity, and no restart re-arm after a failed
-/// start on it. The 5-minute clock measures the OFF stretch: it restarts
-/// whenever the gate is not off-and-recoverable, and the event is emitted
-/// again only after capture has run in between.
+/// episode plays and the gate is off. Recovery (re-sampling the conditions,
+/// re-reading the route) only for a recoverable off state; a user-chosen or
+/// permanent off state (user toggle, unsupported device, models not ready,
+/// wake-word context required, permission denied, `NoMic`, built-in mic only)
+/// is stable and gets no recovery attempt. The 5-minute
+/// `listening_off_while_playing` line fires for both: ERROR when recoverable,
+/// INFO for a stable off state, once per off stretch. Recovery through the
+/// tick goes through the normal gate path, so the existing one-attempt bounds
+/// hold: no acquisition after a failed attempt on the same route identity,
+/// and no restart re-arm after a failed start on it. The 5-minute clock
+/// measures the OFF stretch: it restarts whenever the gate is not off, and
+/// the event is emitted again only after capture has run in between.
 @MainActor
 final class ListeningRecoveryMonitor {
 
@@ -57,10 +59,11 @@ final class ListeningRecoveryMonitor {
     private let gateIsOff: () -> Bool
     private let offIsRecoverable: () -> Bool
     private let isPlaybackActive: () -> Bool
-    /// The spec's `listening_off_while_playing` sink: receives the minutes the
-    /// off stretch has run; the lifecycle logger turns it into the ERROR event
-    /// with the current blocking `reasons` set.
-    private let emitOffWhilePlaying: (Int) -> Void
+    /// Receives the minutes an off-while-playing stretch has run and whether
+    /// the off state was recoverable: the lifecycle logger turns it into the
+    /// `listening_off_while_playing` event (ERROR for a recoverable off, INFO
+    /// for a stable one) with the current blocking `reasons` set.
+    private let emitOffWhilePlaying: (Int, Bool) -> Void
 
     /// When the current off-while-playing stretch started, as observed by the
     /// ticks. Nil while playing but not off-and-recoverable: the clock
@@ -76,7 +79,7 @@ final class ListeningRecoveryMonitor {
         gateIsOff: @escaping () -> Bool,
         offIsRecoverable: @escaping () -> Bool,
         isPlaybackActive: @escaping () -> Bool,
-        emitOffWhilePlaying: @escaping (Int) -> Void
+        emitOffWhilePlaying: @escaping (Int, Bool) -> Void
     ) {
         self.recheck = recheck
         self.gateIsOff = gateIsOff
@@ -86,8 +89,10 @@ final class ListeningRecoveryMonitor {
     }
 
     /// One re-evaluation, bounded by Task 10: with no playback, with capture
-    /// running, or on a user-chosen/permanent off state it does nothing — the
-    /// gate re-emits through its own notifications there.
+    /// running, or on a user-chosen/permanent off state there is no recovery
+    /// attempt — the gate re-emits through its own notifications there. The
+    /// 5-minute event still fires there (INFO, once per off stretch): a long
+    /// silent stretch always leaves a line saying why.
     func tick(now: Date = Date()) {
         guard isPlaybackActive() else {
             // A pause mid-off-stretch resets the clock only: the dedup
@@ -96,19 +101,22 @@ final class ListeningRecoveryMonitor {
             offStretchStarted = nil
             return
         }
-        guard gateIsOff(), offIsRecoverable() else {
+        guard gateIsOff() else {
             offStretchStarted = nil
             // Only capture running in between re-arms the event: the gate
             // leaving off is what means capture ran (or is about to).
-            if !gateIsOff() { emittedThisStretch = false }
+            emittedThisStretch = false
             return
         }
-        recheck()
+        let recoverable = offIsRecoverable()
+        // Recovery only for a recoverable off state: a stable one never
+        // re-samples or acquires. Its 5-minute line is the only output.
+        if recoverable { recheck() }
         let since = offStretchStarted ?? now
         offStretchStarted = since
         guard now.timeIntervalSince(since) >= Self.silentPlayLogThreshold else { return }
         guard !emittedThisStretch else { return }
         emittedThisStretch = true
-        emitOffWhilePlaying(Int(now.timeIntervalSince(since) / 60))
+        emitOffWhilePlaying(Int(now.timeIntervalSince(since) / 60), recoverable)
     }
 }
