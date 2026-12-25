@@ -47,7 +47,7 @@ final class LfmNativeInference: LfmInference {
     }
 }
 
-// Moved back beside the protocol they describe (review round 1, layout).
+// Moved back beside the protocol they describe kept beside its users.
 enum LfmTokenSpan {
     static func lastUserTokenSpan(promptTokenIds: [Int], userTokenIds: [Int]) throws -> (start: Int, end: Int) {
         guard !promptTokenIds.isEmpty else { throw LfmInferenceError.emptyPrompt }

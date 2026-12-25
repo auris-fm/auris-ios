@@ -789,5 +789,57 @@
     "action": "seek_relative",
     "utterance": "skip ahead after this chapter",
     "params": null
+  },
+  {
+    "rule": "minute-N positions",
+    "tool": "playback",
+    "action": "seek_to",
+    "utterance": "the ten minute thirty mark",
+    "params": {
+      "position_seconds": 630
+    }
+  },
+  {
+    "rule": "minute-N positions",
+    "tool": "playback",
+    "action": "seek_to",
+    "utterance": "go to minute 1.5",
+    "params": {
+      "position_seconds": 90
+    }
+  },
+  {
+    "rule": "durations",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ahead three quarters of a minute",
+    "params": {
+      "delta_seconds": 45
+    }
+  },
+  {
+    "rule": "queue placement edges",
+    "tool": "queue",
+    "action": "add_top",
+    "utterance": "add the daily to the top of the queue",
+    "params": null
+  },
+  {
+    "rule": "queue placement edges",
+    "tool": "queue",
+    "action": "add_bottom",
+    "utterance": "add the daily to the queue after this one",
+    "params": {
+      "episode": "the daily"
+    }
+  },
+  {
+    "rule": "queue placement edges",
+    "tool": "queue",
+    "action": "move_to_top",
+    "utterance": "move the daily after the current one",
+    "params": {
+      "episode": "the daily"
+    }
   }
 ]

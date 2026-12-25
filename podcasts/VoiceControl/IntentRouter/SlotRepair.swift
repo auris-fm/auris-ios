@@ -76,7 +76,7 @@ enum SlotRepair {
         // one/episode/the current one" names the episode (narrow: only on
         // queue add/move, only those placement phrases).
         if tool == "queue",
-           ["add_top", "add_bottom", "move_to_top", "move_to_bottom"].contains(action),
+           queuePlacementActions.contains(action),
            params["episode"] == nil,
            let mention = queueMentionRegex.firstMatch(
                in: utterance, options: [],
@@ -91,7 +91,14 @@ enum SlotRepair {
             ), let stripRange = Range(strip.range, in: name) {
                 name = String(name[..<stripRange.lowerBound]).trimmingCharacters(in: .whitespaces)
             }
-            if !name.isEmpty { params["episode"] = name }
+            if !name.isEmpty,
+               genericQueueNameRegex.firstMatch(
+                   in: name, options: [],
+                   range: NSRange(name.startIndex..., in: name)
+               ) == nil
+            {
+                params["episode"] = name
+            }
         }
 
         // A classified action whose slot the transcript never states (or
@@ -161,7 +168,7 @@ enum SlotRepair {
         // current one" IS the placement, not a trigger.
         var text = transcript
         if tool == "queue",
-           ["add_top", "add_bottom", "move_to_top", "move_to_bottom"].contains(action),
+           queuePlacementActions.contains(action),
            let placement = queuePlacementRegex.firstMatch(
                in: text, options: [], range: NSRange(text.startIndex..., in: text)
            ), let placementRange = Range(placement.range, in: text)
@@ -303,15 +310,19 @@ enum SlotRepair {
         pattern: #"\bminutes?\s+((?:\d+(?:\.\d+)?|\w+\s+point\s+\w+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty))\b"#,
         options: [.caseInsensitive]
     )
-    /// An optional trailing seconds word after a minute mark ("minute ten
-    /// thirty"); bounded so "minute ten" stops at ten.
     private static let queuePlacementActions: Set<String> = ["add_top", "add_bottom", "move_to_top", "move_to_bottom"]
     private static let queuePlacementRegex = try! NSRegularExpression(
         pattern: #"\bafter\s+(?:this\s+(?:one|episode)|the\s+current\s+one)\b"#,
         options: [.caseInsensitive]
     )
     private static let queueMentionRegex = try! NSRegularExpression(
-        pattern: #"\b(?:play|add|queue\s+up|move)\s+(.+?)\s+(?:to\s+(?:my\s+|the\s+)?queue\s+)?after\s+(?:this\s+(?:one|episode)|the\s+current\s+one)\b"#,
+        pattern: #"^(?:play|add|queue\s+up|move)\s+(.+?)\s+(?:to\s+(?:my\s+|the\s+)?queue\s+)?after\s+(?:this\s+(?:one|episode)|the\s+current\s+one)\b"#,
+        options: [.caseInsensitive]
+    )
+    /// Pronouns and generic episode words are not names: "play this after
+    /// this one" states no episode, so it stays a slot failure.
+    private static let genericQueueNameRegex = try! NSRegularExpression(
+        pattern: #"^(?:this|it|that|the\s+(?:episode|one|current\s+one|podcast|show))$"#,
         options: [.caseInsensitive]
     )
     private static let queueNameTailRegex = try! NSRegularExpression(
@@ -324,6 +335,17 @@ enum SlotRepair {
         options: [.caseInsensitive]
     )
 
+    /// "the ten minute thirty mark": the mark phrase leads with the
+    /// minutes; the seconds part is optional and unit-less ("thirty") or
+    /// carries "seconds" ("thirty seconds").
+    private static let leadingMarkRegex = try! NSRegularExpression(
+        pattern: #"\b((?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|\d+))\s+minutes?\s+((?:(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|\d+))(?:\s+seconds?)?)?\s+mark\b"#,
+        options: [.caseInsensitive]
+    )
+    /// An optional trailing seconds word after a minute mark ("minute ten
+    /// thirty"); bounded so "minute ten" stops at ten.
+    /// An optional trailing seconds word after a minute mark ("minute ten
+    /// thirty"); bounded so "minute ten" stops at ten.
     private static let secondsWordRegex = try! NSRegularExpression(
         pattern: #"^\s+((?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)(?:\s+(?:one|two|three|four|five|six|seven|eight|nine))?)\b"#,
         options: [.caseInsensitive]
@@ -336,7 +358,7 @@ enum SlotRepair {
             return 0
         }
         let normalized = normalizedAmountText(lower)
-        if let mark = minuteMarkSeconds(normalized) {
+        if let mark = leadingMarkSeconds(normalized) ?? minuteMarkSeconds(normalized) {
             return mark
         }
         guard let seconds = durationSeconds(normalized) else { return nil }
@@ -766,6 +788,25 @@ enum SlotRepair {
             range: NSRange(after.startIndex..., in: after)
         ), let secRange = Range(secMatch.range(at: 1), in: after),
            let sec = parseNumberPhrase(String(after[secRange]))?.doubleValue
+        {
+            seconds += Int(sec)
+        }
+        return seconds
+    }
+
+    /// "the ten minute thirty mark" / "the ten minutes thirty seconds
+    /// mark": the mark phrase leads with the minutes, then optional
+    /// seconds. One position, 630 s — never the compound duration 1800.
+    private static func leadingMarkSeconds(_ text: String) -> Int? {
+        let range = NSRange(text.startIndex..., in: text)
+        guard let match = leadingMarkRegex.firstMatch(in: text, options: [], range: range),
+              let minutesRange = Range(match.range(at: 1), in: text),
+              let minutes = parseNumberPhrase(String(text[minutesRange]))?.doubleValue
+        else { return nil }
+        var seconds = Int((minutes * 60).rounded())
+        if match.range(at: 2).location != NSNotFound,
+           let secRange = Range(match.range(at: 2), in: text),
+           let sec = parseNumberPhrase(String(text[secRange]))?.doubleValue
         {
             seconds += Int(sec)
         }

@@ -9,7 +9,7 @@ final class SlotRepairTests: XCTestCase {
         SlotRepair.extract(tool: tool, action: action, transcript: transcript)
     }
 
-    // MARK: Absolute slots (review round 1, blocker 1)
+    // MARK: Absolute slots
 
     func test_extract_seekTo_absolutePosition() {
         XCTAssertEqual(extract("playback", "seek_to", "go to minute ten")?.arguments["position_seconds"] as? Int, 600)
@@ -48,7 +48,7 @@ final class SlotRepairTests: XCTestCase {
         XCTAssertNil(extract("chapter", "by_index", "chapter 3.5"), "a non-integer chapter is a slot failure")
     }
 
-    // MARK: Conditions (review round 1, blocker 2)
+    // MARK: Conditions
 
     func test_extract_conditionMarkers_defer() {
         let deferred: [(String, String, String)] = [
@@ -81,7 +81,7 @@ final class SlotRepairTests: XCTestCase {
                        "the sleep delay is the slot, not a condition")
     }
 
-    // MARK: Corrections / alternatives (review round 1, blocker 3)
+    // MARK: Corrections / alternatives
 
     func test_extract_correctionMarkers_takeTheLastSpan() {
         XCTAssertEqual(extract("playback", "seek_relative", "skip ten, no, twenty seconds")?.arguments["delta_seconds"] as? Int, 20)
@@ -104,7 +104,7 @@ final class SlotRepairTests: XCTestCase {
         XCTAssertEqual(extract("volume", "set_volume", "volume 20, make that 70")?.arguments["volume"] as? Int, 70)
     }
 
-    // MARK: Review round 2
+    // MARK: Shared slot rules
 
     func test_extract_conditionsOnlyApplyToExecutingActions() {
         // Questions and cloud requests are not deferred by a condition word.
@@ -154,7 +154,7 @@ final class SlotRepairTests: XCTestCase {
                        "a number that counts a noun is not an adjustment amount")
     }
 
-    // MARK: Quoted strings fill one slot per span (review round 1, must-fix 6)
+    // MARK: Quoted strings fill one slot per span
 
     func test_extract_quotedStrings_fillInOrder() {
         let call = extract("bookmark", "rename", "rename \"Intro\" to \"Key point\"")
@@ -268,7 +268,7 @@ final class SlotRepairTests: XCTestCase {
         XCTAssertEqual(call?.arguments["title"] as? String, "Key Insight")
     }
 
-    // MARK: Round 3 — shared-rule amendments (core PR 410)
+    // MARK: Shared-rule amendments
 
     func test_extract_onceMoreIsNotACondition() {
         XCTAssertFalse(SlotRepair.isDeferredCondition(transcript: "skip ahead once more", tool: "playback", action: "seek_relative"),

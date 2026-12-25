@@ -395,7 +395,8 @@ final class LfmIntentRouterTests: XCTestCase {
         if case .none = result {} else { XCTFail("expected .none") }
         XCTAssertEqual(metrics?.finalOutcome, RouterStageDiagnostic.outcomeNoIntent)
         XCTAssertEqual(metrics?.failedStage, RouterStageDiagnostic.stageMapperDialog)
-        XCTAssertEqual(metrics?.reason, RouterStageDiagnostic.reasonMapperOrDialogFailed)}
+        XCTAssertEqual(metrics?.reason, RouterStageDiagnostic.reasonMapperOrDialogFailed)
+    }
 
     private func createRouter(
         inference: FakeLfmInference,
@@ -470,4 +471,3 @@ private final class FailingURLProtocol: URLProtocol {
     }
     override func stopLoading() {}
 }
-
