@@ -21,8 +21,8 @@ final class SlotRepairTests: XCTestCase {
 
     func test_extract_setVolume_absolute() {
         XCTAssertEqual(extract("volume", "set_volume", "set the volume to 40")?.arguments["volume"] as? Int, 40)
-        XCTAssertNil(extract("volume", "set_volume", "set volume to forty percent"),
-                     "a rate-context number is not a volume level")
+        XCTAssertEqual(extract("volume", "set_volume", "set volume to forty percent")?.arguments["volume"] as? Int, 40,
+                       "a percent is the volume's own unit")
         XCTAssertEqual(extract("volume", "set_volume", "set the volume to one hundred")?.arguments["volume"] as? Int, 100)
         XCTAssertNil(extract("volume", "set_volume", "set the volume to 140"), "out of bound is a slot failure")
     }
@@ -102,6 +102,51 @@ final class SlotRepairTests: XCTestCase {
         XCTAssertEqual(extract("chapter", "by_index", "chapter five, no wait, three")?.arguments["index"] as? Int, 3)
         XCTAssertEqual(extract("volume", "set_volume", "set the volume to 60, I mean, 40")?.arguments["volume"] as? Int, 40)
         XCTAssertEqual(extract("volume", "set_volume", "volume 20, make that 70")?.arguments["volume"] as? Int, 70)
+    }
+
+    // MARK: Review round 2
+
+    func test_extract_conditionsOnlyApplyToExecutingActions() {
+        // Questions and cloud requests are not deferred by a condition word.
+        XCTAssertNotNil(extract("chapter", "query_next", "what comes after this chapter"))
+        XCTAssertNotNil(extract("queue", "query_next", "what's playing after this"))
+        XCTAssertNotNil(extract("playback_query", "time_remaining", "how long until this ends"))
+        XCTAssertNotNil(extract("stats_query", "listening_time", "how much did I listen when I was traveling"))
+        XCTAssertNotNil(extract("cloud_route", "route", "if the host is wrong, what's the real answer"))
+        XCTAssertNotNil(extract("playback_query", "publish_date", "when was this recorded"))
+        // Executing actions still defer.
+        XCTAssertNil(extract("playback", "seek_relative", "in five minutes skip thirty seconds"))
+    }
+
+    func test_extract_fractionDurations() {
+        XCTAssertEqual(extract("sleep", "set", "sleep timer for half an hour")?.arguments["minutes"] as? Int, 30)
+        XCTAssertEqual(extract("sleep", "set", "sleep in an hour and a half")?.arguments["minutes"] as? Int, 90)
+        XCTAssertEqual(extract("playback", "seek_relative", "rewind half a minute")?.arguments["delta_seconds"] as? Int, -30)
+        XCTAssertEqual(extract("playback", "seek_relative", "go forward two minutes and a half")?.arguments["delta_seconds"] as? Int, 150)
+        // A fraction of a second, or a non-whole minute, is not readable.
+        XCTAssertNil(extract("playback", "seek_relative", "rewind fifteen and a half seconds"))
+        XCTAssertNil(extract("playback", "seek_relative", "go back half a second"))
+        XCTAssertNil(extract("sleep", "set", "sleep timer 90 seconds"), "a non-whole number of minutes fails, not truncates")
+        XCTAssertNil(extract("sleep", "set", "set a sleep timer for 25 hours"), "out of the sleep bound")
+    }
+
+    func test_extract_volumePercentIsItsOwnUnit() {
+        XCTAssertEqual(extract("volume", "set_volume", "volume 40 percent")?.arguments["volume"] as? Int, 40)
+        XCTAssertEqual(extract("volume", "set_volume", "set the volume to 40%")?.arguments["volume"] as? Int, 40)
+        XCTAssertNil(extract("volume", "set_volume", "set the volume to one point five"), "a non-integer level is unreadable")
+    }
+
+    func test_extract_requiredStringSlots() {
+        XCTAssertNil(extract("queue", "add_top", "play the daily next"), "no episode named")
+        XCTAssertNotNil(extract("queue", "add_top", "queue up 'The Daily'"))
+        XCTAssertNil(extract("bookmark", "rename", "rename it"), "rename needs ref and title")
+    }
+
+    func test_extract_mapperFailure_keepsRouterDiagnostic() {
+        // queue:sort with an unknown sort_order value passes extraction but
+        // the mapper rejects it — the router reports the mapper stage.
+        let call = extract("queue", "sort", "sort the queue \"zebra\"")
+        XCTAssertEqual(call?.arguments["sort_order"] as? String, "zebra")
     }
 
     func test_extract_adjust_ignoresCountingNumbers() {
@@ -210,6 +255,12 @@ final class SlotRepairTests: XCTestCase {
     func test_extract_relativeSeek_outOfContractAmountIsASlotFailure() {
         XCTAssertNil(extract("playback", "seek_relative", "skip two hours"),
                      "two hours against the one-hour bound defers, never clamps")
+        XCTAssertNil(extract("playback", "seek_relative", "go back half a second"),
+                     "a fraction of a second is not a readable seek amount")
+        XCTAssertNil(extract("playback", "seek_relative", "rewind fifteen and a half seconds"),
+                     "a non-whole stated amount defers, never truncates")
+        XCTAssertNotNil(extract("playback", "seek_relative", "rewind"),
+                        "nothing stated keeps the direction-only fallback")
     }
 
     func test_extract_bookmarkAdd_quotedTitleFromTranscript() {

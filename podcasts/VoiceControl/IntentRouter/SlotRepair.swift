@@ -20,6 +20,16 @@ enum SlotRepair {
         let utterance = correctedRequest(transcript)
         var params: [String: Any] = [:]
 
+        // A stated but unreadable or out-of-bound amount is a slot failure —
+        // it must not fall back to a direction-only call (Python
+        // `numeric_slots_supported` fails the call, it does not drop the slot).
+        if tool == "playback", action == "seek_relative",
+           let extracted = tryExtractDeltaSeconds(transcript),
+           extracted == nil
+        {
+            return nil
+        }
+
         if action == "adjust_volume" || action == "adjust_speed" {
             guard let delta = extractAdjustDelta(action: action, utterance: utterance) else {
                 return nil
@@ -50,8 +60,11 @@ enum SlotRepair {
         // A classified action whose slot the transcript never states (or
         // states out of bound) is a slot failure: the mapper could not
         // dispatch it, so the request defers to the cloud instead.
-        for key in requiredSlots[tool]?[action] ?? [] where params[key] == nil {
-            return nil
+        if tool != "cloud_route" {
+            for key in allowedParams(tool: tool, action: action)
+            where params[key] == nil && isRequired(tool, action, key: key) {
+                return nil
+            }
         }
 
         guard let finalParams = fillSeekRelativeDefault(tool: tool, action: action, params: params, utterance: utterance) else {
@@ -98,6 +111,13 @@ enum SlotRepair {
         // the sleep timer's end-of-episode and end-of-chapter settings are
         // their own actions, and a sleep delay is the slot itself.
         if tool == "sleep" {
+            return false
+        }
+        // The rule is for commands that execute now; questions and cloud
+        // requests are not deferred by a condition word.
+        if tool == "playback_query" || tool == "stats_query" || tool == "cloud_route"
+            || action.hasPrefix("query")
+        {
             return false
         }
         let range = NSRange(transcript.startIndex..., in: transcript)
@@ -254,6 +274,9 @@ enum SlotRepair {
     }
 
     /// `sleep.set` / `sleep.add_time`: the stated delay in whole minutes.
+    /// Whole minutes within the sleep bound (1–1440). A non-whole number of
+    /// minutes ("a minute and a half", "90 seconds") is a slot failure, not
+    /// a truncation.
     private static func extractMinutes(_ utterance: String) -> Int? {
         let normalized = normalizedAmountText(utterance.lowercased())
         let pairs = durationPairs(normalized)
@@ -262,8 +285,9 @@ enum SlotRepair {
         for (value, unit) in pairs {
             total += toMinutes(value.doubleValue, unit: unit)
         }
+        guard total.truncatingRemainder(dividingBy: 1) == 0 else { return nil }
         let minutes = Int(total)
-        return minutes != 0 ? minutes : nil
+        return minutes >= 1 && minutes <= 1440 ? minutes : nil
     }
 
     private static func toMinutes(_ value: Double, unit: String) -> Double {
@@ -351,14 +375,15 @@ enum SlotRepair {
             guard let match, let span = Range(match.range, in: lower),
                   let value = parseNumberPhrase(String(lower[span]))?.doubleValue
             else { return }
-            if quantityContext(lower, after: span) != nil { return }
+            if quantityContext(lower, after: span) == "duration" { return }
             let before = String(lower[..<span.lowerBound])
             if countingNounRegex.firstMatch(
                 in: before,
                 options: [],
                 range: NSRange(before.startIndex..., in: before)
             ) != nil { return }
-            if value >= 0, value <= 100 {
+            // A percent is the volume's own unit ("volume 40 percent").
+            if value >= 0, value <= 100, value.truncatingRemainder(dividingBy: 1) == 0 {
                 candidate = Int(value)
             }
         }
@@ -520,6 +545,56 @@ enum SlotRepair {
         return nil
     }
 
+    /// Fold "<x> <unit> and a half" into "(x + 0.5) <unit>" ("two minutes
+    /// and a half" reads "2.5 minutes", "an hour and a half" reads "1.5
+    /// hour"). Nil when the text carries no such phrase.
+    private static func foldAndAHalf(_ text: String) -> String? {
+        let range = NSRange(text.startIndex..., in: text)
+        guard let match = andAHalfRegex.firstMatch(in: text, options: [], range: range),
+              let matchRange = Range(match.range, in: text)
+        else { return nil }
+        let prefix = String(text[..<matchRange.lowerBound])
+        let suffix = String(text[matchRange.upperBound...])
+        guard let number = numberRegex.matches(in: prefix, options: [], range: NSRange(prefix.startIndex..., in: prefix)).last,
+              let numberRange = Range(number.range, in: prefix),
+              let value = parseNumberPhrase(String(prefix[numberRange]))?.doubleValue
+        else { return nil }
+        // The unit rides the number ("one minute and a half") or follows the
+        // marker ("fifteen and a half seconds").
+        let unitWord: String
+        if let stated = unitAfterNumber(in: prefix, span: numberRange) {
+            unitWord = String(prefix[numberRange.upperBound...]).trimmingCharacters(in: .whitespaces)
+            guard !unitWord.isEmpty else { return nil }
+            if stated != unitWord { return nil }
+            return String(prefix[..<numberRange.lowerBound])
+                + "\(value + 0.5) " + unitWord + suffix
+        }
+        let unit = unitAfterNumber(in: suffix, span: suffix.startIndex..<suffix.startIndex)
+        guard let unit else { return nil }
+        _ = unit
+        if let unitMatch = hedgeUnitRegex.firstMatch(
+            in: suffix,
+            options: [],
+            range: NSRange(suffix.startIndex..., in: suffix)
+        ), let unitRange = Range(unitMatch.range, in: suffix) {
+            return String(prefix[..<numberRange.lowerBound])
+                + "\(value + 0.5) " + unit
+                + suffix[unitRange.upperBound...]
+        }
+        return nil
+    }
+
+    /// Run the delta extractor, distinguishing "nothing stated" (the
+    /// direction-only fallback applies) from "stated but unreadable or out of
+    /// bound" (a slot failure).
+    private static func tryExtractDeltaSeconds(_ transcript: String) -> Int?? {
+        let normalized = normalizedAmountText(transcript.lowercased())
+        guard durationPairs(normalized).isEmpty else {
+            return .some(extractDeltaSeconds(transcript))
+        }
+        return nil
+    }
+
     private static func extractDeltaSeconds(_ utterance: String) -> Int? {
         let lower = utterance.lowercased()
         let normalized = normalizedAmountText(lower)
@@ -536,16 +611,16 @@ enum SlotRepair {
             pairs = [pairs.last!]
         }
 
-        guard var seconds = secondsFromPairs(pairs) ?? bareNumberSeconds(normalized), seconds != 0 else {
+        let totalSeconds: Double? = secondsFromPairsAsDouble(pairs) ?? bareNumberSeconds(normalized).map(Double.init)
+        guard var statedSeconds = totalSeconds, statedSeconds != 0 else {
             return nil
         }
 
-        // "a minute and a half": the trailing half is half the last unit.
-        let lowerNormalized = NSRange(normalized.startIndex..., in: normalized)
-        if andAHalfRegex.firstMatch(in: normalized, options: [], range: lowerNormalized) != nil,
-           let last = pairs.last {
-            seconds += Int((toSeconds(last.0.doubleValue, unit: last.1) / 2).rounded())
-        }
+        // A fraction of a second is not a readable seek amount; the amount
+        // must stay within ±1 hour.
+        guard statedSeconds.truncatingRemainder(dividingBy: 1) == 0 else { return nil }
+        let seconds = Int(statedSeconds)
+        guard seconds != 0, isValidDelta(seconds) else { return nil }
         if backRegex.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)) != nil {
             return -seconds
         }
@@ -571,8 +646,14 @@ enum SlotRepair {
     /// seconds"), so the pair logic sees every stated span.
     private static func normalizedAmountText(_ text: String) -> String {
         let range = NSRange(text.startIndex..., in: text)
-        let withArticles = replace(articleUnitRegex, in: text, with: "one $2")
+        // "half a minute" is a fraction of the unit; fold it before the
+        // article rule claims the "a" as the number one.
+        let withFractions = replace(fractionArticleRegex, in: text, with: "$1 $3")
+        let withArticles = replace(articleUnitRegex, in: withFractions, with: "one$2")
         var out = withArticles
+        if let folded = foldAndAHalf(out) {
+            out = folded
+        }
         var borrowed: [(NSRange, String)] = []
         let outRange = { NSRange(out.startIndex..., in: out) }
         let matches = numberRegex.matches(in: out, options: [], range: outRange())
@@ -607,8 +688,9 @@ enum SlotRepair {
 
     /// Sum of a compound duration, or nil when no number+unit pair appears.
     private static func durationSeconds(_ text: String) -> Int? {
-        let pairs = durationPairs(text)
-        return secondsFromPairs(pairs)
+        guard let total = secondsFromPairsAsDouble(durationPairs(text)) else { return nil }
+        guard total.truncatingRemainder(dividingBy: 1) == 0 else { return nil }
+        return Int(total)
     }
 
     private static func durationPairs(_ utterance: String) -> [(NSNumber, String)] {
@@ -636,13 +718,13 @@ enum SlotRepair {
         return pairs
     }
 
-    private static func secondsFromPairs(_ pairs: [(NSNumber, String)]) -> Int? {
+    private static func secondsFromPairsAsDouble(_ pairs: [(NSNumber, String)]) -> Double? {
         guard !pairs.isEmpty else { return nil }
         var total = 0.0
         for (value, unit) in pairs {
             total += toSeconds(value.doubleValue, unit: unit)
         }
-        return Int(total)
+        return total
     }
 
     private static func toSeconds(_ value: Double, unit: String) -> Double {
@@ -662,12 +744,19 @@ enum SlotRepair {
         if let int = Int(raw) { return NSNumber(value: int) }
         if let double = Double(raw) { return NSNumber(value: double) }
         let parts = raw.split(whereSeparator: \.isWhitespace).map(String.init)
+        if parts.count == 3, parts[1] == "point",
+           let whole = onesMap[parts[0]], let fractionWord = onesMap[parts[2]]
+        {
+            return NSNumber(value: Double(whole) + Double(fractionWord) / pow(10, Double(String(fractionWord).count)))
+        }
         if parts.count == 2, let tens = tensMap[parts[0]], let ones = ones1to9[parts[1]] {
             return NSNumber(value: tens + ones)
         }
         if parts.count == 2, parts[1] == "hundred", let hundreds = onesMap[parts[0]] {
             return NSNumber(value: hundreds * 100)
         }
+        if parts.count == 1, raw == "half" { return NSNumber(value: 0.5) }
+        if parts.count == 1, raw == "quarter" { return NSNumber(value: 0.25) }
         guard parts.count == 1 else { return nil }
         if let ones = onesMap[parts[0]] { return NSNumber(value: ones) }
         if let tens = tensMap[parts[0]] { return NSNumber(value: tens) }
@@ -868,16 +957,37 @@ enum SlotRepair {
         actionParams[tool]?[action] ?? []
     }
 
-    /// Numeric slots without which the action cannot dispatch; a missing one
-    /// is a slot failure, not an argumentless call.
-    private static let requiredSlots: [String: [String: [String]]] = [
-        "playback": ["seek_to": ["position_seconds"]],
-        "effects": ["set_speed": ["speed"]],
-        "volume": ["set_volume": ["volume"]],
-        "sleep": ["set": ["minutes"]],
-        "chapter": ["by_index": ["index"]],
+    /// Slots without which the action cannot dispatch; a missing one is a
+    /// slot failure, not an argumentless call. Everything in `actionParams`
+    /// is required except these actions' slots (tool_contracts
+    /// OPTIONAL_PARAM_ACTIONS) and seek_relative's direction, which the
+    /// mapper fills forward when the sink needs one.
+    /// Params an action tolerates omitting even when otherwise required.
+    private static let optionalParams: [String: Set<String>] = [
+        "cloud_route:route": ["request"],
+        "stats_query:listening_time": ["period"],
+        "stats_query:top_podcasts": ["period"],
+        "stats_query:episodes_finished": ["period"],
+        "stats_query:new_episodes": ["timeframe"],
     ]
 
+    private static let optionalParamActions: Set<String> = [
+        "playback:seek_relative", "sleep:add_time", "chapter:open_link",
+        "bookmark:add", "stats_query:listening_time", "stats_query:top_podcasts",
+        "stats_query:episodes_finished", "stats_query:new_episodes",
+    ]
+
+    private static func isRequired(_ tool: String, _ action: String, key: String) -> Bool {
+        guard key != "direction" else { return false }
+        if optionalParamActions.contains("\(tool):\(action)") { return false }
+        return optionalParams["\(tool):\(action)"]?.contains(key) != true
+    }
+
+    // "half an hour", "quarter of a minute": the fraction is the number.
+    private static let fractionArticleRegex = try! NSRegularExpression(
+        pattern: #"\b(half|quarter)(?:\s+of)?\s+a(n)?\s+(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b"#,
+        options: [.caseInsensitive]
+    )
     // "a minute", "an hour": the article is the number one. Group 2 is the unit.
     private static let articleUnitRegex = try! NSRegularExpression(
         pattern: #"\b(a|an)(\s+(?:seconds?|secs?|minutes?|mins?|hours?|hrs?))\b"#,
@@ -923,7 +1033,7 @@ enum SlotRepair {
     private static let upRegex = try! NSRegularExpression(pattern: #"\b(up|increase|louder|raise|higher|faster|speed\s*it\s*up|speed\s*up)\b"#)
     private static let downRegex = try! NSRegularExpression(pattern: #"\b(down|decrease|lower|quieter|reduce|slower|slow\s*(it\s*)?down)\b"#)
     private static let numberRegex = try! NSRegularExpression(
-        pattern: #"(?<![A-Za-z])(?:\d+(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s](?:one|two|three|four|five|six|seven|eight|nine))?(?:\s+hundred)?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|oh|hundred)(?:\s+hundred)?)(?![A-Za-z])"#,
+        pattern: #"(?<![A-Za-z])(?:\d+(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s](?:one|two|three|four|five|six|seven|eight|nine))?(?:\s+hundred)?|(?:\w+\s+point\s+\w+|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|oh|hundred)(?:\s+hundred)?|half|quarter))(?![A-Za-z])"#,
         options: [.caseInsensitive]
     )
     private static let doubleQuoteRegex = try! NSRegularExpression(pattern: #""([^"]{1,80})""#)
