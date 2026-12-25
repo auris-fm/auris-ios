@@ -402,6 +402,10 @@ enum SlotRepair {
             seconds = fromPairs
         } else if pairs.isEmpty, aMinuteRegex.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)) != nil {
             seconds = 60
+        } else if let bare = bareNumberSeconds(normalized) {
+            // A number with no unit is seconds: "skip ten" gives ten seconds,
+            // never the sink's default interval.
+            seconds = bare
         } else {
             return nil
         }
@@ -703,6 +707,18 @@ enum SlotRepair {
     /// The range in the normalized text from just after the first duration
     /// pair's number to the last pair's number — where an "or"/"no" decides
     /// between a compound duration and alternatives.
+    /// The last bare number phrase in the text, as seconds — the unitless
+    /// amount the spec's rule names. Nil when no number appears.
+    private static func bareNumberSeconds(_ text: String) -> Int? {
+        let range = NSRange(text.startIndex..., in: text)
+        var last: NSNumber?
+        numberRegex.enumerateMatches(in: text, options: [], range: range) { match, _, _ in
+            guard let match, let numberRange = Range(match.range, in: text) else { return }
+            last = parseNumberPhrase(String(text[numberRange]))
+        }
+        return last?.intValue
+    }
+
     private static func alternativeSpanRange(pairs: [(NSNumber, String)], in text: String) -> NSRange? {
         guard pairs.count >= 2 else { return nil }
         // Find the first and last number+unit positions by rescanning.

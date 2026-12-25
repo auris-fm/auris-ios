@@ -61,6 +61,16 @@ final class SlotRepairTests: XCTestCase {
                        "the sleep timer's end-of-episode setting is its own action, not a condition")
     }
 
+    func test_extract_relativeSeek_bareNumberIsSeconds() {
+        let call = extract("playback", "seek_relative", "skip ten")
+        XCTAssertEqual(call?.arguments["delta_seconds"] as? Int, 10,
+                       "a number with no unit is seconds — not the default interval")
+        let back = extract("playback", "seek_relative", "go back fifteen")
+        XCTAssertEqual(back?.arguments["delta_seconds"] as? Int, -15)
+        let correction = extract("playback", "seek_relative", "skip ten, no, twenty")
+        XCTAssertEqual(correction?.arguments["delta_seconds"] as? Int, 20)
+    }
+
     func test_extract_adjustVolume_directionOnlyGivesTheSignedDefault() {
         let up = extract("volume", "adjust_volume", "turn it up")
         XCTAssertEqual(up?.arguments["delta"] as? Double, 2)
