@@ -57,6 +57,19 @@ enum SlotRepair {
             params[key] = quote
         }
 
+        // A stated stats period/timeframe is filled even though the slot is
+        // optional: a query that names "this week" carries it, and the
+        // Python reference's patterns decide the label. `period` is one
+        // shared vocabulary (the last stated phrase wins); `timeframe`
+        // keeps a quoted span and only falls back to the pattern.
+        if allowed.contains("period"), let period = matchedPeriod(transcript) {
+            params["period"] = period
+        }
+        if allowed.contains("timeframe"), params["timeframe"] == nil,
+           let timeframe = extractedTimeframe(transcript) {
+            params["timeframe"] = timeframe
+        }
+
         // Fractional chapter indexes ("chapter 3.5", "three point five",
         // "three quarters") are unreadable: a stated but invalid index fails
         // the call even though open_link's index is optional.
@@ -1193,4 +1206,64 @@ enum SlotRepair {
         options: [.caseInsensitive]
     )
     private static let doubleQuoteRegex = try! NSRegularExpression(pattern: #""([^"]{1,80})""#)
+
+    // MARK: Stats periods and timeframes
+
+    /// The stats `period` labels the Python reference reads from the
+    /// utterance, in order: the first matching phrase decides. "this week"
+    /// never becomes a bare "week"; "total" only at the end of the sentence.
+    private static let periodPatterns: [(NSRegularExpression, String)] = {
+        let specs: [(String, String)] = [
+            (#"\bthis (?:current\s+)?week\b"#, "this week"),
+            (#"\bthis (?:current\s+)?month\b"#, "this month"),
+            (#"\btoday\b"#, "today"),
+            (#"\ball time\b"#, "all time"),
+            (#"\boverall\b"#, "all time"),
+            (#"\bever\b"#, "all time"),
+            (#"\bin total\b"#, "all time"),
+            (#"\bacross all\b"#, "all time"),
+            (#"\btotal[.?!]?$"#, "all time"),
+        ]
+        return specs.map { (try! NSRegularExpression(pattern: $0.0, options: [.caseInsensitive]), $0.1) }
+    }()
+
+    private static func matchedPeriod(_ utterance: String) -> String? {
+        let range = NSRange(utterance.startIndex..., in: utterance)
+        for (pattern, label) in periodPatterns
+        where pattern.firstMatch(in: utterance, options: [], range: range) != nil {
+            return label
+        }
+        return nil
+    }
+
+    /// `new_episodes`' timeframe: a stated phrase ("this week", "today") or a
+    /// bare "new episode(s)" read as "recently".
+    private static let timeframePatterns: [NSRegularExpression] = [
+        #"\b(since midnight)\b"#,
+        #"\b(since I last [^?.!]+)"#,
+        #"\b(last few days)\b"#,
+        #"\b(this week)\b"#,
+        #"\b(this month)\b"#,
+        #"\b(today)\b"#,
+        #"\b(recently)\b"#,
+    ].map { try! NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
+
+    private static let newEpisodesRegex = try! NSRegularExpression(
+        pattern: #"\bnew episodes?\b"#, options: [.caseInsensitive]
+    )
+
+    private static func extractedTimeframe(_ utterance: String) -> String? {
+        let range = NSRange(utterance.startIndex..., in: utterance)
+        for pattern in timeframePatterns {
+            if let match = pattern.firstMatch(in: utterance, options: [], range: range),
+               match.numberOfRanges > 1,
+               let span = Range(match.range(at: 1), in: utterance) {
+                return String(utterance[span]).trimmingCharacters(in: .whitespaces)
+            }
+        }
+        if newEpisodesRegex.firstMatch(in: utterance, options: [], range: range) != nil {
+            return "recently"
+        }
+        return nil
+    }
 }

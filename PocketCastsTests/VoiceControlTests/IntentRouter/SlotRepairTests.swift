@@ -341,4 +341,45 @@ final class SlotRepairTests: XCTestCase {
         XCTAssertEqual(extract("queue", "add_top", "play the daily after the current episode")?.arguments["episode"] as? String, "the daily",
                        "\"after the current episode\" is queue placement too")
     }
+
+    /// Spec 411's required-slot rule: every allowed slot is required except on
+    /// relative seek, sleep.add_time, chapter.open_link, bookmark.add and the
+    /// four optional stats queries. So a bookmark rename with only a ref is a
+    /// slot failure, and the two effects actions always defer (extraction
+    /// never fills their slot).
+    func test_extract_requiredSlotsPerSpec411() {
+        XCTAssertNil(extract("bookmark", "rename", "rename 'Intro'"), "rename needs title too")
+        XCTAssertNotNil(extract("bookmark", "rename", "rename 'Intro' to 'Key point'"))
+        XCTAssertNil(extract("effects", "set_trim_mode", "set trim mode to silence"), "mode is never filled")
+        XCTAssertNil(extract("effects", "set_volume_boost", "boost the volume"), "enabled is never filled")
+        XCTAssertNotNil(extract("bookmark", "add", "bookmark this"), "bookmark add takes a bare title")
+        XCTAssertNotNil(extract("playback", "seek_relative", "go back"), "direction-only seek is valid")
+        XCTAssertNotNil(extract("sleep", "add_time", "add more time"), "add_time keeps its default")
+    }
+
+    /// A stated stats period/timeframe is filled even though the slot is
+    /// optional: "this week" → period, the last stated phrase wins, and a
+    /// bare "new episodes" reads "recently".
+    func test_extract_statsQueries_fillStatedPeriod() {
+        XCTAssertEqual(extract("stats_query", "listening_time", "how much did I listen this week")?.arguments["period"] as? String, "this week")
+        XCTAssertEqual(extract("stats_query", "listening_time", "how much did I listen today")?.arguments["period"] as? String, "today")
+        XCTAssertEqual(extract("stats_query", "listening_time", "listening time this month")?.arguments["period"] as? String, "this month")
+        XCTAssertEqual(extract("stats_query", "listening_time", "listening time all time")?.arguments["period"] as? String, "all time")
+        XCTAssertEqual(extract("stats_query", "top_podcasts", "what were my top podcasts this week")?.arguments["period"] as? String, "this week")
+        XCTAssertEqual(extract("stats_query", "top_podcasts", "top podcasts today")?.arguments["period"] as? String, "today")
+        XCTAssertEqual(extract("stats_query", "episodes_finished", "how many episodes did I finish this week")?.arguments["period"] as? String, "this week")
+        XCTAssertEqual(extract("stats_query", "episodes_finished", "episodes finished today")?.arguments["period"] as? String, "today")
+        XCTAssertEqual(extract("stats_query", "new_episodes", "any new episodes this week")?.arguments["timeframe"] as? String, "this week")
+        XCTAssertEqual(extract("stats_query", "new_episodes", "new episodes today")?.arguments["timeframe"] as? String, "today")
+        // No stated period: the slot stays absent (it is optional).
+        let bare = extract("stats_query", "listening_time", "how much did I listen")
+        XCTAssertNotNil(bare)
+        XCTAssertNil(bare?.arguments["period"])
+        // "yesterday" is not one of the period labels; "in total"/"overall"
+        // and "across all" read all time; a bare "new episodes" reads "recently".
+        XCTAssertNil(extract("stats_query", "listening_time", "how much did I listen yesterday")?.arguments["period"])
+        XCTAssertEqual(extract("stats_query", "listening_time", "how much have I listened in total")?.arguments["period"] as? String, "all time")
+        XCTAssertEqual(extract("stats_query", "top_podcasts", "my top podcasts across all shows")?.arguments["period"] as? String, "all time")
+        XCTAssertEqual(extract("stats_query", "new_episodes", "any new episodes")?.arguments["timeframe"] as? String, "recently")
+    }
 }
