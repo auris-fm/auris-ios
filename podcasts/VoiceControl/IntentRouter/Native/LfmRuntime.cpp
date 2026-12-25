@@ -249,13 +249,6 @@ std::string LfmRuntimeHolder::classify(
     return runtime_->classify(promptTokenIds, poolStart, poolEnd);
 }
 
-std::string LfmRuntimeHolder::generate(const std::string& prefill, int nPredict) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (runtime_ == nullptr) {
-        throw LfmError("runtime not loaded");
-    }
-    return runtime_->generate(prefill, nPredict);
-}
 
 std::vector<int> LfmRuntimeHolder::tokenize(const std::string& text, bool addBos) {
     std::lock_guard<std::mutex> lock(mutex_);
