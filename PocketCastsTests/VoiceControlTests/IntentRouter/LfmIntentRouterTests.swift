@@ -162,18 +162,20 @@ final class LfmIntentRouterTests: XCTestCase {
         XCTAssertNil(metrics?.stageLatencies.mapperDialogMs)
     }
 
-    func test_mapperFailure_emitsMapperDialogStage() async {
+    func test_slotFailure_emitsParseRepairStage() async {
         let inference = FakeLfmInference()
-        // seek_to without position_seconds → SlotRepair cannot invent absolute position → mapper nil.
+        // seek_to without a stated position is a slot failure — the request
+        // defers before the mapper runs.
         inference.classifyLabel = "playback:seek_to"
         let router = createRouter(inference: inference)
         _ = await router.ensureReady()
         var metrics: RouterStageDiagnostic?
         router.onMetrics = { metrics = $0 }
         _ = router.classify(transcript: "pause", utteranceId: "u-400")
-        XCTAssertEqual(metrics?.failedStage, RouterStageDiagnostic.stageMapperDialog)
-        XCTAssertEqual(metrics?.reason, RouterStageDiagnostic.reasonMapperOrDialogFailed)
-        XCTAssertNotNil(metrics?.stageLatencies.mapperDialogMs)
+        XCTAssertEqual(metrics?.failedStage, RouterStageDiagnostic.stageParseRepair)
+        XCTAssertEqual(metrics?.reason, RouterStageDiagnostic.reasonSlotExtractionFailed)
+        XCTAssertNotNil(metrics?.stageLatencies.parseRepairMs)
+        XCTAssertEqual(metrics?.finalOutcome, RouterStageDiagnostic.outcomeNoIntent)
     }
 
     func test_exception_emitsExceptionStage() async {

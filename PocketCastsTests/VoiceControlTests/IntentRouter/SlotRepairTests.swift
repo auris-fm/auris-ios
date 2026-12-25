@@ -8,11 +8,116 @@ final class SlotRepairTests: XCTestCase {
     private func extract(_ tool: String, _ action: String, _ transcript: String) -> ToolCall? {
         SlotRepair.extract(tool: tool, action: action, transcript: transcript)
     }
-    func test_collapseRepetition_collapsesRepeatedSuffix() {
-        XCTAssertEqual(
-            SlotRepair.collapseRepetition("the turning point the turning point"),
-            "the turning point"
-        )
+
+    // MARK: Absolute slots (review round 1, blocker 1)
+
+    func test_extract_seekTo_absolutePosition() {
+        XCTAssertEqual(extract("playback", "seek_to", "go to minute ten")?.arguments["position_seconds"] as? Int, 600)
+        XCTAssertEqual(extract("playback", "seek_to", "jump to twenty minutes")?.arguments["position_seconds"] as? Int, 1200)
+        XCTAssertEqual(extract("playback", "seek_to", "restart")?.arguments["position_seconds"] as? Int, 0)
+        XCTAssertEqual(extract("playback", "seek_to", "ten minutes before the end")?.arguments["position_seconds"] as? Int, -600)
+        XCTAssertNil(extract("playback", "seek_to", "skip ahead"), "no position stated")
+    }
+
+    func test_extract_setVolume_absolute() {
+        XCTAssertEqual(extract("volume", "set_volume", "set the volume to 40")?.arguments["volume"] as? Int, 40)
+        XCTAssertNil(extract("volume", "set_volume", "set volume to forty percent"),
+                     "a rate-context number is not a volume level")
+        XCTAssertEqual(extract("volume", "set_volume", "set the volume to one hundred")?.arguments["volume"] as? Int, 100)
+        XCTAssertNil(extract("volume", "set_volume", "set the volume to 140"), "out of bound is a slot failure")
+    }
+
+    func test_extract_setSpeed_absolute() {
+        XCTAssertEqual(extract("effects", "set_speed", "set speed to 1.5")?.arguments["speed"] as? Double, 1.5)
+        XCTAssertEqual(extract("effects", "set_speed", "two times speed")?.arguments["speed"] as? Double, 2.0)
+        XCTAssertEqual(extract("effects", "set_speed", "set speed to two times")?.arguments["speed"] as? Double, 2.0)
+        XCTAssertEqual(extract("effects", "set_speed", "maximum speed")?.arguments["speed"] as? Double, 5.0)
+        XCTAssertEqual(extract("effects", "set_speed", "normal speed")?.arguments["speed"] as? Double, 1.0)
+    }
+
+    func test_extract_sleepSet_minutes() {
+        XCTAssertEqual(extract("sleep", "set", "sleep in thirty minutes")?.arguments["minutes"] as? Int, 30)
+        XCTAssertEqual(extract("sleep", "set", "stop playing in an hour")?.arguments["minutes"] as? Int, 60)
+        XCTAssertEqual(extract("sleep", "set", "set a sleep timer for ten minutes")?.arguments["minutes"] as? Int, 10)
+    }
+
+    func test_extract_chapterByIndex() {
+        XCTAssertEqual(extract("chapter", "by_index", "chapter three")?.arguments["index"] as? Int, 3)
+        XCTAssertEqual(extract("chapter", "by_index", "go to the third chapter")?.arguments["index"] as? Int, 3)
+        XCTAssertEqual(extract("chapter", "by_index", "chapter 7")?.arguments["index"] as? Int, 7)
+        XCTAssertNil(extract("chapter", "by_index", "chapter 3.5"), "a non-integer chapter is a slot failure")
+    }
+
+    // MARK: Conditions (review round 1, blocker 2)
+
+    func test_extract_conditionMarkers_defer() {
+        let deferred: [(String, String, String)] = [
+            ("playback", "seek_relative", "when this ends rewind ten seconds"),
+            ("playback", "seek_relative", "rewind ten seconds when the ad starts"),
+            ("playback", "seek_relative", "in five minutes skip thirty seconds"),
+            ("playback", "seek_relative", "once the intro is over skip thirty seconds"),
+            ("playback", "seek_relative", "after this chapter skip ahead a minute"),
+            ("playback", "seek_relative", "as soon as it starts skip ten seconds"),
+            ("playback", "seek_relative", "until the song ends skip thirty seconds"),
+            ("playback", "seek_relative", "if the ads are over skip thirty seconds"),
+            ("playback", "pause", "pause in five minutes"),
+            ("playback", "seek_relative", "when this ends, rewind"),
+        ]
+        for (tool, action, text) in deferred {
+            XCTAssertNil(extract(tool, action, text), "expected deferral: \(text)")
+        }
+    }
+
+    func test_extract_conditionExceptions_execute() {
+        XCTAssertEqual(extract("playback", "seek_relative", "skip, if you can, thirty seconds")?.arguments["delta_seconds"] as? Int, 30)
+        XCTAssertEqual(extract("playback", "seek_relative", "when you get a chance, skip thirty seconds")?.arguments["delta_seconds"] as? Int, 30)
+        XCTAssertEqual(extract("playback", "seek_relative", "if possible skip thirty seconds")?.arguments["delta_seconds"] as? Int, 30)
+        XCTAssertEqual(extract("playback", "seek_relative", "if you don't mind, rewind ten seconds")?.arguments["delta_seconds"] as? Int, -10)
+        XCTAssertEqual(extract("playback", "seek_relative", "if that's okay, skip thirty seconds")?.arguments["delta_seconds"] as? Int, 30)
+        XCTAssertFalse(SlotRepair.isDeferredCondition(transcript: "go back to when they said hello", tool: "playback", action: "seek_to"),
+                       "a seek target naming a when is routing, not a condition")
+        XCTAssertFalse(SlotRepair.isDeferredCondition(transcript: "jump to the part after the intro", tool: "playback", action: "seek_to"))
+        XCTAssertEqual(extract("sleep", "set", "stop playing in thirty minutes")?.arguments["minutes"] as? Int, 30,
+                       "the sleep delay is the slot, not a condition")
+    }
+
+    // MARK: Corrections / alternatives (review round 1, blocker 3)
+
+    func test_extract_correctionMarkers_takeTheLastSpan() {
+        XCTAssertEqual(extract("playback", "seek_relative", "skip ten, no, twenty seconds")?.arguments["delta_seconds"] as? Int, 20)
+        XCTAssertEqual(extract("playback", "seek_relative", "skip ten seconds, actually twenty")?.arguments["delta_seconds"] as? Int, 20)
+        XCTAssertEqual(extract("playback", "seek_relative", "skip ten rather than five seconds")?.arguments["delta_seconds"] as? Int, 10,
+                       "rather-than names the rejected value, not the replacement")
+        XCTAssertEqual(extract("effects", "set_speed", "set speed to 1.25, no, 1.5")?.arguments["speed"] as? Double, 1.5)
+        XCTAssertEqual(extract("effects", "set_speed", "set speed to 1.5 or 2")?.arguments["speed"] as? Double, 2.0)
+        XCTAssertEqual(extract("volume", "set_volume", "set the volume to 30, sorry, 50")?.arguments["volume"] as? Int, 50)
+        XCTAssertEqual(extract("playback", "seek_relative", "listen, go back ten, no, twenty seconds")?.arguments["delta_seconds"] as? Int, -20)
+        XCTAssertEqual(extract("playback", "seek_relative", "skip ten seconds or twenty")?.arguments["delta_seconds"] as? Int, 20,
+                       "the last span borrows the earlier span's unit")
+        XCTAssertEqual(extract("playback", "seek_relative", "skip thirty seconds or a minute")?.arguments["delta_seconds"] as? Int, 60)
+        XCTAssertEqual(extract("playback", "seek_relative", "skip a minute or thirty seconds")?.arguments["delta_seconds"] as? Int, 30)
+        XCTAssertEqual(extract("effects", "adjust_speed", "speed up by 0.25 or 0.5")?.arguments["delta"] as? Double, 0.5)
+        XCTAssertEqual(extract("volume", "adjust_volume", "volume up five, no, ten")?.arguments["delta"] as? Double, 10)
+        XCTAssertEqual(extract("playback", "seek_relative", "go back one minute thirty seconds or two minutes")?.arguments["delta_seconds"] as? Int, -120)
+        XCTAssertEqual(extract("chapter", "by_index", "chapter five, no wait, three")?.arguments["index"] as? Int, 3)
+        XCTAssertEqual(extract("volume", "set_volume", "set the volume to 60, I mean, 40")?.arguments["volume"] as? Int, 40)
+        XCTAssertEqual(extract("volume", "set_volume", "volume 20, make that 70")?.arguments["volume"] as? Int, 70)
+    }
+
+    func test_extract_adjust_ignoresCountingNumbers() {
+        XCTAssertEqual(extract("volume", "adjust_volume", "turn it up, this is episode 5")?.arguments["delta"] as? Double, 2.0,
+                       "a number that counts a noun is not an adjustment amount")
+    }
+
+    // MARK: Quoted strings fill one slot per span (review round 1, must-fix 6)
+
+    func test_extract_quotedStrings_fillInOrder() {
+        let call = extract("bookmark", "rename", "rename \"Intro\" to \"Key point\"")
+        XCTAssertEqual(call?.arguments["ref"] as? String, "Intro")
+        XCTAssertEqual(call?.arguments["title"] as? String, "Key point")
+        let one = extract("bookmark", "add", "bookmark this as \"Key Insight\"")
+        XCTAssertEqual(one?.arguments["title"] as? String, "Key Insight")
+        XCTAssertNil(one?.arguments["ref"])
     }
 
     func test_extract_relativeSeek_spokenAmountAndDirection() {

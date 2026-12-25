@@ -385,8 +385,6 @@ final class LfmIntentRouter: IntentClassifying {
 
             recordHistoryIfNeeded(
                 pendingDialog: pendingDialog,
-                toolName: repaired.name,
-                arguments: repaired.arguments,
                 transcript: trimmed
             )
 
@@ -447,12 +445,9 @@ final class LfmIntentRouter: IntentClassifying {
 
     private func recordHistoryIfNeeded(
         pendingDialog: PendingVoiceDialog?,
-        toolName: String,
-        arguments: [String: Any],
         transcript: String
     ) {
-        let shouldRecord = pendingDialog != nil || toolName == "dialog_control"
-        guard shouldRecord else {
+        guard pendingDialog != nil else {
             lock.lock()
             promptHistory = []
             lock.unlock()
@@ -460,11 +455,6 @@ final class LfmIntentRouter: IntentClassifying {
         }
         lock.lock()
         defer { lock.unlock() }
-        if toolName == "dialog_control",
-           pendingDialog != nil,
-           (arguments["action"] as? String) == "begin" {
-            promptHistory = []
-        }
         // Only the user's own words enter later prompts. The router no longer
         // produces text, and nothing it derives is fed back as dialog history.
         promptHistory.append(DialogPromptTurn(role: "user", content: transcript))

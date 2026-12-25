@@ -65,3 +65,6 @@ fastlane/Preview.html
 
 # Local per-lane derived data (xcodebuild -derivedDataPath .plain-dd)
 .plain-dd/
+
+ThirdParty/ios-sim/
+ThirdParty/ios-device/
