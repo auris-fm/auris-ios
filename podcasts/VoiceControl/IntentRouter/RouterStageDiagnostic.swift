@@ -29,7 +29,6 @@ struct RouterStageDiagnostic: Equatable {
     var totalMs: Double { totalLatencyMs }
 
     static let outcomeIntent = "intent"
-    static let outcomeDialogControl = "dialog_control"
     static let outcomeNoIntent = "no_intent"
 
     static let stageBlank = "blank"

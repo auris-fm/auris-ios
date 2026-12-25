@@ -605,7 +605,6 @@ class VoiceControlAssembly {
             wakeWordDetector: wakeWordDetector,
             intentRouter: intentRouter,
             executor: executor,
-            dialogManager: VoiceDialogManager(),
             audioRenderer: audioRenderer,
             gracePeriodSignal: gracePeriodSignal,
             liveOriginManager: conversationManager,

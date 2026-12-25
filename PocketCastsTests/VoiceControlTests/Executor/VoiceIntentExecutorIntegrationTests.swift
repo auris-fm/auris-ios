@@ -121,47 +121,6 @@ final class VoiceIntentExecutorIntegrationTests: XCTestCase {
         XCTAssertEqual(mockAnalytics.lastProperties?["response_type"] as? String, "spoken")
     }
 
-    // MARK: - Dialog Control Routing
-
-    func test_dialogControl_begin_returnsQuestion() {
-        let dialogManager = VoiceDialogManager()
-        let result = dialogManager.handle(.begin(targetTool: "sleep", targetAction: "set"))
-        XCTAssertNil(result.intent)
-        XCTAssertNotNil(result.question)
-        XCTAssertEqual(result.question, "For how many minutes?")
-    }
-
-    func test_dialogControl_provideSlot_afterBegin_returnsIntent() {
-        let dialogManager = VoiceDialogManager()
-        _ = dialogManager.handle(.begin(targetTool: "sleep", targetAction: "set"))
-        let result = dialogManager.handle(.provideSlot(
-            targetTool: "sleep", targetAction: "set", slot: "minutes", value: "30"
-        ))
-        XCTAssertNotNil(result.intent)
-        XCTAssertNil(result.question)
-        if let intent = result.intent as? SleepIntent {
-            XCTAssertEqual(intent, .set(minutes: 30))
-        } else {
-            XCTFail("Expected SleepIntent.set(30), got \(String(describing: result.intent))")
-        }
-    }
-
-    func test_dialogControl_cancel_clearsState() {
-        let dialogManager = VoiceDialogManager()
-        _ = dialogManager.handle(.begin(targetTool: "sleep", targetAction: "set"))
-        let result = dialogManager.handle(.cancel)
-        XCTAssertNil(result.intent)
-        XCTAssertNil(result.question)
-        XCTAssertNil(dialogManager.pendingDialog)
-    }
-
-    func test_dialogControl_deny_clearsPendingAction() {
-        let dialogManager = VoiceDialogManager()
-        let result = dialogManager.handle(.deny)
-        XCTAssertNil(result.intent)
-        XCTAssertNil(result.question)
-    }
-
     // MARK: - Helpers
 
     private func makeExecutor(

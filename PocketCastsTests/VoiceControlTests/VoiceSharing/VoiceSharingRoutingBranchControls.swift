@@ -31,8 +31,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
         var result: ClassificationResult = .none
         var onMetrics: ((RouterStageDiagnostic) -> Void)?
         var classifyCalls = 0
-        func classify(input: IntentRoutingInput,
-                      pendingDialog: PendingVoiceDialog?) -> ClassificationResult {
+        func classify(input: IntentRoutingInput) -> ClassificationResult {
             classifyCalls += 1
             return result
         }
@@ -281,7 +280,6 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
             wakeWordDetector: BranchControlWake(),
             intentRouter: router,
             executor: executor,
-            dialogManager: VoiceDialogManager(),
             audioRenderer: AudioFeedbackRenderer(
                 earconPlayer: EarconPlayer(engine: AVAudioEngine()), ttsEngine: SilentTts()),
             gracePeriodSignal: grace,

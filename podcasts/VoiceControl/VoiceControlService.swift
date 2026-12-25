@@ -24,7 +24,6 @@ class VoiceControlService: ObservableObject {
     private let wakeWordDetector: WakeWordDetectorProtocol
     private let intentRouter: any IntentClassifying
     private let executor: any VoiceIntentExecuting
-    private let dialogManager: VoiceDialogManager
     private let audioRenderer: AudioFeedbackRenderer
     private let gracePeriodSignal: GracePeriodSignal
 
@@ -156,10 +155,6 @@ class VoiceControlService: ObservableObject {
     /// Production paths read this instead of force-downcasting, so an unexpected executor skips the
     /// cloud-specific step rather than crashing.
     var cloudRouteSink: CloudRouteSink? { executor.cloudRouteSinkAccess }
-
-    /// The dialog manager, so a control can BEGIN a dialog through the production `handle` path
-    /// and prove a dialog-pending turn keeps its OWN admitted identity on the wire (spec 0443b70).
-    var dialogManagerForTesting: VoiceDialogManager { dialogManager }
 
     /// Whether the intent router has its model, so a test can wait for the real sequencing rather
     /// than dispatching into a router that is not ready and asserting about a dropped turn.
@@ -377,7 +372,6 @@ class VoiceControlService: ObservableObject {
         wakeWordDetector: WakeWordDetectorProtocol,
         intentRouter: any IntentClassifying,
         executor: any VoiceIntentExecuting,
-        dialogManager: VoiceDialogManager,
         audioRenderer: AudioFeedbackRenderer,
         gracePeriodSignal: GracePeriodSignal,
         liveOriginManager: CloudConversationManager,
@@ -409,7 +403,6 @@ class VoiceControlService: ObservableObject {
         self.wakeWordDetector = wakeWordDetector
         self.intentRouter = intentRouter
         self.executor = executor
-        self.dialogManager = dialogManager
         self.audioRenderer = audioRenderer
         self.gracePeriodSignal = gracePeriodSignal
         self.liveOriginManager = liveOriginManager
@@ -1444,7 +1437,6 @@ class VoiceControlService: ObservableObject {
             )
             return .suppressedByInterruption
         }
-        let dialogContext = dialogManager.pendingDialog
         let transcript = input.routerTranscript
 
         let capturedOrigin = origin
@@ -1491,7 +1483,7 @@ class VoiceControlService: ObservableObject {
         case .route:
             break
         }
-        let result = intentRouter.classify(input: input, pendingDialog: dialogContext) { [weak contributionCollector] identity in
+        let result = intentRouter.classify(input: input) { [weak contributionCollector] identity in
             contributionCollector?.engineUsedModel(slot: "router", reference: identity, context: captureContext)
         }
         // Snapshot before recording: `recordPipelineLatency` consumes and clears

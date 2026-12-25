@@ -24,7 +24,6 @@ enum ToolSchema {
             playbackQueryTool,
             statsQueryTool,
             cloudRouteTool,
-            dialogControlTool,
             noMatchTool,
         ]
     }
@@ -148,18 +147,6 @@ enum ToolSchema {
             parameter("action", "string", enum: ["route"]),
             parameter("request", "string", "The complete user utterance or resolved multi-turn request to send to cloud."),
             parameter("tier", "string", "Lowest cloud tier that appears to cover the request. Use unknown when tier cannot be determined locally.", enum: ["free", "premium", "unknown"]),
-        ]
-    )
-
-    private static let dialogControlTool = tool(
-        "dialog_control",
-        "Router-only control for bounded multi-turn voice dialogs. Use only to start a supported clarification/confirmation flow, fill a pending slot, confirm, deny, cancel, or signal that the user started a new command. This tool never dispatches an app action directly.",
-        parameters: [
-            parameter("action", "string", enum: ["begin", "provide_slot", "confirm", "deny", "cancel", "new_command"]),
-            parameter("target_tool", "string", "Tool being clarified, such as bookmark or queue."),
-            parameter("target_action", "string", "Action being clarified, such as rename or clear."),
-            parameter("slot", "string", "Pending slot supplied by the current turn, such as ref or title."),
-            parameter("value", "string", "Normalized slot value, or the replacement utterance when action is new_command."),
         ]
     )
 

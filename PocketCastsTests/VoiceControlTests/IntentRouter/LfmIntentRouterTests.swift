@@ -343,7 +343,7 @@ final class LfmIntentRouterTests: XCTestCase {
             }
         }
         let pending = Task.detached {
-            router.classify(input: .english(transcript: "pause", utteranceId: UUID().uuidString), pendingDialog: nil) { identity in
+            router.classify(input: .english(transcript: "pause", utteranceId: UUID().uuidString)) { identity in
                 stateLock.withLock { used = identity }
             }
         }
@@ -371,7 +371,7 @@ final class LfmIntentRouterTests: XCTestCase {
         var reports: [VoiceSharingContributionEncoder.ModelRef?] = []
         var tokenizeCount = 0
         inference.onTokenize = { tokenizeCount += 1 }
-        _ = router.classify(input: .english(transcript: "pause", utteranceId: UUID().uuidString), pendingDialog: nil) { reports.append($0) }
+        _ = router.classify(input: .english(transcript: "pause", utteranceId: UUID().uuidString)) { reports.append($0) }
         XCTAssertEqual(reports.count, 1)
         XCTAssertNil(reports.first.flatMap { $0 })
         XCTAssertEqual(tokenizeCount, 0)
@@ -396,6 +396,21 @@ final class LfmIntentRouterTests: XCTestCase {
         XCTAssertEqual(metrics?.finalOutcome, RouterStageDiagnostic.outcomeNoIntent)
         XCTAssertEqual(metrics?.failedStage, RouterStageDiagnostic.stageMapperDialog)
         XCTAssertEqual(metrics?.reason, RouterStageDiagnostic.reasonMapperOrDialogFailed)
+    }
+
+    func test_lastUserTokenSpan_pointsAtTheLastRun() {
+        // The user's words also appear earlier in the prompt (a rule quoting
+        // the same phrase). The span must be the LAST run — the actual user
+        // turn — like Python's `last_user_token_span`.
+        let prompt = [1, 2, 3, 4, 5, 6, 7, 8, 4, 5, 6]
+        let user = [4, 5, 6]
+        let span = try? LfmTokenSpan.lastUserTokenSpan(promptTokenIds: prompt, userTokenIds: user)
+        XCTAssertEqual(span?.start, 8)
+        XCTAssertEqual(span?.end, 10)
+    }
+
+    func test_lastUserTokenSpan_absentRunThrows() {
+        XCTAssertThrowsError(try LfmTokenSpan.lastUserTokenSpan(promptTokenIds: [1, 2, 3], userTokenIds: [4, 5]))
     }
 
     private func createRouter(

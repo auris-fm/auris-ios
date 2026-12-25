@@ -13,12 +13,6 @@ enum LfmLabel {
 }
 
 
-/// One bounded prior turn rendered inside the LFM ChatML prompt for pending dialogs.
-struct DialogPromptTurn: Equatable {
-    let role: String
-    let content: String
-}
-
 /// Renders the LFM classify-then-generate ChatML prompt contract.
 enum LfmPrompt {
     static let system = "You map podcast voice commands to a tool call."
@@ -26,9 +20,10 @@ enum LfmPrompt {
     private static let startOfText = "<|startoftext|>"
     private static let imStart = "<|im_start|>"
     private static let imEnd = "<|im_end|>"
-    private static let maxHistoryTurns = 4
 
-    static func render(transcript: String, history: [DialogPromptTurn] = []) -> String {
+    /// One user turn: system line, the transcript, the open assistant turn.
+    /// There is no dialog turn history — nothing keeps a dialog pending.
+    static func render(transcript: String) -> String {
         var prompt = ""
         prompt += startOfText
         prompt += imStart
@@ -36,14 +31,6 @@ enum LfmPrompt {
         prompt += system
         prompt += imEnd
         prompt += "\n"
-        for turn in history.suffix(maxHistoryTurns) {
-            prompt += imStart
-            prompt += turn.role
-            prompt += "\n"
-            prompt += turn.content
-            prompt += imEnd
-            prompt += "\n"
-        }
         prompt += imStart
         prompt += "user\n"
         prompt += transcript

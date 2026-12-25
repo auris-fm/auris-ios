@@ -13,8 +13,8 @@ enum ClassificationResult {
 /// branch composition, only to exercise the model.
 protocol IntentClassifying: AnyObject {
     var isReady: Bool { get }
-    func classify(input: IntentRoutingInput, pendingDialog: PendingVoiceDialog?) -> ClassificationResult
-    func classify(input: IntentRoutingInput, pendingDialog: PendingVoiceDialog?,
+    func classify(input: IntentRoutingInput) -> ClassificationResult
+    func classify(input: IntentRoutingInput,
                   modelUsed: (VoiceSharingContributionEncoder.ModelRef?) -> Void) -> ClassificationResult
     var onMetrics: ((RouterStageDiagnostic) -> Void)? { get set }
     func ensureReady() async -> Result<Void, Error>
@@ -22,10 +22,10 @@ protocol IntentClassifying: AnyObject {
 
 extension IntentClassifying {
     var isReady: Bool { false }
-    func classify(input: IntentRoutingInput, pendingDialog: PendingVoiceDialog?,
+    func classify(input: IntentRoutingInput,
                   modelUsed: (VoiceSharingContributionEncoder.ModelRef?) -> Void) -> ClassificationResult {
         modelUsed(nil)
-        return classify(input: input, pendingDialog: pendingDialog)
+        return classify(input: input)
     }
 }
 
@@ -41,7 +41,6 @@ final class LfmIntentRouter: IntentClassifying {
     private var loadedQuant: String?
     /// Nil until a release is successfully loaded — never invent `english_v1`.
     private var loadedInputFormat: RouterInputFormat?
-    private var promptHistory: [DialogPromptTurn] = []
 
     /// Exactly-once local diagnostic sink. Must not throw; failures are isolated.
     var onMetrics: ((RouterStageDiagnostic) -> Void)?
@@ -130,15 +129,15 @@ final class LfmIntentRouter: IntentClassifying {
     }
 
     /// Compatibility adapter: English-only envelope with `translationKind = none`.
-    func classify(transcript: String, utteranceId: String, pendingDialog: PendingVoiceDialog? = nil) -> ClassificationResult {
-        classify(input: .english(transcript: transcript, utteranceId: utteranceId), pendingDialog: pendingDialog)
+    func classify(transcript: String, utteranceId: String) -> ClassificationResult {
+        classify(input: .english(transcript: transcript, utteranceId: utteranceId))
     }
 
-    func classify(input: IntentRoutingInput, pendingDialog: PendingVoiceDialog? = nil) -> ClassificationResult {
-        classify(input: input, pendingDialog: pendingDialog, modelUsed: { _ in })
+    func classify(input: IntentRoutingInput) -> ClassificationResult {
+        classify(input: input, modelUsed: { _ in })
     }
 
-    func classify(input: IntentRoutingInput, pendingDialog: PendingVoiceDialog?,
+    func classify(input: IntentRoutingInput,
                   modelUsed: (VoiceSharingContributionEncoder.ModelRef?) -> Void) -> ClassificationResult {
         let start = now()
         var stages = RouterStageLatencies()
@@ -165,11 +164,6 @@ final class LfmIntentRouter: IntentClassifying {
         lock.lock()
         release = loadedRelease
         inputFormat = loadedInputFormat
-        let history = pendingDialog == nil ? [] : promptHistory
-        if pendingDialog == nil {
-            promptHistory = []
-        }
-
         guard let release, let inputFormat else {
             modelUsed(nil)
             lock.unlock()
@@ -243,7 +237,7 @@ final class LfmIntentRouter: IntentClassifying {
                     utteranceId: input.utteranceId
                 )
             )
-            let prompt = LfmPrompt.render(transcript: routingInput, history: history)
+            let prompt = LfmPrompt.render(transcript: routingInput)
 
 
             let modelID = "lfm-intent-router" + (loadedQuant.map { "-\($0)" } ?? "")
@@ -383,11 +377,6 @@ final class LfmIntentRouter: IntentClassifying {
             }
             stages.parseRepairMs = elapsedMs(since: parseStart)
 
-            recordHistoryIfNeeded(
-                pendingDialog: pendingDialog,
-                transcript: trimmed
-            )
-
             FileLog.shared.addMessage("[VoicePipeline] Classified: \(repaired.name)(\(repaired.arguments))")
 
             let mapStart = now()
@@ -438,29 +427,8 @@ final class LfmIntentRouter: IntentClassifying {
         loadedRelease = nil
         loadedQuant = nil
         loadedInputFormat = nil
-        promptHistory = []
         lock.unlock()
         inference.release()
-    }
-
-    private func recordHistoryIfNeeded(
-        pendingDialog: PendingVoiceDialog?,
-        transcript: String
-    ) {
-        guard pendingDialog != nil else {
-            lock.lock()
-            promptHistory = []
-            lock.unlock()
-            return
-        }
-        lock.lock()
-        defer { lock.unlock() }
-        // Only the user's own words enter later prompts. The router no longer
-        // produces text, and nothing it derives is fed back as dialog history.
-        promptHistory.append(DialogPromptTurn(role: "user", content: transcript))
-        if promptHistory.count > 4 {
-            promptHistory = Array(promptHistory.suffix(4))
-        }
     }
 
     private struct DiagnosticBase {

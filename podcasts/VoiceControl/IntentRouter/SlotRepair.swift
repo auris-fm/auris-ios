@@ -238,7 +238,7 @@ enum SlotRepair {
             if replacement.range(of: #"^\s*(?:of|than)\b"#, options: .regularExpression) != nil {
                 break
             }
-            guard let previous = firstNumberSpan(in: prefix) else { break }
+            guard let previous = firstQuantitySpan(in: prefix) else { break }
             let replacementCore = replacement.trimmingCharacters(in: CharacterSet(charactersIn: " \t\r\n,.!?"))
             guard firstNumberSpan(in: replacementCore) != nil else { break }
             // A bare numeric restatement keeps the explicitly stated unit.
@@ -257,6 +257,56 @@ enum SlotRepair {
         let range = NSRange(text.startIndex..., in: text)
         return correctionMarkersRegex.matches(in: text, options: [], range: range).last?.range
     }
+
+    /// The first stated-quantity span in the text, or nil: a number
+    /// phrase, and also the named quantities Python's `first_quantity` reads
+    /// — "a minute" (article + time unit), a chapter ordinal, a named speed.
+    /// The correction cut starts at the earliest of them so "a minute and a
+    /// half, no, thirty seconds" drops the whole abandoned amount, not only
+    /// its trailing number.
+    private static func firstQuantitySpan(in text: String) -> Range<String.Index>? {
+        let full = NSRange(text.startIndex..., in: text)
+        var starts: [String.Index] = []
+        if let match = numberRegex.firstMatch(in: text, options: [], range: full),
+           let range = Range(match.range, in: text) {
+            starts.append(range.lowerBound)
+        }
+        let refs: [(NSRegularExpression, Int)] = [
+            (articleDurationRegex, 0),
+            (ordinalBeforeChapterRegex, 1),
+            (namedSpeedRegex, 0),
+        ]
+        for (regex, group) in refs {
+            if let match = regex.firstMatch(in: text, options: [], range: full),
+               match.numberOfRanges > group,
+               let range = Range(match.range(at: group), in: text) {
+                starts.append(range.lowerBound)
+            }
+        }
+        guard let start = starts.min() else { return nil }
+        // End of the earliest span: prefer a number span at that start, else
+        // the named-quantity span at that start.
+        if let match = numberRegex.firstMatch(in: text, options: [], range: full),
+           let range = Range(match.range, in: text), range.lowerBound == start {
+            return range
+        }
+        for (regex, group) in refs {
+            if let match = regex.firstMatch(in: text, options: [], range: full),
+               match.numberOfRanges > group,
+               let range = Range(match.range(at: group), in: text),
+               range.lowerBound == start {
+                return range
+            }
+        }
+        return nil
+    }
+
+    private static let articleDurationRegex = try! NSRegularExpression(
+        pattern: #"\ban?(?=\s+(?:seconds?|minutes?|hours?)\b)"#, options: [.caseInsensitive]
+    )
+    private static let namedSpeedRegex = try! NSRegularExpression(
+        pattern: #"\b(?:normal speed|maximum(?: speed)?)\b"#, options: [.caseInsensitive]
+    )
 
     /// The first number-phrase span in the text, or nil.
     private static func firstNumberSpan(in text: String) -> Range<String.Index>? {

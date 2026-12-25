@@ -100,6 +100,11 @@ final class SlotRepairTests: XCTestCase {
         XCTAssertEqual(extract("volume", "adjust_volume", "volume up five, no, ten")?.arguments["delta"] as? Double, 10)
         XCTAssertEqual(extract("playback", "seek_relative", "go back one minute thirty seconds or two minutes")?.arguments["delta_seconds"] as? Int, -120)
         XCTAssertEqual(extract("chapter", "by_index", "chapter five, no wait, three")?.arguments["index"] as? Int, 3)
+        // A correction cancels the WHOLE amount span before it, not just its
+        // first number: "a minute and a half" is one amount, and "no, thirty
+        // seconds" replaces all of it.
+        XCTAssertEqual(extract("playback", "seek_relative", "skip a minute and a half, no, thirty seconds")?.arguments["delta_seconds"] as? Int, 30)
+        XCTAssertEqual(extract("playback", "seek_relative", "go back a minute and a half, sorry, two minutes")?.arguments["delta_seconds"] as? Int, -120)
         XCTAssertEqual(extract("volume", "set_volume", "set the volume to 60, I mean, 40")?.arguments["volume"] as? Int, 40)
         XCTAssertEqual(extract("volume", "set_volume", "volume 20, make that 70")?.arguments["volume"] as? Int, 70)
     }
