@@ -10,18 +10,21 @@ import PocketCastsUtils
 /// `reasons` set, through the lifecycle logger.
 ///
 /// The tick is deliberately narrow (spec, Task 10): it runs only while an
-/// episode plays and the gate is off. Recovery (re-sampling the conditions,
-/// re-reading the route) only for a recoverable off state; a user-chosen or
-/// permanent off state (user toggle, unsupported device, models not ready,
-/// wake-word context required, permission denied, `NoMic`, built-in mic only)
-/// is stable and gets no recovery attempt. The 5-minute
-/// `listening_off_while_playing` line fires for both: ERROR when recoverable,
-/// INFO for a stable off state, once per off stretch. Recovery through the
-/// tick goes through the normal gate path, so the existing one-attempt bounds
-/// hold: no acquisition after a failed attempt on the same route identity,
-/// and no restart re-arm after a failed start on it. The 5-minute clock
-/// measures the OFF stretch: it restarts whenever the gate is not off, and
-/// the event is emitted again only after capture has run in between.
+/// episode plays and the gate is off. On every off tick the live route is
+/// re-read first (`refreshRoute`), then recoverability is decided from the
+/// fresh exposure; only a recoverable off state goes on to re-sample the
+/// other conditions. A user-chosen or permanent off state (user toggle,
+/// unsupported device, models not ready, wake-word context required,
+/// permission denied, `NoMic`, built-in mic only) is stable and gets no
+/// recovery attempt. The 5-minute `listening_off_while_playing` line fires
+/// for both: ERROR when recoverable, INFO for a stable off state, once per
+/// off stretch and per kind (a stretch that starts stable and becomes
+/// recoverable still emits the ERROR). Recovery through the tick goes
+/// through the normal gate path, so the existing one-attempt bounds hold: no
+/// acquisition after a failed attempt on the same route identity, and no
+/// restart re-arm after a failed start on it. The 5-minute clock measures
+/// the OFF stretch: it restarts whenever the gate is not off, and an
+/// emission is repeated only after capture has run in between.
 @MainActor
 final class ListeningRecoveryMonitor {
 
@@ -55,6 +58,13 @@ final class ListeningRecoveryMonitor {
         return micPermissionGranted
     }
 
+    /// The tick's first action on any off tick, before the recoverability
+    /// decision: re-read the live route (exposure only changes on a
+    /// route-change notification, so a route that moved with none would keep
+    /// a stale exposure — and a stale `noMic`/built-in-only exposure is
+    /// exactly the one `offIsRecoverable` would then call stable and never
+    /// look at again).
+    private let refreshRoute: () -> Void
     private let recheck: () -> Void
     private let gateIsOff: () -> Bool
     private let offIsRecoverable: () -> Bool
@@ -66,21 +76,28 @@ final class ListeningRecoveryMonitor {
     private let emitOffWhilePlaying: (Int, Bool) -> Void
 
     /// When the current off-while-playing stretch started, as observed by the
-    /// ticks. Nil while playing but not off-and-recoverable: the clock
-    /// measures the OFF stretch, not playback.
+    /// ticks. Nil while playing: the clock measures the OFF stretch, not
+    /// playback. (A gate that is listening is not an off stretch either.)
     private var offStretchStarted: Date?
-    /// The event is emitted once per off stretch; capture running in between
-    /// (the gate leaving off) resets the dedup, so a later stretch can emit
-    /// again (spec: "emit it again only after capture has run in between").
-    private var emittedThisStretch = false
+    /// The dedup, per kind and per off stretch: a stable stretch emits its
+    /// INFO line once, and a recoverable stretch its ERROR once. A stretch
+    /// that starts stable (built-in only) and becomes recoverable but stuck
+    /// still gets its ERROR: the kinds do not share a slot. Capture running
+    /// in between (the gate leaving off) resets both, so a later stretch can
+    /// emit again (spec: "emit it again only after capture has run in
+    /// between").
+    private var emittedStableThisStretch = false
+    private var emittedRecoverableThisStretch = false
 
     init(
+        refreshRoute: @escaping () -> Void,
         recheck: @escaping () -> Void,
         gateIsOff: @escaping () -> Bool,
         offIsRecoverable: @escaping () -> Bool,
         isPlaybackActive: @escaping () -> Bool,
         emitOffWhilePlaying: @escaping (Int, Bool) -> Void
     ) {
+        self.refreshRoute = refreshRoute
         self.recheck = recheck
         self.gateIsOff = gateIsOff
         self.offIsRecoverable = offIsRecoverable
@@ -105,18 +122,29 @@ final class ListeningRecoveryMonitor {
             offStretchStarted = nil
             // Only capture running in between re-arms the event: the gate
             // leaving off is what means capture ran (or is about to).
-            emittedThisStretch = false
+            emittedStableThisStretch = false
+            emittedRecoverableThisStretch = false
             return
         }
+        // The route is re-read on EVERY off tick, before the recoverability
+        // decision: a stale exposure must not decide that the state is
+        // stable. Then the decision uses the fresh exposure.
+        refreshRoute()
         let recoverable = offIsRecoverable()
         // Recovery only for a recoverable off state: a stable one never
-        // re-samples or acquires. Its 5-minute line is the only output.
+        // re-samples the other conditions or acquires. Its 5-minute line is
+        // the only output.
         if recoverable { recheck() }
         let since = offStretchStarted ?? now
         offStretchStarted = since
         guard now.timeIntervalSince(since) >= Self.silentPlayLogThreshold else { return }
-        guard !emittedThisStretch else { return }
-        emittedThisStretch = true
+        if recoverable {
+            guard !emittedRecoverableThisStretch else { return }
+            emittedRecoverableThisStretch = true
+        } else {
+            guard !emittedStableThisStretch else { return }
+            emittedStableThisStretch = true
+        }
         emitOffWhilePlaying(Int(now.timeIntervalSince(since) / 60), recoverable)
     }
 }

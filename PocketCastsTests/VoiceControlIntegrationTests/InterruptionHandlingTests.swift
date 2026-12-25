@@ -163,24 +163,16 @@ final class InterruptionHandlingTests: XCTestCase {
                       "the re-arm precedes the release, so the re-entrant delivery restarts listening")
     }
 
-    /// Task 10's gate-level red test: the gate is stuck off with no event —
-    /// the conflict's live source already recovered, but no notification
-    /// fired, so no gate emission happens — and listening comes back only
-    /// through the backstop tick (fails with the tick unwired: the pre-tick
-    /// assert pins the stuck state).
-    /// Finding 2 of the listening audit: exposure is refreshed only on a
-    /// route-change notification. If the session's route changes with no
-    /// notification (the hole Android's PR 231 had), the exposed posture
-    /// outlives its cause and `recheck()` alone never sees it. The tick
-    /// re-reads the route too, so the next tick sees the healthy route and
-    /// listening returns. Red before the tick refreshed the route: the gate
-    /// stays off with no event.
+    /// Exposure is refreshed only on a route-change notification. If the
+    /// session's route changes with no notification (the hole Android's PR
+    /// 231 had), the exposure stays stale and, since the tick now re-reads
+    /// the route on EVERY off tick before deciding recoverability, the next
+    /// tick sees the healthy route and listening returns.
     ///
-    /// Exact reproduction: the exposed posture has already spent its
-    /// one-attempt-per-route acquisition (the candidate was never confirmed),
-    /// so acquisition is parked when the session's live route flips to an
-    /// isolated headset route with no notification. The gate is then off with
-    /// no event and the exposure is stale.
+    /// Red before the tick refreshed the route on every off tick: the
+    /// release had left `noMic`, `isRecoverable` called that stable, and the
+    /// tick's `refreshRoute` only ran for a recoverable state — so nothing
+    /// ever re-read the route and the gate stayed off.
     func test_routeChangedWithNoNotification_exposureRecoversOnNextTick() async {
         let session = FakeAudioSessionControlling()
         session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
@@ -226,11 +218,23 @@ final class InterruptionHandlingTests: XCTestCase {
                        "precondition: exposure is stale before the tick")
 
         tickBox.fire()
+        // Synchronous: the tick's own refresh flips the exposure right here.
+        // An assertion made only after the wait loop would also pass on a
+        // later acquisition (the live route key changes with the session's
+        // input, so a new attempt refreshes the route itself) — that is a
+        // different path and does not test the tick.
+        XCTAssertEqual(routeMonitor?.micExposure, .isolated,
+                       "the tick's own refresh flips the stale exposure before anything is awaited")
         let returned = await waitUntil(timeout: 5) { service.isListening }
         XCTAssertTrue(returned, "the tick re-reads the route and the exposure recovers")
         XCTAssertEqual(routeMonitor?.micExposure, .isolated)
     }
 
+    /// Task 10's gate-level red test: the gate is stuck off with no event —
+    /// the conflict's live source already recovered, but no notification
+    /// fired, so no gate emission happens — and listening comes back only
+    /// through the backstop tick (fails with the tick unwired: the pre-tick
+    /// assert pins the stuck state).
     func test_gateStuckOffWithNoEvent_recoversOnlyThroughTheBackstopTick() async {
         let session = FakeAudioSessionControlling()
         session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]

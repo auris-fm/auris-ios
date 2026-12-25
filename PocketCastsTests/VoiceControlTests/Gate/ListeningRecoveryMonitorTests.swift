@@ -15,6 +15,7 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
         var recheckCalls = 0
         var emissions: [Int] = []
         let monitor = ListeningRecoveryMonitor(
+            refreshRoute: {},
             recheck: { recheckCalls += 1 },
             gateIsOff: { true },
             offIsRecoverable: { true },
@@ -32,6 +33,7 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
     func test_fiveMinutesOffWhilePlaying_emitsTheEvent() {
         var emissions: [Int] = []
         let monitor = ListeningRecoveryMonitor(
+            refreshRoute: {},
             recheck: {},
             gateIsOff: { true },
             offIsRecoverable: { true },
@@ -53,6 +55,7 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
     func test_theEventIsEmittedOncePerOffStretch() {
         var emissions: [Int] = []
         let monitor = ListeningRecoveryMonitor(
+            refreshRoute: {},
             recheck: {},
             gateIsOff: { true },
             offIsRecoverable: { true },
@@ -75,6 +78,7 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
         var off = false
         var recoverable = true
         let monitor = ListeningRecoveryMonitor(
+            refreshRoute: {},
             recheck: {},
             gateIsOff: { off },
             offIsRecoverable: { recoverable },
@@ -107,6 +111,7 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
         var recheckCalls = 0
         var active = false
         let monitor = ListeningRecoveryMonitor(
+            refreshRoute: {},
             recheck: { recheckCalls += 1 },
             gateIsOff: { true },
             offIsRecoverable: { true },
@@ -122,6 +127,7 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
     func test_noTickWhileCaptureRuns() {
         var recheckCalls = 0
         let monitor = ListeningRecoveryMonitor(
+            refreshRoute: {},
             recheck: { recheckCalls += 1 },
             gateIsOff: { false },
             offIsRecoverable: { true },
@@ -142,6 +148,7 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
         var recoverableFlags: [Bool] = []
         var recoverable = false
         let monitor = ListeningRecoveryMonitor(
+            refreshRoute: {},
             recheck: { recheckCalls += 1 },
             gateIsOff: { true },
             offIsRecoverable: { recoverable },
@@ -162,9 +169,10 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
         recoverable = true
         monitor.tick(now: start.addingTimeInterval(420))
         XCTAssertEqual(recheckCalls, 1, "a recoverable off ticks")
-        XCTAssertEqual(emissions.count, 1, "one emission per off stretch: the recovery does not re-emit")
+        XCTAssertEqual(recoverableFlags, [false, true],
+                       "the stretch turning recoverable emits its own ERROR line — the INFO did not spend it")
         monitor.tick(now: start.addingTimeInterval(730))
-        XCTAssertEqual(emissions.count, 1, "the stretch's emission is not repeated")
+        XCTAssertEqual(recoverableFlags, [false, true], "and the ERROR is not repeated")
     }
 }
 
@@ -179,6 +187,7 @@ extension ListeningRecoveryMonitorTests {
         var emissions: [Int] = []
         var recoverableFlags: [Bool] = []
         let monitor = ListeningRecoveryMonitor(
+            refreshRoute: {},
             recheck: { recheckCalls += 1 },
             gateIsOff: { true },
             offIsRecoverable: { false },
@@ -201,9 +210,82 @@ extension ListeningRecoveryMonitorTests {
         XCTAssertEqual(recheckCalls, 0, "no recovery attempt for a stable off state")
     }
 
+    /// The route is re-read on EVERY off tick, before recoverability is
+    /// decided: a stale `noMic`/built-in-only exposure would otherwise be
+    /// called stable and never looked at again (the "route moved with no
+    /// notification" hole). Even a state the recoverability check calls
+    /// stable gets the refresh first.
+    func test_tick_refreshesTheRouteBeforeTheRecoverabilityDecision() {
+        var events: [String] = []
+        let monitor = ListeningRecoveryMonitor(
+            refreshRoute: { events.append("refresh") },
+            recheck: { events.append("recheck") },
+            gateIsOff: { true },
+            offIsRecoverable: {
+                events.append("recoverable")
+                return false
+            },
+            isPlaybackActive: { true },
+            emitOffWhilePlaying: { _, _ in }
+        )
+
+        monitor.tick(now: Date())
+        XCTAssertEqual(events, ["refresh", "recoverable"],
+                       "the route is read first and decides the fresh recoverability")
+        XCTAssertFalse(events.contains("recheck"), "a stable state does not re-sample the other conditions")
+    }
+
+    func test_tick_recoverableStateRefreshesThenRechecks() {
+        var events: [String] = []
+        let monitor = ListeningRecoveryMonitor(
+            refreshRoute: { events.append("refresh") },
+            recheck: { events.append("recheck") },
+            gateIsOff: { true },
+            offIsRecoverable: {
+                events.append("recoverable")
+                return true
+            },
+            isPlaybackActive: { true },
+            emitOffWhilePlaying: { _, _ in }
+        )
+
+        monitor.tick(now: Date())
+        XCTAssertEqual(events, ["refresh", "recoverable", "recheck"],
+                       "a recoverable off state refreshes the route, then re-samples the rest")
+    }
+
+    /// One off stretch, stable (built-in only) then recoverable but stuck:
+    /// the stretch's INFO line does not spend the ERROR slot — the incident
+    /// class this event exists for still gets its ERROR.
+    func test_stableToRecoverableWithinOneStretch_stillEmitsTheError() {
+        var recoverableFlags: [Bool] = []
+        var recoverable = false
+        let monitor = ListeningRecoveryMonitor(
+            refreshRoute: {},
+            recheck: {},
+            gateIsOff: { true },
+            offIsRecoverable: { recoverable },
+            isPlaybackActive: { true },
+            emitOffWhilePlaying: { _, flag in recoverableFlags.append(flag) }
+        )
+
+        let start = Date()
+        monitor.tick(now: start)
+        monitor.tick(now: start.addingTimeInterval(320))
+        XCTAssertEqual(recoverableFlags, [false], "the stable stretch's INFO line")
+
+        recoverable = true
+        monitor.tick(now: start.addingTimeInterval(400))
+        XCTAssertEqual(recoverableFlags, [false, true],
+                       "the same stretch turning recoverable still gets its ERROR")
+        monitor.tick(now: start.addingTimeInterval(470))
+        XCTAssertEqual(recoverableFlags, [false, true], "and only once")
+    }
+
     func test_fiveMinutesOffWhilePlaying_recoverableStateStaysError() {
         var recoverableFlags: [Bool] = []
         let monitor = ListeningRecoveryMonitor(
+            refreshRoute: {},
             recheck: {},
             gateIsOff: { true },
             offIsRecoverable: { true },
@@ -220,6 +302,7 @@ extension ListeningRecoveryMonitorTests {
     func test_stableOffWhilePlaying_emitsOncePerOffStretch() {
         var emissions: [Int] = []
         let monitor = ListeningRecoveryMonitor(
+            refreshRoute: {},
             recheck: {},
             gateIsOff: { true },
             offIsRecoverable: { false },
@@ -238,6 +321,7 @@ extension ListeningRecoveryMonitorTests {
         var emissions: [Int] = []
         var off = true
         let monitor = ListeningRecoveryMonitor(
+            refreshRoute: {},
             recheck: {},
             gateIsOff: { off },
             offIsRecoverable: { false },
@@ -321,6 +405,7 @@ extension ListeningRecoveryMonitorTests {
         var emissions: [Int] = []
         var active = true
         let monitor = ListeningRecoveryMonitor(
+            refreshRoute: {},
             recheck: {},
             gateIsOff: { true },
             offIsRecoverable: { true },

@@ -562,23 +562,27 @@ class VoiceControlService: ObservableObject {
         // extraction: same lifecycle, only the function boundary moved.
         wireAsrCallbacks()
 
-        // BACKSTOP (Task 10, listening recovery): one gate re-evaluation per
-        // tick while an episode plays, the gate is off and the off state is
-        // recoverable — re-sampling conflicts via `LiveConditionMonitor.recheck()`
-        // and the route via `refreshRoute()`. Recovery runs through the normal
-        // gate path, so the standing bounds hold: `processRestartTriggers` sees
-        // the blocker clearing as one genuine trigger (one attempt), and the
-        // attempted-route dedup plus `restartPolicy.mayStart` still veto a retry
-        // on a failed route identity or after a failed start. Once capture has
-        // been off for 5 minutes while recoverable and playing, the tick emits
-        // the spec's `listening_off_while_playing` ERROR event (once per off
-        // stretch). Armed on the main actor: the monitor and the tick both read
-        // and write main-actor state (gate state, posture, exposure).
+        // BACKSTOP (Task 10, listening recovery): one tick per 60 s while an
+        // episode plays and the gate is off. Every off tick re-reads the live
+        // route (`refreshRoute()`); when the off state is then recoverable it
+        // also re-samples the conflicts via `LiveConditionMonitor.recheck()`.
+        // Recovery runs through the normal gate path, so the standing bounds
+        // hold: `processRestartTriggers` sees the blocker clearing as one
+        // genuine trigger (one attempt), and the attempted-route dedup plus
+        // `restartPolicy.mayStart` still veto a retry on a failed route
+        // identity or after a failed start. Once capture has been off for 5
+        // minutes while playing, the tick emits the spec's
+        // `listening_off_while_playing` event — ERROR when recoverable, INFO
+        // for a stable off state — once per off stretch. Armed on the main
+        // actor: the monitor and the tick both read and write main-actor
+        // state (gate state, posture, exposure).
         Task { @MainActor in
             let recovery = ListeningRecoveryMonitor(
-                recheck: { [weak conditionMonitor, weak routeMonitor] in
-                    conditionMonitor?.recheck()
+                refreshRoute: { [weak routeMonitor] in
                     routeMonitor?.refreshRoute()
+                },
+                recheck: { [weak conditionMonitor] in
+                    conditionMonitor?.recheck()
                 },
                 gateIsOff: { [weak self] in
                     guard let self, case .off = self.gateState else { return false }
