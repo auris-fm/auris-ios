@@ -47,9 +47,9 @@ final class LfmNativeInference: LfmInference {
     }
 }
 
-/// Locates the user's own utterance inside the assembled prompt. The router
-/// hands this span to constrained decoding: only the user's tokens may
-/// change; the surrounding prompt (system rules, examples, history) is fixed.
+/// Locates the user's own utterance inside the assembled prompt — the
+/// classifier's pooling window (`classify(poolStart:poolEnd:)`): the LFMC
+/// head pools over these tokens, not the system line around them.
 enum LfmTokenSpan {
     /// Inclusive `[start, end]` of the LAST contiguous user-utterance token
     /// run in the prompt — the same as Python's `last_user_token_span`. When

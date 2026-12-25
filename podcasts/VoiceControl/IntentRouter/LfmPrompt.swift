@@ -13,7 +13,7 @@ enum LfmLabel {
 }
 
 
-/// Renders the LFM classify-then-generate ChatML prompt contract.
+/// Renders the LFM classify-then-extract ChatML prompt contract.
 enum LfmPrompt {
     static let system = "You map podcast voice commands to a tool call."
 
