@@ -317,5 +317,7 @@ final class SlotRepairTests: XCTestCase {
         XCTAssertFalse(SlotRepair.isDeferredCondition(transcript: "add the daily to the queue after this one", tool: "queue", action: "add_bottom"),
                        "placement exemption applies on add_bottom too")
         XCTAssertEqual(extract("queue", "move_to_top", "move the daily after the current one")?.arguments["episode"] as? String, "the daily")
+        XCTAssertEqual(extract("queue", "add_top", "play the daily after the current episode")?.arguments["episode"] as? String, "the daily",
+                       "\"after the current episode\" is queue placement too")
     }
 }

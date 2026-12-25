@@ -312,11 +312,11 @@ enum SlotRepair {
     )
     private static let queuePlacementActions: Set<String> = ["add_top", "add_bottom", "move_to_top", "move_to_bottom"]
     private static let queuePlacementRegex = try! NSRegularExpression(
-        pattern: #"\bafter\s+(?:this\s+(?:one|episode)|the\s+current\s+one)\b"#,
+        pattern: #"\bafter\s+(?:this\s+(?:one|episode)|the\s+current\s+(?:one|episode))\b"#,
         options: [.caseInsensitive]
     )
     private static let queueMentionRegex = try! NSRegularExpression(
-        pattern: #"^(?:play|add|queue\s+up|move)\s+(.+?)\s+(?:to\s+(?:my\s+|the\s+)?queue\s+)?after\s+(?:this\s+(?:one|episode)|the\s+current\s+one)\b"#,
+        pattern: #"^(?:play|add|queue\s+up|move)\s+(.+?)\s+(?:to\s+(?:my\s+|the\s+)?queue\s+)?after\s+(?:this\s+(?:one|episode)|the\s+current\s+(?:one|episode))\b"#,
         options: [.caseInsensitive]
     )
     /// Pronouns and generic episode words are not names: "play this after
