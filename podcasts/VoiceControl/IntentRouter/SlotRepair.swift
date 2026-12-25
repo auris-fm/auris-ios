@@ -336,8 +336,9 @@ enum SlotRepair {
     )
 
     /// "the ten minute thirty mark": the mark phrase leads with the
-    /// minutes; the seconds part is optional and unit-less ("thirty") or
-    /// carries "seconds" ("thirty seconds").
+    /// minutes and then a second number (unit-less "thirty", or with
+    /// "seconds"); both required. A bare "ten minute mark" does not match
+    /// here and falls through to the duration path instead.
     private static let leadingMarkRegex = try! NSRegularExpression(
         pattern: #"\b((?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|\d+))\s+minutes?\s+((?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|\d+))(?:\s+seconds?)?\s+mark\b"#,
         options: [.caseInsensitive]
@@ -459,6 +460,29 @@ enum SlotRepair {
         pattern: #"\b(?:episodes?|chapters?|books?|shows?|podcasts?|parts?|tracks?)\s+$"#,
         options: [.caseInsensitive]
     )
+    /// The noun AFTER the number ("rewind two chapters"): a count, not a
+    /// number of seconds or a level.
+    private static let countingNounAfterRegex = try! NSRegularExpression(
+        pattern: #"^\s+(?:episodes?|chapters?|books?|shows?|podcasts?|parts?|tracks?)\b"#,
+        options: [.caseInsensitive]
+    )
+
+    /// True for a number that counts a noun, before it ("chapter 3") or
+    /// after it ("two chapters").
+    private static func countsANoun(_ text: String, span: Range<String.Index>) -> Bool {
+        let before = String(text[..<span.lowerBound])
+        if countingNounRegex.firstMatch(
+            in: before,
+            options: [],
+            range: NSRange(before.startIndex..., in: before)
+        ) != nil { return true }
+        let after = String(text[span.upperBound...])
+        return countingNounAfterRegex.firstMatch(
+            in: after,
+            options: [],
+            range: NSRange(after.startIndex..., in: after)
+        ) != nil
+    }
 
     private static func extractVolume(_ utterance: String) -> Int? {
         let lower = utterance.lowercased()
@@ -469,12 +493,7 @@ enum SlotRepair {
                   let value = parseNumberPhrase(String(lower[span]))?.doubleValue
             else { return }
             if quantityContext(lower, after: span) == "duration" { return }
-            let before = String(lower[..<span.lowerBound])
-            if countingNounRegex.firstMatch(
-                in: before,
-                options: [],
-                range: NSRange(before.startIndex..., in: before)
-            ) != nil { return }
+            if countsANoun(lower, span: span) { return }
             // A percent is the volume's own unit ("volume 40 percent").
             if value >= 0, value <= 100, value.truncatingRemainder(dividingBy: 1) == 0 {
                 candidate = Int(value)
@@ -576,12 +595,7 @@ enum SlotRepair {
                   let value = parseNumberPhrase(String(lower[span]))?.doubleValue
             else { return }
             if quantityContext(lower, after: span) != nil { return }
-            let before = String(lower[..<span.lowerBound])
-            if countingNounRegex.firstMatch(
-                in: before,
-                options: [],
-                range: NSRange(before.startIndex..., in: before)
-            ) != nil { return }
+            if countsANoun(lower, span: span) { return }
             amount = value
         }
         guard let amount else { return up ? defaultStep : -defaultStep }
@@ -722,11 +736,15 @@ enum SlotRepair {
 
     /// The last bare number phrase in the text, as seconds — a number with
     /// no unit is seconds ("skip ten"), never the sink's default interval.
+    /// A number that counts a noun ("rewind two chapters") states no
+    /// duration: the count is not a seek amount, so the call stays
+    /// direction-only.
     private static func bareNumberSeconds(_ text: String) -> Int? {
         let range = NSRange(text.startIndex..., in: text)
         var last: NSNumber?
         numberRegex.enumerateMatches(in: text, options: [], range: range) { match, _, _ in
             guard let match, let numberRange = Range(match.range, in: text) else { return }
+            if countsANoun(text, span: numberRange) { return }
             last = parseNumberPhrase(String(text[numberRange]))
         }
         return last?.intValue
@@ -793,8 +811,9 @@ enum SlotRepair {
     }
 
     /// "the ten minute thirty mark" / "the ten minutes thirty seconds
-    /// mark": the mark phrase leads with the minutes, then optional
-    /// seconds. One position, 630 s — never the compound duration 1800.
+    /// mark": the mark phrase leads with the minutes, then seconds (both
+    /// required by the regex). One position, 630 s — never the compound
+    /// duration 1800.
     private static func leadingMarkSeconds(_ text: String) -> Int? {
         let range = NSRange(text.startIndex..., in: text)
         guard let match = leadingMarkRegex.firstMatch(in: text, options: [], range: range),
@@ -802,8 +821,8 @@ enum SlotRepair {
               let minutes = parseNumberPhrase(String(text[minutesRange]))?.doubleValue
         else { return nil }
         var seconds = Int((minutes * 60).rounded())
-        if match.range(at: 2).location != NSNotFound,
-           let secRange = Range(match.range(at: 2), in: text),
+        // The seconds group is required by the regex.
+        if let secRange = Range(match.range(at: 2), in: text),
            let sec = parseNumberPhrase(String(text[secRange]))?.doubleValue
         {
             seconds += Int(sec)

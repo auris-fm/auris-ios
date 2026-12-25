@@ -841,5 +841,73 @@
     "params": {
       "episode": "the daily"
     }
+  },
+  {
+    "rule": "alternatives keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ten seconds or a bit more",
+    "params": {
+      "delta_seconds": 10
+    }
+  },
+  {
+    "rule": "alternatives keep the last amount",
+    "tool": "volume",
+    "action": "set_volume",
+    "utterance": "set the volume to 40 percent or 50 percent",
+    "params": {
+      "volume": 50
+    }
+  },
+  {
+    "rule": "conditions defer",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "in about ten minutes, skip ahead",
+    "params": null
+  },
+  {
+    "rule": "conditions defer",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "in half an hour, skip ahead",
+    "params": null
+  },
+  {
+    "rule": "queue placement after this one",
+    "tool": "queue",
+    "action": "add_top",
+    "utterance": "play the daily after the current episode",
+    "params": {
+      "episode": "the daily"
+    }
+  },
+  {
+    "rule": "alternatives keep the last amount",
+    "tool": "volume",
+    "action": "set_volume",
+    "utterance": "volume 40% or 50%",
+    "params": {
+      "volume": 50
+    }
+  },
+  {
+    "rule": "bare number on a seek is seconds",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "rewind two chapters",
+    "params": {
+      "direction": "backward"
+    }
+  },
+  {
+    "rule": "bare number on a seek is seconds",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ahead two episodes",
+    "params": {
+      "direction": "forward"
+    }
   }
 ]

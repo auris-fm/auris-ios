@@ -221,6 +221,18 @@ final class SlotRepairTests: XCTestCase {
         XCTAssertEqual(correction?.arguments["delta_seconds"] as? Int, 20)
     }
 
+    /// A seek by count ("rewind two chapters") states a direction and no
+    /// duration: the count is not a number of seconds, so the call is
+    /// direction-only and the sink picks its own chapter step.
+    func test_extract_relativeSeek_countingNounIsNotSeconds() {
+        let back = extract("playback", "seek_relative", "rewind two chapters")
+        XCTAssertEqual(back?.arguments["direction"] as? String, "backward")
+        XCTAssertNil(back?.arguments["delta_seconds"], "two chapters is a count, not two seconds")
+        let forward = extract("playback", "seek_relative", "skip ahead two episodes")
+        XCTAssertEqual(forward?.arguments["direction"] as? String, "forward")
+        XCTAssertNil(forward?.arguments["delta_seconds"], "two episodes is a count, not two seconds")
+    }
+
     func test_extract_adjustVolume_directionOnlyGivesTheSignedDefault() {
         let up = extract("volume", "adjust_volume", "turn it up")
         XCTAssertEqual(up?.arguments["delta"] as? Double, 2)

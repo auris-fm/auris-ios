@@ -3,7 +3,8 @@ import XCTest
 
 /// Parity against the shared slot-extraction fixture
 /// (core `training/function-call/tests/fixtures/slot_extraction.json`,
-/// copied byte-identical from core `trainer-slot-rules` `e44cb479`; re-vendor from core main when PR 410 merges and pin that sha. Every case must behave identically:
+/// copied byte-identical from core main `e8be9768c0`, 109 cases).
+/// Every case must behave identically:
 /// `params: null` is a slot failure, any object must match key for key.
 final class SlotExtractionParityTests: XCTestCase {
     private func loadFixture() throws -> [[String: Any]] {
@@ -16,7 +17,7 @@ final class SlotExtractionParityTests: XCTestCase {
 
     func test_fixtureCasesMatch() throws {
         let cases = try loadFixture()
-        XCTAssertEqual(cases.count, 101)
+        XCTAssertEqual(cases.count, 109)
         for (index, entry) in cases.enumerated() {
             let tool = try XCTUnwrap(entry["tool"] as? String, "case \(index)")
             let action = try XCTUnwrap(entry["action"] as? String, "case \(index)")
