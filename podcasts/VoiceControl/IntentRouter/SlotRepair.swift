@@ -339,7 +339,7 @@ enum SlotRepair {
     /// minutes; the seconds part is optional and unit-less ("thirty") or
     /// carries "seconds" ("thirty seconds").
     private static let leadingMarkRegex = try! NSRegularExpression(
-        pattern: #"\b((?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|\d+))\s+minutes?\s+((?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|\d+)(?:\s+seconds?)?)?\s+mark\b"#,
+        pattern: #"\b((?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|\d+))\s+minutes?\s+((?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|\d+))(?:\s+seconds?)?\s+mark\b"#,
         options: [.caseInsensitive]
     )
     /// An optional trailing seconds word after a minute mark ("minute ten
@@ -803,16 +803,10 @@ enum SlotRepair {
         else { return nil }
         var seconds = Int((minutes * 60).rounded())
         if match.range(at: 2).location != NSNotFound,
-           let secRange = Range(match.range(at: 2), in: text)
+           let secRange = Range(match.range(at: 2), in: text),
+           let sec = parseNumberPhrase(String(text[secRange]))?.doubleValue
         {
-            // The span may carry the unit ("thirty seconds"); parse the
-            // number word only.
-            let secText = String(text[secRange])
-                .replacingOccurrences(of: "seconds", with: "")
-                .trimmingCharacters(in: .whitespaces)
-            if let sec = parseNumberPhrase(secText)?.doubleValue {
-                seconds += Int(sec)
-            }
+            seconds += Int(sec)
         }
         return seconds
     }

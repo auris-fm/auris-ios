@@ -292,6 +292,24 @@ final class SlotRepairTests: XCTestCase {
         XCTAssertEqual(extract("playback", "seek_to", "go to minute ten")?.arguments["position_seconds"] as? Int, 600)
     }
 
+    func test_extract_markPositions_leadWithMinutes() {
+        XCTAssertEqual(extract("playback", "seek_to", "the ten minute thirty mark")?.arguments["position_seconds"] as? Int, 630)
+        XCTAssertEqual(extract("playback", "seek_to", "go to the ten minutes thirty seconds mark")?.arguments["position_seconds"] as? Int, 630)
+        XCTAssertEqual(extract("playback", "seek_to", "go to the ten minutes thirty second mark")?.arguments["position_seconds"] as? Int, 630)
+        XCTAssertEqual(extract("playback", "seek_to", "the ten minute mark")?.arguments["position_seconds"] as? Int, 600)
+    }
+
+    func test_extract_queueFill_rejectsGenericAndUnanchoredNames() {
+        XCTAssertNil(extract("queue", "add_top", "play this after this one"),
+                     "a pronoun is not an episode name")
+        XCTAssertNil(extract("queue", "add_top", "play it after this episode"),
+                     "a pronoun is not an episode name")
+        XCTAssertNil(extract("queue", "add_top", "next play the daily after this one"),
+                     "the fill is anchored at the utterance start")
+        XCTAssertNil(extract("queue", "add_top", "can you play the daily after this one"),
+                     "the fill is anchored at the utterance start")
+    }
+
     func test_extract_queuePlacementAfterThisOneIsNotACondition() {
         XCTAssertEqual(extract("queue", "add_top", "play the daily after this one")?.arguments["episode"] as? String, "the daily",
                        "queue placement \"after this one\" is the placement, not a trigger")
