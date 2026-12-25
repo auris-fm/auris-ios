@@ -35,24 +35,6 @@ final class LfmIntentRouterTests: XCTestCase {
         XCTAssertEqual(inference.resetCount, 1)
     }
 
-    func test_dialogControl_returnsDialogAction() async {
-        let inference = FakeLfmInference()
-        inference.classifyLabel = "dialog_control:confirm"
-        let router = createRouter(inference: inference)
-        _ = await router.ensureReady()
-
-        let result = router.classify(transcript: "yes, do it", utteranceId: "u-400")
-        if case .dialogControl(let action) = result {
-            if case .confirm = action {
-                // expected
-            } else {
-                XCTFail("expected confirm, got \(action)")
-            }
-        } else {
-            XCTFail("expected dialogControl, got \(result)")
-        }
-    }
-
     func test_spanFailure_returnsNoneWithoutClassifying() async {
         let inference = FakeLfmInference()
         inference.tokenizeThrows = LfmInferenceError.userSpanNotFound

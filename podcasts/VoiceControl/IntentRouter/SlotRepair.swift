@@ -28,10 +28,6 @@ enum SlotRepair {
             params = repairStringParams(tool: tool, action: action, params: params, utterance: utterance)
         }
 
-        if tool == "dialog_control", action == "provide_slot" {
-            repairProvideSlotValue(&params, utterance: utterance, quotes: quotedSpans(utterance))
-        }
-
         // Fill string slots from the transcript alone: a quoted span names
         // the slot ("bookmark this as \"Key Insight\""); nothing is guessed.
         let allowed = allowedParams(tool: tool, action: action)
@@ -225,14 +221,6 @@ enum SlotRepair {
         ],
         "cloud_route": [
             "route": ["request", "tier"],
-        ],
-        "dialog_control": [
-            "begin": ["target_tool", "target_action"],
-            "provide_slot": ["target_tool", "target_action", "slot", "value"],
-            "confirm": [],
-            "deny": [],
-            "cancel": [],
-            "new_command": ["value"],
         ],
         "no_match": [
             "": [],
@@ -515,40 +503,9 @@ enum SlotRepair {
         let quotes = quotedSpans(utterance)
         let allowed = allowedParams(tool: tool, action: action)
         var out = params
-        if action == "provide_slot", allowed.contains("value") {
-            repairProvideSlotValue(&out, utterance: utterance, quotes: quotes)
-        }
         return out
     }
 
-    private static func repairProvideSlotValue(
-        _ params: inout [String: Any],
-        utterance: String,
-        quotes: [String]
-    ) {
-        switch params["slot"] as? String {
-        case "title":
-            if let quote = quotes.last {
-                params["value"] = quote
-            } else {
-                let cleaned = utterance
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                    .trimmingCharacters(in: CharacterSet(charactersIn: ".?! "))
-                if !cleaned.isEmpty {
-                    params["value"] = cleaned
-                }
-            }
-        case "ref":
-            if thisOneRegex.firstMatch(
-                in: utterance,
-                range: NSRange(utterance.startIndex..., in: utterance)
-            ) != nil {
-                params["value"] = "this"
-            }
-        default:
-            break
-        }
-    }
 
     static func quotedSpans(_ utterance: String) -> [String] {
         var spans: [String] = []

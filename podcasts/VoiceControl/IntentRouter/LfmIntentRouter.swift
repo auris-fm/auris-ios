@@ -5,7 +5,6 @@ import PocketCastsUtils
 /// Result of classifying a user transcript.
 enum ClassificationResult {
     case intent(any VoiceIntent)
-    case dialogControl(DialogControlAction)
     case none
 }
 
@@ -394,35 +393,6 @@ final class LfmIntentRouter: IntentClassifying {
             FileLog.shared.addMessage("[VoicePipeline] Classified: \(repaired.name)(\(repaired.arguments))")
 
             let mapStart = now()
-            if repaired.name == "dialog_control" {
-                if let dialogAction = mapDialogControl(repaired.arguments) {
-                    stages.mapperDialogMs = elapsedMs(since: mapStart)
-                    report(
-                        start: start,
-                        base: base,
-                        stages: stages,
-                        modelRelease: release,
-                        inputFormat: inputFormat.wireName,
-                        classifierLabel: label,
-                        finalOutcome: RouterStageDiagnostic.outcomeDialogControl
-                    )
-                    return .dialogControl(dialogAction)
-                }
-                stages.mapperDialogMs = elapsedMs(since: mapStart)
-                report(
-                    start: start,
-                    base: base,
-                    stages: stages,
-                    modelRelease: release,
-                    inputFormat: inputFormat.wireName,
-                    classifierLabel: label,
-                    finalOutcome: RouterStageDiagnostic.outcomeNoIntent,
-                    failedStage: RouterStageDiagnostic.stageMapperDialog,
-                    reason: RouterStageDiagnostic.reasonMapperOrDialogFailed
-                )
-                return .none
-            }
-
             if let intent = mapper.map(repaired) {
                 stages.mapperDialogMs = elapsedMs(since: mapStart)
                 report(
@@ -551,29 +521,6 @@ final class LfmIntentRouter: IntentClassifying {
         FileLog.shared.addMessage(
             "[LfmRouter] routingDone stage=\(failedStage ?? "ok") outcome=\(finalOutcome) reason=\(reason ?? "-") label=\(classifierLabel ?? "-") format=\(format ?? "-") lang=\(base.sourceLanguage ?? "-") kind=\(base.translationKind) release=\(release ?? "-") quant=\(cachedQuant ?? "-") \(Int(totalMs))ms"
         )
-    }
-
-    private func mapDialogControl(_ args: [String: Any]) -> DialogControlAction? {
-        guard let action = args["action"] as? String else { return nil }
-        switch action {
-        case "begin":
-            guard let tool = args["target_tool"] as? String,
-                  let actionName = args["target_action"] as? String else { return nil }
-            return .begin(targetTool: tool, targetAction: actionName)
-        case "provide_slot":
-            guard let tool = args["target_tool"] as? String,
-                  let actionName = args["target_action"] as? String,
-                  let slot = args["slot"] as? String,
-                  let value = args["value"] as? String else { return nil }
-            return .provideSlot(targetTool: tool, targetAction: actionName, slot: slot, value: value)
-        case "confirm": return .confirm
-        case "deny": return .deny
-        case "cancel": return .cancel
-        case "new_command":
-            guard let value = args["value"] as? String else { return nil }
-            return .newCommand(value: value)
-        default: return nil
-        }
     }
 
     enum RouterError: Error, LocalizedError {
