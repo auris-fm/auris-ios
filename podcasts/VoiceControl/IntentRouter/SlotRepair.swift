@@ -138,7 +138,7 @@ enum SlotRepair {
         options: [.caseInsensitive]
     )
     private static let inDurationRegex = try! NSRegularExpression(
-        pattern: #"\bin\s+(?:(?:about|roughly|around|approximately|some|or\s+so)\s+)?(?:a|an|\d+|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s](?:one|two|three|four|five|six|seven|eight|nine))?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|oh))\b.{0,16}?\b(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b"#,
+        pattern: #"\bin\s+(?:(?:about|roughly|around|approximately|some|or\s+so)\s+)?(?:half(?:\s+an?)?|a|an|\d+|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s](?:one|two|three|four|five|six|seven|eight|nine))?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|oh))\b.{0,16}?\b(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b"#,
         options: [.caseInsensitive]
     )
     private static let seekTargetRegex = try! NSRegularExpression(

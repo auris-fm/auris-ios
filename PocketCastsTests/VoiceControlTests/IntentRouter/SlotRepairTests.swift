@@ -299,6 +299,15 @@ final class SlotRepairTests: XCTestCase {
         XCTAssertEqual(extract("playback", "seek_to", "the ten minute mark")?.arguments["position_seconds"] as? Int, 600)
     }
 
+    func test_extract_hedgedAndArticleDelaysDefer() {
+        XCTAssertTrue(SlotRepair.isDeferredCondition(transcript: "in half an hour, skip ahead", tool: "playback", action: "seek_relative"),
+                      "a hedged article delay defers like a plain one")
+        XCTAssertTrue(SlotRepair.isDeferredCondition(transcript: "in about ten minutes, skip ahead", tool: "playback", action: "seek_relative"))
+        XCTAssertTrue(SlotRepair.isDeferredCondition(transcript: "in around 10 minutes, skip ahead", tool: "playback", action: "seek_relative"))
+        XCTAssertNil(extract("playback", "seek_relative", "in half an hour, skip ahead"),
+                     "the delay defers the request; no call is made")
+    }
+
     func test_extract_queueFill_rejectsGenericAndUnanchoredNames() {
         XCTAssertNil(extract("queue", "add_top", "play this after this one"),
                      "a pronoun is not an episode name")
