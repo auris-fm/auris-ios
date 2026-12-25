@@ -36,6 +36,10 @@ final class FakeAudioSessionControlling: AudioSessionControlling {
     /// Invoked when a preferred input is selected — lets a test cancel the
     /// enclosing acquisition task after selection.
     var onSelect: (() -> Void)?
+    /// When false, `restorePlaybackCategory()` still drops the input port
+    /// (the route returns to `.playback`) but posts no `categoryChange`
+    /// notification — the "notification did not fire" case.
+    var postsCategoryChangeNotification = true
 
     var currentOutputs: [AudioPort] { outputs }
     var currentInputs: [AudioPort] { inputs }
@@ -95,6 +99,7 @@ final class FakeAudioSessionControlling: AudioSessionControlling {
         // `categoryChange` notification a real session posts, so a silent
         // fake would leave every gate test with a stale exposure.
         inputs = []
+        guard postsCategoryChangeNotification else { return }
         NotificationCenter.default.post(
             name: AVAudioSession.routeChangeNotification,
             object: nil,
