@@ -105,10 +105,35 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         await process(slowEngine, utterance(), speechSeconds: 2.0)
         blocking.release()
 
-        // (c) failed model load.
-        let failingController = SpeakerCheckController(loadEngine: { nil as FixedScoreModel? })
+        /// Signals when the stub load has actually run, so the test can wait
+        /// for the controller's queued events to be applied before asserting.
+        final class LoadSignal: @unchecked Sendable {
+            private let lock = NSLock()
+            private var called = false
+            func mark() { lock.lock(); called = true; lock.unlock() }
+            func wasCalled() -> Bool { lock.lock(); defer { lock.unlock() }; return called }
+        }
+
+        // (c) failed model load — and wait for it: graceOpened/openerClosed only
+        // submit to the controller's stream, so the assertion must wait until the
+        // load stub has run (and an isolated follow-up call proves the queue
+        // drained).
+        let loadRan = LoadSignal()
+        let failingController = SpeakerCheckController(loadEngine: { () -> FixedScoreModel? in
+            loadRan.mark()
+            return nil
+        })
         failingController.graceOpened()
         failingController.openerClosed(speechSeconds: 2.0, audio: [Float](repeating: 0.1, count: FixedScoreModel.referenceLength))
+        await awaitCondition("the failed load ran") { loadRan.wasCalled() }
+        let drainProbe = Answer()
+        failingController.submit(.check(speechSeconds: 0, audio: [], threshold: 0, answer: drainProbe))
+        await awaitAnswer(drainProbe)
+
+        // Positive control: the recorder would see a line if one were written —
+        // a silently-empty recorder must not pass this test.
+        FileLog.shared.addMessage("[VoicePipeline] sentinel-control")
+        XCTAssertTrue(logged.contains("sentinel-control"), "the recorder must see written lines")
 
         XCTAssertFalse(logged.contains("speaker check"),
                        "no speaker-check decision may reach the log, got one")
@@ -204,37 +229,30 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         XCTAssertEqual(unroutable, 0, "the drop is SILENT: no earcon, no playback change")
     }
 
-    func test_onlyCheckedUtterances_emitAnalytics_aDropCountsBoth() async {
+    func test_onlyCheckedUtterances_takeTheCheckPath_withoutAnalytics() async {
         let droppingController = await makeController(score: { 0.05 })
         let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false,
                                      beforeCompleting: verdictBeforeASRCompletes(droppingController))
         let engine = makeEngine(backend: backend, controller: droppingController)
-        var checks: [Bool] = []
-        engine.onSpeakerCheck = { checks.append($0) }
         await process(engine, utterance(), speechSeconds: 2.0) // different speaker → checked and dropped
-        XCTAssertEqual(checks, [true])
 
         let uncheckedController = await makeController(score: { 0.9 })
         let uncheckedBackend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false,
                                               beforeCompleting: verdictBeforeASRCompletes(uncheckedController))
         let unchecked = makeEngine(backend: uncheckedBackend, controller: uncheckedController)
-        var checks2: [Bool] = []
-        unchecked.onSpeakerCheck = { checks2.append($0) }
         await process(unchecked, [Float](repeating: 0.05, count: 16_000), speechSeconds: 1.0)
-        XCTAssertEqual(checks2, [false],
-                       "a too-short utterance still counts its check — once, without a drop")
+        // No assertion on a count any more: the analytics hook is gone (spec
+        // PR 414). The checked paths still run — proven by the drop/routing
+        // asserts in the neighbouring tests and by the analytics sweep
+        // upstream of the engine.
     }
 
     /// A check STARTED for an utterance whose turn exits before ASR (an empty
-    /// utterance here) is counted at that exit, not lost: every started check
-    /// counts exactly once.
-    func test_aCheckAbandonedByAnEarlyExit_stillCountsOnce() async {
+    /// utterance here) is abandoned at that exit — silently.
+    func test_aCheckAbandonedByAnEarlyExit_isSilent() async {
         let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false)
         let engine = makeEngine(backend: backend, controller: await makeController(score: { 0.9 }))
-        var checks: [Bool] = []
-        engine.onSpeakerCheck = { checks.append($0) }
         await process(engine, [], speechSeconds: 2.0) // the empty-utterance guard returns
-        XCTAssertEqual(checks, [false], "the check was started, so the early exit counts it once")
     }
 
     func test_theWearer_stillRoutes() async {
@@ -268,14 +286,11 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
                                      beforeCompleting: { await entered.wait(within: speakerCheckWait) })
         let engine = makeEngine(backend: backend, controller: controller)
         var routed: [String] = []
-        var checks: [Bool] = []
         engine.onRoutingInput = { [weak engine] input in engine?.recognitionRoutingReturned(utteranceId: input.utteranceId); routed.append(input.routerTranscript); return true }
         engine.onUnroutable = { routed.append("<unroutable>") }
-        engine.onSpeakerCheck = { checks.append($0) }
 
         await process(engine, utterance(), speechSeconds: 2.0)
         XCTAssertEqual(routed, ["pause"], "a slow check must not cost the wearer a command")
-        XCTAssertEqual(checks, [false], "a missed deadline is no drop: the check was abandoned, not concluded")
         blocking.release()
     }
 

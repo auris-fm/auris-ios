@@ -46,10 +46,6 @@ final class SpeakerCheckKickoff {
         return .error
     }
 
-    /// Whether this check's one count reports a drop: true only when the
-    /// decision read at the deadline said different speaker.
-    func concludedDrop() -> Bool { dropped }
-
     /// Drops the check without using its answer.
     func cancel() {
         task.cancel()

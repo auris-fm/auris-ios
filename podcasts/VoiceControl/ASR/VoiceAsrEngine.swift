@@ -700,12 +700,6 @@ class VoiceAsrEngine {
     /// the check does not exist and nothing below runs.
     var speakerCheckController: SpeakerCheckController?
 
-    /// Same-speaker check analytics (recognition-pipeline.md "Production
-    /// wake-word analytics"): one callback per CHECKED utterance, `true` when
-    /// it was dropped as a different speaker. Not called for too-short,
-    /// error, or unchecked utterances. No score, no audio, no embeddings.
-    var onSpeakerCheck: ((_ dropped: Bool) -> Void)?
-
     /// Placeholder until the threshold is pinned from the recording set with
     /// the model's hash. Read only where the check is enabled (debug builds).
     static let speakerCheckThreshold: Float = 0.3
@@ -1703,14 +1697,6 @@ class VoiceAsrEngine {
         }
         defer {
             speakerDecisionSource?.cancel()
-            // ONE COUNT per started check, at the exit every path passes: the
-            // deadline read above, or an early return (backend not ready, empty
-            // or non-content transcript, translation failure) that abandons a
-            // started check. `dropped` is true only when a consumed decision
-            // said different speaker.
-            if let source = speakerDecisionSource {
-                onSpeakerCheck?(source.concludedDrop())
-            }
         }
         // This function's exit is NOT routing's return — it only enqueues into
         // the service's routing chain. On acceptance the release is handed to the
