@@ -484,9 +484,6 @@ class VoiceControlAssembly {
 
         let analyticsService = DefaultAnalyticsService()
         let voiceAnalytics = VoiceAnalytics(analytics: analyticsService)
-        asrEngine.onSpeakerCheck = { [weak voiceAnalytics] dropped in
-            voiceAnalytics?.recordSpeakerCheck(dropped: dropped)
-        }
         let cloudPlaybackContextState = CloudPlaybackContextState()
         let playbackContextProvider = DefaultPlaybackContextProvider(
             playbackState: playbackManager,
