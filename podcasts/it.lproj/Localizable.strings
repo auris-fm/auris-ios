@@ -1897,14 +1897,6 @@ pocast con te</string>
     <string>OK</string>
     <key>on</key>
     <string>Sopra</string>
-    <key>onboarding_quote_author</key>
-    <string>Utente Pocket Casts</string>
-    <key>onboarding_quote_best</key>
-    <string>La migliore app di podcast in circolazione, non c'è dubbio</string>
-    <key>onboarding_quote_customization</key>
-    <string>Il livello di personalizzazione è incredibile</string>
-    <key>onboarding_quote_folders</key>
-    <string>Organizzare i podcast in cartelle è geniale</string>
     <key>onboarding_recommendations_subtitle</key>
     <string>Ecco alcuni fantastici show con cui iniziare. Tocca per seguire, cercare o importare da altre app.</string>
     <key>onboarding_recommendations_title</key>
@@ -4542,5 +4534,18 @@ Ciò significa che puoi stare più tranquillo sapendo che il duro lavoro che hai
     <string>Annuale</string>
     <key>you_might_like</key>
     <string>Potrebbe piacerti</string>
+    <key>onboarding_getting_voice_ready</key>
+    <string>Preparazione vocale · %d%%</string>
+    <key>onboarding_needs_free_space</key>
+    <string>Servono %@ di spazio libero</string>
+    <key>onboarding_needs_translation</key>
+    <string>Serve la traduzione di %@</string>
+    <key>onboarding_download_failed</key>
+    <string>Download non riuscito</string>
+    <key>onboarding_retry</key>
+    <string>Riprova</string>
+    <key>onboarding_voice_offer_line</key>
+    <string>La voce non è ancora disponibile nella tua lingua. Puoi usare la voce in una di queste lingue:</string>
+
   </dict>
 </plist>

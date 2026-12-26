@@ -2,6 +2,7 @@ import PocketCastsDataModel
 import PocketCastsServer
 import SafariServices
 import UIKit
+import AVFoundation
 import Combine
 import Kingfisher
 import PocketCastsUtils
@@ -76,6 +77,7 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
 
     private var miniPlayerBottomConstraint: NSLayoutConstraint?
     private var isMiniPlayerAnchoredToTabBar = false
+    private let voiceReadyLine = VoiceReadyLineController()
 
     private var isShowingErrorToast = false
     private var dismissErrorWorkItem: DispatchWorkItem?
@@ -123,6 +125,7 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
 
         NavigationManager.shared.mainViewControllerDidLoad(controller: self)
         setupMiniPlayer()
+        setupVoiceReadyLine()
         updateTabBarColor()
         setupKeyboardShortcuts()
 
@@ -221,9 +224,20 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
     }
 
     private func showInitialOnboardingIfNeeded() {
-        if SyncManager.isUserLoggedIn() {
+        let isSignedIn = SyncManager.isUserLoggedIn()
+        // Setup never opens for a signed-in user: `SetupLaunch.decision` holds that rule, the
+        // same one the voice gate reads through `SetupListening`.
+        switch SetupLaunch.decision(defaults: .standard,
+                                    firstRunRequested: Settings.shouldShowInitialOnboardingFlow,
+                                    isSignedIn: isSignedIn) {
+        case .firstRun, .resume:
+            presentInitialOnboarding()
             return
+        case .none:
+            break
         }
+
+        guard !isSignedIn else { return }
 
         // Recurring account-creation modal targets logged-out users who completed initial onboarding:
         // first eligible launch, then every 60 days.
@@ -243,6 +257,14 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
             return
         }
 
+        presentInitialOnboarding()
+    }
+
+    private func presentInitialOnboarding() {
+        SetupLaunch.willPresent(defaults: .standard,
+                                firstRunRequested: Settings.shouldShowInitialOnboardingFlow,
+                                isSignedIn: SyncManager.isUserLoggedIn())
+
         didPresentInitialOnboardingThisLaunch = true
         NavigationManager.shared.navigateTo(NavigationManager.onboardingFlow, data: ["flow": OnboardingFlow.Flow.initialOnboarding])
 
@@ -254,6 +276,37 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
         updateTabBarColor()
         setNeedsStatusBarAppearanceUpdate()
         refreshUpNextTabBadge()
+        voiceReadyLine.themeDidChange()
+    }
+
+    /// The "Getting voice ready · N%" line the spec puts in the app after setup, lifted above
+    /// the tab bar and the mini player. Hidden on its own once the models are ready.
+    private func setupVoiceReadyLine() {
+        voiceReadyLine.start(in: view) { [weak self] in
+            guard let self else { return 0 }
+            return Self.bottomChromeInset(in: self.view, tabBar: self.tabBar, miniPlayerView: NavigationManager.shared.miniPlayer?.view)
+        }
+    }
+
+    /// The height the bottom chrome takes up in `view`: the tab bar when it sits at the bottom,
+    /// and the mini player when it is on screen, whichever reaches higher. Reads frames, never
+    /// constraints: on iOS 26 the mini player is a tab accessory, and on iPad regular width the
+    /// tab bar floats at the top, so neither view is a subview of `view` on every layout.
+    static func bottomChromeInset(in view: UIView, tabBar: UITabBar, miniPlayerView: UIView?) -> CGFloat {
+        var top = view.bounds.maxY - view.safeAreaInsets.bottom
+        if tabBar.isDescendant(of: view) {
+            let tabBarTop = tabBar.convert(tabBar.bounds, to: view).minY
+            if tabBarTop > view.bounds.midY {
+                top = min(top, tabBarTop)
+            }
+        }
+        if let miniPlayerView, miniPlayerView.window != nil, !miniPlayerView.isHidden {
+            let frame = miniPlayerView.convert(miniPlayerView.bounds, to: view)
+            if frame.height > 0 {
+                top = min(top, frame.minY)
+            }
+        }
+        return max(0, view.bounds.maxY - top)
     }
 
     private func setupMiniPlayer() {
@@ -299,6 +352,7 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         anchorMiniPlayerToBottom()
+        voiceReadyLine.place()
     }
 
     // MARK: - UITabBarDelegate
@@ -1082,6 +1136,12 @@ private extension MainTabBarController {
             isShowingWhatsNew = true
         }
     }
+}
+
+// MARK: - Guided first try
+
+extension MainTabBarController {
+
 }
 
 // MARK: - Notifications

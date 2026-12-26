@@ -17,6 +17,11 @@ import XCTest
 /// unknown language is OMITTED (never "en", never the locale), and a translated-only turn sends
 /// the available English text without fabricating an original.
 final class SourceLanguageHandoffControls: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        installHostAccount(for: self)
+    }
+
     // MARK: - Harness
 
     private struct HandoffCase {
@@ -331,6 +336,7 @@ final class SourceLanguageHandoffControls: XCTestCase {
     final class RecordingPlaybackSink: VoicePlaybackSink {
         private(set) var pauseCalls = 0
         var isPlaying = false
+        var currentTime: TimeInterval = 0
         func pause() -> VoiceResponse { pauseCalls += 1; return .earcon(.success) }
         func resume() -> VoiceResponse { .silent }
         func seekRelative(deltaSeconds: Int?, direction: SeekDirection) -> VoiceResponse { .silent }

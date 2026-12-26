@@ -86,6 +86,11 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        // The signed-out predicate is read LIVE at route time, so the account is
+        // installed for the whole test and removed in tearDown — an install around
+        // a single call ends before the turn's async hop and the route reads a
+        // signed-out host.
+        installHostAccount(for: self)
         VoiceControlTestObservers.dispatchOwnership = { [dispatches] value in dispatches.record(value, .routed) }
         VoiceControlTestObservers.followUpTaken = { [bridgeTakes] value in bridgeTakes.record(value, .routed) }
         firstTurnLatch = HoldLatch()
@@ -166,6 +171,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     /// own paths.
     private struct UnusedPlaybackSink: VoicePlaybackSink {
         var isPlaying: Bool { false }
+        var currentTime: TimeInterval = 0
         func pause() -> VoiceResponse { .silent }
         func resume() -> VoiceResponse { .silent }
         func seekRelative(deltaSeconds: Int?, direction: SeekDirection) -> VoiceResponse { .silent }

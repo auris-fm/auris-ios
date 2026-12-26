@@ -1897,14 +1897,6 @@ Podcasts mit</string>
     <string>OK</string>
     <key>on</key>
     <string>Aktiviert</string>
-    <key>onboarding_quote_author</key>
-    <string>Pocket Casts-Benutzer</string>
-    <key>onboarding_quote_best</key>
-    <string>Die beste Podcast-App auf dem Markt. Bei Weitem</string>
-    <key>onboarding_quote_customization</key>
-    <string>Die Anpassungsmöglichkeiten sind der Wahnsinn.</string>
-    <key>onboarding_quote_folders</key>
-    <string>Meine Podcasts nach Ordnern zu organisieren ist genial.</string>
     <key>onboarding_recommendations_subtitle</key>
     <string>Hier sind einige großartige Shows, mit denen du beginnen kannst. Tippe, wenn du Podcasts abonnieren, eine Suche durchführen oder Inhalte aus anderen Apps importieren möchtest.</string>
     <key>onboarding_recommendations_title</key>
@@ -4542,5 +4534,18 @@ D. h., deine Podcasts-Seite mit allen Anordnungen, die du vorgenommen hast, wir
     <string>Jährlich</string>
     <key>you_might_like</key>
     <string>Das gefällt dir vielleicht</string>
+    <key>onboarding_getting_voice_ready</key>
+    <string>Sprachsteuerung wird vorbereitet · %d%%</string>
+    <key>onboarding_needs_free_space</key>
+    <string>Es wird %@ freier Speicherplatz benötigt</string>
+    <key>onboarding_needs_translation</key>
+    <string>Übersetzung für %@ benötigt</string>
+    <key>onboarding_download_failed</key>
+    <string>Download fehlgeschlagen</string>
+    <key>onboarding_retry</key>
+    <string>Erneut versuchen</string>
+    <key>onboarding_voice_offer_line</key>
+    <string>Die Sprachsteuerung ist in deiner Sprache noch nicht verfügbar. Du kannst sie in einer dieser Sprachen nutzen:</string>
+
   </dict>
 </plist>

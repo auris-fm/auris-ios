@@ -76,6 +76,7 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        installHostAccount(for: self)
         suiteName = "cold_asr_eligibility_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)

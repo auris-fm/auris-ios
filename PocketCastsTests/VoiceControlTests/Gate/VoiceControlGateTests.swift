@@ -32,7 +32,21 @@ final class VoiceControlGateTests: XCTestCase {
         let setup = GateSetup(
             enabledByUser: .allowed,
             deviceSupported: .allowed,
-            modelsReady: .blocked(reason: "downloading")
+            modelsReady: .blocked(reason: "downloading"),
+            setupAllowsListening: .allowed
+        )
+        let gate = makeGate(setup: setup)
+        XCTAssertEqual(gate.state, .off(reason: .setupNotReady))
+    }
+
+    /// `SetupAllowsListening` (voice-control-core.md): setup not finished, and not on a practice
+    /// step, blocks listening even when every other setup condition is allowed.
+    func test_setupNotFinished_blocksListening() {
+        let setup = GateSetup(
+            enabledByUser: .allowed,
+            deviceSupported: .allowed,
+            modelsReady: .allowed,
+            setupAllowsListening: .blocked(reason: "setup_not_finished")
         )
         let gate = makeGate(setup: setup)
         XCTAssertEqual(gate.state, .off(reason: .setupNotReady))

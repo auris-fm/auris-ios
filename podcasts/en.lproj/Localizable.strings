@@ -5565,19 +5565,6 @@
 
 /* Subtitle shown for the recommendations sreen during onboarding */
 "onboarding_recommendations_subtitle" = "Here are some great shows to start with. Tap to follow, search or import from other apps.";
-
-/* A user review quote shown during onboarding */
-"onboarding_quote_best" = "The best podcast app out there. By far";
-
-/* A user review quote shown during onboarding alongside an image of the playback effects */
-"onboarding_quote_customization" = "The amount of customization is insane";
-
-/* A user review quote shown during onboarding alongside an image of podcast folders */
-"onboarding_quote_folders" = "Organizing my podcasts by folders is genius";
-
-/* A generic label representing the authour of the onboarding quotes describing users of the app */
-"onboarding_quote_author" = "Pocket Casts user";
-
 /* Notification body for weekly reengagement message */
 "notifications_reengagement_weekly_body" = "It’s been awhile since you’ve listened. Jump back in and enjoy!";
 
@@ -6848,3 +6835,44 @@
 "auris_signin_agreement_google_email" = "You must be 18 or older to sign in. If you're new, continuing with Google or email creates an account and means you agree to the [Terms of Service](%@).";
 "auris_signin_agreement_email" = "You must be 18 or older to sign in. If you're new, continuing with email creates an account and means you agree to the [Terms of Service](%@).";
 "auris_signin_agreement_privacy" = "[Privacy Policy](%@)";
+"onboarding_setup_step_of" = "Step %d of %d";
+"onboarding_getting_voice_ready" = "Getting voice ready · %d%%";
+"onboarding_setup_account_body" = "“Auris, how long does a habit take to stick?” Questions need an account. You can still listen and use voice playback controls without an account.";
+"onboarding_setup_account_title" = "Sign in to ask";
+"onboarding_setup_allow_microphone" = "Allow microphone access";
+"onboarding_setup_continue" = "Continue";
+"onboarding_setup_continue_apple" = "Continue with Apple";
+"onboarding_setup_continue_email" = "Continue with email";
+"onboarding_setup_continue_google" = "Continue with Google";
+"onboarding_setup_continue_guest" = "Continue as guest";
+"onboarding_setup_headset_body" = "Connect earbuds, a headset or another external microphone.";
+"onboarding_setup_headset_connected" = "External microphone · Connected";
+"onboarding_setup_headset_title" = "Connect earbuds or a headset";
+"onboarding_setup_headset_waiting" = "Waiting for an external microphone…";
+"onboarding_setup_heard_you" = "I heard you.";
+"onboarding_setup_heard_works" = "Your microphone and wake word work.";
+"onboarding_setup_heard_continue_body" = "You can go on; voice finishes getting ready in the background.";
+"onboarding_setup_listen_without_voice" = "Listen without voice";
+"onboarding_setup_listening" = "Listening…";
+"onboarding_setup_microphone_external" = "External mic required. Auris uses your connected microphone. It never listens through the phone's built-in microphone.";
+"onboarding_setup_microphone_on_device" = "Your phone turns speech into text. Audio is processed on the device.";
+"onboarding_setup_microphone_router" = "When you ask a question, a local router checks whether the phone can answer it. If it needs the cloud, Auris sends the text and what's playing.";
+"onboarding_setup_microphone_title" = "Let Auris use the microphone";
+"onboarding_setup_say_pause" = "Say “Auris, pause”";
+"onboarding_setup_say_play" = "Say “Auris, play”";
+"onboarding_setup_say_skip" = "Say “Auris, skip ahead 30 seconds”";
+"onboarding_setup_slogan" = "Listen while life happens";
+"onboarding_setup_wake_body" = "Just the name. Watch for the wave when Auris hears you.";
+"onboarding_setup_wake_hint" = "Nothing yet? Move the microphone closer and try again.";
+"onboarding_setup_wake_title" = "Say “Auris”";
+"onboarding_setup_paused" = "Paused";
+"onboarding_setup_playing" = "Playing";
+"onboarding_setup_guided_title" = "Try your first command";
+"onboarding_setup_guided_later" = "Later";
+"onboarding_voice_offer_line" = "Voice isn't supported in your language yet. You can use voice in one of these languages:";
+"onboarding_voice_ready" = "Ready";
+"onboarding_voice_not_ready" = "Not ready";
+"onboarding_needs_free_space" = "Needs %@ free space";
+"onboarding_needs_translation" = "Needs %@ translation";
+"onboarding_download_failed" = "Download failed";
+"onboarding_retry" = "Retry";

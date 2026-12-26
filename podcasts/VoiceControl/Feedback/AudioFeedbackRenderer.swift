@@ -10,10 +10,15 @@ class AudioFeedbackRenderer {
     private let ducker: any AudioSessionDucking
     private var renderTask: Task<Void, Never>?
 
-    init(earconPlayer: EarconPlayer, ttsEngine: TtsEngineProtocol, ducker: any AudioSessionDucking = AudioSessionDucker()) {
+    /// Injectable for tests; production reads the onboarding choice store.
+    private let voiceLanguageProvider: () -> String?
+
+    init(earconPlayer: EarconPlayer, ttsEngine: TtsEngineProtocol, ducker: any AudioSessionDucking = AudioSessionDucker(),
+         voiceLanguageProvider: @escaping () -> String? = { OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage }) {
         self.earconPlayer = earconPlayer
         self.ttsEngine = ttsEngine
         self.ducker = ducker
+        self.voiceLanguageProvider = voiceLanguageProvider
     }
 
     func render(_ response: VoiceResponse, language: String? = nil) {
@@ -69,6 +74,8 @@ class AudioFeedbackRenderer {
     }
 
     private var currentLanguage: String {
-        Locale.current.language.languageCode?.identifier ?? "en"
+        // The chosen voice language (onboarding language offer) wins over the phone's
+        // own language: a phone in Italian with voice set to English speaks English.
+        VoiceLanguages.current(chosenVoiceLanguage: voiceLanguageProvider())
     }
 }

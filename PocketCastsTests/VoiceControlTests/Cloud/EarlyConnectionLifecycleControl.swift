@@ -23,6 +23,7 @@ final class EarlyConnectionLifecycleControl: XCTestCase {
     /// Unused by this control: it exercises the early-connection lifecycle, never playback.
     private struct UnusedPlaybackSink: VoicePlaybackSink {
         var isPlaying: Bool { false }
+        var currentTime: TimeInterval = 0
         func pause() -> VoiceResponse { .silent }
         func resume() -> VoiceResponse { .silent }
         func seekRelative(deltaSeconds: Int?, direction: SeekDirection) -> VoiceResponse { .silent }

@@ -1897,14 +1897,6 @@ podcasts med dig</string>
     <string>OK</string>
     <key>on</key>
     <string>Till</string>
-    <key>onboarding_quote_author</key>
-    <string>Pocket Casts-användare</string>
-    <key>onboarding_quote_best</key>
-    <string>Bästa podcast-appen som finns. Utan tvekan</string>
-    <key>onboarding_quote_customization</key>
-    <string>Mängden anpassning är vansinnig</string>
-    <key>onboarding_quote_folders</key>
-    <string>Att organisera mina podcasts i mappar är genialt</string>
     <key>onboarding_recommendations_subtitle</key>
     <string>Här är några bra shower att börja med. Tryck för att följa, söka eller importera från andra appar.</string>
     <key>onboarding_recommendations_title</key>
@@ -4542,5 +4534,18 @@ Detta innebär att du kan koppla av med vetskapen om att allt det hårda arbete 
     <string>Årligen</string>
     <key>you_might_like</key>
     <string>Du kanske gillar</string>
+    <key>onboarding_getting_voice_ready</key>
+    <string>Förbereder rösten · %d%%</string>
+    <key>onboarding_needs_free_space</key>
+    <string>Kräver %@ ledigt utrymme</string>
+    <key>onboarding_needs_translation</key>
+    <string>Kräver översättning för %@</string>
+    <key>onboarding_download_failed</key>
+    <string>Nedladdningen misslyckades</string>
+    <key>onboarding_retry</key>
+    <string>Försök igen</string>
+    <key>onboarding_voice_offer_line</key>
+    <string>Rösten är ännu inte tillgänglig på ditt språk. Du kan använda rösten på något av dessa språk:</string>
+
   </dict>
 </plist>

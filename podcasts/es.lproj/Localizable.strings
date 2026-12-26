@@ -1897,14 +1897,6 @@ pódcast contigo</string>
     <string>Vale</string>
     <key>on</key>
     <string>Activado</string>
-    <key>onboarding_quote_author</key>
-    <string>Usuario de Pocket Casts</string>
-    <key>onboarding_quote_best</key>
-    <string>La mejor aplicación de podcasts, con diferencia</string>
-    <key>onboarding_quote_customization</key>
-    <string>La cantidad de personalización es una locura</string>
-    <key>onboarding_quote_folders</key>
-    <string>Organizar mis podcasts por carpetas es genial</string>
     <key>onboarding_recommendations_subtitle</key>
     <string>Aquí tienes programas fantásticos con los que empezar. Toca para seguir, buscar o importar desde otras aplicaciones.</string>
     <key>onboarding_recommendations_title</key>
@@ -4542,5 +4534,18 @@ Con esta función, el trabajo que has hecho para organizar tu página de podcast
     <string>Anual</string>
     <key>you_might_like</key>
     <string>Puede que te guste</string>
+    <key>onboarding_getting_voice_ready</key>
+    <string>Preparando la voz · %d%%</string>
+    <key>onboarding_needs_free_space</key>
+    <string>Falta espacio libre de %@</string>
+    <key>onboarding_needs_translation</key>
+    <string>Falta la traducción de %@</string>
+    <key>onboarding_download_failed</key>
+    <string>Error de descarga</string>
+    <key>onboarding_retry</key>
+    <string>Reintentar</string>
+    <key>onboarding_voice_offer_line</key>
+    <string>La voz aún no está disponible en tu idioma. Puedes usar la voz en uno de estos idiomas:</string>
+
   </dict>
 </plist>

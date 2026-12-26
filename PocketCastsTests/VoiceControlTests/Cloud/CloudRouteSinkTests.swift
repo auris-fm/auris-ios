@@ -3511,11 +3511,25 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     }
 
 
-    // MARK: - Terms-not-current questions (accounts.md "Updated terms")
 
-    private func makeTermsHoldSink(
-        isTermsCurrent: @escaping () -> Bool,
-        onTermsNotCurrent: @escaping () -> Void
+    // MARK: - Account gate (one gate, merged from the two PRs' guards)
+
+    /// Builds a template bundle whose VoiceTemplates carries ONLY the given key, so the
+    /// spoken-template resolution in the gated path is assertable without shipping test
+    /// fixtures inside the app bundle.
+    private func makeTemplateBundle(_ key: String, _ value: String) -> Bundle {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let lproj = dir.appendingPathComponent("en.lproj")
+        try? FileManager.default.createDirectory(at: lproj, withIntermediateDirectories: true)
+        let content = "\"\(key)\" = \"\(value)\";\n"
+        try? content.write(to: lproj.appendingPathComponent("VoiceTemplates.strings"), atomically: true, encoding: .utf8)
+        return Bundle(path: dir.path)!
+    }
+
+    private func makeGatedSink(
+        accountBlock: @escaping () -> CloudRouteSink.AccountBlock?,
+        onAccountBlocked: ((CloudRouteSink.AccountBlock) -> Void)? = nil,
+        templates: SpokenTemplateResolver = SpokenTemplateResolver()
     ) -> (sink: CloudRouteSink, creations: () -> Int) {
         let cloudConfig = CloudConfig(defaults: defaults)
         var creations = 0
@@ -3529,28 +3543,118 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
                 self.capturedTask = built.task
                 return built.client
             },
+            accountBlock: accountBlock,
+            onAccountBlocked: onAccountBlocked,
             isConfigured: { !cloudConfig.baseUrl.isEmpty },
-            isTermsCurrent: isTermsCurrent,
-            onTermsNotCurrent: onTermsNotCurrent,
             audioPlayer: nil,
             playbackSink: playback,
             fingerprintMapper: mapper,
             playbackPositionMs: { self.playback.positionMs },
             cloudPlaybackContextState: contextState,
             analytics: voiceAnalytics,
+            spokenTemplates: templates,
             conversationManager: testConversationManager(),
             hostPauseObserver: NoHostPauseObserving()
         )
         return (sink, { creations })
     }
 
-    /// While `terms_current` is false a cloud question is HELD on the phone (accounts.md
+    /// A signed-out QUESTION is refused with the sign-in line, fires the sign-in hook ONCE,
+    /// and never reaches the wire: no client is created, no conversation is prepared. This is
+    /// the onboarding spec's "sign in to ask about episodes" answer replacing the bare error.
+    func testSignedOutQuestionSpeaksTheSignInLineFiresTheHookAndNeverTouchesTheWire() async {
+        let templates = SpokenTemplateResolver(
+            localeBundle: makeTemplateBundle("general.sign_in_required", "Sign in to ask about episodes")
+        )
+        var hookCount = 0
+        let (sink, creations) = makeGatedSink(
+            accountBlock: { .signedOut },
+            onAccountBlocked: { _ in hookCount += 1 },
+            templates: templates
+        )
+        let result = await sink.routeToCloud(
+            request: "how long does a habit take to stick", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-so-1")
+        guard case .spoken(let line) = result.response else {
+            XCTFail("the sign-in LINE must be spoken, got \(result.response)")
+            return
+        }
+        XCTAssertEqual(line, "Sign in to ask about episodes")
+        XCTAssertEqual(result.outcome, .refused)
+        XCTAssertEqual(hookCount, 1, "the sign-in sheet hook fires exactly once per signed-out question")
+        XCTAssertEqual(creations(), 0, "a refused signed-out question must not create a client or touch the wire")
+    }
+
+    /// Without the user's locale carrying the line, the channel falls back to the error earcon
+    /// per the spoken-template rule — the hook still fires, so the sheet still shows.
+    func testSignedOutQuestionWithoutTranslationKeepsTheErrorEarconButFiresTheHook() async {
+        var hookCount = 0
+        // An explicit template bundle WITHOUT the key models a locale whose translation has
+        // not shipped (the production resolver reads only the locale bundle, no en fallback).
+        // No onboarding choice may leak in here either: the resolver would resolve the
+        // chosen language's bundle and speak instead of using the earcon.
+        let defaults = UserDefaults.standard
+        let storedChoice = defaults.string(forKey: OnboardingVoiceLanguageStore.defaultsKey)
+        defaults.removeObject(forKey: OnboardingVoiceLanguageStore.defaultsKey)
+        defer {
+            if let storedChoice { defaults.set(storedChoice, forKey: OnboardingVoiceLanguageStore.defaultsKey) }
+        }
+        let templates = SpokenTemplateResolver(
+            localeBundle: makeTemplateBundle("general.some_other_key", "unused")
+        )
+        let (sink, creations) = makeGatedSink(
+            accountBlock: { .signedOut },
+            onAccountBlocked: { _ in hookCount += 1 },
+            templates: templates
+        )
+        let result = await sink.routeToCloud(
+            request: "how long does a habit take to stick", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-so-2")
+        guard case .earcon(let earcon) = result.response else {
+            XCTFail("the untranslated locale must keep the error earcon, got \(result.response)")
+            return
+        }
+        XCTAssertEqual(earcon, .error)
+        XCTAssertEqual(result.outcome, .refused)
+        XCTAssertEqual(hookCount, 1)
+        XCTAssertEqual(creations(), 0)
+    }
+
+    /// Trailing silence opens the early connection WITHOUT an utterance id, so the
+    /// account gate must live there too: gated, no socket opens and no client
+    /// is created — otherwise the refusal at question time leaves a held connection
+    /// dangling until the next utterance replaces it.
+    func testSignedOutTrailingSilenceOpensNoEarlyConnection() async {
+        let (sink, creations) = makeGatedSink(accountBlock: { .signedOut })
+        let tag = await sink.beginEarlyConnection(tag: CloudRouteSink.mintEarlyConnectionTag())
+        XCTAssertNil(tag, "signed out, trailing silence must not open an early connection")
+        XCTAssertEqual(creations(), 0, "signed out, no client may be created for an early connection")
+    }
+
+    /// A ready account (signed in, current terms) dispatches normally: the hook never
+    /// fires and the wire is used.
+    func testSignedInQuestionDispatchesNormallyWithoutFiringTheHook() async {
+        var hookCount = 0
+        let (sink, creations) = makeGatedSink(
+            accountBlock: { nil },
+            onAccountBlocked: { _ in hookCount += 1 }
+        )
+        let result = await sink.routeToCloud(
+            request: "how long does a habit take to stick", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-so-3")
+        XCTAssertNotEqual(result.outcome, .refused, "a signed-in question must not be refused by the gate")
+        XCTAssertEqual(hookCount, 0)
+        XCTAssertGreaterThan(creations(), 0, "the question must reach the wire")
+    }
+
+    /// While the terms are not current a cloud question is HELD on the phone (accounts.md
     /// "Updated terms"): no client is created and no socket dials, the interim cloud-error
     /// line is spoken in the user's locale, the notice hook fires once, and the turn is refused.
     func test_termsNotCurrentQuestion_isHeldLocally_speaksTheLine_callsTheNoticeHook_andNeverDials() async {
         var hookCount = 0
-        let (sink, creations) = makeTermsHoldSink(
-            isTermsCurrent: { false }, onTermsNotCurrent: { hookCount += 1 })
+        let (sink, creations) = makeGatedSink(
+            accountBlock: { .termsNotCurrent },
+            onAccountBlocked: { _ in hookCount += 1 })
 
         let result = await sink.routeToCloud(
             request: "how long does a habit take to stick", tier: .free,
@@ -3567,7 +3671,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     /// Trailing silence opens the early connection without an utterance id: the hold must live
     /// there too, or a held question opens a socket the question-time refusal never sends on.
     func test_termsNotCurrent_opensNoEarlyConnection() async {
-        let (sink, creations) = makeTermsHoldSink(isTermsCurrent: { false }, onTermsNotCurrent: {})
+        let (sink, creations) = makeGatedSink(accountBlock: { .termsNotCurrent })
 
         let tag = await sink.beginEarlyConnection(tag: CloudRouteSink.mintEarlyConnectionTag())
 
@@ -3578,8 +3682,9 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     /// A question while the terms are current dispatches normally: no hook, the wire is used.
     func test_termsCurrentQuestion_dispatchesNormally() async {
         var hookCount = 0
-        let (sink, creations) = makeTermsHoldSink(
-            isTermsCurrent: { true }, onTermsNotCurrent: { hookCount += 1 })
+        let (sink, creations) = makeGatedSink(
+            accountBlock: { nil },
+            onAccountBlocked: { _ in hookCount += 1 })
 
         let result = await sink.routeToCloud(
             request: "how long does a habit take to stick", tier: .free,
@@ -4990,6 +5095,7 @@ private final class RecordingPlaybackSink: VoicePlaybackSink, @unchecked Sendabl
     /// poll a snapshot that may predate it.
     private let resumeLatch = NSCondition()
 
+    var currentTime: TimeInterval = 0
     var isPlaying: Bool {
         lock.lock(); defer { lock.unlock() }
         return storedIsPlaying
@@ -11294,6 +11400,7 @@ private struct NoOpCloudPlaybackContextProvider: PlaybackContextProvider {
 
 private final class NoOpCloudPlaybackSink: VoicePlaybackSink {
     var isPlaying: Bool { false }
+    var currentTime: TimeInterval = 0
     func pause() -> VoiceResponse { .silent }
     func resume() -> VoiceResponse { .silent }
     func seekRelative(deltaSeconds: Int?, direction: SeekDirection) -> VoiceResponse { .silent }

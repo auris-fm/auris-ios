@@ -45,3 +45,6 @@
    (docs/specs/cloud-assistant.md#error-codes).
    Never mentions records or storage. */
 "cloud_error_corrupt_record" = "申し訳ありません。会話の流れがわからなくなってしまいました。もう一度話しかけていただくと、新しい会話が始まります。";
+
+/* The question needs an account: guest users hear this instead of the error earcon. */
+"general.sign_in_required" = "それについて質問するにはサインインが必要です。";

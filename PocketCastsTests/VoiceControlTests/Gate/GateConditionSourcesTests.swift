@@ -72,6 +72,13 @@ final class GateConditionSourcesTests: XCTestCase {
         // The gate starts enabled (current 2-rule posture); readiness is
         // refined as the pipeline/router report in.
         XCTAssertEqual(monitor.setup.enabledByUser, .allowed)
+        // Readiness must start UNKNOWN = blocked. If it started `.allowed` and only
+        // flipped when the async router-ready task reported in, the gate would
+        // reach `.listening(wakeWord)` and open the microphone during onboarding
+        // before any model existed. Starting blocked means no path opens the mic
+        // before setup is confirmed.
+        XCTAssertNotEqual(monitor.setup.modelsReady, .allowed, "models must not start ready: an unverified start opened the mic during onboarding")
+        XCTAssertFalse(monitor.setup.isReady, "setup must not be ready before the router reports in")
     }
 
     func test_gateConflicts_isClear_withOtherAppPlaying() {

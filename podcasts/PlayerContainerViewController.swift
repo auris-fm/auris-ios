@@ -1,4 +1,5 @@
 import PocketCastsUtils
+import SwiftUI
 import UIKit
 
 class PlayerContainerViewController: SimpleNotificationsViewController, PlayerTabDelegate, PlayerItemContainerDelegate {
@@ -197,6 +198,9 @@ class PlayerContainerViewController: SimpleNotificationsViewController, PlayerTa
         update()
 
         NotificationCenter.default.addObserver(self, selector: #selector(handleAppWillBecomeActive), name: UIApplication.willEnterForegroundNotification, object: nil)
+        #if !APPCLIP
+        NotificationCenter.default.addObserver(self, selector: #selector(guidedFirstTryPlaybackDidStartWithNote), name: Constants.Notifications.playbackStarted, object: nil)
+        #endif
 
         // To avoid weird animations when apearing, we add the transcript view here
         #if !APPCLIP
@@ -204,6 +208,48 @@ class PlayerContainerViewController: SimpleNotificationsViewController, PlayerTa
         #endif
     }
 
+
+    #if !APPCLIP
+    /// The guided first try comes with a playback start while the player is on screen once
+    /// voice can work (onboarding.md "Guided first try"). A start that doesn't qualify — off
+    /// screen (impossible here, the observer exists only while the player is up), under a
+    /// minute left, voice not ready — shows nothing and spends nothing: the shown flag is
+    /// written only when the sheet actually presents.
+    @objc private func guidedFirstTryPlaybackDidStartWithNote() {
+        // One hop so the episode, its duration and the position are in place before the facts
+        // are read.
+        DispatchQueue.main.async { [weak self] in
+            self?.showGuidedFirstTryIfOffered()
+        }
+    }
+
+    private func showGuidedFirstTryIfOffered() {
+        guard presentedViewController == nil else { return }
+        Task { @MainActor in
+            let defaults = UserDefaults.standard
+            let state = await GuidedFirstTryOffer.state(
+                defaults: defaults,
+                episodeRemainingSeconds: { Self.guidedFirstTryEpisodeRemainingSeconds() }
+            )
+            guard GuidedFirstTryPresenter.showsNow(playerOnScreen: true, state: state) else { return }
+
+            defaults.set(true, forKey: GuidedFirstTryPresenter.offeredKey)
+            let sheet = GuidedFirstTryView { [weak self] in
+                self?.dismiss(animated: true)
+            }
+            let controller = UIHostingController(rootView: sheet.setupDefaultEnvironment())
+            controller.modalPresentationStyle = .pageSheet
+            present(controller, animated: true)
+        }
+    }
+
+    /// Seconds left in the episode now playing (0 when nothing plays, which never clears the
+    /// under-a-minute floor).
+    private static func guidedFirstTryEpisodeRemainingSeconds() -> Double {
+        guard let episode = PlaybackManager.shared.currentEpisode else { return 0 }
+        return max(0, Double(episode.duration) - PlaybackManager.shared.currentTime)
+    }
+    #endif
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)

@@ -74,6 +74,9 @@ struct AurisEmailSignInView: View {
             Spacer()
         }
         .background(theme.primaryUi01)
+        .onDisappear {
+            model.flowExited()
+        }
     }
 }
 
@@ -139,5 +142,14 @@ final class AurisEmailSignInModel: ObservableObject {
                 FileLog.shared.addMessage("EmailSignIn: sign-in failed — \(error)")
             }
         }
+    }
+
+    /// Every exit off the email screen — the back button, an edge-swipe pop, the whole
+    /// onboarding sheet being dismissed — passes here. Leaving without having signed in
+    /// cancels that sign-in, so the next sign-in from anywhere must not finish setup on
+    /// its behalf; the success path has already run by the time the screen goes away on
+    /// success, so clearing then is harmless.
+    func flowExited() {
+        coordinator.emailFlowCancelled()
     }
 }

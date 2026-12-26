@@ -168,16 +168,21 @@ private final class IntegrationPlaybackSink: VoicePlaybackSink {
     /// Host playing at the moment the turn reads it. Tests set this to
     /// false to model a user who paused before speaking.
     var isPlaying = true
+    var currentTime: TimeInterval = 0
     let currentPosition: Int
     let episodeDuration: Int
     var lastSeekPosition: Int?
+    private(set) var pauseCount = 0
 
     init(currentPosition: Int, episodeDuration: Int) {
         self.currentPosition = currentPosition
         self.episodeDuration = episodeDuration
     }
 
-    func pause() -> VoiceResponse { .earcon(.success) }
+    func pause() -> VoiceResponse {
+        pauseCount += 1
+        return .earcon(.success)
+    }
     func resume() -> VoiceResponse { .silent }
     func seekRelative(deltaSeconds: Int?, direction: SeekDirection) -> VoiceResponse {
         let delta = deltaSeconds ?? (direction == .backward ? -30 : 30)

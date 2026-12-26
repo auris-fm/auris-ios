@@ -26,6 +26,12 @@ class VoiceControlService: ObservableObject {
     private let executor: any VoiceIntentExecuting
     private let audioRenderer: AudioFeedbackRenderer
     private let gracePeriodSignal: GracePeriodSignal
+    /// Whether the platform's translation model for a language is installed right now. A phone
+    /// whose speech is not English (zh/ja/ko/yue) needs it to translate before routing, so voice
+    /// stays blocked until it is installed (onboarding spec, "Model download – Translation model").
+    private let translationReady: @Sendable (String) async -> Bool
+    /// The voice language: the offer's choice, else the phone's own language.
+    private let voiceLanguage: () -> String
 
     /// The manager whose live origin follows the grace window. An EXPLICIT dependency rather than a
     /// reach-through to a test accessor: production must not depend on `…ForTesting` or a force-cast.
@@ -418,7 +424,14 @@ class VoiceControlService: ObservableObject {
         /// on the call, like `parsedIntentObserverFactory`: a sink-wide slot would let an
         /// overlapping dispatch overwrite another's observation, so the assertion could be made
         /// against the wrong turn.
-        preparedObserverFactory: (@Sendable (IntentRoutingInput) -> CloudRouteSink.PreparedObserver?)? = nil
+        preparedObserverFactory: (@Sendable (IntentRoutingInput) -> CloudRouteSink.PreparedObserver?)? = nil,
+        /// Whether the platform's translation model for a language is installed right now.
+        /// Constructor injection only: production passes Apple's `LanguageAvailability` answer.
+        translationReady: @escaping @Sendable (String) async -> Bool = { language in
+            await AppleTranslationTranslator().isReady(sourceLanguage: language)
+        },
+        /// The voice language: the offer's choice, else the phone's own.
+        voiceLanguage: @escaping () -> String = { VoiceLanguages.current() }
     ) {
         self.conditionMonitor = conditionMonitor
         self.routeMonitor = routeMonitor
@@ -432,6 +445,8 @@ class VoiceControlService: ObservableObject {
         self.executor = executor
         self.audioRenderer = audioRenderer
         self.gracePeriodSignal = gracePeriodSignal
+        self.translationReady = translationReady
+        self.voiceLanguage = voiceLanguage
         self.liveOriginManager = liveOriginManager
         self.analytics = analytics
         self.contributionCollector = contributionCollector
@@ -493,7 +508,11 @@ class VoiceControlService: ObservableObject {
     }
 
     func startIfAllowed() {
-        // Invoked on every `applicationDidBecomeActive` — arm once only.
+        // Invoked on every `applicationDidBecomeActive`: the translation model may have been
+        // installed in system Settings while the app was away, so re-check the readiness it
+        // blocks before arming anything.
+        Task { @MainActor [weak self] in self?.translationModelChanged() }
+        // Arm once only.
         guard !didArmLifecycle else { return }
         didArmLifecycle = true
 
@@ -556,6 +575,18 @@ class VoiceControlService: ObservableObject {
             self.applyGate(gate)
         }
         .store(in: &cancellables)
+
+        // Onboarding step 3 runs only the bundled wake-word stage: the models may not be
+        // downloaded yet, and a detection goes to the setup screen — nothing to recognition,
+        // routing or the cloud (voice-control-core.md: the step-3 ModelsReady exception).
+        asrEngine.wakeWordStageOnly = conditionMonitor.setupListening.runsWakeWordStageOnly
+        conditionMonitor.$setupListening
+            .map { $0.runsWakeWordStageOnly }
+            .removeDuplicates()
+            .sink { [weak self] stageOnly in
+                self?.asrEngine.wakeWordStageOnly = stageOnly
+            }
+            .store(in: &cancellables)
 
         // The ASR/router callbacks, including the serial capture path a dialog `new_command`
         // re-processes through (spec 0443b70) — armed at FIRST ARM, exactly as before the
@@ -1157,7 +1188,12 @@ class VoiceControlService: ObservableObject {
         }
         asrEngine.onWakeWordDetected = { [weak self] in
             self?.gracePeriodSignal.onWakeWordDetected()
-            Task { @MainActor in self?.audioRenderer.playEarcon(.wakeWord) }
+            Task { @MainActor in
+                self?.audioRenderer.playEarcon(.wakeWord)
+                // Setup's step 3 listens for the name so the step can confirm it and move on;
+                // nothing past the wake word runs during setup.
+                NotificationCenter.postOnMainThread(notification: .onboardingWakeWordHeard)
+            }
         }
         // Trailing silence on an addressed utterance is when the connection should open: the user
         // appears to have finished, the endpoint has not fired, so the handshake overlaps the
@@ -1252,17 +1288,49 @@ class VoiceControlService: ObservableObject {
             self?.latestRouterMetrics = metrics
         }
 
-        // Single-flight LFM load — one task even if startIfAllowed were re-entered.
-        // Main-actor: `updateModelsReady` publishes `$setup`, which the gate chain
-        // reads on main, so this producer must reach main like the others rather
-        // than writing from the cooperative pool after `ensureReady()` resumes.
-        //
-        // Capture the ROUTER, not `self`, across the download. `guard let self` above an `await`
-        // keeps the whole service alive for as long as the model fetch takes — on a cold cache that
-        // outlives `stop()`, so a stopped service could not deallocate until the download finished.
-        // The router is what the await actually needs; everything after it re-binds weakly and does
-        // nothing if the service is gone. The download itself is deliberately NOT cancelled: it is
-        // single-flight and shared, so cancelling it would penalise the next start.
+        checkIntentRouterReady()
+
+        // The router check is a ONE-SHOT disk read (`VoiceModelGate.installedState`), and it ran
+        // above while the launch download was still going: a fresh install records
+        // `router_not_ready` and nothing would ever ask again, so voice stayed dead until the
+        // app was killed. The download's ready event re-runs the check (and the backend preload,
+        // whose failed attempt cleared itself) so voice works in the same process as the
+        // download — including after the language offer started a plan.
+        NotificationCenter.default.publisher(for: .onboardingModelsReady)
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.modelsBecameReady() }
+            }
+            .store(in: &cancellables)
+    }
+
+    /// The launch download reached Ready after this service armed: run the router check again
+    /// (it only ever failed because the files were still downloading) and kick the backend
+    /// preload. No-op when the router already engaged — re-running would re-publish `.allowed`
+    /// for nothing.
+    @MainActor
+    private func modelsBecameReady() {
+        // The UNMASKED readiness: on step 3 `setup.modelsReady` reads `.allowed` through the
+        // step-3 listening exception even while the download is unfinished, so guarding on it
+        // would skip the re-check and leave the session routerless until relaunch.
+        guard !conditionMonitor.rawModelsReady.isAllowed else { return }
+        FileLog.shared.addMessage("[VoicePipeline] Models ready — checking the intent router again")
+        asrEngine.preloadBackend()
+        checkIntentRouterReady()
+    }
+
+    /// Single-flight LFM load — one task even if startIfAllowed were re-entered.
+    /// Main-actor: `updateModelsReady` publishes `$setup`, which the gate chain
+    /// reads on main, so this producer must reach main like the others rather
+    /// than writing from the cooperative pool after `ensureReady()` resumes.
+    ///
+    /// Capture the ROUTER, not `self`, across the download. `guard let self` above an `await`
+    /// keeps the whole service alive for as long as the model fetch takes — on a cold cache that
+    /// outlives `stop()`, so a stopped service could not deallocate until the download finished.
+    /// The router is what the await actually needs; everything after it re-binds weakly and does
+    /// nothing if the service is gone. The download itself is deliberately NOT cancelled: it is
+    /// single-flight and shared, so cancelling it would penalise the next start.
+    private func checkIntentRouterReady() {
+        intentRouterReadyTask?.cancel()
         let router = intentRouter
         intentRouterReadyTask = Task { @MainActor [weak self] in
             let result = await router.ensureReady()
@@ -1270,7 +1338,7 @@ class VoiceControlService: ObservableObject {
             switch result {
             case .success:
                 FileLog.shared.addMessage("[VoicePipeline] Intent router ready")
-                self.conditionMonitor.updateModelsReady(.allowed)
+                await self.reportModelsReady(routerReady: true)
             case .failure(let error):
                 FileLog.shared.addMessage("[VoicePipeline] Intent router FAILED: \(error)")
                 // A router that cannot engage must block capture rather than
@@ -1278,6 +1346,35 @@ class VoiceControlService: ObservableObject {
                 self.conditionMonitor.updateModelsReady(.blocked(reason: "router_not_ready"))
             }
         }
+    }
+
+    /// The models are verified: publish the condition the gate reads. On a phone whose speech
+    /// is not English the translation model is part of that readiness — voice stays blocked and
+    /// Settings shows "Needs <language> translation" until it is installed.
+    @MainActor
+    private func reportModelsReady(routerReady: Bool) async {
+        guard routerReady else {
+            conditionMonitor.updateModelsReady(.blocked(reason: "router_not_ready"))
+            return
+        }
+        let language = voiceLanguage()
+        if TranslationModel.blocksVoice(languageCode: language, installed: await translationReady(language)) {
+            FileLog.shared.addMessage("[VoicePipeline] Translation model missing for \(language) — voice blocked")
+            conditionMonitor.updateModelsReady(.blocked(reason: TranslationModel.notInstalledReason))
+            return
+        }
+        conditionMonitor.updateModelsReady(.allowed)
+    }
+
+    /// The translation model may have been installed since the last check — Apple's sheet
+    /// finished, or the person installed it in system Settings and came back. Run the check
+    /// again (only while the translation model is what blocks readiness, so a blocked
+    /// `router_not_ready` is not re-run on every foreground).
+    @MainActor
+    func translationModelChanged() {
+        guard case .blocked(let reason) = conditionMonitor.setup.modelsReady,
+              reason == TranslationModel.notInstalledReason else { return }
+        checkIntentRouterReady()
     }
 
     @MainActor
@@ -2456,6 +2553,7 @@ final class MicLifecycleLogger {
         if !posture.setup.enabledByUser.isAllowed { reasons.append("EnabledByUser") }
         if !posture.setup.deviceSupported.isAllowed { reasons.append("DeviceSupported") }
         if !posture.setup.modelsReady.isAllowed { reasons.append("ModelsReady") }
+        if !posture.setup.setupAllowsListening.isAllowed { reasons.append("SetupAllowsListening") }
         if !posture.conflicts.notOnCall.isAllowed { reasons.append("NotOnCall") }
         if !posture.conflicts.notCasting.isAllowed { reasons.append("NotCasting") }
         if !posture.conflicts.batteryOk.isAllowed { reasons.append("BatteryOk") }

@@ -121,15 +121,49 @@ class LiveConditionMonitor: ObservableObject {
     /// has never expressed a preference; an explicit off is persisted and restored.
     static let userEnabledDefaultsKey = "VoiceControl.UserEnabled"
 
-    @Published var setup: GateSetup = {
-        let persisted = UserDefaults.standard.object(forKey: LiveConditionMonitor.userEnabledDefaultsKey)
-        let enabled = (persisted as? Bool) ?? true
-        return .init(
-            enabledByUser: enabled ? .allowed : .blocked(reason: "user_disabled"),
-            deviceSupported: .allowed,
-            modelsReady: .allowed
-        )
-    }()
+    /// The stored enable choice, in the one place that reads it: anything else that needs the
+    /// answer (setup's "no voice") asks here rather than repeating the key and its default.
+    static func storedUserEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        (defaults.object(forKey: userEnabledDefaultsKey) as? Bool) ?? true
+    }
+
+    @Published var setup: GateSetup = .resolved(
+        enabledByUser: LiveConditionMonitor.storedUserEnabled() ? .allowed : .blocked(reason: "user_disabled"),
+        deviceSupported: .allowed,
+        // Start UNKNOWN = blocked: readiness is a REPORT from the async
+        // router task, not an assumption. Starting `.allowed` let the gate
+        // reach `.listening(wakeWord)` and open the microphone during
+        // onboarding, before any model existed, until the first
+        // `voiceNotReady` flipped it (see GateConditionSourcesTests).
+        modelsReady: .blocked(reason: "models_unchecked"),
+        setupListening: .finished
+    ) {
+        didSet {
+            // A direct assignment of the conditions is a new report too (controls drive them
+            // this way): keep the raw readiness in step so a later setup-rule change resolves
+            // around it instead of reverting it. The step-3 exception is not a report — it only
+            // masks a blocked one — so it is not taken as one.
+            guard setup.modelsReady != oldValue.modelsReady,
+                  !(setupListening.allowsListeningBeforeModels && setup.modelsReady.isAllowed) else { return }
+            modelsCondition = setup.modelsReady
+        }
+    }
+
+    /// What first-run setup allows the microphone right now: `SetupAllowsListening` and the
+    /// step-3 `ModelsReady` exception. `.finished` until told otherwise — the gate's own
+    /// conditions then decide, as they did before onboarding had a rule.
+    @Published private(set) var setupListening: SetupListening = .finished
+
+    /// The readiness the service last reported — `setup.modelsReady` is this with the onboarding
+    /// rule applied.
+    private var modelsCondition: GateCondition = .blocked(reason: "models_unchecked")
+
+    /// The UNMASKED readiness: `setup.modelsReady` shows `.allowed` on step 3 of setup even
+    /// while the download is still going (the step-3 exception masks the blocked condition so
+    /// listening can start). Consumers that must distinguish "the models really finished" from
+    /// "setup merely permits listening" — `VoiceControlService.modelsBecameReady()`'s no-op
+    /// guard — read this, not the masked one.
+    var rawModelsReady: GateCondition { modelsCondition }
     @Published var conflicts: GateConflicts = .init(
         notOnCall: .allowed,
         notCasting: .allowed,
@@ -162,10 +196,20 @@ class LiveConditionMonitor: ObservableObject {
         return .none
     }
 
-    init(gracePeriodSignal: GracePeriodSignal, playbackContextPublisher: AnyPublisher<Bool, Never>? = nil) {
+    init(gracePeriodSignal: GracePeriodSignal,
+         playbackContextPublisher: AnyPublisher<Bool, Never>? = nil,
+         setupListening: SetupListening = .finished) {
         self.foregroundSource = ForegroundConditionSource(gracePeriodSignal: gracePeriodSignal)
         self.gracePeriodSignal = gracePeriodSignal
         self.playbackContextSource = playbackContextPublisher.map { PlaybackContextConditionSource(publisher: $0) }
+        self.setupListening = setupListening
+        self.modelsCondition = setup.modelsReady
+        self.setup = .resolved(
+            enabledByUser: setup.enabledByUser,
+            deviceSupported: setup.deviceSupported,
+            modelsReady: modelsCondition,
+            setupListening: setupListening
+        )
         bind()
     }
 
@@ -243,6 +287,20 @@ class LiveConditionMonitor: ObservableObject {
                 self?.gracePeriodSignal.onPlaybackContextChanged(available)
             }
             .store(in: &cancellables)
+
+        // Setup moving (a step change, setup finishing) re-reads the setup rule, and so does a
+        // sign-in or sign-out: setup is never presented to a signed-in user, so their stored
+        // step must not keep `SetupAllowsListening` blocked. The flow writes its defaults on
+        // main and posts from there; hop at the source anyway, like every other producer of the
+        // gate chain.
+        NotificationCenter.default
+            .publisher(for: .onboardingSetupChanged)
+            .merge(with: NotificationCenter.default.publisher(for: .userLoginDidChange))
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.updateSetupListening(SetupListening.current())
+            }
+            .store(in: &cancellables)
     }
 
     /// Re-samples every conflict from its live source and republishes, so a
@@ -262,20 +320,38 @@ class LiveConditionMonitor: ObservableObject {
 
     func updateModelsReady(_ condition: GateCondition) {
         FileLog.shared.addMessage("[VoicePipeline] ModelsReady: \(condition)")
-        setup = GateSetup(
-            enabledByUser: setup.enabledByUser,
-            deviceSupported: setup.deviceSupported,
-            modelsReady: condition
-        )
+        modelsCondition = condition
+        republishSetup()
     }
 
     func updateUserEnabled(_ enabled: Bool) {
         FileLog.shared.addMessage("[VoicePipeline] UserEnabled: \(enabled)")
         UserDefaults.standard.set(enabled, forKey: Self.userEnabledDefaultsKey)
-        setup = GateSetup(
+        setup = .resolved(
             enabledByUser: enabled ? .allowed : .blocked(reason: "user_disabled"),
             deviceSupported: setup.deviceSupported,
-            modelsReady: setup.modelsReady
+            modelsReady: modelsCondition,
+            setupListening: setupListening
+        )
+    }
+
+    /// Setup moved (a step change, or setup finished): re-read what it allows.
+    func updateSetupListening(_ listening: SetupListening) {
+        guard listening != setupListening else { return }
+        if listening.allowsListening != setupListening.allowsListening
+            || listening.allowsListeningBeforeModels != setupListening.allowsListeningBeforeModels {
+            FileLog.shared.addMessage("[VoicePipeline] SetupAllowsListening: \(listening)")
+        }
+        setupListening = listening
+        republishSetup()
+    }
+
+    private func republishSetup() {
+        setup = .resolved(
+            enabledByUser: setup.enabledByUser,
+            deviceSupported: setup.deviceSupported,
+            modelsReady: modelsCondition,
+            setupListening: setupListening
         )
     }
 }

@@ -27,6 +27,23 @@ final class AsrBackendSelectorTests: XCTestCase {
         }
     }
 
+    /// Below iOS 26 a translating language (zh/ja/ko/yue) is not supported on the phone: no
+    /// backend is selected, so voice stays off there (spec ruling) — while en/de/es/fr still
+    /// select.
+    func test_select_belowIOS26_theTranslatingLocalesAreUnsupported() {
+        let selector = AsrBackendSelector()
+        for localeCode in ["zh", "ja", "ko", "yue", "zh_CN"] {
+            XCTAssertNil(selector.select(locale: Locale(identifier: localeCode), canTranslate: false),
+                         "Locale \(localeCode) needs Apple's translation session (iOS 26+)")
+            XCTAssertFalse(AsrBackendSelector.supports(locale: Locale(identifier: localeCode), canTranslate: false),
+                           "the Settings row hides for Locale \(localeCode) below iOS 26")
+        }
+        XCTAssertTrue(selector.select(locale: Locale(identifier: "en_US"), canTranslate: false) is SenseVoiceBackend)
+        XCTAssertTrue(selector.select(locale: Locale(identifier: "de"), canTranslate: false) is CanaryFlashBackend)
+        XCTAssertNil(VoiceControlAssembly().resolveAsrBackend(locale: Locale(identifier: "zh"), canTranslate: false),
+                     "assembly fails closed for a translating locale below iOS 26: no backend, so no voice service")
+    }
+
     func test_select_unsupportedLocale_returnsNil() {
         let selector = AsrBackendSelector()
         for localeCode in ["ar", "ru", "pt"] {

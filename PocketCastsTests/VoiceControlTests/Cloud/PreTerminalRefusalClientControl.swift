@@ -244,6 +244,7 @@ private final class RefusalPlaybackSink: VoicePlaybackSink, @unchecked Sendable 
     private(set) var positionMs: Int64 = 0
     func setPositionMs(_ ms: Int64) { positionMs = ms }
     var isPlaying: Bool { false }
+    var currentTime: TimeInterval = 0
     func pause() -> VoiceResponse { .silent }
     func resume() -> VoiceResponse { .silent }
     func seekRelative(deltaSeconds: Int?, direction: SeekDirection) -> VoiceResponse { .silent }

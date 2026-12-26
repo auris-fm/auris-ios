@@ -178,7 +178,8 @@ final class BoundedCaptureRestartTests: XCTestCase {
         monitor.setup = GateSetup(
             enabledByUser: GateCondition.blocked(reason: "user_disabled"),
             deviceSupported: .allowed,
-            modelsReady: .allowed
+            modelsReady: .allowed,
+            setupAllowsListening: .allowed
         )
         await waitUntil(timeout: 5) { !service.isListening }
 
@@ -186,7 +187,8 @@ final class BoundedCaptureRestartTests: XCTestCase {
         monitor.setup = GateSetup(
             enabledByUser: .allowed,
             deviceSupported: .allowed,
-            modelsReady: .allowed
+            modelsReady: .allowed,
+            setupAllowsListening: .allowed
         )
         await waitUntil(timeout: 5) { service.isListening }
         XCTAssertTrue(service.isListening, "re-enabling voice control runs capture again")
@@ -278,7 +280,8 @@ extension BoundedCaptureRestartTests {
         monitor.setup = GateSetup(
             enabledByUser: GateCondition.blocked(reason: "user_disabled"),
             deviceSupported: .allowed,
-            modelsReady: .allowed
+            modelsReady: .allowed,
+            setupAllowsListening: .allowed
         )
         await settle()
         session.available = [port(.bluetoothHFP, uid: "bt-mic")]
@@ -288,7 +291,8 @@ extension BoundedCaptureRestartTests {
         monitor.setup = GateSetup(
             enabledByUser: .allowed,
             deviceSupported: .allowed,
-            modelsReady: .allowed
+            modelsReady: .allowed,
+            setupAllowsListening: .allowed
         )
         await waitUntil(timeout: 5) { session.configureCount >= 2 }
         XCTAssertEqual(session.configureCount, 2,

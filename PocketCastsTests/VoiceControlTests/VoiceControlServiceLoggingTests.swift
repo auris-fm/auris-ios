@@ -29,7 +29,7 @@ final class VoiceControlServiceLoggingTests: XCTestCase {
         GatePosture(
             allowed: mode != nil,
             listeningMode: mode,
-            setup: GateSetup(enabledByUser: enabledByUser, deviceSupported: .allowed, modelsReady: .allowed),
+            setup: GateSetup(enabledByUser: enabledByUser, deviceSupported: .allowed, modelsReady: .allowed, setupAllowsListening: .allowed),
             conflicts: GateConflicts(
                 notOnCall: notOnCall,
                 notCasting: .allowed,

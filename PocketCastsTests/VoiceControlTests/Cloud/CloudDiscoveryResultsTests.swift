@@ -225,6 +225,7 @@ private final class RecordingPlaybackSinkForResults: VoicePlaybackSink {
     /// Host playing at the moment the turn reads it. Tests set this to
     /// false to model a user who paused before speaking.
     var isPlaying = true
+    var currentTime: TimeInterval = 0
     func pause() -> VoiceResponse { .silent }
     func resume() -> VoiceResponse { .silent }
     func seekRelative(deltaSeconds: Int?, direction: SeekDirection) -> VoiceResponse { .silent }

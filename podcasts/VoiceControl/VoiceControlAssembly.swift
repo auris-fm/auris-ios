@@ -27,6 +27,10 @@ class VoiceControlAssembly {
     /// Constructor dependency (default: a fresh handler for production), so a
     /// control can observe hold state on the very handler the service uses.
     let interruptionHandler: AudioSessionInterruptionHandler
+    /// Presents the sign-in sheet for signed-out questions (never stacks one). A property,
+    /// not a closure literal, so the SAME presenter instance backs every build and its
+    /// last-presented sheet tracking survives rebuilds.
+    let signInSheetPresenter = SignInSheetPresenter()
     /// The client factory the assembly used, retained so the acceptance operator entry submits through
     /// the SAME client the sink was built with rather than constructing a second one. Set when the
     /// service is built; production and tests both flow through it.
@@ -125,7 +129,17 @@ class VoiceControlAssembly {
         // the pipeline (capture registration, routing, provenance) real. Without this a control
         // must supply audio the real model happens to classify as speech, which makes the test
         // depend on an external recording that a clean checkout does not have.
-        injectedSpeechClassifier: SpeechFrameClassifier? = nil
+        injectedSpeechClassifier: SpeechFrameClassifier? = nil,
+        // Test-only injection: a control that must hear the wake word through the real gate and
+        // engine supplies a detector that detects; nil in production — the bundled detector is
+        // built unchanged.
+        injectedWakeWordDetector: WakeWordDetectorProtocol? = nil,
+        // Constructor injection only: a control replaces Apple's translation-model answer so
+        // the gate's translation condition can be exercised without a system model installed.
+        translationReady: @escaping @Sendable (String) async -> Bool = { language in
+            await AppleTranslationTranslator().isReady(sourceLanguage: language)
+        },
+        voiceLanguage: @escaping () -> String = { VoiceLanguages.current() }
     ) -> VoiceControlService? {
         // THE PAIR RULE first, before any wiring: `inference` and `modelManager` are one
         // coherence pair. The mixed branch below used to fill a missing half with a production
@@ -171,13 +185,17 @@ class VoiceControlAssembly {
             // (episode loaded/cleared) or playback ending re-samples the ACTUAL provider rather
             // than assuming a direction.
             playbackContextPublisher: PlaybackContextConditionSource
-                .production(provider: playbackContextAvailable).publisher
+                .production(provider: playbackContextAvailable).publisher,
+            // What first-run setup allows right now: the gate listens only on steps 3 and 4, and
+            // step 3 runs the bundled wake-word stage before the models (voice-control-core.md:
+            // SetupAllowsListening, the step-3 ModelsReady exception).
+            setupListening: SetupListening.current()
         )
         let interruptionHandler = self.interruptionHandler
 
         let locale = Locale.current
         guard let asrBackend = resolveAsrBackend(locale: locale, override: injectedBackend) else {
-            let lang = locale.language.languageCode?.identifier ?? "?"
+            let lang = VoiceLanguages.current(appLanguage: locale.language.languageCode?.identifier)
             FileLog.shared.addMessage(
                 "[VoicePipeline] unsupported locale \(lang) — voice control disabled (no Whisper product route)"
             )
@@ -196,7 +214,7 @@ class VoiceControlAssembly {
             return nil
         }
 
-        let wakeWordDetector = WakeWordDetector(
+        let wakeWordDetector: WakeWordDetectorProtocol = injectedWakeWordDetector ?? WakeWordDetector(
             melModel: bundleURL("melspectrogram.ort"),
             embedModel: bundleURL("embedding_model.ort"),
             classifierModel: bundleURL("auris.ort"),
@@ -510,6 +528,25 @@ class VoiceControlAssembly {
             statsQuerySink: StatsQuerySink(dataManager: .shared),
             cloudRouteSink: CloudRouteSink(
                 clientFactory: acceptanceClientFactoryForBuild(injectedClientFactory),
+                // ONE ACCOUNT-STATE GATE (merge of the two PRs' guards): the live sign-in read
+                // (the syncing email, not userId — older email logins can have a nil userId
+                // until a network backfill succeeds, and those users are signed IN) and the
+                // stored terms state, read at the moment of use. Signed out opens the sign-in
+                // sheet over whatever is topmost — the same pattern the podcast page uses for
+                // login-required actions; terms-held re-opens the updated-terms notice. Local
+                // playback commands are never routed to this sink, so they keep working.
+                accountBlock: {
+                    guard SyncManager.isUserLoggedIn() else { return .signedOut }
+                    return ServerSettings.accountTermsCurrent(defaults: .standard) ? nil : .termsNotCurrent
+                },
+                onAccountBlocked: { [signInSheetPresenter] block in
+                    switch block {
+                    case .signedOut:
+                        signInSheetPresenter.presentSignInSheet()
+                    case .termsNotCurrent:
+                        Task { @MainActor in TermsNoticePresenter.presentFromKeyWindow() }
+                    }
+                },
                 // PARITY WINDOW (Android parity): the straggler window reads the engine's
                 // latest-started speech epoch DIRECTLY at render, so a speech that started
                 // just before the render is in the armed value even if its onset callback
@@ -517,10 +554,6 @@ class VoiceControlAssembly {
                 // Grace contract: expiry holds while the answer is actually draining/playing and
                 // resumes exactly once at the real stop — identity-bound to the turn's window.
                 isConfigured: { !(injectedCloudConfig ?? CloudConfig.shared).baseUrl.isEmpty },
-                // accounts.md "Updated terms": a cloud question while the terms are not
-                // current re-opens the updated-terms notice (the sink has already refused it
-                // locally and spoken the interim line).
-                onTermsNotCurrent: { Task { @MainActor in TermsNoticePresenter.presentFromKeyWindow() } },
                 audioPlayer: cloudAudioPlayer,
                 playbackManager: playbackManager,
                 playbackSink: playbackSink,
@@ -595,8 +628,9 @@ class VoiceControlAssembly {
             ?? AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: injectedTtsEngine)
 
         // Pre-warm TTS engine so first speak has no init penalty.
-        // Language matches the device locale (same as ASR pipeline).
-        let language = Locale.current.language.languageCode?.identifier ?? "en"
+        // Language is the voice language (the chosen one, else the phone's), same as the
+        // ASR pipeline and spoken lines.
+        let language = VoiceLanguages.current()
         // Warmed off the launch path: resolving a voice reaches the system speech
         // service, so awaiting it here would hold up service construction.
         Task { @MainActor in await injectedTtsEngine.warmUp(language: language) }
@@ -624,7 +658,9 @@ class VoiceControlAssembly {
             onInputBarrierSettled: onInputBarrierSettled,
             onInputTerminal: onInputTerminal,
             parsedIntentObserverFactory: parsedIntentObserverFactory,
-            preparedObserverFactory: preparedObserverFactory
+            preparedObserverFactory: preparedObserverFactory,
+            translationReady: translationReady,
+            voiceLanguage: voiceLanguage
         )
         // An absent sharing origin disables SHARING only. Returning nil here took out the whole Voice
         // Control service — a working feature broken because an unrelated one is unconfigured, which is
@@ -751,9 +787,22 @@ class VoiceControlAssembly {
     /// - Parameter override: PER-ASSEMBLY substitution; `nil` keeps the product selector, so
     /// production is unchanged. A per-instance parameter rather than a global static, so one
     /// fixture's substitution cannot leak into a concurrently running case.
-    func resolveAsrBackend(locale: Locale, override: (() -> AsrBackend?)? = nil) -> AsrBackend? {
+    func resolveAsrBackend(locale: Locale, override: (() -> AsrBackend?)? = nil,
+                           chosenLanguageProvider: () -> String? = { OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage },
+                           canTranslate: Bool = VoiceLanguages.platformCanTranslate) -> AsrBackend? {
         if let override { return override() }
-        return AsrBackendSelector().select(locale: locale)
+        // The onboarding choice wins over the phone locale: an
+        // Italian phone with English chosen must get a working backend. A choice
+        // outside the voice matrix is ignored — it must not ENABLE voice where
+        // the locale wouldn't.
+        let effective: Locale
+        if let chosen = chosenLanguageProvider(),
+           VoiceLanguages.isSupported(chosen, canTranslate: canTranslate) {
+            effective = Locale(identifier: chosen)
+        } else {
+            effective = locale
+        }
+        return AsrBackendSelector().select(locale: effective, canTranslate: canTranslate)
     }
 
     private func bundleURL(_ filename: String) -> URL {

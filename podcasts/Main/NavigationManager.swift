@@ -302,6 +302,7 @@ class NavigationManager {
     func showNotificationsPermissionsModal() {
         mainController?.showNotificationsPermissions()
     }
+
 }
 
 // MARK: - Helpers

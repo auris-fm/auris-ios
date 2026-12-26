@@ -2,6 +2,12 @@ import SwiftUI
 
 struct VoiceControlSettingsView: View {
     @ObservedObject var service: VoiceControlService
+    // The onboarding rows must re-render as the launch download progresses; reading the
+    // shared status through the body alone never subscribes to its @Published state.
+    @ObservedObject private var onboardingStatus = OnboardingDownloadStatus.shared
+    /// A fresh id per ask: re-setting it re-runs the `translationTask` and re-presents Apple's
+    /// download sheet ("Needs <language> translation" → the button opens the sheet again).
+    @State private var translationRequest: UUID?
 
     var body: some View {
         List {
@@ -10,7 +16,9 @@ struct VoiceControlSettingsView: View {
             Section {
                 Toggle(isOn: Binding(
                     get: { service.gatePosture.setup.enabledByUser.isAllowed },
-                    set: { service.setUserEnabled($0) }
+                    set: { enabled in
+                        service.setUserEnabled(enabled)
+                    }
                 )) {
                     Text("Enable Voice Control")
                 }
@@ -21,6 +29,11 @@ struct VoiceControlSettingsView: View {
             }
 
             Section {
+                onboardingStatusRows()
+                if case .blocked(let reason) = service.gatePosture.setup.modelsReady,
+                   reason == TranslationModel.notInstalledReason {
+                    translationRow()
+                }
                 statusRow(label: "Wake Word Model", value: readinessText(service.gatePosture.setup.modelsReady))
                 // iOS exposes one combined readiness condition for the speech stack; there is no
                 // separate published backend flag, so this reports the condition the app actually
@@ -43,19 +56,72 @@ struct VoiceControlSettingsView: View {
             VoiceSharingSectionHost(localModel: service.voiceSharingLifetime?.settingsModel)
         }
         .navigationTitle("Voice Control")
+        .background {
+            if #available(iOS 18.0, *), let request = translationRequest {
+                TranslationModelSheetHost(languageCode: VoiceLanguages.current(), request: request) {
+                    translationRequest = nil
+                    service.translationModelChanged()
+                }
+            }
+        }
+    }
+
+    /// "Needs <language> translation" with a button that opens Apple's download sheet again; the
+    /// voice gate stays closed (modelsReady blocked) until the model is installed.
+    private func translationRow() -> some View {
+        HStack {
+            Text(L10n.onboardingNeedsTranslation(
+                TranslationModel.displayName(for: VoiceLanguages.current())
+            ))
+            Spacer()
+            Button(L10n.onboardingRetry) { translationRequest = UUID() }
+        }
     }
 
     private func readinessText(_ condition: GateCondition) -> String {
-        condition.isAllowed ? "Ready" : "Not ready"
+        condition.isAllowed ? L10n.onboardingVoiceReady : L10n.onboardingVoiceNotReady
+    }
+
+    /// The launch download's live state. Free space gets an explicit ask with a Retry;
+    /// failures offer Retry; progress shows one overall percentage.
+    @ViewBuilder
+    private func onboardingStatusRows() -> some View {
+        switch onboardingStatus.state {
+        case .downloading:
+            statusRow(label: Text(L10n.onboardingGettingVoiceReady(onboardingStatus.percent)), value: "")
+        case .needsFreeSpace(let needed):
+            let size = ByteCountFormatter.string(fromByteCount: Int64(needed), countStyle: .file)
+            HStack {
+                Text(L10n.onboardingNeedsFreeSpace(size))
+                Spacer()
+                Button(L10n.onboardingRetry) { onboardingStatus.retry() }
+            }
+        case .failed:
+            HStack {
+                Text(L10n.onboardingDownloadFailed)
+                Spacer()
+                Button(L10n.onboardingRetry) { onboardingStatus.retry() }
+            }
+        default:
+            EmptyView()
+        }
     }
 
     private func statusRow(label: String, value: String) -> some View {
+        statusRow(label: Text(label), value: value)
+    }
+
+    private func statusRow(label: Text, value: String) -> some View {
+        statusRow(label: label, valueText: Text(value))
+    }
+
+    private func statusRow(label: Text, valueText: Text) -> some View {
         HStack {
-            Text(label)
+            label
                 .font(.caption)
                 .foregroundColor(.secondary)
             Spacer()
-            Text(value)
+            valueText
                 .font(.caption)
         }
     }
