@@ -18,7 +18,7 @@ class SpokenTemplateResolver {
     /// The localization of `localeBundle`, captured ONCE in `init` (an injected
     /// `.lproj` bundle is tagged from the bundle itself). A fall-through tags with
     /// this immutable value, never with state a chosen-language path may have
-    /// overwritten (reviewer on the merge: a stale tag after a choice change).
+    /// overwritten — a stale tag after a choice change.
     private let localeLocalization: String?
 
     /// - Parameter localeBundle: injectable for tests; defaults to the bundle for
@@ -124,8 +124,8 @@ class SpokenTemplateResolver {
     ///
     /// A phone in Italian with voice set to English: `it.lproj` carries no
     /// `VoiceTemplates.strings`, so an un-routed main-bundle lookup would return
-    /// English text tagged `it` — English read by an Italian voice (reviewer on
-    /// the merge). Here the chosen `en` bundle supplies both.
+    /// English text tagged `it` — English read by an Italian voice. Here the chosen
+    /// `en` bundle supplies both.
     static func spokenLocalization(chosen: String?,
                                    mainBundle: Bundle = .main) -> (bundle: Bundle, name: String) {
         // The chosen voice language first: its `.lproj` must also CARRY the
