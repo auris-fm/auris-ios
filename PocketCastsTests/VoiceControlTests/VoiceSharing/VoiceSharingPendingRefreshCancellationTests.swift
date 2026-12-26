@@ -161,10 +161,12 @@ final class VoiceSharingPendingRefreshCancellationTests: XCTestCase {
     }
 
     private func makeClient() -> VoiceSharingAccountClient {
-        VoiceSharingAccountClient(
+        let session = HeldProjectionWire.session()
+        addTeardownBlock { session.invalidateAndCancel() }
+        return VoiceSharingAccountClient(
             baseURLProvider: { "https://unit.test" },
             tokenProvider: PendingRefreshToken(),
-            session: HeldProjectionWire.session(),
+            session: session,
             sessionIdentity: { "gen-1" },
             membershipStore: store)
     }

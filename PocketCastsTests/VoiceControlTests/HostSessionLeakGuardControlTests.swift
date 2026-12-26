@@ -61,6 +61,14 @@ final class HostSessionLeakGuardControlTests: XCTestCase {
         XCTAssertTrue(issue?.compactDescription.contains("second@example.com") ?? false)
     }
 
+    func test_replacingALeftoverTokenWithAnother_isReported() {
+        let dirty = HostSessionState(syncingEmail: nil, accessToken: "stored-token")
+        let ended = HostSessionState(syncingEmail: nil, accessToken: "other-token")
+        let issue = HostSessionState.leakIssue(started: dirty, ended: ended)
+        XCTAssertNotNil(issue, "a test that replaces the leftover token and does not put it back is a leak")
+        XCTAssertTrue(issue?.compactDescription.contains("syncingV2Token") ?? false)
+    }
+
     func test_hostStateReadsTheHostStores() {
         XCTAssertEqual(HostSessionState.read(),
                        HostSessionState(syncingEmail: ServerSettings.syncingEmail(),
