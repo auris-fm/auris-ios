@@ -81,9 +81,8 @@ final class SpokenTemplateResolverTests: XCTestCase {
     }
 
     /// A main-bundle resolution tags the line with the localization the table
-    /// lookup actually used.
+    /// lookup actually used — on the en test host, "en".
     func test_resolve_carriesTheTableLocalization() {
-        XCTAssertEqual(resolver.resolve("chapter.next").language,
-                       Bundle.main.preferredLocalizations.first ?? "en")
+        XCTAssertEqual(resolver.resolve("chapter.next").language, "en")
     }
 }
