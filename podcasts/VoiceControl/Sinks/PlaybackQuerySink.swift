@@ -36,7 +36,7 @@ class PlaybackQuerySink: VoicePlaybackQuerySink {
         guard let episode = episode as? Episode else { return noPodcast() }
         guard let podcast = parentPodcastFor(episode.podcastUuid),
               let title = podcast.title, !title.isEmpty else { return noPodcast() }
-        return .spoken(title)
+        return .spoken(templates.rawTextLine(title))
     }
 
     func position() -> VoiceResponse {
@@ -84,6 +84,6 @@ class PlaybackQuerySink: VoicePlaybackQuerySink {
         guard let episode = playbackManager.currentEpisode else {
             return .spoken(templates.resolve("playback.nothing_playing"))
         }
-        return .spoken(episode.displayableTitle())
+        return .spoken(templates.rawTextLine(episode.displayableTitle()))
     }
 }

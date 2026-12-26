@@ -3579,7 +3579,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             XCTFail("the sign-in LINE must be spoken, got \(result.response)")
             return
         }
-        XCTAssertEqual(line, "Sign in to ask about episodes")
+        XCTAssertEqual(line.text, "Sign in to ask about episodes")
         XCTAssertEqual(result.outcome, .refused)
         XCTAssertEqual(hookCount, 1, "the sign-in sheet hook fires exactly once per signed-out question")
         XCTAssertEqual(creations(), 0, "a refused signed-out question must not create a client or touch the wire")
@@ -9921,7 +9921,7 @@ final class CloudRouteSinkErrorLocalizationTests: SocketCapturingTestCase {
             """
         let response = await makeSink().routeToCloud(request: "x", tier: .free, context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-95")
 
-        XCTAssertEqual(response.response, .spoken("Connection lost. Please try again."), "a code with a template is spoken")
+        XCTAssertEqual(response.response, .spoken(SpokenLine(text: "Connection lost. Please try again.", language: "en")), "a code with a template is spoken")
     }
 
     func testCodeWithoutATemplateUsesTheErrorEarcon() async {
@@ -10035,7 +10035,7 @@ final class CloudRouteSinkLocaleRuleTests: SocketCapturingTestCase {
         let resolver = SpokenTemplateResolver()
         XCTAssertEqual(
             resolver.resolveForUserLocale("cloud_error_connection_lost"),
-            "Connection lost. Please try again."
+            SpokenLine(text: "Connection lost. Please try again.", language: "en")
         )
     }
 
@@ -10044,7 +10044,7 @@ final class CloudRouteSinkLocaleRuleTests: SocketCapturingTestCase {
         // The test host's own bundle carries the en.lproj translation.
         let enBundle = Bundle(path: Bundle.main.path(forResource: "en", ofType: "lproj") ?? "") ?? Bundle.main
         let response = await makeSink(localeBundle: enBundle).routeToCloud(request: "x", tier: .free, context: context(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-98")
-        XCTAssertEqual(response.response, .spoken("Connection lost. Please try again."))
+        XCTAssertEqual(response.response, .spoken(SpokenLine(text: "Connection lost. Please try again.", language: "en")))
     }
 }
 
@@ -10113,17 +10113,17 @@ final class CloudRouteSinkLimitExceededFeedbackTests: SocketCapturingTestCase {
         , utteranceId: "u-99")
         XCTAssertEqual(
             response.response,
-            .spoken("You have reached your Auris free daily limit. Please try again tomorrow."),
+            .spoken(SpokenLine(text: "You have reached your Auris free daily limit. Please try again tomorrow.", language: "en")),
             "limit_exceeded must speak the client's own template naming Auris and the daily limit"
         )
         // EXACTLY ONCE, not merely "contains": the response is a single .spoken value, and it is
         // not the generic remote text.
-        guard case let .spoken(text) = response.response else {
+        guard case let .spoken(line) = response.response else {
             XCTFail("expected a single .spoken response, got \(response.response)")
             return
         }
-        XCTAssertNotEqual(text, "this turn was not admitted", "the remote diagnostic must not be spoken")
-        XCTAssertEqual(text.components(separatedBy: "Auris").count - 1, 1, "Auris is named exactly once")
+        XCTAssertNotEqual(line.text, "this turn was not admitted", "the remote diagnostic must not be spoken")
+        XCTAssertEqual(line.text.components(separatedBy: "Auris").count - 1, 1, "Auris is named exactly once")
     }
 
     /// THE REMOTE MESSAGE IS NEVER SPOKEN (spec 961fab07) — and not only for `limit_exceeded`.
@@ -10145,10 +10145,10 @@ final class CloudRouteSinkLimitExceededFeedbackTests: SocketCapturingTestCase {
             response.response, .earcon(.error),
             "a remote operator diagnostic must never be spoken"
         )
-        if case let .spoken(text) = response.response {
+        if case let .spoken(line) = response.response {
             XCTAssertFalse(
-                text.contains("model-vendor-a"),
-                "the remote message leaked into speech: \(text)"
+                line.text.contains("model-vendor-a"),
+                "the remote message leaked into speech: \(line.text)"
             )
         }
     }
@@ -10166,8 +10166,8 @@ final class CloudRouteSinkLimitExceededFeedbackTests: SocketCapturingTestCase {
             request: "x", tier: .free, context: context(), origin: cloudTestOrigin, selection: nil
         , utteranceId: "u-101")
         XCTAssertEqual(response.response, .earcon(.error), "an unknown code gets local feedback, not remote text")
-        if case let .spoken(text) = response.response {
-            XCTAssertFalse(text.contains("42"), "the remote message leaked into speech: \(text)")
+        if case let .spoken(line) = response.response {
+            XCTAssertFalse(line.text.contains("42"), "the remote message leaked into speech: \(line.text)")
         }
         XCTAssertEqual(response.outcome, .failed(code: "some_unmapped_code"))
     }
@@ -10273,7 +10273,7 @@ final class CloudRouteSinkLimitExceededFeedbackTests: SocketCapturingTestCase {
         renderer.render(owner)
         XCTAssertEqual(
             owner,
-            .spoken("You have reached your Auris free daily limit. Please try again tomorrow.")
+            .spoken(SpokenLine(text: "You have reached your Auris free daily limit. Please try again tomorrow.", language: "en"))
         )
         // DUPLICATE of the SAME utterance: the sink settles it and the executor renders nothing.
         let duplicate = await executor.execute(CloudRouteIntent(
@@ -10319,14 +10319,14 @@ final class CloudRouteSinkLimitExceededFeedbackTests: SocketCapturingTestCase {
                 continue
             }
             let resolver = SpokenTemplateResolver(localeBundle: bundle)
-            let text = resolver.resolveForUserLocale("cloud_error_limit_exceeded")
+            let line = resolver.resolveForUserLocale("cloud_error_limit_exceeded")
             XCTAssertFalse(
-                text.isEmpty,
+                line.isEmpty,
                 "\(c.locale) has no daily-limit template: a non-English user would hear only an earcon"
             )
             XCTAssertTrue(
-                text.contains("Auris"),
-                "\(c.locale) daily-limit text must name Auris (got: \(text))"
+                line.text.contains("Auris"),
+                "\(c.locale) daily-limit text must name Auris (got: \(line.text))"
             )
         }
     }
@@ -10348,14 +10348,14 @@ final class CloudRouteSinkLimitExceededFeedbackTests: SocketCapturingTestCase {
                 continue
             }
             let resolver = SpokenTemplateResolver(locale: Locale(identifier: localeID))
-            let text = resolver.resolveForUserLocale("cloud_error_limit_exceeded")
+            let line = resolver.resolveForUserLocale("cloud_error_limit_exceeded")
             XCTAssertFalse(
-                text.isEmpty,
+                line.isEmpty,
                 "\(localeID) discovers a bundle without the daily-limit template: a regional user would hear only an earcon"
             )
             XCTAssertTrue(
-                text.contains("Auris"),
-                "\(localeID) daily-limit text must name Auris (got: \(text))"
+                line.text.contains("Auris"),
+                "\(localeID) daily-limit text must name Auris (got: \(line.text))"
             )
         }
     }
@@ -10363,12 +10363,12 @@ final class CloudRouteSinkLimitExceededFeedbackTests: SocketCapturingTestCase {
     func test_dailyLimitKeyIsFoundByRealLocaleDiscovery() {
         for identifier in ["en", "de", "es", "fr", "ja", "ko", "zh-Hans", "yue"] {
             let resolver = SpokenTemplateResolver(locale: Locale(identifier: identifier))
-            let text = resolver.resolveForUserLocale("cloud_error_limit_exceeded")
+            let line = resolver.resolveForUserLocale("cloud_error_limit_exceeded")
             XCTAssertFalse(
-                text.isEmpty,
+                line.isEmpty,
                 "the resolver did not discover a daily-limit template for \(identifier)"
             )
-            XCTAssertTrue(text.contains("Auris"), "\(identifier) text must name Auris: \(text)")
+            XCTAssertTrue(line.text.contains("Auris"), "\(identifier) text must name Auris: \(line.text)")
         }
     }
 
@@ -10379,7 +10379,7 @@ final class CloudRouteSinkLimitExceededFeedbackTests: SocketCapturingTestCase {
         let resolver = SpokenTemplateResolver(localeBundle: enBundle)
         XCTAssertEqual(
             resolver.resolveForUserLocale("cloud_error_limit_exceeded"),
-            "You have reached your Auris free daily limit. Please try again tomorrow."
+            SpokenLine(text: "You have reached your Auris free daily limit. Please try again tomorrow.", language: "en")
         )
     }
 }
@@ -10498,7 +10498,7 @@ final class CloudRequiredErrorGapRecordingTests: SocketCapturingTestCase {
         let (response, lines) = await runTurn(code: "limit_exceeded", bundle: englishBundle(), utterance: utterance)
         XCTAssertEqual(
             response.response,
-            .spoken("You have reached your Auris free daily limit. Please try again tomorrow.")
+            .spoken(SpokenLine(text: "You have reached your Auris free daily limit. Please try again tomorrow.", language: "en"))
         )
         XCTAssertTrue(lines.isEmpty, "a translated Required code is not a gap: \(lines)")
     }
@@ -10554,9 +10554,9 @@ final class CloudRequiredErrorTemplateCoverageTests: XCTestCase {
         for locale in locales {
             let resolver = SpokenTemplateResolver(localeBundle: locale.bundle)
             for code in requiredCodes {
-                let text = resolver.resolveForUserLocale("cloud_error_\(code)")
+                let line = resolver.resolveForUserLocale("cloud_error_\(code)")
                 XCTAssertFalse(
-                    text.isEmpty,
+                    line.isEmpty,
                     "\(locale.name) has no template for Required code \(code): that user hears only an earcon"
                 )
             }
@@ -10682,10 +10682,10 @@ final class CloudRequiredErrorTemplateCoverageTests: XCTestCase {
         let resolver = SpokenTemplateResolver(localeBundle: bundle)
         // The three lines that say "just now" in Cantonese.
         for code in ["speech_unavailable", "internal_error", "retrieval_unavailable"] {
-            let text = resolver.resolveForUserLocale("cloud_error_\(code)")
-            XCTAssertFalse(text.isEmpty, "yue/\(code) lost its line")
-            XCTAssertTrue(text.contains("啱啱"), "yue/\(code) must use 啱啱: \(text)")
-            XCTAssertFalse(text.contains("啱啲"), "yue/\(code) uses the misspelling 啱啲: \(text)")
+            let line = resolver.resolveForUserLocale("cloud_error_\(code)")
+            XCTAssertFalse(line.isEmpty, "yue/\(code) lost its line")
+            XCTAssertTrue(line.text.contains("啱啱"), "yue/\(code) must use 啱啱: \(line.text)")
+            XCTAssertFalse(line.text.contains("啱啲"), "yue/\(code) uses the misspelling 啱啲: \(line.text)")
         }
     }
 
@@ -10700,7 +10700,7 @@ final class CloudRequiredErrorTemplateCoverageTests: XCTestCase {
             let expected = try XCTUnwrap(approvedCopy[locale.name], locale.name)
             for code in requiredCodes where expected[code] != nil {
                 XCTAssertEqual(
-                    resolver.resolveForUserLocale("cloud_error_\(code)"),
+                    resolver.resolveForUserLocale("cloud_error_\(code)").text,
                     expected[code],
                     "\(locale.name)/\(code) does not speak the approved line"
                 )
@@ -10748,9 +10748,9 @@ final class CloudRequiredErrorTemplateCoverageTests: XCTestCase {
         for locale in latinLocales {
             let resolver = SpokenTemplateResolver(localeBundle: locale.bundle)
             for code in requiredCodes {
-                let text = resolver.resolveForUserLocale("cloud_error_\(code)").lowercased()
-                for word in forbidden where text.contains(word) {
-                    XCTFail("\(locale.name)/\(code) speaks the system term '\(word)': \(text)")
+                let line = resolver.resolveForUserLocale("cloud_error_\(code)")
+                for word in forbidden where line.text.lowercased().contains(word) {
+                    XCTFail("\(locale.name)/\(code) speaks the system term '\(word)': \(line.text)")
                 }
             }
         }
@@ -10817,13 +10817,14 @@ final class SpokenTemplateLocaleFallbackTests: XCTestCase {
     func testUnsupportedNonEnglishLocaleDoesNotFallBackToEnglish() {
         // The app ships en.lproj; a locale with no matching bundle must not get it.
         let resolver = SpokenTemplateResolver(locale: Locale(identifier: "xx-XX"))
-        XCTAssertEqual(resolver.resolveForUserLocale("cloud_error_connection_lost"), "",
-                       "no bundle for the user's language ⇒ nothing to speak ⇒ the caller uses the earcon")
+        XCTAssertTrue(resolver.resolveForUserLocale("cloud_error_connection_lost").isEmpty,
+                      "no bundle for the user's language ⇒ nothing to speak ⇒ the caller uses the earcon")
     }
 
     func testSupportedLocaleStillResolves() {
         let resolver = SpokenTemplateResolver(locale: Locale(identifier: "en-US"))
-        XCTAssertEqual(resolver.resolveForUserLocale("cloud_error_connection_lost"), "Connection lost. Please try again.")
+        XCTAssertEqual(resolver.resolveForUserLocale("cloud_error_connection_lost"),
+                       SpokenLine(text: "Connection lost. Please try again.", language: "en"))
     }
 
     /// Asserts the **discovered bundle**, not a translation: `zh-Hans.lproj` ships
@@ -11542,7 +11543,7 @@ final class CloudRouteExpiredConversationTests: SocketCapturingTestCase {
             selection: .wakeWord, utteranceId: "expired-spoken-1"
         )
         XCTAssertEqual(
-            response.response, .spoken("That conversation has ended."),
+            response.response, .spoken(SpokenLine(text: "That conversation has ended.", language: "en")),
             "an ended conversation is explained in words; an earcon tells the user nothing (outcome \(response.outcome))"
         )
     }
@@ -11636,7 +11637,7 @@ final class CloudRouteExpiredConversationTests: SocketCapturingTestCase {
             }
             let resolver = SpokenTemplateResolver(localeBundle: bundle)
             XCTAssertEqual(
-                resolver.resolveForUserLocale("cloud_error_conversation_expired"), line,
+                resolver.resolveForUserLocale("cloud_error_conversation_expired").text, line,
                 "\(dir) must speak the same ended-conversation line as the other app"
             )
         }
@@ -11655,7 +11656,7 @@ final class CloudRouteExpiredConversationTests: SocketCapturingTestCase {
         )
         XCTAssertEqual(
             response.response,
-            .spoken("Sorry, I couldn't answer that just now. Please try again."),
+            .spoken(SpokenLine(text: "Sorry, I couldn't answer that just now. Please try again.", language: "en")),
             "a failed answer needs words, not a tone (outcome \(response.outcome))"
         )
     }
@@ -11672,7 +11673,7 @@ final class CloudRouteExpiredConversationTests: SocketCapturingTestCase {
         )
         XCTAssertEqual(
             response.response,
-            .spoken("Sorry, I couldn't answer that just now. Please try again."),
+            .spoken(SpokenLine(text: "Sorry, I couldn't answer that just now. Please try again.", language: "en")),
             "an internal failure is explained the same way as a missing voice (outcome \(response.outcome))"
         )
     }
@@ -11701,11 +11702,11 @@ final class CloudRouteExpiredConversationTests: SocketCapturingTestCase {
             }
             let resolver = SpokenTemplateResolver(localeBundle: bundle)
             XCTAssertEqual(
-                resolver.resolveForUserLocale("cloud_error_speech_unavailable"), line,
+                resolver.resolveForUserLocale("cloud_error_speech_unavailable").text, line,
                 "\(dir) must explain a missing voice in its own language"
             )
             XCTAssertEqual(
-                resolver.resolveForUserLocale("cloud_error_internal_error"), line,
+                resolver.resolveForUserLocale("cloud_error_internal_error").text, line,
                 "\(dir) must say the same sentence for an internal failure"
             )
         }
@@ -11780,7 +11781,7 @@ final class CloudRouteExpiredConversationTests: SocketCapturingTestCase {
         hold.release()
         let delayedResult = await delayed.value
         XCTAssertEqual(
-            delayedResult.response, .spoken("That conversation has ended."),
+            delayedResult.response, .spoken(SpokenLine(text: "That conversation has ended.", language: "en")),
             "premise: the delayed turn must report the expired conversation (outcome \(delayedResult.outcome))"
         )
 

@@ -38,7 +38,7 @@ final class DiagnosticMicOverrideControl: XCTestCase {
         private(set) var executed: [String] = []
         func execute(_ intent: any VoiceIntent) async -> VoiceResponse {
             executed.append(String(describing: type(of: intent)))
-            return .spoken("ok")
+            return .spoken(SpokenLine(text: "ok", language: "en"))
         }
     }
 

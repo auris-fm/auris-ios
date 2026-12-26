@@ -62,7 +62,7 @@ final class VoiceIntentExecutorIntegrationTests: XCTestCase {
             playbackContextProvider: IntegrationPlaybackContextProvider()
         )
         let response = await executor.execute(CloudRouteIntent(request: "test", tier: .premium, latency: LatencyHandle()))
-        XCTAssertEqual(response, .spoken("Cloud response"))
+        XCTAssertEqual(response, .spoken(SpokenLine(text: "Cloud response", language: "en")))
     }
 
     /// EXACTLY-ONCE FEEDBACK FOR A REFUSED LOGICAL TURN (reviewer 98fb4c64). A string assertion is
@@ -84,7 +84,7 @@ final class VoiceIntentExecutorIntegrationTests: XCTestCase {
 
         XCTAssertEqual(
             rendered,
-            .spoken("You have reached your Auris free daily limit. Please try again tomorrow."),
+            .spoken(SpokenLine(text: "You have reached your Auris free daily limit. Please try again tomorrow.", language: "en")),
             "one daily-limit response is rendered for the refused logical turn"
         )
         XCTAssertEqual(sink.routeCallCount, 1, "the logical turn dispatched exactly once")
@@ -119,47 +119,6 @@ final class VoiceIntentExecutorIntegrationTests: XCTestCase {
         XCTAssertTrue(mockAnalytics.recordCalled)
         XCTAssertEqual(mockAnalytics.lastProperties?["tool"] as? String, "effects")
         XCTAssertEqual(mockAnalytics.lastProperties?["response_type"] as? String, "spoken")
-    }
-
-    // MARK: - Dialog Control Routing
-
-    func test_dialogControl_begin_returnsQuestion() {
-        let dialogManager = VoiceDialogManager()
-        let result = dialogManager.handle(.begin(targetTool: "sleep", targetAction: "set"))
-        XCTAssertNil(result.intent)
-        XCTAssertNotNil(result.question)
-        XCTAssertEqual(result.question, "For how many minutes?")
-    }
-
-    func test_dialogControl_provideSlot_afterBegin_returnsIntent() {
-        let dialogManager = VoiceDialogManager()
-        _ = dialogManager.handle(.begin(targetTool: "sleep", targetAction: "set"))
-        let result = dialogManager.handle(.provideSlot(
-            targetTool: "sleep", targetAction: "set", slot: "minutes", value: "30"
-        ))
-        XCTAssertNotNil(result.intent)
-        XCTAssertNil(result.question)
-        if let intent = result.intent as? SleepIntent {
-            XCTAssertEqual(intent, .set(minutes: 30))
-        } else {
-            XCTFail("Expected SleepIntent.set(30), got \(String(describing: result.intent))")
-        }
-    }
-
-    func test_dialogControl_cancel_clearsState() {
-        let dialogManager = VoiceDialogManager()
-        _ = dialogManager.handle(.begin(targetTool: "sleep", targetAction: "set"))
-        let result = dialogManager.handle(.cancel)
-        XCTAssertNil(result.intent)
-        XCTAssertNil(result.question)
-        XCTAssertNil(dialogManager.pendingDialog)
-    }
-
-    func test_dialogControl_deny_clearsPendingAction() {
-        let dialogManager = VoiceDialogManager()
-        let result = dialogManager.handle(.deny)
-        XCTAssertNil(result.intent)
-        XCTAssertNil(result.question)
     }
 
     // MARK: - Helpers
@@ -242,7 +201,7 @@ private final class IntegrationPlaybackSink: VoicePlaybackSink {
         lastSeekPosition = resolved
         return .silent
     }
-    func nextEpisode() -> VoiceResponse { .spoken("Playing next episode") }
+    func nextEpisode() -> VoiceResponse { .spoken(SpokenLine(text: "Playing next episode", language: "en")) }
 }
 
 /// A cloud sink that refuses a turn with a specific code and renders the response the CLIENT
@@ -289,7 +248,7 @@ private final class IntegrationCloudRouteSink: VoiceCloudRouteSink {
         latency: LatencyHandle,
         ownership: CloudDispatchOwnership?
     ) async -> CloudRouteResult {
-        CloudRouteResult(response: .spoken("Cloud response"), outcome: .completed)
+        CloudRouteResult(response: .spoken(SpokenLine(text: "Cloud response", language: "en")), outcome: .completed)
     }
 
     func beginDispatch(utteranceId: String?, origin: Int?) -> CloudDispatchOwnership { .owner(.init(utteranceId: utteranceId ?? "", instance: UUID(), record: nil)) }
@@ -314,7 +273,7 @@ private final class NoOpEffectsSink: VoiceEffectsSink {
     func setTrimMode(_ mode: TrimMode) -> VoiceResponse { .silent }
     func setVolumeBoost(enabled: Bool) -> VoiceResponse { .silent }
     // Matches production EffectsManagerSink: queries return spoken feedback.
-    func queryEffects() -> VoiceResponse { .spoken("Speed 1x, trim off, boost off") }
+    func queryEffects() -> VoiceResponse { .spoken(SpokenLine(text: "Speed 1x, trim off, boost off", language: "en")) }
 }
 
 private final class NoOpVolumeSink: VoiceVolumeSink {

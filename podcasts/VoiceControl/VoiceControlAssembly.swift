@@ -105,6 +105,12 @@ class VoiceControlAssembly {
         cloudConfig injectedCloudConfig: CloudConfig? = nil,
         asrBackend injectedBackend: (() -> AsrBackend?)? = nil,
         onInputRoutingFinished: (@MainActor (IntentRoutingInput) -> Void)? = nil,
+        // Listening backstop (spec Task 10), constructor-injected like every
+        // other hook: a control supplies its own tick scheduler (and drives
+        // the tick closure itself) and mic-permission source; nil/production
+        // defaults run the 60 s timer and the real session permission.
+        scheduleRecoveryTick: (@MainActor (_ interval: TimeInterval, _ tick: @escaping @MainActor () -> Void) -> (() -> Void)?)? = nil,
+        isMicPermissionGranted: (() -> Bool)? = nil,
         testInputBarrier: (@Sendable (IntentRoutingInput) async throws -> Void)? = nil,
         onInputBarrierSettled: (@Sendable (IntentRoutingInput, VoiceControlService.InputBarrierOutcome) -> Void)? = nil,
         onInputTerminal: (@Sendable (IntentRoutingInput, VoiceControlService.InputTerminalOutcome) -> Void)? = nil,
@@ -622,9 +628,9 @@ class VoiceControlAssembly {
             ?? AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: injectedTtsEngine)
 
         // Pre-warm TTS engine so first speak has no init penalty.
-        // Language is the voice language (the chosen one, else the phone's), same as the
-        // ASR pipeline and spoken lines.
-        let language = VoiceLanguages.current()
+        // Language matches the app's own localization — the language every spoken
+        // line is written in — not the raw device locale.
+        let language = SpokenTemplateResolver.appLocalization
         // Warmed off the launch path: resolving a voice reaches the system speech
         // service, so awaiting it here would hold up service construction.
         Task { @MainActor in await injectedTtsEngine.warmUp(language: language) }
@@ -639,7 +645,6 @@ class VoiceControlAssembly {
             wakeWordDetector: wakeWordDetector,
             intentRouter: intentRouter,
             executor: executor,
-            dialogManager: VoiceDialogManager(),
             audioRenderer: audioRenderer,
             gracePeriodSignal: gracePeriodSignal,
             liveOriginManager: conversationManager,
@@ -647,6 +652,8 @@ class VoiceControlAssembly {
             contributionCollector: contributionCollector,
             isPlaybackActive: isPlaybackActive,
             onInputRoutingFinished: onInputRoutingFinished,
+            scheduleRecoveryTick: scheduleRecoveryTick,
+            isMicPermissionGranted: isMicPermissionGranted ?? { AVAudioSession.sharedInstance().recordPermission == .granted },
             testInputBarrier: testInputBarrier,
             onInputBarrierSettled: onInputBarrierSettled,
             onInputTerminal: onInputTerminal,

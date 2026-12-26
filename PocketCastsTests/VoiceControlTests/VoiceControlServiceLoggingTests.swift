@@ -208,4 +208,43 @@ extension VoiceControlServiceLoggingTests {
         XCTAssertEqual(sink.records[0].event, "mic_capture_started")
         XCTAssertNil(sink.records[0].ranMs)
     }
+
+    /// The 5-minute off-while-playing line is ERROR for a recoverable off
+    /// state: that is the incident class this event exists for.
+    func test_listeningOffWhilePlaying_recoverable_emitsError() {
+        let (logger, sink) = makeLogger()
+
+        logger.listeningOffWhilePlaying(
+            minutes: 5,
+            recoverable: true,
+            reasons: ["ExposedMic"],
+            posture: posture(exposure: .noMic),
+            route: route
+        )
+
+        XCTAssertEqual(sink.records.count, 1)
+        XCTAssertEqual(sink.records[0].event, "listening_off_while_playing")
+        XCTAssertEqual(sink.records[0].level, .error)
+        XCTAssertEqual(sink.records[0].reasons, ["ExposedMic"])
+    }
+
+    /// A stable off state (user toggle, permission denied, `NoMic`, built-in
+    /// mic only, ...) gets the same event at INFO so a long silent stretch
+    /// leaves a line saying why without claiming a recovery failure.
+    func test_listeningOffWhilePlaying_stable_emitsInfo() {
+        let (logger, sink) = makeLogger()
+
+        logger.listeningOffWhilePlaying(
+            minutes: 5,
+            recoverable: false,
+            reasons: ["NoMic"],
+            posture: posture(exposure: .noMic),
+            route: route
+        )
+
+        XCTAssertEqual(sink.records.count, 1)
+        XCTAssertEqual(sink.records[0].event, "listening_off_while_playing")
+        XCTAssertEqual(sink.records[0].level, .info)
+        XCTAssertEqual(sink.records[0].reasons, ["NoMic"])
+    }
 }

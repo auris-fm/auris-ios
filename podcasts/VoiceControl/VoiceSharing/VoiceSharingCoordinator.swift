@@ -34,7 +34,7 @@ final class VoiceSharingCoordinator {
          cohortPublisher: VoiceSharingCohortPublisher? = nil,
          scheduledWorkObserver: ScheduledWorkObserver? = nil) {
         self.scheduledWorkObserver = scheduledWorkObserver
-        let store = enrollmentStore ?? .shared
+        let store = enrollmentStore
         self.enrollmentStore = store
         self.cohortPublisher = cohortPublisher ?? VoiceSharingCohortPublisher(store: store)
         // THE baseline arrives from the store, ATOMICALLY with the subscription.
@@ -150,11 +150,6 @@ final class VoiceSharingCoordinator {
         let handlers = Array(gateLostHandlers.values)
         gateLostHandlersLock.unlock()
         for handler in handlers { handler() }
-    }
-
-    var registerGateLostHandlerForTestingCount: Int {
-        gateLostHandlersLock.lock(); let n = gateLostHandlers.count; gateLostHandlersLock.unlock()
-        return n
     }
 
     func consentGateLostForTesting() { consentGateLost() }

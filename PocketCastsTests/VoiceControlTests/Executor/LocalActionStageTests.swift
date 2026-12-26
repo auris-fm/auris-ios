@@ -22,7 +22,7 @@ final class LocalActionStageTests: XCTestCase {
     func test_nonErrorResponsesAreReportedAsExecuted() {
         XCTAssertEqual(VoiceIntentExecutor.localActionStage(for: .silent), "localActionExecuted")
         XCTAssertEqual(VoiceIntentExecutor.localActionStage(for: .earcon(.success)), "localActionExecuted")
-        XCTAssertEqual(VoiceIntentExecutor.localActionStage(for: .spoken("done")), "localActionExecuted")
+        XCTAssertEqual(VoiceIntentExecutor.localActionStage(for: .spoken(SpokenLine(text: "done", language: "en"))), "localActionExecuted")
     }
 
     /// The limit, stated as a control rather than only in a comment: `.silent` and

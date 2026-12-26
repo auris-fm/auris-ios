@@ -18,14 +18,14 @@ public class SyncManager {
     /// first Auris sign-in the flag marks the session as ours and this is a
     /// no-op. Safe to call every launch.
     public class func discardLegacySessionIfNeeded() {
-        guard !UserDefaults.standard.bool(forKey: "AurisSessionCreated") else { return }
+        guard !UserDefaults.standard.bool(forKey: ServerSettings.aurisSessionCreatedKey) else { return }
         guard isUserLoggedIn() else {
-            UserDefaults.standard.set(true, forKey: "AurisSessionCreated")
+            UserDefaults.standard.set(true, forKey: ServerSettings.aurisSessionCreatedKey)
             return
         }
         FileLog.shared.addMessage("Discarding legacy Pocket Casts session at launch")
         signout()
-        UserDefaults.standard.set(true, forKey: "AurisSessionCreated")
+        UserDefaults.standard.set(true, forKey: ServerSettings.aurisSessionCreatedKey)
     }
 
     public class func isFirstSyncInProgress() -> Bool {
