@@ -773,22 +773,28 @@ enum SlotExtractor {
 
         // Alternatives and self-corrections take the last stated amount:
         // "skip ten or twenty seconds" and "skip ten, no, twenty seconds"
-        // give twenty. The winner is the whole phrase after the last join,
-        // so a compound winner sums — "skip two minutes or one minute
-        // thirty seconds" is 90, not the trailing pair's 30. A compound
-        // duration with no alternative join between the spans still sums —
-        // "one minute thirty seconds" is one amount.
+        // give twenty. The winner is the whole phrase after the last join
+        // that states an amount, so a compound winner sums — "skip two
+        // minutes or one minute thirty seconds" is 90, not the trailing
+        // pair's 30, and a trailing marker ("…, sorry") does not steal the
+        // winner. A compound duration with no alternative join between the
+        // spans still sums — "one minute thirty seconds" is one amount.
         if pairs.count >= 2,
            let firstRange = alternativeSpanRange(pairs: pairs, in: normalized),
            alternativeJoinRegex.firstMatch(in: normalized, options: [], range: firstRange) != nil
         {
             let joinMatches = alternativeJoinRegex.matches(
                 in: normalized, options: [], range: NSRange(normalized.startIndex..., in: normalized)
-            )
+            ).reversed()
             var winner: [(NSNumber, String)] = []
-            if let lastJoin = joinMatches.last,
-               let joinRange = Range(lastJoin.range, in: normalized) {
-                winner = durationPairs(String(normalized[joinRange.upperBound...]))
+            for join in joinMatches {
+                guard let joinRange = Range(join.range, in: normalized) else { continue }
+                let suffix = String(normalized[joinRange.upperBound...])
+                let suffixPairs = durationPairs(suffix)
+                if !suffixPairs.isEmpty {
+                    winner = suffixPairs
+                    break
+                }
             }
             pairs = winner.isEmpty ? [pairs.last!] : winner
         }

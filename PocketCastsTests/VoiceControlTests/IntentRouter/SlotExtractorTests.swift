@@ -227,6 +227,16 @@ final class SlotExtractorTests: XCTestCase {
         XCTAssertEqual(correctionCompound?.arguments["delta_seconds"] as? Int, 90)
         let correctionCompoundAnd = extract("playback", "seek_relative", "skip two minutes, actually one minute and thirty seconds")
         XCTAssertEqual(correctionCompoundAnd?.arguments["delta_seconds"] as? Int, 90)
+        // A trailing marker after the winner does not steal it: the winner is
+        // the phrase after the last join that states an amount.
+        let trailingSorry = extract("playback", "seek_relative", "skip two minutes or one minute thirty seconds, sorry")
+        XCTAssertEqual(trailingSorry?.arguments["delta_seconds"] as? Int, 90)
+        let trailingInstead = extract("playback", "seek_relative", "skip two minutes or one minute thirty seconds, instead")
+        XCTAssertEqual(trailingInstead?.arguments["delta_seconds"] as? Int, 90)
+        let trailingOrSo = extract("playback", "seek_relative", "skip two minutes or one minute thirty seconds, or so")
+        XCTAssertEqual(trailingOrSo?.arguments["delta_seconds"] as? Int, 90)
+        let trailingActually = extract("playback", "seek_relative", "skip two minutes or one minute thirty seconds, actually")
+        XCTAssertEqual(trailingActually?.arguments["delta_seconds"] as? Int, 90)
     }
 
     func test_extract_conditionOnWhenToActIsASlotFailure() {
