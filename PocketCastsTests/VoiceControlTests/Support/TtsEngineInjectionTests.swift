@@ -3,12 +3,11 @@ import XCTest
 
 /// Verifies the assembly honours the injected TTS engine (warm-up lands on the
 /// stub, exactly once, with the app's own localization, matching the spoken
-/// lines). `ttsEngine` is a REQUIRED
-/// parameter of `buildVoiceControlService` — the compiler, not a grep, stops a
-/// caller from forgetting it. Background: the real engine's `warmUp` reaches
-/// the system speech service synchronously on a cooperative-pool worker, and a
-/// suite that builds services repeatedly saturates the pool (10/10 workers
-/// blocked in `stall-sample-83958.log`).
+/// lines). `ttsEngine` is a REQUIRED parameter of `buildVoiceControlService` —
+/// the compiler, not a grep, stops a caller from forgetting it. Background: the
+/// real engine's `warmUp` reaches the system speech service synchronously on a
+/// cooperative-pool worker, and a suite that builds services repeatedly
+/// saturates the pool (10/10 workers blocked in `stall-sample-83958.log`).
 @MainActor
 final class TtsEngineInjectionTests: XCTestCase {
     func testAssemblyBuildUsesInjectedTtsEngineAndWarmsIt() async throws {
