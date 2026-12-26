@@ -9,11 +9,12 @@ import PocketCastsUtils
 /// the spec's `listening_off_while_playing` event, carrying the blocking
 /// `reasons` set, through the lifecycle logger.
 ///
-/// The tick is deliberately narrow (spec, Task 10): it runs only while an
-/// episode plays and the gate is off. On every off tick the live route is
-/// re-read first (`refreshRoute`), then recoverability is decided from the
-/// fresh exposure; only a recoverable off state goes on to re-sample the
-/// other conditions. A user-chosen or permanent off state (user toggle,
+/// The tick is deliberately narrow (core spec, "Listening recovery"): it
+/// runs only while an episode plays and the gate is off. On every off tick
+/// the live route is re-read first (`refreshRoute`), then recoverability is
+/// decided from the fresh exposure; only a recoverable off state goes on to
+/// re-sample the other conditions. A user-chosen or permanent off state
+/// (user toggle,
 /// unsupported device, models not ready, wake-word context required,
 /// permission denied, `NoMic`, built-in mic only) is stable and gets no
 /// recovery attempt. The 5-minute `listening_off_while_playing` line fires
@@ -113,15 +114,6 @@ final class ListeningRecoveryMonitor {
         self.emitOffWhilePlaying = emitOffWhilePlaying
     }
 
-    /// One re-evaluation, bounded by Task 10: with no playback, with capture
-    /// running, or on a user-chosen/permanent off state there is no recovery
-    /// attempt — the gate re-emits through its own notifications there. The
-    /// 5-minute event still fires there (INFO, once per off stretch): a long
-    /// silent stretch always leaves a line saying why. The route is re-read
-    /// on every off tick first, and the gate is re-checked after that read
-    /// and again after the recheck: a call that turns the gate on ends the
-    /// stretch (both clocks and dedups reset) with no recheck and no
-    /// emission.
     /// The gate can turn on inside `refreshRoute()` or `recheck()` — both
     /// run the gate's sink synchronously from `@Published micExposure` —
     /// so the `gateIsOff()` answer sampled before them can go stale. When
@@ -140,6 +132,15 @@ final class ListeningRecoveryMonitor {
         return false
     }
 
+    /// One re-evaluation: with no playback, with capture running, or on a
+    /// user-chosen/permanent off state there is no recovery attempt — the
+    /// gate re-emits through its own notifications there. The 5-minute event
+    /// still fires there (INFO, once per off stretch): a long silent stretch
+    /// always leaves a line saying why. The route is re-read on every off
+    /// tick first, and the gate is re-checked after that read and again
+    /// after the recheck: a call that turns the gate on ends the stretch
+    /// (both clocks and dedups reset) with no further recheck and no
+    /// emission.
     func tick(now: Date = Date()) {
         guard isPlaybackActive() else {
             // A pause mid-off-stretch resets the clock only: the dedup

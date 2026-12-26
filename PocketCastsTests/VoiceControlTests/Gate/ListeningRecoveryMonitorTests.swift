@@ -106,7 +106,7 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
         XCTAssertEqual(emissions.count, 2, "five minutes into the SECOND stretch, the event is emitted again")
     }
 
-    /// Task 10: no tick while nothing plays.
+    /// No tick while nothing plays.
     func test_noTickWhileNothingPlays() {
         var recheckCalls = 0
         var active = false
@@ -123,7 +123,7 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
         XCTAssertEqual(recheckCalls, 0, "nothing plays: no re-evaluation")
     }
 
-    /// Task 10: no tick while capture runs (the gate is listening).
+    /// No tick while capture runs (the gate is listening).
     func test_noTickWhileCaptureRuns() {
         var recheckCalls = 0
         let monitor = ListeningRecoveryMonitor(
@@ -139,7 +139,7 @@ final class ListeningRecoveryMonitorTests: XCTestCase {
         XCTAssertEqual(recheckCalls, 0, "listening: the gate serves itself, no re-evaluation")
     }
 
-    /// Task 10: no recovery attempt on a user-chosen, permanent or stable off
+    /// No recovery attempt on a user-chosen, permanent or stable off
     /// state; the 5-minute line fires there too (INFO — reported as not
     /// recoverable — once per off stretch).
     func test_noTickWhenTheOffStateIsNotRecoverable() {

@@ -295,7 +295,8 @@ class VoiceControlService: ObservableObject {
         // only at service teardown.
         recoveryTickCancel?()
     }
-    /// The listening backstop (spec Task 10), owned by the service from first
+    /// The listening backstop (core spec, "Listening recovery"), owned by the
+    /// service from first
     /// arm.
     private var recoveryMonitor: ListeningRecoveryMonitor?
     /// Serializes classify+generate; locked so overlapping ASR callbacks cannot
@@ -562,7 +563,7 @@ class VoiceControlService: ObservableObject {
         // extraction: same lifecycle, only the function boundary moved.
         wireAsrCallbacks()
 
-        // BACKSTOP (Task 10, listening recovery): one tick per 60 s while an
+        // BACKSTOP (core spec, "Listening recovery"): one tick per 60 s while an
         // episode plays and the gate is off. Every off tick re-reads the live
         // route (`refreshRoute()`); when the off state is then recoverable it
         // also re-samples the conflicts via `LiveConditionMonitor.recheck()`.
