@@ -317,6 +317,52 @@ extension ListeningRecoveryMonitorTests {
         XCTAssertEqual(emissions, [5])
     }
 
+    /// A route re-read that fixes the stretch can turn the gate on during
+    /// `refreshRoute()`: `micExposure` is `@Published` and the gate's sink runs
+    /// inline, so the `gateIsOff()` answer sampled before the refresh is
+    /// stale. The tick must re-check it and do what the not-off branch does
+    /// (reset both clocks and both dedups): no recheck, no emission, even at
+    /// five-plus minutes.
+    func test_tick_gateLeavesOffDuringRefresh_noRecheckNoEmission() {
+        var gateIsOff = true
+        var refreshFlipsGateOff = false
+        var recheckCalls = 0
+        var emissions: [Int] = []
+        let monitor = ListeningRecoveryMonitor(
+            refreshRoute: {
+                if refreshFlipsGateOff {
+                    gateIsOff = false
+                    refreshFlipsGateOff = false
+                }
+            },
+            recheck: { recheckCalls += 1 },
+            gateIsOff: { gateIsOff },
+            offIsRecoverable: { true },
+            isPlaybackActive: { true },
+            emitOffWhilePlaying: { minutes, _ in emissions.append(minutes) }
+        )
+
+        let start = Date()
+        monitor.tick(now: start)
+        XCTAssertEqual(recheckCalls, 1)
+
+        // The route re-read fixes the route and the gate turns on inline
+        // inside `refreshRoute()`.
+        refreshFlipsGateOff = true
+        monitor.tick(now: start.addingTimeInterval(240))
+        XCTAssertEqual(recheckCalls, 1, "no recheck once the gate is on")
+        XCTAssertTrue(emissions.isEmpty)
+
+        // A new off stretch after the gate went on starts its own clock: the
+        // stretch that ended inside the refresh carries nothing over.
+        gateIsOff = true
+        monitor.tick(now: start.addingTimeInterval(320))
+        XCTAssertTrue(emissions.isEmpty, "the ended stretch did not carry its clock over")
+        monitor.tick(now: start.addingTimeInterval(630))
+        XCTAssertEqual(emissions, [5], "the new stretch emits at its own five minutes")
+        XCTAssertEqual(recheckCalls, 3)
+    }
+
     func test_fiveMinutesOffWhilePlaying_recoverableStateStaysError() {
         var recoverableFlags: [Bool] = []
         let monitor = ListeningRecoveryMonitor(

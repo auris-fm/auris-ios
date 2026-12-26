@@ -117,7 +117,10 @@ final class ListeningRecoveryMonitor {
     /// running, or on a user-chosen/permanent off state there is no recovery
     /// attempt — the gate re-emits through its own notifications there. The
     /// 5-minute event still fires there (INFO, once per off stretch): a long
-    /// silent stretch always leaves a line saying why.
+    /// silent stretch always leaves a line saying why. The route is re-read
+    /// on every off tick first, and the gate is re-checked after that read: a
+    /// read that turns the gate on ends the stretch (both clocks and dedups
+    /// reset) with no recheck and no emission.
     func tick(now: Date = Date()) {
         guard isPlaybackActive() else {
             // A pause mid-off-stretch resets the clock only: the dedup
@@ -140,6 +143,18 @@ final class ListeningRecoveryMonitor {
         // decision: a stale exposure must not decide that the state is
         // stable. Then the decision uses the fresh exposure.
         refreshRoute()
+        // The re-read can fix the route and turn the gate on inline —
+        // `micExposure` is `@Published` and the gate's sink runs synchronously
+        // inside `refreshRoute()`. The `gateIsOff()` answer above is stale
+        // then: treat it as the gate having left off (reset both clocks and
+        // both dedups) and do not recheck or emit for capture that started.
+        guard gateIsOff() else {
+            offStretchStarted = nil
+            recoverableSince = nil
+            emittedStableThisStretch = false
+            emittedRecoverableThisStretch = false
+            return
+        }
         let recoverable = offIsRecoverable()
         // Recovery only for a recoverable off state: a stable one never
         // re-samples the other conditions or acquires. Its 5-minute line is
