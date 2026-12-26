@@ -215,6 +215,18 @@ final class SlotExtractorTests: XCTestCase {
         XCTAssertEqual(compoundAnd?.arguments["delta_seconds"] as? Int, 90)
         let reversed = extract("playback", "seek_relative", "rewind one minute thirty seconds or two minutes")
         XCTAssertEqual(reversed?.arguments["delta_seconds"] as? Int, -120)
+        // Contrast phrases name rejected values: stripped before the pair
+        // logic, so the kept compound is the only amount left.
+        let contrast = extract("playback", "seek_relative", "skip one minute thirty seconds rather than two minutes")
+        XCTAssertEqual(contrast?.arguments["delta_seconds"] as? Int, 90)
+        let contrastInstead = extract("playback", "seek_relative", "skip one minute thirty seconds instead of two minutes")
+        XCTAssertEqual(contrastInstead?.arguments["delta_seconds"] as? Int, 90)
+        // Corrections cut the whole abandoned amount, so the correction's
+        // compound is the winner.
+        let correctionCompound = extract("playback", "seek_relative", "skip two minutes, no, one minute thirty seconds")
+        XCTAssertEqual(correctionCompound?.arguments["delta_seconds"] as? Int, 90)
+        let correctionCompoundAnd = extract("playback", "seek_relative", "skip two minutes, actually one minute and thirty seconds")
+        XCTAssertEqual(correctionCompoundAnd?.arguments["delta_seconds"] as? Int, 90)
     }
 
     func test_extract_conditionOnWhenToActIsASlotFailure() {

@@ -773,13 +773,24 @@ enum SlotExtractor {
 
         // Alternatives and self-corrections take the last stated amount:
         // "skip ten or twenty seconds" and "skip ten, no, twenty seconds"
-        // give twenty. A compound duration (no alternative join between the
-        // spans) still sums — "one minute thirty seconds" is one amount.
+        // give twenty. The winner is the whole phrase after the last join,
+        // so a compound winner sums — "skip two minutes or one minute
+        // thirty seconds" is 90, not the trailing pair's 30. A compound
+        // duration with no alternative join between the spans still sums —
+        // "one minute thirty seconds" is one amount.
         if pairs.count >= 2,
            let firstRange = alternativeSpanRange(pairs: pairs, in: normalized),
            alternativeJoinRegex.firstMatch(in: normalized, options: [], range: firstRange) != nil
         {
-            pairs = [pairs.last!]
+            let joinMatches = alternativeJoinRegex.matches(
+                in: normalized, options: [], range: NSRange(normalized.startIndex..., in: normalized)
+            )
+            var winner: [(NSNumber, String)] = []
+            if let lastJoin = joinMatches.last,
+               let joinRange = Range(lastJoin.range, in: normalized) {
+                winner = durationPairs(String(normalized[joinRange.upperBound...]))
+            }
+            pairs = winner.isEmpty ? [pairs.last!] : winner
         }
 
         let totalSeconds: Double? = secondsFromPairsAsDouble(pairs) ?? bareNumberSeconds(normalized).map(Double.init)
