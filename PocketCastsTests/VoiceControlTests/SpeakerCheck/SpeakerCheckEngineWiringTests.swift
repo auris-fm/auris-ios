@@ -1,4 +1,5 @@
 import XCTest
+import PocketCastsUtils
 @testable import podcasts
 
 private final class ContinuousWakeStub: WakeWordDetectorProtocol {
@@ -56,6 +57,63 @@ private final class StubAsrBackend: AsrBackend {
 /// is compared with the opener BEFORE anything routes, and a different speaker
 /// is dropped silently — no routing, no unroutable earcon, no grace reset.
 final class SpeakerCheckEngineWiringTests: XCTestCase {
+    /// Records every line FileLog emits while the test runs, through the same
+    /// attach seam production's uploader reads.
+    private final class LoggedLines: @unchecked Sendable {
+        private let lock = NSLock()
+        private var lines: [String] = []
+        func attach() {
+            FileLog.shared.attach { [weak self] _, _, message in
+                guard let self else { return }
+                self.lock.lock(); self.lines.append(message); self.lock.unlock()
+            }
+        }
+        func contains(_ needle: String) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            return lines.contains { $0.contains(needle) }
+        }
+    }
+
+    /// Legal review (spec PR 414): no speaker-check decision may be logged —
+    /// debug logs upload to staging. Synthetic input drives every path that
+    /// used to write a "speaker check" line: a different-speaker drop, a check
+    /// still running at ASR completion, and a failed model load. Nothing may
+    /// reach the log (and via the analytics test, the track stream).
+    func test_noSpeakerCheckPath_logsADecision() async {
+        let logged = LoggedLines()
+        logged.attach()
+
+        // (a) different-speaker drop.
+        let dropController = await makeController(score: { 0.05 })
+        let dropBackend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false,
+                                         beforeCompleting: verdictBeforeASRCompletes(dropController))
+        let dropEngine = makeEngine(backend: dropBackend, controller: dropController)
+        dropEngine.onRoutingInput = { [weak dropEngine] input in dropEngine?.recognitionRoutingReturned(utteranceId: input.utteranceId); return true }
+        await process(dropEngine, utterance(), speechSeconds: 2.0)
+
+        // (b) check still running at ASR completion.
+        let entered = Started()
+        let blocking = BlockingFollowUpPass(entered: entered)
+        let slowController = SpeakerCheckController(loadEngine: { blocking })
+        slowController.graceOpened()
+        slowController.openerClosed(speechSeconds: 2.0,
+                                    audio: [Float](repeating: 0.1, count: FixedScoreModel.referenceLength))
+        let slowBackend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false,
+                                         beforeCompleting: { await entered.wait(within: speakerCheckWait) })
+        let slowEngine = makeEngine(backend: slowBackend, controller: slowController)
+        slowEngine.onRoutingInput = { [weak slowEngine] input in slowEngine?.recognitionRoutingReturned(utteranceId: input.utteranceId); return true }
+        await process(slowEngine, utterance(), speechSeconds: 2.0)
+        blocking.release()
+
+        // (c) failed model load.
+        let failingController = SpeakerCheckController(loadEngine: { nil as FixedScoreModel? })
+        failingController.graceOpened()
+        failingController.openerClosed(speechSeconds: 2.0, audio: [Float](repeating: 0.1, count: FixedScoreModel.referenceLength))
+
+        XCTAssertFalse(logged.contains("speaker check"),
+                       "no speaker-check decision may reach the log, got one")
+    }
+
     /// The engine's own segmenter never runs when a test calls
     /// `processUtterance` directly, so the test stands in for it end to end: it
     /// starts capture (which is what registers an utterance's session) with an

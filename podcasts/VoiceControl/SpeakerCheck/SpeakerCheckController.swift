@@ -171,9 +171,6 @@ actor SpeakerCheckController {
         let loaded = await loadEngine()
         guard generation == windowGeneration, engine == nil else { return }
         engine = loaded
-        if loaded == nil {
-            FileLog.shared.addMessage("[VoicePipeline] speaker check: model unavailable, checks will proceed")
-        }
     }
 
     // MARK: - Opener

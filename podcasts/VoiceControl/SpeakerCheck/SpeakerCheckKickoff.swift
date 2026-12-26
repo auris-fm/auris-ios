@@ -43,7 +43,6 @@ final class SpeakerCheckKickoff {
             return decision
         }
         task.cancel()
-        FileLog.shared.addMessage("[VoicePipeline] speaker check → error (still running at ASR completion)")
         return .error
     }
 

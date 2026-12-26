@@ -1784,8 +1784,8 @@ class VoiceAsrEngine {
             if decision == .differentSpeaker {
                 // PRIVACY: the utterance dies here — nothing routes, and the
                 // sharing path consumes its capture instead of finalizing it, so
-                // a stranger's audio never leaves the device.
-                FileLog.shared.addMessage("[VoicePipeline] speaker check → drop (different speaker)")
+                // a stranger's audio never leaves the device. The decision is
+                // not logged (spec PR 414: debug logs upload to staging).
                 contributionCollector?.speechCancelled(context: utteranceContext)
                 return
             }
