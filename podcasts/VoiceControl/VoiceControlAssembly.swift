@@ -628,9 +628,11 @@ class VoiceControlAssembly {
             ?? AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: injectedTtsEngine)
 
         // Pre-warm TTS engine so first speak has no init penalty.
-        // Language is the spoken localization — the chosen voice language's bundle when
-        // there is a choice, else the app's own — the same decision `resolve` and
-        // `resolveForUserLocale` make, so warm-up and spoken lines cannot disagree.
+        // Language is the spoken localization — the chosen voice language's bundle when it
+        // carries the templates, else the app's own — the same decision `resolve` makes, so
+        // warm-up and the spoken lines it will voice cannot disagree. (`resolveForUserLocale`
+        // is deliberately different: it falls back to the user's own locale and never to
+        // English.)
         let language = SpokenTemplateResolver.spokenLanguage()
         // Warmed off the launch path: resolving a voice reaches the system speech
         // service, so awaiting it here would hold up service construction.

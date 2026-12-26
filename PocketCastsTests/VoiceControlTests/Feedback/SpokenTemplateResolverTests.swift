@@ -158,22 +158,23 @@ extension SpokenTemplateResolverTests {
     /// `resolve` (the 70-call-site path) must follow the CHOSEN voice language too:
     /// an Italian phone with voice set to English must get English text TAGGED `en`,
     /// so the renderer voices it with an English voice. Before the fix, `resolve` read
-    /// the main bundle (app localization = `it`) and tagged the English fallback text
-    /// `it` — English text read aloud by an Italian voice.
+    /// the main bundle and tagged whatever it found `appLocalization`.
+    ///
+    /// On this en host the chosen `en` case alone would pass before the fix; the
+    /// `de` case below is the RED one (pre-fix it returned the English text tagged
+    /// `en`).
     func test_resolve_followsTheChosenVoiceLanguage_notTheHostLocale() {
         let resolver = SpokenTemplateResolver(
             locale: Locale(identifier: "it_IT"),
             chosenVoiceLanguageProvider: { "en" }
         )
         let line = resolver.resolve("chapter.next")
-        XCTAssertFalse(line.isEmpty, "a chosen language must resolve its template")
+        XCTAssertEqual(line.text, "Next chapter", "the en table's own text")
         XCTAssertEqual(line.language, "en", "the tag must name the language of the text")
-        XCTAssertEqual(line.text, resolver.resolve("chapter.next").text,
-                       "text and tag come from the same bundle")
 
         // A chosen language that ships its own templates routes `resolve` to
         // THAT bundle: the German line is German text tagged `de`. Pre-fix the
-        // main-bundle lookup and a fixed app-localization tag would have said `en`.
+        // main-bundle lookup and a fixed app-localization tag said `en`.
         let german = SpokenTemplateResolver(
             locale: Locale(identifier: "it_IT"),
             chosenVoiceLanguageProvider: { "de" }
@@ -188,16 +189,54 @@ extension SpokenTemplateResolverTests {
             locale: Locale(identifier: "it_IT"),
             chosenVoiceLanguageProvider: { nil }
         )
-        XCTAssertEqual(resolver.resolve("chapter.next").language, SpokenTemplateResolver.appLocalization)
+        let line = resolver.resolve("chapter.next")
+        XCTAssertEqual(line.language, SpokenTemplateResolver.appLocalization)
+        XCTAssertEqual(line.text, "Next chapter", "the app-localization table's text")
     }
 
-    /// The tag the warm-up passes must be the same one `resolve` tags its lines with,
-    /// so text, tag, voice and warm-up cannot disagree.
-    func test_spokenLanguage_matchesTheResolveTag_forAChosenLanguage() {
+    /// The table CHECK: `it.lproj` exists but ships no VoiceTemplates, so a chosen
+    /// `it` cannot serve a template — `resolve` must fall through to the app's own
+    /// localization and tag with THAT, never tag English text `it`.
+    func test_resolve_chosenLanguageWithoutATable_fallsThroughToTheAppLocalization() {
         let resolver = SpokenTemplateResolver(
             locale: Locale(identifier: "it_IT"),
-            chosenVoiceLanguageProvider: { "en" }
+            chosenVoiceLanguageProvider: { "it" }
         )
-        XCTAssertEqual(resolver.resolve("chapter.next").language, resolver.spokenLocalization().name)
+        let line = resolver.resolve("chapter.next")
+        XCTAssertEqual(line.text, "Next chapter")
+        XCTAssertEqual(line.language, SpokenTemplateResolver.appLocalization,
+                       "a bundle without VoiceTemplates cannot supply the tag")
+    }
+
+    /// The tag the warm-up passes (`spokenLanguage`, what the assembly actually
+    /// calls) must be the same one `resolve` tags its lines with — on a key every
+    /// language's table carries.
+    func test_spokenLanguage_matchesTheResolveTag() {
+        for chosen in ["en", "de", "it", nil] as [String?] {
+            let resolver = SpokenTemplateResolver(
+                locale: Locale(identifier: "it_IT"),
+                chosenVoiceLanguageProvider: { chosen }
+            )
+            XCTAssertEqual(resolver.resolve("cloud_error_limit_exceeded").language,
+                           SpokenTemplateResolver.spokenLanguage(chosenVoiceLanguage: chosen),
+                           "warm-up and resolve must agree for chosen=\(chosen ?? "nil")")
+        }
+    }
+
+    /// The non-English tables ship a subset of the keys (de has 12, en 74). A key
+    /// the chosen language does not carry falls back to the app's own localization
+    /// and is TAGGED with the language that supplied it — an English sentence read
+    /// by a German voice would be the same defect as English text tagged `it`.
+    func test_resolve_missingKeyInChosenTable_fallsBackAndTagsTheTextLanguage() {
+        let resolver = SpokenTemplateResolver(
+            locale: Locale(identifier: "it_IT"),
+            chosenVoiceLanguageProvider: { "de" }
+        )
+        // Present in de: German text, tagged de.
+        XCTAssertEqual(resolver.resolve("cloud_error_limit_exceeded").language, "de")
+        // Absent from de (it is one of the en-only keys): English text, tagged en.
+        let fallback = resolver.resolve("chapter.next")
+        XCTAssertEqual(fallback.text, "Next chapter")
+        XCTAssertEqual(fallback.language, "en", "the tag must follow the text's own language")
     }
 }

@@ -20,9 +20,10 @@ import XCTest
 final class GracePlaybackLifetimeAudit: XCTestCase {
 
     /// The service refuses cloud turns on a signed-out host, and the audit drives
-    /// REAL service turns through the assembly: install a signed-in host for the
-    /// whole test (and restore it afterwards) so the audit tests grace, not
-    /// sign-in.
+    /// REAL service turns through the assembly. Install a signed-in host for the
+    /// whole test (and restore it afterwards) so the audit does not depend on
+    /// another class's leftover account — in a full run an earlier class happens to
+    /// leave one behind, in a targeted run there is none and every turn is refused.
     override func setUp() {
         super.setUp()
         installHostAccount(for: self)

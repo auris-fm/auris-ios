@@ -98,8 +98,7 @@ class SpokenTemplateResolver {
         // after launch changes the very next line.
         if let chosen = chosenVoiceLanguageProvider() {
             let name = VoiceLanguages.lprojName(for: chosen)
-            if let path = mainBundle.path(forResource: name, ofType: "lproj"),
-               let bundle = Bundle(path: path) {
+            if let bundle = Self.tableBundle(name, in: mainBundle) {
                 resolvedLocalization = name
                 return Self.line(key, in: bundle, table: tableName, language: name)
             }
@@ -118,38 +117,45 @@ class SpokenTemplateResolver {
     }
 
     /// The ONE place the spoken localization is decided: the chosen voice
-    /// language's `.lproj` when there is a choice and the bundle exists, else the
-    /// app's own localization's bundle. Used for the TEXT, the language TAG, the
-    /// TTS voice (through the tag) and the TTS warm-up, so they cannot disagree.
+    /// language's `.lproj` when there is a choice and that bundle carries the
+    /// VoiceTemplates table, else the app's own localization's bundle. Used for the
+    /// TEXT, the language TAG, the TTS voice (through the tag) and the TTS warm-up,
+    /// so they cannot disagree.
     ///
     /// A phone in Italian with voice set to English: `it.lproj` carries no
     /// `VoiceTemplates.strings`, so an un-routed main-bundle lookup would return
     /// English text tagged `it` — English read by an Italian voice (reviewer on
     /// the merge). Here the chosen `en` bundle supplies both.
-    func spokenLocalization() -> (bundle: Bundle, name: String) {
+    static func spokenLocalization(chosen: String?,
+                                   mainBundle: Bundle = .main) -> (bundle: Bundle, name: String) {
         // The chosen voice language first: its `.lproj` must also CARRY the
         // VoiceTemplates table — a bundle without it would resolve nothing (and a
         // main-bundle fallback would silently speak another language's text).
-        if let chosen = chosenVoiceLanguageProvider() {
+        if let chosen {
             let name = VoiceLanguages.lprojName(for: chosen)
-            if let bundle = Self.tableBundle(name, in: mainBundle) {
+            if let bundle = tableBundle(name, in: mainBundle) {
                 return (bundle, name)
             }
             // A choice the bundle can't serve falls through to the app's own
             // localization below.
         }
-        let name = Self.appLocalization
-        if let bundle = Self.tableBundle(name, in: mainBundle) {
+        let name = appLocalization
+        if let bundle = tableBundle(name, in: mainBundle) {
             return (bundle, name)
         }
         // The app's own localization carries no table (e.g. `it.lproj` ships
         // none): fall back to the bundle Foundation would use for the table, and
         // tag with THAT bundle's localization so text and tag agree.
         let fallbackName = mainBundle.developmentLocalization ?? "en"
-        if let bundle = Self.tableBundle(fallbackName, in: mainBundle) {
+        if let bundle = tableBundle(fallbackName, in: mainBundle) {
             return (bundle, fallbackName)
         }
         return (mainBundle, fallbackName)
+    }
+
+    /// The instance's view of the same decision, reading the live choice.
+    func spokenLocalization() -> (bundle: Bundle, name: String) {
+        Self.spokenLocalization(chosen: chosenVoiceLanguageProvider(), mainBundle: mainBundle)
     }
 
     /// The `.lproj` bundle for `name` in `mainBundle`, only when it carries the
@@ -162,21 +168,33 @@ class SpokenTemplateResolver {
         return bundle
     }
 
-    /// The language tag the spoken lines will carry right now — the same
-    /// `(bundle, name)` pair `spokenLocalization()` decides, exposed statically for
-    /// the TTS warm-up (the assembly has no resolver instance at that point).
+    /// The language tag the spoken lines will carry right now: the `name` half of
+    /// `spokenLocalization(chosen:mainBundle:)`, for the TTS warm-up (the assembly
+    /// has no resolver instance at that point).
     static func spokenLanguage(chosenVoiceLanguage: String? = OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage,
                                mainBundle: Bundle = .main) -> String {
-        if let chosen = chosenVoiceLanguage {
-            let name = VoiceLanguages.lprojName(for: chosen)
-            if tableBundle(name, in: mainBundle) != nil {
-                return name
-            }
+        spokenLocalization(chosen: chosenVoiceLanguage, mainBundle: mainBundle).name
+    }
+
+    /// The template for `key` and the language it is written in: the spoken
+    /// localization's bundle first, then — when that bundle's table does not carry
+    /// the key (the non-English VoiceTemplates ship a subset) — the app's own
+    /// localization, then the development localization. The TAG follows whichever
+    /// bundle supplied the text, so a missing translation is read aloud in the
+    /// language it is actually written in, never by a voice of another language.
+    private func resolvedTemplate(_ key: String) -> (format: String, language: String) {
+        let primary = spokenLocalization()
+        let primaryFormat = Self.format(key, in: primary.bundle, table: tableName)
+        if !primaryFormat.isEmpty {
+            return (primaryFormat, primary.name)
         }
-        if tableBundle(appLocalization, in: mainBundle) != nil {
-            return appLocalization
+        let development = mainBundle.developmentLocalization ?? "en"
+        for name in [Self.appLocalization, development] where name != primary.name {
+            guard let bundle = Self.tableBundle(name, in: mainBundle) else { continue }
+            let format = Self.format(key, in: bundle, table: tableName)
+            if !format.isEmpty { return (format, name) }
         }
-        return mainBundle.developmentLocalization ?? "en"
+        return ("", "")
     }
 
     /// Resolve a template key with the given format arguments.
@@ -185,18 +203,16 @@ class SpokenTemplateResolver {
     ///   - args: Positional format arguments interpolated into the template
     /// - Returns: The resolved line, or an empty line if the key is not found
     func resolve(_ key: String, _ args: CVarArg...) -> SpokenLine {
-        let (bundle, name) = spokenLocalization()
-        let format = Self.format(key, in: bundle, table: tableName)
+        let (format, language) = resolvedTemplate(key)
         guard !format.isEmpty else { return SpokenLine(text: "", language: "") }
-        return SpokenLine(text: String(format: format, arguments: args), language: name)
+        return SpokenLine(text: String(format: format, arguments: args), language: language)
     }
 
     /// Convenience: resolve a template without arguments.
     func resolve(_ key: String) -> SpokenLine {
-        let (bundle, name) = spokenLocalization()
-        let format = Self.format(key, in: bundle, table: tableName)
+        let (format, language) = resolvedTemplate(key)
         guard !format.isEmpty else { return SpokenLine(text: "", language: "") }
-        return SpokenLine(text: format, language: name)
+        return SpokenLine(text: format, language: language)
     }
 
     private static func format(_ key: String, in bundle: Bundle, table: String) -> String {
