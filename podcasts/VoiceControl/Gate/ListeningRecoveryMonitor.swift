@@ -14,10 +14,10 @@ import PocketCastsUtils
 /// the live route is re-read first (`refreshRoute`), then recoverability is
 /// decided from the fresh exposure; only a recoverable off state goes on to
 /// re-sample the other conditions. A user-chosen or permanent off state
-/// (user toggle,
-/// unsupported device, models not ready, wake-word context required,
-/// permission denied, `NoMic`, built-in mic only) is stable and gets no
-/// recovery attempt. The 5-minute `listening_off_while_playing` line fires
+/// (user toggle, unsupported device, models not ready, wake-word context
+/// required, permission denied, `NoMic`, built-in mic only) is stable and
+/// gets no recovery attempt. The 5-minute `listening_off_while_playing`
+/// line fires
 /// for both: ERROR when recoverable, INFO for a stable off state, once per
 /// off stretch and per kind (a stretch that starts stable and becomes
 /// recoverable still emits the ERROR — the recoverable clock starts when the

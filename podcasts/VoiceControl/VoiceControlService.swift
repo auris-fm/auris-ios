@@ -296,8 +296,7 @@ class VoiceControlService: ObservableObject {
         recoveryTickCancel?()
     }
     /// The listening backstop (core spec, "Listening recovery"), owned by the
-    /// service from first
-    /// arm.
+    /// service from first arm.
     private var recoveryMonitor: ListeningRecoveryMonitor?
     /// Serializes classify+generate; locked so overlapping ASR callbacks cannot
     /// race the task-chain pointer. Bumped on `stop` so earlier chained tasks
