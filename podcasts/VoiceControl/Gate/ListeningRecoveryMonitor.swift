@@ -17,17 +17,16 @@ import PocketCastsUtils
 /// (user toggle, unsupported device, models not ready, wake-word context
 /// required, permission denied, `NoMic`, built-in mic only) is stable and
 /// gets no recovery attempt. The 5-minute `listening_off_while_playing`
-/// line fires
-/// for both: ERROR when recoverable, INFO for a stable off state, once per
-/// off stretch and per kind (a stretch that starts stable and becomes
+/// line fires for both: ERROR when recoverable, INFO for a stable off state,
+/// once per off stretch and per kind (a stretch that starts stable and becomes
 /// recoverable still emits the ERROR — the recoverable clock starts when the
-/// stretch becomes recoverable, so the ERROR means five minutes recoverable
-/// and stuck, not five minutes off). Recovery through the tick goes
-/// through the normal gate path, so the existing one-attempt bounds hold: no
-/// acquisition after a failed attempt on the same route identity, and no
-/// restart re-arm after a failed start on it. The 5-minute clock measures
-/// the OFF stretch: it restarts whenever the gate is not off, and an
-/// emission is repeated only after capture has run in between.
+/// stretch becomes recoverable, so the ERROR means five minutes recoverable and
+/// stuck, not five minutes off). Recovery through the tick goes through the
+/// normal gate path, so the existing one-attempt bounds hold: no acquisition
+/// after a failed attempt on the same route identity, and no restart re-arm
+/// after a failed start on it. The 5-minute clock measures the OFF stretch: it
+/// restarts whenever the gate is not off, and an emission is repeated only
+/// after capture has run in between.
 @MainActor
 final class ListeningRecoveryMonitor {
 
