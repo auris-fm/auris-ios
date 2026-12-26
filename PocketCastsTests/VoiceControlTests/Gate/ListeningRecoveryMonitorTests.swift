@@ -325,14 +325,14 @@ extension ListeningRecoveryMonitorTests {
     /// five-plus minutes.
     func test_tick_gateLeavesOffDuringRefresh_noRecheckNoEmission() {
         var gateIsOff = true
-        var refreshFlipsGateOff = false
+        var refreshTurnsGateOn = false
         var recheckCalls = 0
         var emissions: [Int] = []
         let monitor = ListeningRecoveryMonitor(
             refreshRoute: {
-                if refreshFlipsGateOff {
+                if refreshTurnsGateOn {
                     gateIsOff = false
-                    refreshFlipsGateOff = false
+                    refreshTurnsGateOn = false
                 }
             },
             recheck: { recheckCalls += 1 },
@@ -348,7 +348,7 @@ extension ListeningRecoveryMonitorTests {
 
         // The route re-read fixes the route and the gate turns on inline
         // inside `refreshRoute()`.
-        refreshFlipsGateOff = true
+        refreshTurnsGateOn = true
         monitor.tick(now: start.addingTimeInterval(240))
         XCTAssertEqual(recheckCalls, 1, "no recheck once the gate is on")
         XCTAssertTrue(emissions.isEmpty)
