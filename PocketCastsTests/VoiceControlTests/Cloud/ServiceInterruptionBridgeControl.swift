@@ -363,15 +363,15 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
 
     private final class RecordingFeedbackRenderer: AudioFeedbackRenderer {
         let requested: OSAllocatedUnfairLock<[String]> = .init(initialState: [])
-        override func render(_ response: VoiceResponse, language: String? = nil) {
+        override func render(_ response: VoiceResponse) {
             switch response {
             case .silent: break
             case .earcon(let id): requested.withLock { $0.append("earcon:\(id)") }
-            case .spoken(let text): requested.withLock { $0.append("spoken:\(text)") }
-            case .combined(let id, let text):
-                requested.withLock { $0.append("earcon:\(id)"); $0.append("spoken:\(text)") }
+            case .spoken(let line): requested.withLock { $0.append("spoken:\(line.text)") }
+            case .combined(let id, let line):
+                requested.withLock { $0.append("earcon:\(id)"); $0.append("spoken:\(line.text)") }
             }
-            super.render(response, language: language)
+            super.render(response)
         }
     }
 

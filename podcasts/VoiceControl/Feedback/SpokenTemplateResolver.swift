@@ -19,10 +19,21 @@ class SpokenTemplateResolver {
     /// - Parameter localeBundle: injectable for tests; defaults to the bundle for
     ///   the current language, discovered explicitly so a missing translation can
     ///   be *detected* rather than silently falling back to the base language.
+    ///   An injected bundle is tagged from the bundle itself: a bundle loaded
+    ///   from an `.lproj` directory IS that localization (`en.lproj` → "en").
     init(mainBundle: Bundle = .main, localeBundle: Bundle? = nil, locale: Locale = .current) {
         self.mainBundle = mainBundle
         if let localeBundle {
             self.localeBundle = localeBundle
+            // `preferredLocalizations` cannot name an injected bundle: an `.lproj`
+            // directory has no Info.plist or nested `.lproj`, so it answers the
+            // user's preference or the development region, not the folder's
+            // language (an en-preferred host reports "en" for a zh-Hans bundle).
+            if localeBundle.bundleURL.pathExtension == "lproj" {
+                self.resolvedLocalization = localeBundle.bundleURL.deletingPathExtension().lastPathComponent
+            } else {
+                self.resolvedLocalization = nil
+            }
         } else {
             // A hyphenated tag (zh-Hans, pt-BR) never matches its own `.lproj` by
             // full identifier alone, so the candidates are the full tag, then
@@ -66,29 +77,47 @@ class SpokenTemplateResolver {
     ///
     /// Revisit when translations are added: the moment a user's locale carries
     /// the key, this returns it and the earcon stops being used.
-    func resolveForUserLocale(_ key: String) -> String {
-        guard let localeBundle else { return "" }
+    func resolveForUserLocale(_ key: String) -> SpokenLine {
+        guard let localeBundle else { return SpokenLine(text: "", language: "") }
         let sentinel = "\u{0}missing"
         let format = localeBundle.localizedString(forKey: key, value: sentinel, table: tableName)
-        guard format != sentinel, format != key, !format.isEmpty else { return "" }
-        return format
+        guard format != sentinel, format != key, !format.isEmpty else { return SpokenLine(text: "", language: "") }
+        return SpokenLine(text: format, language: resolvedLocalization ?? "")
     }
 
     /// Resolve a template key with the given format arguments.
     /// - Parameters:
     ///   - key: The template key (e.g. "effects.set_speed")
     ///   - args: Positional format arguments interpolated into the template
-    /// - Returns: The resolved string, or "" if the key is not found
-    func resolve(_ key: String, _ args: CVarArg...) -> String {
+    /// - Returns: The resolved line, or an empty line if the key is not found
+    func resolve(_ key: String, _ args: CVarArg...) -> SpokenLine {
         let format = NSLocalizedString(key, tableName: tableName, bundle: .main, value: "", comment: "")
-        guard !format.isEmpty, format != key else { return "" }
-        return String(format: format, arguments: args)
+        guard !format.isEmpty, format != key else { return SpokenLine(text: "", language: "") }
+        return SpokenLine(text: String(format: format, arguments: args), language: currentLocalization)
     }
 
     /// Convenience: resolve a template without arguments.
-    func resolve(_ key: String) -> String {
+    func resolve(_ key: String) -> SpokenLine {
         let format = NSLocalizedString(key, tableName: tableName, bundle: .main, value: "", comment: "")
-        guard !format.isEmpty, format != key else { return "" }
-        return format
+        guard !format.isEmpty, format != key else { return SpokenLine(text: "", language: "") }
+        return SpokenLine(text: format, language: currentLocalization)
+    }
+
+    /// The localization the main-bundle table lookup actually uses — the same
+    /// choice `NSLocalizedString` above makes — so the tag always names the
+    /// language of the text it travels with.
+    private var currentLocalization: String { Self.appLocalization }
+
+    /// The app's own localization — the language every spoken line is written
+    /// in. The one place this is decided; warm-up and tagging share it.
+    static var appLocalization: String {
+        Bundle.main.preferredLocalizations.first ?? "en"
+    }
+
+    /// Wraps text that is not a template (an episode or podcast title): its
+    /// language is the app's own localization, the language the surrounding
+    /// spoken lines use.
+    func rawTextLine(_ text: String) -> SpokenLine {
+        SpokenLine(text: text, language: currentLocalization)
     }
 }

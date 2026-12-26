@@ -30,7 +30,7 @@ final class PlaybackQuerySinkTests: XCTestCase {
     }
 
     private func spoken(_ response: VoiceResponse) -> String? {
-        if case .spoken(let text) = response { return text }
+        if case .spoken(let line) = response { return line.text }
         return nil
     }
 

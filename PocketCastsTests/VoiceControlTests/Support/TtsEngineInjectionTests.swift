@@ -2,12 +2,12 @@ import XCTest
 @testable import podcasts
 
 /// Verifies the assembly honours the injected TTS engine (warm-up lands on the
-/// stub, exactly once, with the device language). `ttsEngine` is a REQUIRED
-/// parameter of `buildVoiceControlService` — the compiler, not a grep, stops a
-/// caller from forgetting it. Background: the real engine's `warmUp` reaches
-/// the system speech service synchronously on a cooperative-pool worker, and a
-/// suite that builds services repeatedly saturates the pool (10/10 workers
-/// blocked in `stall-sample-83958.log`).
+/// stub, exactly once, with the app's own localization, matching the spoken
+/// lines). `ttsEngine` is a REQUIRED parameter of `buildVoiceControlService` —
+/// the compiler, not a grep, stops a caller from forgetting it. Background: the
+/// real engine's `warmUp` reaches the system speech service synchronously on a
+/// cooperative-pool worker, and a suite that builds services repeatedly
+/// saturates the pool (10/10 workers blocked in `stall-sample-83958.log`).
 @MainActor
 final class TtsEngineInjectionTests: XCTestCase {
     func testAssemblyBuildUsesInjectedTtsEngineAndWarmsIt() async throws {
@@ -22,8 +22,8 @@ final class TtsEngineInjectionTests: XCTestCase {
         while stub.warmUpCalls.isEmpty, Date() < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
-        XCTAssertEqual(stub.warmUpCalls, [Locale.current.language.languageCode?.identifier ?? "en"],
-                       "assembly must warm the injected engine exactly once, with the device language")
+        XCTAssertEqual(stub.warmUpCalls, [SpokenTemplateResolver.appLocalization],
+                       "assembly must warm the injected engine exactly once, with the app's localization")
         _ = service
     }
 }
