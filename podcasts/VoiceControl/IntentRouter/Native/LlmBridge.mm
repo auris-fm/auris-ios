@@ -100,19 +100,6 @@ NSError *MakeError(NSInteger code, const char *message) {
     return result;
 }
 
-- (nullable NSString *)generateWithPrefill:(NSString *)prefill
-                                 nPredict:(NSInteger)nPredict
-                                    error:(NSError *_Nullable *_Nullable)error {
-    _lastError = @"";
-    char *generated = lfm_generate(prefill.UTF8String, static_cast<int>(nPredict));
-    if (generated == nullptr) {
-        [self captureNativeError:4 error:error];
-        return nil;
-    }
-    NSString *result = @(generated);
-    lfm_free_string(generated);
-    return result;
-}
 
 - (void)reset {
     lfm_reset();

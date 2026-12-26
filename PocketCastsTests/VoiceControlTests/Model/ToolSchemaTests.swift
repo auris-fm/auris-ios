@@ -3,9 +3,9 @@ import XCTest
 
 final class ToolSchemaTests: XCTestCase {
 
-    func test_tools_returnsTwelveTools() {
+    func test_tools_returnsElevenTools() {
         let tools = ToolSchema.tools()
-        XCTAssertEqual(tools.count, 12)
+        XCTAssertEqual(tools.count, 11)
     }
 
     func test_tools_containsPlayback() {

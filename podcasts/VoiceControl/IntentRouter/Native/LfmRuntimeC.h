@@ -33,9 +33,6 @@ LFM_API void lfm_free_ints(int *values);
 /// Classify last-user span. Caller must free with lfm_free_string.
 LFM_API char *lfm_classify(const int *prompt_token_ids, int n_tokens, int pool_start, int pool_end);
 
-/// Greedy generate from prefill. Caller must free with lfm_free_string.
-LFM_API char *lfm_generate(const char *prefill, int n_predict);
-
 LFM_API void lfm_free_string(char *value);
 
 LFM_API void lfm_reset(void);

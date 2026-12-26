@@ -188,8 +188,6 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         let inference = FakeLfmInference()
         bridgeInference = inference
         inference.classifyLabel = "cloud_route:"
-        inference.generateResult =
-            "<|tool_call_start|>[cloud_route(request='play the next one')]<|tool_call_end|>"
         let modelManager = ModelManager(
             storageDir: FileManager.default.temporaryDirectory
                 .appendingPathComponent("lfm_bridge_\(UUID().uuidString)")
@@ -1738,8 +1736,6 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         // directly in the .intent case, where the pre-dial release lives.
         await MainActor.run {
             self.bridgeInference?.classifyLabel = "cloud_route:route"
-            self.bridgeInference?.generateResult =
-                "<|tool_call_start|>[cloud_route(action='route', request='play the next one')]<|tool_call_end|>"
         }
 
         // 1. The cloud route through the ENGINE's real recognition path; its dial parks.
