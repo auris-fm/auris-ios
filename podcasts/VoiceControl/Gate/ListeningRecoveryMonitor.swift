@@ -118,9 +118,28 @@ final class ListeningRecoveryMonitor {
     /// attempt — the gate re-emits through its own notifications there. The
     /// 5-minute event still fires there (INFO, once per off stretch): a long
     /// silent stretch always leaves a line saying why. The route is re-read
-    /// on every off tick first, and the gate is re-checked after that read: a
-    /// read that turns the gate on ends the stretch (both clocks and dedups
-    /// reset) with no recheck and no emission.
+    /// on every off tick first, and the gate is re-checked after that read
+    /// and again after the recheck: a call that turns the gate on ends the
+    /// stretch (both clocks and dedups reset) with no recheck and no
+    /// emission.
+    /// The gate can turn on inside `refreshRoute()` or `recheck()` — both
+    /// run the gate's sink synchronously from `@Published micExposure` —
+    /// so the `gateIsOff()` answer sampled before them can go stale. When
+    /// either call turned the gate on, the stretch is over: reset both
+    /// clocks and both dedups, emit nothing for capture that started, and
+    /// let the next off tick start a fresh stretch. Returns true when the
+    /// gate is on (the stretch ended).
+    private func endStretchIfGateOn() -> Bool {
+        guard gateIsOff() else {
+            offStretchStarted = nil
+            recoverableSince = nil
+            emittedStableThisStretch = false
+            emittedRecoverableThisStretch = false
+            return true
+        }
+        return false
+    }
+
     func tick(now: Date = Date()) {
         guard isPlaybackActive() else {
             // A pause mid-off-stretch resets the clock only: the dedup
@@ -148,18 +167,14 @@ final class ListeningRecoveryMonitor {
         // inside `refreshRoute()`. The `gateIsOff()` answer above is stale
         // then: treat it as the gate having left off (reset both clocks and
         // both dedups) and do not recheck or emit for capture that started.
-        guard gateIsOff() else {
-            offStretchStarted = nil
-            recoverableSince = nil
-            emittedStableThisStretch = false
-            emittedRecoverableThisStretch = false
-            return
-        }
+        if endStretchIfGateOn() { return }
         let recoverable = offIsRecoverable()
         // Recovery only for a recoverable off state: a stable one never
         // re-samples the other conditions or acquires. Its 5-minute line is
-        // the only output.
+        // the only output. A recheck that recovers capture ends the stretch
+        // just like a refresh that does — recovery is not an incident.
         if recoverable { recheck() }
+        if endStretchIfGateOn() { return }
         let since = offStretchStarted ?? now
         offStretchStarted = since
         // The two clocks: the OFF stretch (the stable INFO line) and, once

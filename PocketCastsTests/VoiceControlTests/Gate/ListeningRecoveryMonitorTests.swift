@@ -363,6 +363,48 @@ extension ListeningRecoveryMonitorTests {
         XCTAssertEqual(recheckCalls, 3)
     }
 
+    /// Recovery is not an incident: a `recheck()` that turns the gate on at
+    /// or after the five-minute mark ends the stretch — both clocks and both
+    /// dedups reset, no ERROR emission for the capture that just started —
+    /// and a new off stretch starts its own clock.
+    func test_tick_recheckTurnsGateOn_noEmissionAndClocksReset() {
+        var gateIsOff = true
+        var recheckTurnsGateOn = false
+        var recheckCalls = 0
+        var emissions: [Int] = []
+        let monitor = ListeningRecoveryMonitor(
+            refreshRoute: {},
+            recheck: {
+                recheckCalls += 1
+                if recheckTurnsGateOn {
+                    gateIsOff = false
+                    recheckTurnsGateOn = false
+                }
+            },
+            gateIsOff: { gateIsOff },
+            offIsRecoverable: { true },
+            isPlaybackActive: { true },
+            emitOffWhilePlaying: { minutes, _ in emissions.append(minutes) }
+        )
+
+        let start = Date()
+        monitor.tick(now: start)
+        XCTAssertEqual(recheckCalls, 1)
+
+        // The five-minute recheck restarts capture inline.
+        recheckTurnsGateOn = true
+        monitor.tick(now: start.addingTimeInterval(310))
+        XCTAssertTrue(emissions.isEmpty, "recovery is not an incident: no ERROR when the recheck turns the gate on")
+
+        // A new off stretch starts its own clock: the ended one left nothing.
+        gateIsOff = true
+        monitor.tick(now: start.addingTimeInterval(320))
+        XCTAssertTrue(emissions.isEmpty, "the ended stretch did not carry its clock over")
+        monitor.tick(now: start.addingTimeInterval(640))
+        XCTAssertEqual(emissions, [5], "the new stretch emits at its own five minutes")
+        XCTAssertEqual(recheckCalls, 4)
+    }
+
     func test_fiveMinutesOffWhilePlaying_recoverableStateStaysError() {
         var recoverableFlags: [Bool] = []
         let monitor = ListeningRecoveryMonitor(

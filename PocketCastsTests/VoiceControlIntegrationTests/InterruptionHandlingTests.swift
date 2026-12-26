@@ -178,12 +178,14 @@ final class InterruptionHandlingTests: XCTestCase {
         session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
         session.inputs = [hfpPort("built-in", .builtInMic)]
         session.available = [hfpPort("bt-mic", .bluetoothHFP)]
-        // Availability is not selection: the one-acquisition attempt fails to
-        // confirm the external mic — no route-change notification is posted
-        // (the confirmation wait sees the still-exposed route) — so the
-        // attempt spent the route dedup and the gate stays off. The failed
-        // attempt's release restores `.playback`: the live route carries no
-        // input (`.noMic`) and the fake posts no notification for it.
+        // Availability is not selection: the attempt fails before any
+        // selection — the configured session exposes no post-configure
+        // candidates, so acquisition ends with no candidate and never
+        // reaches the confirmation wait — and no route-change notification
+        // is posted. The attempt spent the route dedup and the gate stays
+        // off. The failed attempt's release restores `.playback`: the live
+        // route carries no input (`.noMic`) and the fake posts no
+        // notification for it.
         session.selectionTakesEffect = false
         session.postsCategoryChangeNotification = false
         var monitor: LiveConditionMonitor?
