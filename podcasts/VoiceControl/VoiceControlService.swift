@@ -295,8 +295,8 @@ class VoiceControlService: ObservableObject {
         // only at service teardown.
         recoveryTickCancel?()
     }
-    /// The listening backstop (spec Task 10), owned by the service from first
-    /// arm.
+    /// The listening backstop (core spec, "Listening recovery"), owned by the
+    /// service from first arm.
     private var recoveryMonitor: ListeningRecoveryMonitor?
     /// Serializes classify+generate; locked so overlapping ASR callbacks cannot
     /// race the task-chain pointer. Bumped on `stop` so earlier chained tasks
@@ -562,23 +562,27 @@ class VoiceControlService: ObservableObject {
         // extraction: same lifecycle, only the function boundary moved.
         wireAsrCallbacks()
 
-        // BACKSTOP (Task 10, listening recovery): one gate re-evaluation per
-        // tick while an episode plays, the gate is off and the off state is
-        // recoverable — re-sampling conflicts via `LiveConditionMonitor.recheck()`
-        // and the route via `refreshRoute()`. Recovery runs through the normal
-        // gate path, so the standing bounds hold: `processRestartTriggers` sees
-        // the blocker clearing as one genuine trigger (one attempt), and the
-        // attempted-route dedup plus `restartPolicy.mayStart` still veto a retry
-        // on a failed route identity or after a failed start. Once capture has
-        // been off for 5 minutes while recoverable and playing, the tick emits
-        // the spec's `listening_off_while_playing` ERROR event (once per off
-        // stretch). Armed on the main actor: the monitor and the tick both read
-        // and write main-actor state (gate state, posture, exposure).
+        // BACKSTOP (core spec, "Listening recovery"): one tick per 60 s while an
+        // episode plays and the gate is off. Every off tick re-reads the live
+        // route (`refreshRoute()`); when the off state is then recoverable it
+        // also re-samples the conflicts via `LiveConditionMonitor.recheck()`.
+        // Recovery runs through the normal gate path, so the standing bounds
+        // hold: `processRestartTriggers` sees the blocker clearing as one
+        // genuine trigger (one attempt), and the attempted-route dedup plus
+        // `restartPolicy.mayStart` still veto a retry on a failed route
+        // identity or after a failed start. Once capture has been off for 5
+        // minutes while playing, the tick emits the spec's
+        // `listening_off_while_playing` event — ERROR when recoverable, INFO
+        // for a stable off state — once per off stretch. Armed on the main
+        // actor: the monitor and the tick both read and write main-actor
+        // state (gate state, posture, exposure).
         Task { @MainActor in
             let recovery = ListeningRecoveryMonitor(
-                recheck: { [weak conditionMonitor, weak routeMonitor] in
-                    conditionMonitor?.recheck()
+                refreshRoute: { [weak routeMonitor] in
                     routeMonitor?.refreshRoute()
+                },
+                recheck: { [weak conditionMonitor] in
+                    conditionMonitor?.recheck()
                 },
                 gateIsOff: { [weak self] in
                     guard let self, case .off = self.gateState else { return false }
@@ -597,10 +601,11 @@ class VoiceControlService: ObservableObject {
                     )
                 },
                 isPlaybackActive: { [weak self] in self?.isPlaybackActive() ?? false },
-                emitOffWhilePlaying: { [weak self] minutes in
+                emitOffWhilePlaying: { [weak self] minutes, recoverable in
                     guard let self else { return }
                     self.lifecycleLogger.listeningOffWhilePlaying(
                         minutes: minutes,
+                        recoverable: recoverable,
                         reasons: MicLifecycleLogger.blockers(for: self.gatePosture),
                         posture: self.gatePosture,
                         route: self.routeDescription()
@@ -2422,13 +2427,15 @@ final class MicLifecycleLogger {
     /// or, if the restart never started, why the start failed; `ranMs` is how
     /// long the restarted capture ran, or 0 if it never started.
     /// Core spec "Listening recovery": capture has been off for 5 minutes
-    /// while recoverable and playing. Always ERROR, carrying the current
-    /// blocking `reasons` set. Once per off stretch: emitted again only after
-    /// capture has run in between (the monitor's dedup, reset when the gate
-    /// leaves off).
-    func listeningOffWhilePlaying(minutes: Int, reasons: [String], posture: GatePosture, route: String) {
+    /// while playing. ERROR when the off state is recoverable, INFO for a
+    /// stable off state (user toggle, unsupported device, models not ready,
+    /// no context, permission denied, `NoMic`, built-in mic only) so a long
+    /// silent stretch always leaves a line naming the reason. Once per off
+    /// stretch: emitted again only after capture has run in between (the
+    /// monitor's dedup, reset when the gate leaves off).
+    func listeningOffWhilePlaying(minutes: Int, recoverable: Bool, reasons: [String], posture: GatePosture, route: String) {
         FileLog.shared.addMessage("listening off while playing > \(minutes) min, reason: \(reasons.joined(separator: ", "))")
-        emit(event: "listening_off_while_playing", level: .error, reasons: reasons,
+        emit(event: "listening_off_while_playing", level: recoverable ? .error : .info, reasons: reasons,
              posture: posture, route: route, priorCapture: true)
     }
 

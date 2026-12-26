@@ -32,6 +32,7 @@ final class InterruptionHandlingTests: XCTestCase {
         isPlaybackActive: (() -> Bool)? = nil
     ) -> VoiceControlService {
         var ignoredMonitor: LiveConditionMonitor?
+        var ignoredRouteMonitor: IOSAudioRouteMonitor?
         return makeOfflineGateService(
             session: session,
             capture: capture,
@@ -39,6 +40,7 @@ final class InterruptionHandlingTests: XCTestCase {
             prefix: prefix,
             isPlaybackActive: isPlaybackActive,
             conditionMonitorOut: &ignoredMonitor,
+            routeMonitorOut: &ignoredRouteMonitor,
             tickBox: TickBox()
         )
     }
@@ -54,6 +56,7 @@ final class InterruptionHandlingTests: XCTestCase {
         prefix: String,
         isPlaybackActive: (() -> Bool)? = nil,
         conditionMonitorOut: inout LiveConditionMonitor?,
+        routeMonitorOut: inout IOSAudioRouteMonitor?,
         tickBox: TickBox
     ) -> VoiceControlService {
         let modelManager = ModelManager(
@@ -69,6 +72,8 @@ final class InterruptionHandlingTests: XCTestCase {
         conditionMonitorOut = monitor
         // Copy out first: the scheduleRecoveryTick closure escapes, and an
         // escaping closure may not capture an inout parameter.
+        let routeMonitor = IOSAudioRouteMonitor(gracePeriodSignal: GracePeriodSignal(), audioSession: session)
+        routeMonitorOut = routeMonitor
         let assembly = VoiceControlAssembly(interruptionHandler: handler)
         let service = assembly.buildVoiceControlService(
             ttsEngine: StubTtsEngine(),
@@ -76,6 +81,7 @@ final class InterruptionHandlingTests: XCTestCase {
             sessionReactivator: { [session] in try session.setSessionActive(true) },
             conditionMonitor: monitor,
             capture: capture,
+            routeMonitor: routeMonitor,
             inference: FakeLfmInference(),
             modelManager: modelManager,
             clientFactory: { CloudRouteClient(baseURL: "127.0.0.1:1") },
@@ -109,6 +115,7 @@ final class InterruptionHandlingTests: XCTestCase {
         session.availableAfterConfigure = [hfpPort("bt-mic", .bluetoothHFP)]
         let handler = AudioSessionInterruptionHandler()
         var monitor: LiveConditionMonitor?
+        var ignoredRouteMonitor: IOSAudioRouteMonitor?
         let tickBox = TickBox()
         let service = makeOfflineGateService(
             session: session,
@@ -117,6 +124,7 @@ final class InterruptionHandlingTests: XCTestCase {
             prefix: "interruption_playback_withhold",
             isPlaybackActive: { true },
             conditionMonitorOut: &monitor,
+            routeMonitorOut: &ignoredRouteMonitor,
             tickBox: tickBox
         )
         service.startIfAllowed()
@@ -155,6 +163,75 @@ final class InterruptionHandlingTests: XCTestCase {
                       "the re-arm precedes the release, so the re-entrant delivery restarts listening")
     }
 
+    /// Exposure is refreshed only on a route-change notification. If the
+    /// session's route changes with no notification (the hole Android's PR
+    /// 231 had), the exposure stays stale and, since the tick now re-reads
+    /// the route on EVERY off tick before deciding recoverability, the next
+    /// tick sees the healthy route and listening returns.
+    ///
+    /// Red before the tick refreshed the route on every off tick: the
+    /// release had left `noMic`, `isRecoverable` called that stable, and the
+    /// tick's `refreshRoute` only ran for a recoverable state — so nothing
+    /// ever re-read the route and the gate stayed off.
+    func test_routeChangedWithNoNotification_exposureRecoversOnNextTick() async {
+        let session = FakeAudioSessionControlling()
+        session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
+        session.inputs = [hfpPort("built-in", .builtInMic)]
+        session.available = [hfpPort("bt-mic", .bluetoothHFP)]
+        // Availability is not selection: the attempt fails before any
+        // selection — the configured session exposes no post-configure
+        // candidates, so acquisition ends with no candidate and never
+        // reaches the confirmation wait — and no route-change notification
+        // is posted. The attempt spent the route dedup and the gate stays
+        // off. The failed attempt's release restores `.playback`: the live
+        // route carries no input (`.noMic`) and the fake posts no
+        // notification for it.
+        session.selectionTakesEffect = false
+        session.postsCategoryChangeNotification = false
+        var monitor: LiveConditionMonitor?
+        var routeMonitor: IOSAudioRouteMonitor?
+        let tickBox = TickBox()
+        let service = makeOfflineGateService(
+            session: session,
+            capture: SucceedingCapture(),
+            handler: AudioSessionInterruptionHandler(),
+            prefix: "backstop_route_refresh",
+            isPlaybackActive: { true },
+            conditionMonitorOut: &monitor,
+            routeMonitorOut: &routeMonitor,
+            tickBox: tickBox
+        )
+        service.startIfAllowed()
+        // Wait for the one acquisition attempt to finish and its route to be
+        // released: the fake drops the input port (no notification), so the
+        // exposure falls to `.noMic` — the stale state the tick must refresh.
+        await waitUntil(timeout: 5) { routeMonitor?.micExposure == .noMic }
+        XCTAssertEqual(routeMonitor?.micExposure, .noMic,
+                       "precondition: the failed attempt spent the route and the release left a stale noMic exposure")
+        await drainMainQueue()
+        XCTAssertFalse(service.isListening, "the noMic posture refuses acquisition")
+
+        // The session's live route becomes an isolated headset mic, but no
+        // route-change notification fires: exposure stays stale.
+        session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
+        await drainMainQueue()
+        XCTAssertFalse(service.isListening, "no notification: the gate is still off")
+        XCTAssertEqual(routeMonitor?.micExposure, .noMic,
+                       "precondition: exposure is stale before the tick")
+
+        tickBox.fire()
+        // Synchronous: the tick's own refresh flips the exposure right here.
+        // An assertion made only after the wait loop would also pass on a
+        // later acquisition (the live route key changes with the session's
+        // input, so a new attempt refreshes the route itself) — that is a
+        // different path and does not test the tick.
+        XCTAssertEqual(routeMonitor?.micExposure, .isolated,
+                       "the tick's own refresh flips the stale exposure before anything is awaited")
+        let returned = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(returned, "the tick re-reads the route and the exposure recovers")
+        XCTAssertEqual(routeMonitor?.micExposure, .isolated)
+    }
+
     /// Task 10's gate-level red test: the gate is stuck off with no event —
     /// the conflict's live source already recovered, but no notification
     /// fired, so no gate emission happens — and listening comes back only
@@ -168,6 +245,7 @@ final class InterruptionHandlingTests: XCTestCase {
         session.availableAfterConfigure = [hfpPort("bt-mic", .bluetoothHFP)]
         let capture = SessionAwareCapture(monitorSession: session)
         var monitor: LiveConditionMonitor?
+        var ignoredRouteMonitor: IOSAudioRouteMonitor?
         let tickBox = TickBox()
         let service = makeOfflineGateService(
             session: session,
@@ -176,6 +254,7 @@ final class InterruptionHandlingTests: XCTestCase {
             prefix: "backstop_tick_recovery",
             isPlaybackActive: { true },
             conditionMonitorOut: &monitor,
+            routeMonitorOut: &ignoredRouteMonitor,
             tickBox: tickBox
         )
         service.startIfAllowed()
