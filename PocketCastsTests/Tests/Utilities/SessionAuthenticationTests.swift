@@ -40,11 +40,16 @@ final class SessionAuthenticationTests: XCTestCase {
         storedUserId = ServerSettings.userId
         ServerSettings.setSyncingEmail(email: "b@example.com")
         ServerSettings.userId = "account-b"
+        // Restored in a teardown block, so the network guard's end-of-test
+        // leftover check (its own teardown block, registered first and therefore
+        // run last) sees the host as this class found it.
+        addTeardownBlock { [storedEmail, storedUserId] in
+            ServerSettings.setSyncingEmail(email: storedEmail)
+            ServerSettings.userId = storedUserId
+        }
     }
 
     override func tearDownWithError() throws {
-        ServerSettings.setSyncingEmail(email: storedEmail)
-        ServerSettings.userId = storedUserId
         try super.tearDownWithError()
     }
 

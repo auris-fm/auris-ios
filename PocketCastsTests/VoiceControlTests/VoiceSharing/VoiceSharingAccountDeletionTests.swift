@@ -333,7 +333,7 @@ final class VoiceSharingSignOutNotificationTests: XCTestCase {
         defer { _ = subscription }
 
         let center = RecordingNotificationCenter()
-        _ = coordinator.installIdentityInvalidation(onNotificationCenter: center)
+        _ = coordinator.installIdentityInvalidation(onNotificationCenter: center, startupAuthReadable: { false })
         XCTAssertTrue(center.registeredNames.contains(.serverUserWillBeSignedOut),
                       "the sign-out observer must be registered on the center the app observes")
 
@@ -354,9 +354,9 @@ final class VoiceSharingSignOutNotificationTests: XCTestCase {
         let store = VoiceSharingEnrollmentStore(defaults: defaults, accountScopeProvider: { "account-a" })
         let coordinator = VoiceSharingCoordinator(enrollmentStore: store)
         let center = RecordingNotificationCenter()
-        _ = coordinator.installIdentityInvalidation(onNotificationCenter: center)
+        _ = coordinator.installIdentityInvalidation(onNotificationCenter: center, startupAuthReadable: { false })
         let afterFirst = center.liveCount
-        _ = coordinator.installIdentityInvalidation(onNotificationCenter: center)
+        _ = coordinator.installIdentityInvalidation(onNotificationCenter: center, startupAuthReadable: { false })
         XCTAssertEqual(center.liveCount, afterFirst,
                        "reinstalling must not accumulate live observers")
         XCTAssertEqual(center.post(name: .serverUserWillBeSignedOut), 1,
@@ -371,9 +371,9 @@ final class VoiceSharingSignOutNotificationTests: XCTestCase {
         let first = RecordingNotificationCenter()
         let second = RecordingNotificationCenter()
         // The installer RETURNS the removal block; retaining it would keep the old registration alive.
-        let removeFirst = coordinator.installIdentityInvalidation(onNotificationCenter: first)
+        let removeFirst = coordinator.installIdentityInvalidation(onNotificationCenter: first, startupAuthReadable: { false })
         withExtendedLifetime(removeFirst) {}
-        _ = coordinator.installIdentityInvalidation(onNotificationCenter: second)
+        _ = coordinator.installIdentityInvalidation(onNotificationCenter: second, startupAuthReadable: { false })
         XCTAssertEqual(first.post(name: .serverUserWillBeSignedOut), 0,
                        "the abandoned center must have no live observer left")
         XCTAssertEqual(second.post(name: .serverUserWillBeSignedOut), 1,
@@ -401,7 +401,7 @@ final class VoiceSharingSignOutNotificationTests: XCTestCase {
             }
         defer { _ = subscription }
         let center = RecordingNotificationCenter()
-        _ = coordinator.installIdentityInvalidation(onNotificationCenter: center)
+        _ = coordinator.installIdentityInvalidation(onNotificationCenter: center, startupAuthReadable: { false })
         // NO post: the callback never ran.
         let countAfterNoPost = await queue.count()
         XCTAssertEqual(countAfterNoPost, 1, "nothing was revoked, because nothing was told")
@@ -479,7 +479,10 @@ final class VoiceSharingRealSignOutCompositionTests: XCTestCase {
                 Task { await queue.deleteAll(reason: "consent-gone") }
             }
         defer { subscription.unregisterNow() }
-        let removeIdentityObservers = coordinator.installIdentityInvalidation() // SyncManager posts to this default center.
+        // Sign-out is driven by the real SyncManager below; the launch refresh is not part of
+        // this control, so it is switched off rather than read from whatever the host signed in as.
+        let removeIdentityObservers = coordinator.installIdentityInvalidation(startupAuthReadable: { false },
+                                                                            loginStateReadable: { false }) // SyncManager posts to this default center.
         defer { removeIdentityObservers() }
         XCTAssertTrue(store.consentAllowsCollection, "premise: this enrolled account consents to collection")
         // The surface flag is a compile-time constant, not something a test can switch: this control
@@ -597,7 +600,8 @@ final class VoiceSharingDeletionCallbackCompositionTests: XCTestCase {
             Task { await queue.deleteAll(reason: "consent-gone") }
         }
         defer { subscription.unregisterNow() }
-        let removeObservers = coordinator.installIdentityInvalidation()
+        let removeObservers = coordinator.installIdentityInvalidation(startupAuthReadable: { false },
+                                                                      loginStateReadable: { false })
         defer { removeObservers() }
 
         var controller: AccountViewController? = AccountViewController()

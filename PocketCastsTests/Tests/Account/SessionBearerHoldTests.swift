@@ -31,11 +31,16 @@ final class SessionBearerHoldTests: XCTestCase {
         defaults.removePersistentDomain(forName: suiteName)
         previousToken = ServerSettings.syncingV2Token
         ServerSettings.syncingV2Token = "held-access-token"
+        // Restored in a teardown block, so the network guard's end-of-test
+        // leftover check (which runs in its own teardown block, registered
+        // first, and therefore last) sees the host as this class found it.
+        addTeardownBlock { [previousToken, defaults, suiteName] in
+            ServerSettings.syncingV2Token = previousToken
+            defaults?.removePersistentDomain(forName: suiteName)
+        }
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
-        ServerSettings.syncingV2Token = previousToken
         super.tearDown()
     }
 

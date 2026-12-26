@@ -23,7 +23,6 @@ class AurisCredentialLeakGuardTests: XCTestCase {
     private var suiteName = ""
     private var defaults: UserDefaults!
     private var previousGatewayBase: [String: Bool] = [:]
-    private var setUpCompleted = false
     private let credentialKeys = [ServerConstants.Values.syncingV2TokenKey, ServerConstants.Values.refreshTokenKey,
                                   ServerConstants.Values.syncingEmailKey, ServerConstants.Values.syncingPasswordKey]
 
@@ -31,12 +30,16 @@ class AurisCredentialLeakGuardTests: XCTestCase {
 
     override func setUpWithError() throws {
         try super.setUpWithError()
-        setUpCompleted = false
         try skipWithoutKeychainEntitlement()
+        // Restored in a teardown block registered BEFORE anything is captured or
+        // changed: it reads the captured values when it runs, so a test or a setup
+        // that throws halfway still puts the host back. The guard's end-of-test
+        // leftover check runs in its own teardown block (registered first and
+        // therefore last), so it sees the host as this class found it.
+        addTeardownBlock { self.restoreHostState() }
         suiteName = "AurisCredentialLeakGuardTests-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)
         defaults.removePersistentDomain(forName: suiteName)
-        setUpCompleted = true
         ServerSettings.invalidateAuthentication {}
         for key in credentialKeys {
             previous[key] = try KeychainHelper.string(for: key)
@@ -63,17 +66,17 @@ class AurisCredentialLeakGuardTests: XCTestCase {
 
         LeakRecordingStubURLProtocol._requests = []
         tokenHelper = TokenHelper(urlConnection: tokenHelperConnection())
+
     }
 
-    override func tearDownWithError() throws {
-        guard setUpCompleted else { return try super.tearDownWithError() }
+    private func restoreHostState() {
         LeakRecordingStubURLProtocol.requestHandler = nil
         UserDefaults.standard.set(previousGatewayDirect, forKey: GatewayURLProvider.directUpstreamKey)
         // The stored account id is part of the session this test committed and
         // must not outlive it: a later suite's refresh then commits a session
         // for the wrong account (TokenHelperAuthFencingRetryTests fails).
         ServerSettings.userId = previousUserId
-        defaults.removePersistentDomain(forName: suiteName)
+        defaults?.removePersistentDomain(forName: suiteName)
         for key in credentialKeys {
             if let value = previous[key] {
                 XCTAssertTrue(KeychainHelper.save(string: value, key: key, accessibility: kSecAttrAccessibleAfterFirstUnlock))
@@ -81,6 +84,9 @@ class AurisCredentialLeakGuardTests: XCTestCase {
                 XCTAssertTrue(KeychainHelper.removeKey(key))
             }
         }
+    }
+
+    override func tearDownWithError() throws {
         try super.tearDownWithError()
     }
 

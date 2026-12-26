@@ -1,6 +1,7 @@
 import Foundation
 import ObjectiveC.runtime
 import XCTest
+@testable import PocketCastsServer
 
 /// A test-bundle-only guard against unit tests reaching the real network.
 ///
@@ -247,6 +248,20 @@ private final class TestNameObserver: NSObject, XCTestObservation {
     static let shared = TestNameObserver()
 
     func testCaseWillStart(_ testCase: XCTestCase) {
+        // Leftover host session state: a signed-in host or a stored access token
+        // that a test does not clean up is the precondition for the production
+        // coordinator's cold-start refresh to reach the real gateway inside a
+        // LATER test. The check runs in a teardown block the test itself owns,
+        // so it is the test that left it behind that fails — by name — and not
+        // the innocent test that runs after it. (Recording is not allowed from
+        // testCaseDidFinish: XCTest raises there.)
+        let atStart = HostSessionState.read()
+        testCase.addTeardownBlock { [weak testCase] in
+            guard let testCase else { return }
+            if let issue = HostSessionState.leakIssue(started: atStart, ended: .read()) {
+                testCase.record(issue)
+            }
+        }
         RunningTestObservation.set(currentTestName: String(describing: type(of: testCase)),
                                    testCase: testCase)
     }
@@ -261,6 +276,38 @@ private final class TestNameObserver: NSObject, XCTestObservation {
             testCase.record(issue)
         }
         RunningTestObservation.set(currentTestName: nil, testCase: nil)
+    }
+}
+
+/// The host process's signed-in state, as a test can leave it behind.
+///
+/// Only state that outlives a test and lets production code dial the real
+/// gateway is here: the syncing email (`SyncManager.isUserLoggedIn`) and the
+/// stored session access token (`ServerSettings.syncingV2Token`). Each is read
+/// through the same accessor production reads.
+struct HostSessionState: Equatable {
+    let syncingEmail: String?
+    let accessToken: String?
+
+    static func read() -> HostSessionState {
+        HostSessionState(syncingEmail: ServerSettings.syncingEmail(),
+                         accessToken: ServerSettings.syncingV2Token)
+    }
+
+    /// The issue to record on a test that ended with more host session state
+    /// than it started with. `nil` when the test left the host as it found it.
+    static func leakIssue(started: HostSessionState, ended: HostSessionState) -> XCTIssue? {
+        var left: [String] = []
+        if started.syncingEmail == nil, let email = ended.syncingEmail, !email.isEmpty {
+            left.append("a signed-in host account (syncingEmail=\(email))")
+        }
+        if started.accessToken == nil, let token = ended.accessToken, !token.isEmpty {
+            left.append("a stored access token (syncingV2Token)")
+        }
+        guard !left.isEmpty else { return nil }
+        let description = "left \(left.joined(separator: " and ")) behind: restore it in a teardown block"
+        return XCTIssue(type: .assertionFailure, compactDescription: description,
+                        detailedDescription: description)
     }
 }
 

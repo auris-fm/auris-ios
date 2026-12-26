@@ -34,15 +34,19 @@ final class FullSyncPodcastImportTests: XCTestCase {
         podcastUuid = UUID().uuidString.lowercased()
         FullSyncURLProtocol.reset(podcastUuid: podcastUuid)
         URLProtocol.registerClass(FullSyncURLProtocol.self)
+        // Restored in a teardown block, so the network guard's end-of-test
+        // leftover check (its own teardown block, registered first and therefore
+        // run last) sees the host as this class found it.
+        addTeardownBlock { [originalSyncToken, originalDataManager, directory, featureFlagMock] in
+            URLProtocol.unregisterClass(FullSyncURLProtocol.self)
+            featureFlagMock.reset()
+            ServerSettings.syncingV2Token = originalSyncToken
+            DataManager.shared = originalDataManager!
+            try? FileManager.default.removeItem(at: directory!)
+        }
     }
 
     override func tearDownWithError() throws {
-        URLProtocol.unregisterClass(FullSyncURLProtocol.self)
-        featureFlagMock.reset()
-        ServerSettings.syncingV2Token = originalSyncToken
-        DataManager.shared = originalDataManager
-        dataManager = nil
-        try FileManager.default.removeItem(at: directory)
         try super.tearDownWithError()
     }
 

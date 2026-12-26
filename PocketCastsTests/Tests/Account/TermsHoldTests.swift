@@ -22,11 +22,16 @@ final class TermsHoldTests: XCTestCase {
         defaults.removePersistentDomain(forName: suiteName)
         previousToken = ServerSettings.syncingV2Token
         ServerSettings.syncingV2Token = "held-access-token"
+        // Restored in a teardown block, so the network guard's end-of-test
+        // leftover check (its own teardown block, registered first and therefore
+        // run last) sees the host as this class found it.
+        addTeardownBlock { [previousToken, defaults, suiteName] in
+            defaults?.removePersistentDomain(forName: suiteName)
+            ServerSettings.syncingV2Token = previousToken
+        }
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
-        ServerSettings.syncingV2Token = previousToken
         super.tearDown()
     }
 
@@ -123,13 +128,17 @@ final class FreshAccessTokenTests: XCTestCase {
         previousToken = ServerSettings.syncingV2Token
         previousRefresh = try ServerSettings.refreshToken()
         previousUserId = ServerSettings.userId
+        let previousEmail = ServerSettings.syncingEmail()
+        addTeardownBlock { [previousToken, previousRefresh, previousUserId, previousEmail, defaults, suiteName] in
+            ServerSettings.syncingV2Token = previousToken
+            ServerSettings.setRefreshToken(previousRefresh)
+            ServerSettings.userId = previousUserId
+            ServerSettings.setSyncingEmail(email: previousEmail)
+            defaults?.removePersistentDomain(forName: suiteName)
+        }
     }
 
     override func tearDown() {
-        ServerSettings.syncingV2Token = previousToken
-        ServerSettings.setRefreshToken(previousRefresh)
-        ServerSettings.userId = previousUserId
-        defaults.removePersistentDomain(forName: suiteName)
         super.tearDown()
     }
 

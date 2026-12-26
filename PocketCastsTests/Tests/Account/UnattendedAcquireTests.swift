@@ -23,13 +23,10 @@ final class UnattendedAcquireTests: XCTestCase {
                                   ServerConstants.Values.appleAuthUserIDKey]
     private var savedCredentials: [String: String?] = [:]
     private var savedUserId: String?
-    private var setUpCompleted = false
 
     override func setUpWithError() throws {
         try super.setUpWithError()
-        setUpCompleted = false
         try skipWithoutKeychainEntitlement()
-        setUpCompleted = true
         savedUserId = ServerSettings.userId
         for key in credentialKeys {
             savedCredentials[key] = try KeychainHelper.string(for: key)
@@ -39,10 +36,10 @@ final class UnattendedAcquireTests: XCTestCase {
         // state the cloud token provider's reader sees as empty.
         ServerSettings.setSyncingEmail(email: "unattended@example.com")
         ServerSettings.userId = "account-a"
-    }
-
-    override func tearDownWithError() throws {
-        if setUpCompleted {
+        // Restored in a teardown block, so the network guard's end-of-test
+        // leftover check (its own teardown block, registered first and therefore
+        // run last) sees the host as this class found it.
+        addTeardownBlock { [savedCredentials, savedUserId, credentialKeys] in
             for key in credentialKeys {
                 if let value = savedCredentials[key] {
                     XCTAssertTrue(KeychainHelper.save(string: value, key: key,
@@ -53,6 +50,9 @@ final class UnattendedAcquireTests: XCTestCase {
             }
             ServerSettings.userId = savedUserId
         }
+    }
+
+    override func tearDownWithError() throws {
         try super.tearDownWithError()
     }
 
