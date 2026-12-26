@@ -19,6 +19,15 @@ import XCTest
 /// replay, per-action refusal coverage, outcome propagation completeness.
 final class GracePlaybackLifetimeAudit: XCTestCase {
 
+    /// The service refuses cloud turns on a signed-out host, and the audit drives
+    /// REAL service turns through the assembly: install a signed-in host for the
+    /// whole test (and restore it afterwards) so the audit tests grace, not
+    /// sign-in.
+    override func setUp() {
+        super.setUp()
+        installHostAccount(for: self)
+    }
+
 
     private final class RecordingPlaybackSink: VoicePlaybackSink {
         private(set) var pauseCalls = 0
