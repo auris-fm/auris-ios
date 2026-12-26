@@ -16,7 +16,7 @@ final class AudioFeedbackRendererTests: XCTestCase {
     func test_spokenResponse_speaksText() {
         let ttsEngine = MockTtsEngine()
         let renderer = AudioFeedbackRenderer(earconPlayer: MockEarconPlayer(), ttsEngine: ttsEngine, ducker: NoOpDucker())
-        renderer.render(.spoken("Playing at 1.5x"))
+        renderer.render(.spoken(SpokenLine(text: "Playing at 1.5x", language: "en")))
         XCTAssertTrue(pumpUntil { ttsEngine.lastSpokenText != nil })
         XCTAssertEqual(ttsEngine.lastSpokenText, "Playing at 1.5x")
     }
@@ -58,7 +58,7 @@ final class AudioFeedbackRendererTests: XCTestCase {
         let earconPlayer = MockEarconPlayer()
         let ttsEngine = MockTtsEngine()
         let renderer = AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: ttsEngine, ducker: NoOpDucker())
-        renderer.render(.combined(earcon: .success, spokenText: "Done"))
+        renderer.render(.combined(earcon: .success, spoken: SpokenLine(text: "Done", language: "en")))
         XCTAssertTrue(pumpUntil { earconPlayer.didPlay(.success) && ttsEngine.lastSpokenText != nil })
         XCTAssertTrue(earconPlayer.didPlay(.success))
         XCTAssertEqual(ttsEngine.lastSpokenText, "Done")
@@ -67,8 +67,8 @@ final class AudioFeedbackRendererTests: XCTestCase {
     func test_newRenderCancelsPrevious() async {
         let ttsEngine = MockTtsEngine()
         let renderer = AudioFeedbackRenderer(earconPlayer: MockEarconPlayer(), ttsEngine: ttsEngine, ducker: NoOpDucker())
-        renderer.render(.spoken("First"))
-        renderer.render(.spoken("Second"))
+        renderer.render(.spoken(SpokenLine(text: "First", language: "en")))
+        renderer.render(.spoken(SpokenLine(text: "Second", language: "en")))
         try? await Task.sleep(nanoseconds: 100_000_000)
         // Second should have cancelled first; cancel should have been called
         XCTAssertTrue(ttsEngine.wasCancelled)

@@ -66,29 +66,43 @@ class SpokenTemplateResolver {
     ///
     /// Revisit when translations are added: the moment a user's locale carries
     /// the key, this returns it and the earcon stops being used.
-    func resolveForUserLocale(_ key: String) -> String {
-        guard let localeBundle else { return "" }
+    func resolveForUserLocale(_ key: String) -> SpokenLine {
+        guard let localeBundle else { return SpokenLine(text: "", language: "") }
         let sentinel = "\u{0}missing"
         let format = localeBundle.localizedString(forKey: key, value: sentinel, table: tableName)
-        guard format != sentinel, format != key, !format.isEmpty else { return "" }
-        return format
+        guard format != sentinel, format != key, !format.isEmpty else { return SpokenLine(text: "", language: "") }
+        return SpokenLine(text: format, language: resolvedLocalization ?? "")
     }
 
     /// Resolve a template key with the given format arguments.
     /// - Parameters:
     ///   - key: The template key (e.g. "effects.set_speed")
     ///   - args: Positional format arguments interpolated into the template
-    /// - Returns: The resolved string, or "" if the key is not found
-    func resolve(_ key: String, _ args: CVarArg...) -> String {
+    /// - Returns: The resolved line, or an empty line if the key is not found
+    func resolve(_ key: String, _ args: CVarArg...) -> SpokenLine {
         let format = NSLocalizedString(key, tableName: tableName, bundle: .main, value: "", comment: "")
-        guard !format.isEmpty, format != key else { return "" }
-        return String(format: format, arguments: args)
+        guard !format.isEmpty, format != key else { return SpokenLine(text: "", language: "") }
+        return SpokenLine(text: String(format: format, arguments: args), language: currentLocalization)
     }
 
     /// Convenience: resolve a template without arguments.
-    func resolve(_ key: String) -> String {
+    func resolve(_ key: String) -> SpokenLine {
         let format = NSLocalizedString(key, tableName: tableName, bundle: .main, value: "", comment: "")
-        guard !format.isEmpty, format != key else { return "" }
-        return format
+        guard !format.isEmpty, format != key else { return SpokenLine(text: "", language: "") }
+        return SpokenLine(text: format, language: currentLocalization)
+    }
+
+    /// The localization the main-bundle table lookup actually uses — the same
+    /// choice `NSLocalizedString` above makes — so the tag always names the
+    /// language of the text it travels with.
+    private var currentLocalization: String {
+        Bundle.main.preferredLocalizations.first ?? "en"
+    }
+
+    /// Wraps text that is not a template (an episode or podcast title): its
+    /// language is the app's own localization, the language the surrounding
+    /// spoken lines use.
+    func rawTextLine(_ text: String) -> SpokenLine {
+        SpokenLine(text: text, language: currentLocalization)
     }
 }

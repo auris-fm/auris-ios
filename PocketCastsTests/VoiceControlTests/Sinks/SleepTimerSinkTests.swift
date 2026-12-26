@@ -11,8 +11,8 @@ final class SleepTimerSinkTests: XCTestCase {
     func test_set_returnsSpoken() {
         let sink = SleepTimerSink(playbackManager: .shared)
         let response = sink.set(minutes: 30)
-        if case .spoken(let text) = response {
-            XCTAssertTrue(text.contains("30"))
+        if case .spoken(let line) = response {
+            XCTAssertTrue(line.text.contains("30"))
         } else {
             XCTFail("Expected spoken response")
         }
@@ -33,8 +33,8 @@ final class SleepTimerSinkTests: XCTestCase {
     func test_addTime_returnsSpoken() {
         let sink = SleepTimerSink(playbackManager: .shared)
         let response = sink.addTime(minutes: 5)
-        if case .spoken(let text) = response {
-            XCTAssertTrue(text.contains("5"))
+        if case .spoken(let line) = response {
+            XCTAssertTrue(line.text.contains("5"))
         } else {
             XCTFail("Expected spoken response")
         }

@@ -6,68 +6,84 @@ final class SpokenTemplateResolverTests: XCTestCase {
     private let resolver = SpokenTemplateResolver()
 
     func test_resolve_effectsSetSpeed() {
-        let result = resolver.resolve("effects.set_speed", 1.5)
+        let result = resolver.resolve("effects.set_speed", 1.5).text
         // Template: "%gx speed" → "1.5x speed"
         XCTAssertTrue(result.contains("1.5"))
         XCTAssertTrue(result.contains("speed"))
     }
 
     func test_resolve_sleepSet() {
-        let result = resolver.resolve("sleep.set", 30)
+        let result = resolver.resolve("sleep.set", 30).text
         XCTAssertTrue(result.contains("30"))
         XCTAssertTrue(result.contains("Sleep timer"))
     }
 
     func test_resolve_playbackPlaying() {
-        let result = resolver.resolve("playback.playing", "Test Episode")
+        let result = resolver.resolve("playback.playing", "Test Episode").text
         XCTAssertTrue(result.contains("Test Episode"))
     }
 
     func test_resolve_positionCurrent() {
-        let result = resolver.resolve("position.current", 2, 30)
+        let result = resolver.resolve("position.current", 2, 30).text
         XCTAssertTrue(result.contains("2"))
         XCTAssertTrue(result.contains("30"))
     }
 
     func test_resolve_chapterJumpedToIndex() {
-        let result = resolver.resolve("chapter.jumped_to_index", 3)
+        let result = resolver.resolve("chapter.jumped_to_index", 3).text
         XCTAssertTrue(result.contains("3"))
     }
 
     func test_resolve_missingKey_returnsEmpty() {
-        let result = resolver.resolve("nonexistent.key")
-        XCTAssertEqual(result, "")
+        let result = resolver.resolve("nonexistent.key").text
+        XCTAssertTrue(result.isEmpty)
     }
 
     func test_resolve_noArgKey() {
-        let result = resolver.resolve("chapter.next")
+        let result = resolver.resolve("chapter.next").text
         XCTAssertFalse(result.isEmpty)
     }
 
     func test_resolve_volumeCurrent() {
-        let result = resolver.resolve("volume.current", 75)
+        let result = resolver.resolve("volume.current", 75).text
         XCTAssertTrue(result.contains("75"))
     }
 
     func test_resolve_queueContents() {
-        let result = resolver.resolve("queue.contents", 5, "Ep1, Ep2, Ep3")
+        let result = resolver.resolve("queue.contents", 5, "Ep1, Ep2, Ep3").text
         XCTAssertTrue(result.contains("5"))
         XCTAssertTrue(result.contains("Ep1"))
     }
 
     func test_resolve_bookmarkList() {
-        let result = resolver.resolve("bookmark.list", 3, "B1, B2, B3")
+        let result = resolver.resolve("bookmark.list", 3, "B1, B2, B3").text
         XCTAssertTrue(result.contains("3"))
         XCTAssertTrue(result.contains("B1"))
     }
 
     func test_resolve_generalDownloaded() {
-        let result = resolver.resolve("general.downloaded")
+        let result = resolver.resolve("general.downloaded").text
         XCTAssertFalse(result.isEmpty)
     }
 
     func test_resolve_datePublished() {
-        let result = resolver.resolve("date.published", "Jul 2, 2026")
+        let result = resolver.resolve("date.published", "Jul 2, 2026").text
         XCTAssertTrue(result.contains("Jul 2, 2026"))
+    }
+
+    /// The line carries the language of the localization that produced it, so the
+    /// renderer speaks it without consulting the device locale.
+    func test_resolveForUserLocale_carriesTheLanguageTag() {
+        let resolver = SpokenTemplateResolver(locale: Locale(identifier: "zh-Hans"))
+        let line = resolver.resolveForUserLocale("cloud_error_internal_error")
+        XCTAssertEqual(line.language, "zh-Hans")
+        XCTAssertEqual(line.text, "抱歉，我刚才没能回答这个问题。请再试一次。")
+    }
+
+    /// A main-bundle resolution tags the line with the localization the table
+    /// lookup actually used.
+    func test_resolve_carriesTheTableLocalization() {
+        XCTAssertEqual(resolver.resolve("chapter.next").language,
+                       Bundle.main.preferredLocalizations.first ?? "en")
     }
 }

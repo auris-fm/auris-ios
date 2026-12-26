@@ -177,9 +177,9 @@ final class PreTerminalRefusalClientControl: SocketCapturingTestCase {
             utteranceId: "u-refused-2"
         )
         switch result.response {
-        case let .spoken(text):
+        case let .spoken(line):
             XCTAssertFalse(
-                text.contains("interrupt does not reference"),
+                line.text.contains("interrupt does not reference"),
                 "the server's free-form message reached the user — it is operator diagnostics only"
             )
         case .earcon(.error), .silent:

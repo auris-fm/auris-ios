@@ -56,8 +56,8 @@ final class PlaybackManagerSinkTests: XCTestCase {
         manager.skipOutcome = .declined
         let sink = PlaybackManagerSink(playbackManager: manager)
         let (response, fact) = sink.nextEpisodeWithFact()
-        if case .spoken(let text) = response {
-            XCTAssertTrue(text.contains("First Up"), "presentation keeps the historical template")
+        if case .spoken(let line) = response {
+            XCTAssertTrue(line.text.contains("First Up"), "presentation keeps the historical template")
         } else {
             XCTFail("expected the unchanged success-shaped template")
         }

@@ -51,8 +51,8 @@ final class ChapterSinkTests: XCTestCase {
     func test_queryCount_returnsSpoken() {
         let sink = ChapterSink(playbackManager: .shared)
         let response = sink.queryCount()
-        if case .spoken(let text) = response {
-            XCTAssertTrue(text.contains("chapters") || text.contains("0") || text.contains("No"))
+        if case .spoken(let line) = response {
+            XCTAssertTrue(line.text.contains("chapters") || line.text.contains("0") || line.text.contains("No"))
         } else {
             XCTFail("Expected spoken response")
         }
@@ -81,8 +81,8 @@ final class ChapterSinkTests: XCTestCase {
     func test_queryList_returnsSpoken() {
         let sink = ChapterSink(playbackManager: .shared)
         let response = sink.queryList()
-        if case .spoken(let text) = response {
-            XCTAssertTrue(text.contains("chapters"))
+        if case .spoken(let line) = response {
+            XCTAssertTrue(line.text.contains("chapters"))
         } else {
             XCTFail("Expected spoken response")
         }

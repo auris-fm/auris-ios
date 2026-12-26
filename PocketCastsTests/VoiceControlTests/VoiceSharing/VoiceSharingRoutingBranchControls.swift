@@ -43,7 +43,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
     /// (its one refusal); a stub that reported `failed` for every response would make an invented
     /// verdict indistinguishable from a real one, and a control asserting on that proves nothing.
     private final class StubExecutor: VoiceIntentExecuting {
-        var response: VoiceResponse = .spoken("ok")
+        var response: VoiceResponse = .spoken(SpokenLine(text: "ok", language: "en"))
         /// When set, the verdict the executor reports — standing in for a real sink's structured
         /// action fact (e.g. a declined skip states not_run/precondition_failed) without
         /// re-implementing the sinks themselves.
@@ -889,7 +889,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
         let utterance = "queue three episodes about otters for my sister in law"
         service.enterListeningStateForTesting()
         router.result = .intent(CloudRouteIntent(request: utterance, tier: .unknown, latency: LatencyHandle()))
-        executor.response = .spoken("ok")
+        executor.response = .spoken(SpokenLine(text: "ok", language: "en"))
         await service.handleRoutingInput(
             IntentRoutingInput.english(transcript: utterance, utteranceId: UUID().uuidString),
             captureContext: context)
@@ -990,7 +990,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
             // would otherwise make is refused by policy: nothing executed, and the reason says which
             // precondition failed rather than blaming the user.
             Case(label: "no intent", result: .none,
-                 response: .spoken("unused"), routingDisposition: "not_run",
+                 response: .spoken(SpokenLine(text: "unused", language: "en")), routingDisposition: "not_run",
                  executionState: "not_run", executionReason: "client_refused",
                  executed: false),
         ]
@@ -1081,7 +1081,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
 
         service.enterListeningStateForTesting()
         router.result = .intent(PlaybackIntent.pause)
-        executor.response = .spoken("Playback: nothing queued")
+        executor.response = .spoken(SpokenLine(text: "Playback: nothing queued", language: "en"))
         // The real sink's declined fact, stated at the executor's verdict seam.
         executor.verdictOverride = ExecutionVerdict(state: "not_run", reason: "precondition_failed")
         await service.handleRoutingInput(
