@@ -1,5 +1,6 @@
 import XCTest
 @testable import PocketCastsServer
+import PocketCastsUtils
 
 /// accounts.md "Terms acceptance": whether the signed-in session has accepted
 /// the CURRENT terms is what holds uploads and signed-in requests — it is a
@@ -50,12 +51,33 @@ final class TermsCurrentCommitTests: XCTestCase {
     /// suite, never in the test host's defaults.
     private var suiteName = ""
     private var defaults: UserDefaults!
+    private var previousCredentials: [String: String?] = [:]
+    private let credentialKeys = [ServerConstants.Values.syncingEmailKey,
+                                  ServerConstants.Values.syncingPasswordKey,
+                                  ServerConstants.Values.syncingV2TokenKey,
+                                  ServerConstants.Values.refreshTokenKey]
 
     override func setUp() {
         super.setUp()
         suiteName = "TermsCurrentCommitTests-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)
         defaults.removePersistentDomain(forName: suiteName)
+        previousCredentials = Dictionary(uniqueKeysWithValues: credentialKeys.map { key in
+            (key, try? KeychainHelper.string(for: key))
+        })
+        // The commit writes the credentials to the keychain, the one part of the
+        // session it cannot keep in this suite: restored in a teardown block so
+        // the network guard's end-of-test leftover check (registered first, and
+        // therefore run last) sees the host as this class found it.
+        addTeardownBlock { [previousCredentials] in
+            for (key, value) in previousCredentials {
+                if let value {
+                    KeychainHelper.save(string: value, key: key, accessibility: kSecAttrAccessibleAfterFirstUnlock)
+                } else {
+                    KeychainHelper.removeKey(key)
+                }
+            }
+        }
     }
 
     override func tearDown() {
