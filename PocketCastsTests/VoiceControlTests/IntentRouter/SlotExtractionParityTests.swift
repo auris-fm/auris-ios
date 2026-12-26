@@ -22,7 +22,7 @@ final class SlotExtractionParityTests: XCTestCase {
             let tool = try XCTUnwrap(entry["tool"] as? String, "case \(index)")
             let action = try XCTUnwrap(entry["action"] as? String, "case \(index)")
             let utterance = try XCTUnwrap(entry["utterance"] as? String, "case \(index)")
-            let call = SlotRepair.extract(tool: tool, action: action, transcript: utterance)
+            let call = SlotExtractor.extract(tool: tool, action: action, transcript: utterance)
             if entry["params"] == nil || entry["params"] is NSNull {
                 XCTAssertNil(call, "case \(index) expected a slot failure: \(utterance)")
                 continue

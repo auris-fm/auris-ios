@@ -1,7 +1,8 @@
 import Foundation
 
-/// Lightweight port of training `_slot_repair.py` / Android `SlotRepair`.
-enum SlotRepair {
+/// Lightweight port of the Python slot extractor (`extract_call`) / Android
+/// `SlotExtractor`.
+enum SlotExtractor {
     /// Extract a call from the transcript alone, given the classified
     /// (tool, action). The product path (classify-then-extract): no model
     /// output is consulted. Returns nil for a slot failure — the caller

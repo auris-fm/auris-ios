@@ -356,7 +356,7 @@ final class LfmIntentRouter: IntentClassifying {
             // A nil extract is a slot failure — the request defers to the
             // cloud, never no_match.
             let parseStart = now()
-            guard let repaired = SlotRepair.extract(
+            guard let extracted = SlotExtractor.extract(
                 tool: tool,
                 action: action,
                 transcript: trimmed
@@ -377,10 +377,10 @@ final class LfmIntentRouter: IntentClassifying {
             }
             stages.parseRepairMs = elapsedMs(since: parseStart)
 
-            FileLog.shared.addMessage("[VoicePipeline] Classified: \(repaired.name)(\(repaired.arguments))")
+            FileLog.shared.addMessage("[VoicePipeline] Classified: \(extracted.name)(\(extracted.arguments))")
 
             let mapStart = now()
-            if let intent = mapper.map(repaired) {
+            if let intent = mapper.map(extracted) {
                 stages.mapperDialogMs = elapsedMs(since: mapStart)
                 report(
                     start: start,

@@ -1,12 +1,12 @@
 import XCTest
 @testable import podcasts
 
-final class SlotRepairTests: XCTestCase {
+final class SlotExtractorTests: XCTestCase {
     /// The extract entry point: slots come from the transcript alone, given
     /// the classified (tool, action). Nil is a slot failure — the caller
     /// defers to the cloud, never no_match.
     private func extract(_ tool: String, _ action: String, _ transcript: String) -> ToolCall? {
-        SlotRepair.extract(tool: tool, action: action, transcript: transcript)
+        SlotExtractor.extract(tool: tool, action: action, transcript: transcript)
     }
 
     // MARK: Absolute slots
@@ -74,9 +74,9 @@ final class SlotRepairTests: XCTestCase {
         XCTAssertEqual(extract("playback", "seek_relative", "if possible skip thirty seconds")?.arguments["delta_seconds"] as? Int, 30)
         XCTAssertEqual(extract("playback", "seek_relative", "if you don't mind, rewind ten seconds")?.arguments["delta_seconds"] as? Int, -10)
         XCTAssertEqual(extract("playback", "seek_relative", "if that's okay, skip thirty seconds")?.arguments["delta_seconds"] as? Int, 30)
-        XCTAssertFalse(SlotRepair.isDeferredCondition(transcript: "go back to when they said hello", tool: "playback", action: "seek_to"),
+        XCTAssertFalse(SlotExtractor.isDeferredCondition(transcript: "go back to when they said hello", tool: "playback", action: "seek_to"),
                        "a seek target naming a when is routing, not a condition")
-        XCTAssertFalse(SlotRepair.isDeferredCondition(transcript: "jump to the part after the intro", tool: "playback", action: "seek_to"))
+        XCTAssertFalse(SlotExtractor.isDeferredCondition(transcript: "jump to the part after the intro", tool: "playback", action: "seek_to"))
         XCTAssertEqual(extract("sleep", "set", "stop playing in thirty minutes")?.arguments["minutes"] as? Int, 30,
                        "the sleep delay is the slot, not a condition")
     }
@@ -288,11 +288,11 @@ final class SlotRepairTests: XCTestCase {
     // MARK: Shared-rule amendments
 
     func test_extract_onceMoreIsNotACondition() {
-        XCTAssertFalse(SlotRepair.isDeferredCondition(transcript: "skip ahead once more", tool: "playback", action: "seek_relative"),
+        XCTAssertFalse(SlotExtractor.isDeferredCondition(transcript: "skip ahead once more", tool: "playback", action: "seek_relative"),
                        "\"once more\" repeats the request, it does not defer it")
         XCTAssertEqual(extract("playback", "seek_relative", "skip ahead once more")?.arguments["direction"] as? String, "forward")
         XCTAssertNotNil(extract("playback", "seek_relative", "do that once again"))
-        XCTAssertTrue(SlotRepair.isDeferredCondition(transcript: "skip ahead after this chapter", tool: "playback", action: "seek_relative"),
+        XCTAssertTrue(SlotExtractor.isDeferredCondition(transcript: "skip ahead after this chapter", tool: "playback", action: "seek_relative"),
                       "\"after this\" away from queue placement still defers")
     }
 
@@ -317,10 +317,10 @@ final class SlotRepairTests: XCTestCase {
     }
 
     func test_extract_hedgedAndArticleDelaysDefer() {
-        XCTAssertTrue(SlotRepair.isDeferredCondition(transcript: "in half an hour, skip ahead", tool: "playback", action: "seek_relative"),
+        XCTAssertTrue(SlotExtractor.isDeferredCondition(transcript: "in half an hour, skip ahead", tool: "playback", action: "seek_relative"),
                       "a hedged article delay defers like a plain one")
-        XCTAssertTrue(SlotRepair.isDeferredCondition(transcript: "in about ten minutes, skip ahead", tool: "playback", action: "seek_relative"))
-        XCTAssertTrue(SlotRepair.isDeferredCondition(transcript: "in around 10 minutes, skip ahead", tool: "playback", action: "seek_relative"))
+        XCTAssertTrue(SlotExtractor.isDeferredCondition(transcript: "in about ten minutes, skip ahead", tool: "playback", action: "seek_relative"))
+        XCTAssertTrue(SlotExtractor.isDeferredCondition(transcript: "in around 10 minutes, skip ahead", tool: "playback", action: "seek_relative"))
         XCTAssertNil(extract("playback", "seek_relative", "in half an hour, skip ahead"),
                      "the delay defers the request; no call is made")
     }
@@ -340,7 +340,7 @@ final class SlotRepairTests: XCTestCase {
         XCTAssertEqual(extract("queue", "add_top", "play the daily after this one")?.arguments["episode"] as? String, "the daily",
                        "queue placement \"after this one\" is the placement, not a trigger")
         XCTAssertEqual(extract("queue", "add_top", "queue up 'The Daily' after this episode")?.arguments["episode"] as? String, "The Daily")
-        XCTAssertFalse(SlotRepair.isDeferredCondition(transcript: "add the daily to the queue after this one", tool: "queue", action: "add_bottom"),
+        XCTAssertFalse(SlotExtractor.isDeferredCondition(transcript: "add the daily to the queue after this one", tool: "queue", action: "add_bottom"),
                        "placement exemption applies on add_bottom too")
         XCTAssertEqual(extract("queue", "move_to_top", "move the daily after the current one")?.arguments["episode"] as? String, "the daily")
         XCTAssertEqual(extract("queue", "add_top", "play the daily after the current episode")?.arguments["episode"] as? String, "the daily",

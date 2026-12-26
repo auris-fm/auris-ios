@@ -7,7 +7,7 @@ import Foundation
 /// line, history turns, transcript; `LfmPrompt` reproduces it). Core's
 /// `tools.json` (7 tools) only feeds training data generation and the label
 /// map. The executor must accept every app action in voice-intents.md
-/// ("Tool Schema") because the cloud selects the `cloud`-only ones; SlotRepair's
+/// ("Tool Schema") because the cloud selects the `cloud`-only ones; SlotExtractor's
 /// params table covers this schema. `required` defaults to `["action"]` per
 /// voice-intents.md ("The `action` field is always required") and `return` is
 /// `OBJECT` for every tool.

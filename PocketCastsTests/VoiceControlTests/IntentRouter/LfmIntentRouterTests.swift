@@ -146,7 +146,7 @@ final class LfmIntentRouterTests: XCTestCase {
 
     func test_parseRepairFailure_emitsParseRepairStage() async {
         let inference = FakeLfmInference()
-        // Empty tool → SlotRepair returns nil (only early-exit nil path).
+        // Empty tool → SlotExtractor returns nil (only early-exit nil path).
         inference.classifyLabel = ":"
         let router = createRouter(inference: inference)
         _ = await router.ensureReady()
@@ -270,7 +270,7 @@ final class LfmIntentRouterTests: XCTestCase {
         XCTAssertEqual(inference.classifyCount, 0)
     }
 
-    /// A slot failure defers: no repaired call, no no_match — the request
+    /// A slot failure defers: no extracted call, no no_match — the request
     /// goes to the cloud with the preserved transcript.
     func test_slotFailure_defersWithSlotExtractionStage() async {
         let inference = FakeLfmInference()
