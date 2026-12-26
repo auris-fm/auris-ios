@@ -203,6 +203,42 @@ final class SlotExtractorTests: XCTestCase {
         XCTAssertEqual(correction?.arguments["delta_seconds"] as? Int, 20)
     }
 
+    /// The alternative winner is the winner's whole phrase, not its last
+    /// pair: a compound duration after the join sums — "skip two minutes or
+    /// one minute thirty seconds" is 90 (the last alternative), not 30 (the
+    /// winner's trailing seconds word). "and" inside the winner keeps it a
+    /// compound, not a correction marker.
+    func test_extract_relativeSeek_alternativeWinnerKeepsItsCompoundTail() {
+        let compound = extract("playback", "seek_relative", "skip two minutes or one minute thirty seconds")
+        XCTAssertEqual(compound?.arguments["delta_seconds"] as? Int, 90)
+        let compoundAnd = extract("playback", "seek_relative", "skip two minutes or one minute and thirty seconds")
+        XCTAssertEqual(compoundAnd?.arguments["delta_seconds"] as? Int, 90)
+        let reversed = extract("playback", "seek_relative", "rewind one minute thirty seconds or two minutes")
+        XCTAssertEqual(reversed?.arguments["delta_seconds"] as? Int, -120)
+        // Contrast phrases name rejected values: stripped before the pair
+        // logic, so the kept compound is the only amount left.
+        let contrast = extract("playback", "seek_relative", "skip one minute thirty seconds rather than two minutes")
+        XCTAssertEqual(contrast?.arguments["delta_seconds"] as? Int, 90)
+        let contrastInstead = extract("playback", "seek_relative", "skip one minute thirty seconds instead of two minutes")
+        XCTAssertEqual(contrastInstead?.arguments["delta_seconds"] as? Int, 90)
+        // Corrections cut the whole abandoned amount, so the correction's
+        // compound is the winner.
+        let correctionCompound = extract("playback", "seek_relative", "skip two minutes, no, one minute thirty seconds")
+        XCTAssertEqual(correctionCompound?.arguments["delta_seconds"] as? Int, 90)
+        let correctionCompoundAnd = extract("playback", "seek_relative", "skip two minutes, actually one minute and thirty seconds")
+        XCTAssertEqual(correctionCompoundAnd?.arguments["delta_seconds"] as? Int, 90)
+        // A trailing marker after the winner does not steal it: the winner is
+        // the phrase after the last join that states an amount.
+        let trailingSorry = extract("playback", "seek_relative", "skip two minutes or one minute thirty seconds, sorry")
+        XCTAssertEqual(trailingSorry?.arguments["delta_seconds"] as? Int, 90)
+        let trailingInstead = extract("playback", "seek_relative", "skip two minutes or one minute thirty seconds, instead")
+        XCTAssertEqual(trailingInstead?.arguments["delta_seconds"] as? Int, 90)
+        let trailingOrSo = extract("playback", "seek_relative", "skip two minutes or one minute thirty seconds, or so")
+        XCTAssertEqual(trailingOrSo?.arguments["delta_seconds"] as? Int, 90)
+        let trailingActually = extract("playback", "seek_relative", "skip two minutes or one minute thirty seconds, actually")
+        XCTAssertEqual(trailingActually?.arguments["delta_seconds"] as? Int, 90)
+    }
+
     func test_extract_conditionOnWhenToActIsASlotFailure() {
         XCTAssertNil(extract("playback", "seek_relative", "when this ends, rewind ten seconds"),
                      "executing now ignores the condition — defer")
