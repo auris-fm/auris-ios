@@ -229,32 +229,6 @@ final class SpeakerCheckEngineWiringTests: XCTestCase {
         XCTAssertEqual(unroutable, 0, "the drop is SILENT: no earcon, no playback change")
     }
 
-    func test_onlyCheckedUtterances_takeTheCheckPath_withoutAnalytics() async {
-        let droppingController = await makeController(score: { 0.05 })
-        let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false,
-                                     beforeCompleting: verdictBeforeASRCompletes(droppingController))
-        let engine = makeEngine(backend: backend, controller: droppingController)
-        await process(engine, utterance(), speechSeconds: 2.0) // different speaker → checked and dropped
-
-        let uncheckedController = await makeController(score: { 0.9 })
-        let uncheckedBackend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false,
-                                              beforeCompleting: verdictBeforeASRCompletes(uncheckedController))
-        let unchecked = makeEngine(backend: uncheckedBackend, controller: uncheckedController)
-        await process(unchecked, [Float](repeating: 0.05, count: 16_000), speechSeconds: 1.0)
-        // No assertion on a count any more: the analytics hook is gone (spec
-        // PR 414). The checked paths still run — proven by the drop/routing
-        // asserts in the neighbouring tests and by the analytics sweep
-        // upstream of the engine.
-    }
-
-    /// A check STARTED for an utterance whose turn exits before ASR (an empty
-    /// utterance here) is abandoned at that exit — silently.
-    func test_aCheckAbandonedByAnEarlyExit_isSilent() async {
-        let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false)
-        let engine = makeEngine(backend: backend, controller: await makeController(score: { 0.9 }))
-        await process(engine, [], speechSeconds: 2.0) // the empty-utterance guard returns
-    }
-
     func test_theWearer_stillRoutes() async {
         let controller = await makeController(score: { 0.9 })
         let backend = StubAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"), canTranslate: false,

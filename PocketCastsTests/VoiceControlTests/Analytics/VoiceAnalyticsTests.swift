@@ -64,11 +64,9 @@ final class VoiceAnalyticsTests: XCTestCase {
 private final class MockAnalyticsService: AnalyticsService {
     var lastEvent: String?
     var lastProperties: [String: Any]?
-    var allEvents: [String] = []
 
     func track(_ event: String, properties: [String: Any]) {
         lastEvent = event
         lastProperties = properties
-        allEvents.append(event)
     }
 }
