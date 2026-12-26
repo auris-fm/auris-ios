@@ -203,6 +203,20 @@ final class SlotExtractorTests: XCTestCase {
         XCTAssertEqual(correction?.arguments["delta_seconds"] as? Int, 20)
     }
 
+    /// The alternative winner is the winner's whole phrase, not its last
+    /// pair: a compound duration after the join sums — "skip two minutes or
+    /// one minute thirty seconds" is 90 (the last alternative), not 30 (the
+    /// winner's trailing seconds word). "and" inside the winner keeps it a
+    /// compound, not a correction marker.
+    func test_extract_relativeSeek_alternativeWinnerKeepsItsCompoundTail() {
+        let compound = extract("playback", "seek_relative", "skip two minutes or one minute thirty seconds")
+        XCTAssertEqual(compound?.arguments["delta_seconds"] as? Int, 90)
+        let compoundAnd = extract("playback", "seek_relative", "skip two minutes or one minute and thirty seconds")
+        XCTAssertEqual(compoundAnd?.arguments["delta_seconds"] as? Int, 90)
+        let reversed = extract("playback", "seek_relative", "rewind one minute thirty seconds or two minutes")
+        XCTAssertEqual(reversed?.arguments["delta_seconds"] as? Int, -120)
+    }
+
     func test_extract_conditionOnWhenToActIsASlotFailure() {
         XCTAssertNil(extract("playback", "seek_relative", "when this ends, rewind ten seconds"),
                      "executing now ignores the condition — defer")
