@@ -21,6 +21,22 @@ final class AudioFeedbackRendererTests: XCTestCase {
         XCTAssertEqual(ttsEngine.lastSpokenText, "Playing at 1.5x")
     }
 
+    /// The line's language travels WITH the line, decided where the text is
+    /// chosen (the zh-Hans template bundle), so the renderer uses the response's
+    /// language — never the device locale. A Chinese line on an en device must
+    /// reach TTS as zh.
+    func test_spokenResponse_languageComesFromTheLine_notTheDeviceLocale() {
+        let templates = SpokenTemplateResolver(locale: Locale(identifier: "zh-Hans"))
+        let line = templates.resolveForUserLocale("cloud_error_internal_error")
+        XCTAssertFalse(line.isEmpty)
+        let ttsEngine = MockTtsEngine()
+        let renderer = AudioFeedbackRenderer(earconPlayer: MockEarconPlayer(), ttsEngine: ttsEngine, ducker: NoOpDucker())
+        renderer.render(.spoken(line))
+        XCTAssertTrue(pumpUntil { ttsEngine.lastSpokenText != nil })
+        XCTAssertEqual(ttsEngine.lastSpokenText, "抱歉，我刚才没能回答这个问题。请再试一次。")
+        XCTAssertEqual(ttsEngine.lastLanguage, "zh-Hans")
+    }
+
     func test_silentResponse_doesNothing() {
         let earconPlayer = MockEarconPlayer()
         let ttsEngine = MockTtsEngine()
