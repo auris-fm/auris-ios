@@ -597,7 +597,7 @@ class VoiceControlAssembly {
         // Pre-warm TTS engine so first speak has no init penalty.
         // Language matches the app's own localization — the language every spoken
         // line is written in — not the raw device locale.
-        let language = Bundle.main.preferredLocalizations.first ?? "en"
+        let language = SpokenTemplateResolver.appLocalization
         // Warmed off the launch path: resolving a voice reaches the system speech
         // service, so awaiting it here would hold up service construction.
         Task { @MainActor in await injectedTtsEngine.warmUp(language: language) }

@@ -106,7 +106,11 @@ class SpokenTemplateResolver {
     /// The localization the main-bundle table lookup actually uses — the same
     /// choice `NSLocalizedString` above makes — so the tag always names the
     /// language of the text it travels with.
-    private var currentLocalization: String {
+    private var currentLocalization: String { Self.appLocalization }
+
+    /// The app's own localization — the language every spoken line is written
+    /// in. The one place this is decided; warm-up and tagging share it.
+    static var appLocalization: String {
         Bundle.main.preferredLocalizations.first ?? "en"
     }
 
