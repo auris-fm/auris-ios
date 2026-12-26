@@ -19,9 +19,6 @@ class SpokenTemplateResolver {
     /// - Parameter localeBundle: injectable for tests; defaults to the bundle for
     ///   the current language, discovered explicitly so a missing translation can
     ///   be *detected* rather than silently falling back to the base language.
-    /// - Parameter localeBundle: injectable for tests; defaults to the bundle for
-    ///   the current language, discovered explicitly so a missing translation can
-    ///   be *detected* rather than silently falling back to the base language.
     ///   An injected bundle is tagged from the bundle itself: a bundle loaded
     ///   from an `.lproj` directory IS that localization (`en.lproj` → "en").
     init(mainBundle: Bundle = .main, localeBundle: Bundle? = nil, locale: Locale = .current) {

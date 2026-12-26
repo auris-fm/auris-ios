@@ -89,16 +89,23 @@ final class SpokenTemplateResolverTests: XCTestCase {
     /// An INJECTED bundle is tagged from the bundle itself: a bundle loaded from
     /// an `.lproj` directory IS that localization — `en.lproj` → "en", `yue.lproj`
     /// → "yue", the hyphenated `fr-CA.lproj` → "fr-CA". Without this, injected
-    /// lines carried an empty tag and full-line equality failed for them
-    /// (BK 1077). A non-`.lproj` bundle carries no tag, which is correct: the
-    /// fallback `?? Bundle.main` sites only run when the `.lproj` is missing.
-    func test_injectedBundleLinesCarryTheirLocalization() {
+    /// lines carried an empty tag and full-line equality failed for them. A
+    /// non-`.lproj` bundle carries no tag, which is correct: the fallback
+    /// `?? Bundle.main` sites only run when the `.lproj` is missing.
+    func test_injectedBundleLinesCarryTheirLocalization() throws {
         let app = Bundle.main
         for name in ["en", "yue", "fr-CA"] {
-            let lprojPath = app.path(forResource: name, ofType: "lproj")
-            let resolver = SpokenTemplateResolver(localeBundle: lprojPath.flatMap { Bundle(path: $0) })
+            let bundle = try XCTUnwrap(app.path(forResource: name, ofType: "lproj").flatMap(Bundle.init(path:)), "\(name).lproj missing")
+            let resolver = SpokenTemplateResolver(localeBundle: bundle)
             XCTAssertEqual(resolver.resolvedLocalization, name, "\(name).lproj must tag as \(name)")
         }
+        let en = try XCTUnwrap(app.path(forResource: "en", ofType: "lproj").flatMap(Bundle.init(path:)), "en.lproj missing")
+        let enResolver = SpokenTemplateResolver(localeBundle: en)
+        XCTAssertEqual(
+            enResolver.resolveForUserLocale("cloud_error_connection_lost").language,
+            "en",
+            "the tag must reach the line — that is where the renderer reads it"
+        )
         let notLproj = SpokenTemplateResolver(localeBundle: Bundle(for: SpokenTemplateResolver.self))
         XCTAssertNil(notLproj.resolvedLocalization)
     }
