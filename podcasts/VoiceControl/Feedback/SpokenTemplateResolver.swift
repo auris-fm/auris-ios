@@ -178,10 +178,12 @@ class SpokenTemplateResolver {
 
     /// The template for `key` and the language it is written in: the spoken
     /// localization's bundle first, then — when that bundle's table does not carry
-    /// the key (the non-English VoiceTemplates ship a subset) — the app's own
-    /// localization, then the development localization. The TAG follows whichever
-    /// bundle supplied the text, so a missing translation is read aloud in the
-    /// language it is actually written in, never by a voice of another language.
+    /// the key (the non-English VoiceTemplates ship a subset) — the development
+    /// localization (`en`), the same order Android's `resolveLocalized` follows.
+    /// No step through `appLocalization` when a choice is set: a French phone with
+    /// German voice must not hear French. The TAG follows whichever bundle supplied
+    /// the text, so a fallback line is read aloud in the language it is actually
+    /// written in, never by a voice of another language.
     private func resolvedTemplate(_ key: String) -> (format: String, language: String) {
         let primary = spokenLocalization()
         let primaryFormat = Self.format(key, in: primary.bundle, table: tableName)
@@ -189,10 +191,10 @@ class SpokenTemplateResolver {
             return (primaryFormat, primary.name)
         }
         let development = mainBundle.developmentLocalization ?? "en"
-        for name in [Self.appLocalization, development] where name != primary.name {
-            guard let bundle = Self.tableBundle(name, in: mainBundle) else { continue }
+        if development != primary.name,
+           let bundle = Self.tableBundle(development, in: mainBundle) {
             let format = Self.format(key, in: bundle, table: tableName)
-            if !format.isEmpty { return (format, name) }
+            if !format.isEmpty { return (format, development) }
         }
         return ("", "")
     }
