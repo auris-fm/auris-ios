@@ -86,10 +86,6 @@ class AurisCredentialLeakGuardTests: XCTestCase {
         }
     }
 
-    override func tearDownWithError() throws {
-        try super.tearDownWithError()
-    }
-
     /// The direct Pocket Casts refresh (MainServerHandler's secure call) must not
     /// carry the Auris access token in any header to a Pocket Casts host.
     func testSecureCallToThePocketCastsRefreshHostCarriesNoAurisCredential() throws {

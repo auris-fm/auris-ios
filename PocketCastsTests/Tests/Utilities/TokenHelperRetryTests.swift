@@ -41,10 +41,6 @@ class TokenHelperRetryTests: XCTestCase {
         tokenHelper = TokenHelper(urlConnection: URLConnection(handler: URLSession(configuration: configuration)))
     }
 
-    override func tearDown() {
-        super.tearDown()
-    }
-
     /// The expired token gets a 401, the login call issues a new one, and the retried request completes.
     func testRetryAfter401CompletesWithAFreshToken() throws {
         let readStateAuthorizations = LockedArray<String?>()

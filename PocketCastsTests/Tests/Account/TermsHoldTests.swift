@@ -31,10 +31,6 @@ final class TermsHoldTests: XCTestCase {
         }
     }
 
-    override func tearDown() {
-        super.tearDown()
-    }
-
     private func setTermsCurrent(_ current: Bool) {
         ServerSettings.setAccountTermsCurrent(current, defaults: defaults)
     }
@@ -136,10 +132,6 @@ final class FreshAccessTokenTests: XCTestCase {
             ServerSettings.setSyncingEmail(email: previousEmail)
             defaults?.removePersistentDomain(forName: suiteName)
         }
-    }
-
-    override func tearDown() {
-        super.tearDown()
     }
 
     private func setTermsCurrent(_ current: Bool) {

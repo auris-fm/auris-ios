@@ -48,10 +48,6 @@ final class TokenHelperAuthFencingRetryTests: XCTestCase {
                                   })
     }
 
-    override func tearDown() {
-        super.tearDown()
-    }
-
     /// The expired token gets a 401, the refresh grant issues a fresh pair, and the retried
     /// request completes with 200 carrying the fresh token.
     func testRetryAfter401CompletesWithAFreshToken() throws {

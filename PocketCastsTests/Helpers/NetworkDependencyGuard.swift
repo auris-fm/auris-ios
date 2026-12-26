@@ -294,14 +294,14 @@ struct HostSessionState: Equatable {
                          accessToken: ServerSettings.syncingV2Token)
     }
 
-    /// The issue to record on a test that ended with more host session state
-    /// than it started with. `nil` when the test left the host as it found it.
+    /// The issue to record on a test that ended with host session state it
+    /// changed and did not put back. `nil` when the test left the host as it found it.
     static func leakIssue(started: HostSessionState, ended: HostSessionState) -> XCTIssue? {
         var left: [String] = []
-        if started.syncingEmail == nil, let email = ended.syncingEmail, !email.isEmpty {
+        if let email = ended.syncingEmail, !email.isEmpty, email != started.syncingEmail {
             left.append("a signed-in host account (syncingEmail=\(email))")
         }
-        if started.accessToken == nil, let token = ended.accessToken, !token.isEmpty {
+        if let token = ended.accessToken, !token.isEmpty, token != started.accessToken {
             left.append("a stored access token (syncingV2Token)")
         }
         guard !left.isEmpty else { return nil }

@@ -42,10 +42,6 @@ final class TermsNoticeTests: XCTestCase {
         }
     }
 
-    override func tearDown() {
-        super.tearDown()
-    }
-
     private func termsCurrent() -> Bool {
         ServerSettings.accountTermsCurrent(defaults: defaults)
     }

@@ -45,11 +45,6 @@ class TokenHelperTests: XCTestCase {
         UserDefaults.standard.set(false, forKey: "AurisIncompleteCredentialWrite")
     }
 
-    override func tearDownWithError() throws {
-        try super.tearDownWithError()
-    }
-
-
     @MainActor
     func testBackgroundSignoutCompletesCredentialClearBeforeMainAndPreservesWatchRestore() async throws {
         ServerSettings.setSyncingEmail(email: "old@example.com")

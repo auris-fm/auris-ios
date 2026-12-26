@@ -40,10 +40,6 @@ final class SessionBearerHoldTests: XCTestCase {
         }
     }
 
-    override func tearDown() {
-        super.tearDown()
-    }
-
     private func setTermsCurrent(_ current: Bool) {
         ServerSettings.setAccountTermsCurrent(current, defaults: defaults)
     }

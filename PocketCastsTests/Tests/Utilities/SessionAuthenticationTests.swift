@@ -49,10 +49,6 @@ final class SessionAuthenticationTests: XCTestCase {
         }
     }
 
-    override func tearDownWithError() throws {
-        try super.tearDownWithError()
-    }
-
     private func commit(_ response: AuthenticationResponse, _ attempt: AuthenticationAttempt, failAt: Int? = nil, alwaysFail: Bool = false) -> Bool {
         var writes = 0
         return ServerSettings.commitAuthentication(response, for: attempt, password: "new-password", read: { self.values[$0] }, write: { value, key in

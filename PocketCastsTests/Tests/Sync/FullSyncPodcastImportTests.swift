@@ -46,10 +46,6 @@ final class FullSyncPodcastImportTests: XCTestCase {
         }
     }
 
-    override func tearDownWithError() throws {
-        try super.tearDownWithError()
-    }
-
     // MARK: - Episode state requested with the podcast
 
     func testSavesTheSyncInfoWhenTheEpisodeStateIsRequestedWithThePodcast() throws {

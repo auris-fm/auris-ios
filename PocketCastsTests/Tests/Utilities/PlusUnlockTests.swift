@@ -38,10 +38,6 @@ final class PlusUnlockTests: XCTestCase {
         }
     }
 
-    override func tearDownWithError() throws {
-        try super.tearDownWithError()
-    }
-
     // MARK: - The central grant
 
     func testHasActiveSubscriptionAlwaysGrants() {

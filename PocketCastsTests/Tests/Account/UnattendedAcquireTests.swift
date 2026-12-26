@@ -52,10 +52,6 @@ final class UnattendedAcquireTests: XCTestCase {
         }
     }
 
-    override func tearDownWithError() throws {
-        try super.tearDownWithError()
-    }
-
     /// The provider's own background acquire (`syncSessionAccessToken`) with
     /// no refresh token returns nil: nothing is sent and the session stays as
     /// it was.
