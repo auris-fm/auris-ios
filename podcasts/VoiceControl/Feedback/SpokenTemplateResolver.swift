@@ -19,10 +19,24 @@ class SpokenTemplateResolver {
     /// - Parameter localeBundle: injectable for tests; defaults to the bundle for
     ///   the current language, discovered explicitly so a missing translation can
     ///   be *detected* rather than silently falling back to the base language.
+    /// - Parameter localeBundle: injectable for tests; defaults to the bundle for
+    ///   the current language, discovered explicitly so a missing translation can
+    ///   be *detected* rather than silently falling back to the base language.
+    ///   An injected bundle is tagged from the bundle itself: a bundle loaded
+    ///   from an `.lproj` directory IS that localization (`en.lproj` → "en").
     init(mainBundle: Bundle = .main, localeBundle: Bundle? = nil, locale: Locale = .current) {
         self.mainBundle = mainBundle
         if let localeBundle {
             self.localeBundle = localeBundle
+            // `preferredLocalizations` cannot name an injected bundle: an `.lproj`
+            // directory has no Info.plist or nested `.lproj`, so it answers the
+            // user's preference or the development region, not the folder's
+            // language (an en-preferred host reports "en" for a zh-Hans bundle).
+            if localeBundle.bundleURL.pathExtension == "lproj" {
+                self.resolvedLocalization = localeBundle.bundleURL.deletingPathExtension().lastPathComponent
+            } else {
+                self.resolvedLocalization = nil
+            }
         } else {
             // A hyphenated tag (zh-Hans, pt-BR) never matches its own `.lproj` by
             // full identifier alone, so the candidates are the full tag, then

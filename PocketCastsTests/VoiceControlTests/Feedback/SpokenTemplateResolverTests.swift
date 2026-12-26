@@ -85,4 +85,21 @@ final class SpokenTemplateResolverTests: XCTestCase {
     func test_resolve_carriesTheTableLocalization() {
         XCTAssertEqual(resolver.resolve("chapter.next").language, "en")
     }
+
+    /// An INJECTED bundle is tagged from the bundle itself: a bundle loaded from
+    /// an `.lproj` directory IS that localization — `en.lproj` → "en", `yue.lproj`
+    /// → "yue", the hyphenated `fr-CA.lproj` → "fr-CA". Without this, injected
+    /// lines carried an empty tag and full-line equality failed for them
+    /// (BK 1077). A non-`.lproj` bundle carries no tag, which is correct: the
+    /// fallback `?? Bundle.main` sites only run when the `.lproj` is missing.
+    func test_injectedBundleLinesCarryTheirLocalization() {
+        let app = Bundle.main
+        for name in ["en", "yue", "fr-CA"] {
+            let lprojPath = app.path(forResource: name, ofType: "lproj")
+            let resolver = SpokenTemplateResolver(localeBundle: lprojPath.flatMap { Bundle(path: $0) })
+            XCTAssertEqual(resolver.resolvedLocalization, name, "\(name).lproj must tag as \(name)")
+        }
+        let notLproj = SpokenTemplateResolver(localeBundle: Bundle(for: SpokenTemplateResolver.self))
+        XCTAssertNil(notLproj.resolvedLocalization)
+    }
 }
