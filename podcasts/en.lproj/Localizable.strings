@@ -6861,6 +6861,7 @@
 "onboarding_setup_continue_guest" = "Continue as guest";
 "onboarding_setup_headset_body" = "Connect earbuds, a headset or another external microphone.";
 "onboarding_setup_headset_connected" = "External microphone · Connected";
+"onboarding_setup_headset_connected_named" = "%@ · Connected";
 "onboarding_setup_headset_title" = "Check your headset";
 "onboarding_setup_headset_waiting" = "Waiting for an external mic";
 "onboarding_setup_heard_you" = "I heard you.";

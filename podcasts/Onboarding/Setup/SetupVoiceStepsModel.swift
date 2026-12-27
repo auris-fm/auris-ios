@@ -103,12 +103,6 @@ struct SetupWakeWordModel {
 
     init(now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.now = now
-        #if DEBUG
-        // local capture-only hook, never committed
-        if UserDefaults.standard.string(forKey: "onboarding_setup_debug_heard") == "1" {
-            heardWakeWord()
-        }
-        #endif
     }
 
     /// The wave the screen shows: while step 3 listens there is no wave — just the panel with

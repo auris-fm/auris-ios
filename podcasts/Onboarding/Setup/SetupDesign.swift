@@ -27,7 +27,9 @@ enum SetupDesign {
     static let titleFont = Font.system(size: 34, weight: .light)
         .leading(.tight)
     /// Card copy.
-    static let bodyFont = Font.system(size: 16)
+        /// The download bar's unfilled track in the heard panel: the design's dark grey.
+    static let downloadTrack = Color(red: 0.231, green: 0.231, blue: 0.231)
+static let bodyFont = Font.system(size: 16)
     /// The meter fills to the step the screen is on (step 1 of 4 is 25%), clamped to [0, 1].
     static func fillFraction(stepNumber: Int, stepCount: Int) -> Double {
         guard stepCount > 0 else { return 0 }

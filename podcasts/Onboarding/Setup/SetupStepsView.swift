@@ -36,9 +36,9 @@ struct SetupHeadsetStepView: View {
                     .foregroundColor(SetupDesign.muted)
                     .padding(.bottom, 8)
 
-                // Connected: the mic's name is the caption (spec 3ed0244b) and the panel
-                // shrinks to it. Waiting: the caption is the status and the big line explains
-                // what appears here once the mic connects.
+                // Connected: the mic's name is the caption and the panel shrinks to it.
+                // Waiting: the caption is the status and the big line explains what appears
+                // here once the mic connects.
                 if model.canContinue {
                     SetupDemoPanel(compact: true) {
                         Text(ExternalMicrophoneProbe.connectedTitle(for: ExternalMicrophoneProbe.currentRouteInputs))
@@ -218,7 +218,7 @@ struct SetupDownloadProgressStyle: ProgressViewStyle {
     func makeBody(configuration: Configuration) -> some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                Capsule().fill(SetupDesign.card)
+                Capsule().fill(SetupDesign.downloadTrack)
                 Capsule()
                     .fill(SetupDesign.lightBlue)
                     .frame(width: (configuration.fractionCompleted ?? 0) * proxy.size.width)

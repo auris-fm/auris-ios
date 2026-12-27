@@ -24,7 +24,7 @@ enum ExternalMicrophoneProbe {
         let name = inputs
             .first { isExternal($0.portType) }
             .map { $0.portName.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
-        return name.isEmpty ? L10n.onboardingSetupHeadsetConnected : "\(name) · Connected"
+        return name.isEmpty ? L10n.onboardingSetupHeadsetConnected : L10n.onboardingSetupHeadsetConnectedNamed(name)
     }
 
     private static func isExternal(_ type: AVAudioSession.Port) -> Bool {
