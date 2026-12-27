@@ -272,6 +272,9 @@ run_strict_case() {
     echo 'BETA_UPLOAD_SELFTEST_STATUS=0'
     echo 'STRICT_VOICE_GATE_SELFTEST_STATUS=0'
     echo 'TEST_STATUS=0; COVERAGE_STATUS=0'
+    # The gate decides explicitly, not by accident: main always runs the plan,
+    # so these cases exercise the phase and its backstop, never the skip path.
+    echo 'BUILDKITE_BRANCH=main'
     echo "source \"$LIBDIR/step-verdict.sh\""
     echo 'step_result'
   } > "$dir/step.sh"

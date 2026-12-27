@@ -12,3 +12,8 @@
 ^PocketCastsTests/VoiceControlIntegrationTests/
 ^PocketCastsTests/VoiceResolveStarvationStrict\.xctestplan
 ^\.buildkite/
+# Build configuration the plan runs through: the scheme wires the plan into
+# the build, the project file carries build settings and target membership,
+# and the package pins define the graph the repro compiles against.
+^podcasts\.xcodeproj/
+^Modules/Package\.(swift|resolved)$

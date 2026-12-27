@@ -864,7 +864,7 @@ set -e
 
 echo "--- :mag: Checking that the strict voice plan runs only when it must"
 # The plan costs ~6 of the 31-minute build, so a PR whose diff touches no voice
-# or CI file skips it (guru option 2, #core:#208). These cases drive the real
+# or CI file skips it. These cases drive the real
 # gate against the real paths list: main always runs, an unrelated diff skips,
 # voice/CI changes run, and every uncertain situation (missing or empty paths
 # file, unresolvable diff) runs — a skip must only ever be a proven-unrelated
@@ -896,8 +896,8 @@ COVERAGE_STATUS=$?
 set -e
 
 # Whether the strict voice-resolution plan must run on THIS build: always on
-# main; on a PR, only when the diff touches a voice or CI file (guru option 2,
-# #core:#208 — the plan costs ~6 of the 31-minute build). The paths list lives
+# main; on a PR, only when the diff touches a voice or CI file (the plan costs
+# ~6 of the 31-minute build). The paths list lives
 # in ONE file, lib/strict-voice-paths.txt; the branch arrives as $2 and the
 # changed file names on stdin (`git diff --name-only` output). Pure and
 # side-effect free, so lib/test-strict-voice-gate.sh drives it directly.
@@ -919,6 +919,18 @@ strict_voice_plan_should_run() {
   patterns=$(grep -vE '^[[:space:]]*(#|$)' "$paths_file") || return 0
   [ -n "$patterns" ] || return 0
   printf '%s\n' "$changed" | grep -Eq -f <(printf '%s\n' "$patterns")
+}
+
+# The changed file names the strict-voice gate decides on: everything that
+# differs from the merge-base with main, committed work only (--diff-filter is
+# deliberately not used — deletions count too), with renames expanded so a file
+# moved OUT of a watched directory still lists its old, watched path (rename
+# detection alone would report only the new, unwatched path and wrongly skip).
+# Empty on any git failure — which the gate reads as "run", the safe default.
+strict_voice_changed_files() {
+  local base
+  base=$(git merge-base origin/main HEAD 2>/dev/null) || return 0
+  git diff --no-renames --name-only "$base" HEAD 2>/dev/null || true
 }
 
 echo "--- :speech_balloon: Voice resolution must leave the cooperative pool (strict plan)"
@@ -960,7 +972,7 @@ set +e
 # lib/strict-voice-paths.txt, and an unresolvable diff runs the plan — the
 # safe default. A skipped run is announced in the log, so a reader sees why
 # there is no strict-plan section rather than assuming it never happened.
-CHANGED_FILES=$(git diff --name-only "$(git merge-base origin/main HEAD 2>/dev/null)" 2>/dev/null || true)
+CHANGED_FILES=$(strict_voice_changed_files)
 if printf '%s\n' "$CHANGED_FILES" | strict_voice_plan_should_run \
      "$(dirname "$0")/../lib/strict-voice-paths.txt" "${BUILDKITE_BRANCH:-}"; then
   run_strict_voice_resolution_phase
@@ -971,6 +983,7 @@ if printf '%s\n' "$CHANGED_FILES" | strict_voice_plan_should_run \
 else
   echo "strict voice-resolution plan skipped: no voice or CI file changed on this branch (${BUILDKITE_BRANCH:-})"
   STRICT_VOICE_RESOLUTION_STATUS=0
+  STRICT_VOICE_RESOLUTION_SKIPPED=1
 fi
 set -e
 # Distinguish a real test failure from a runner that never started a test: the

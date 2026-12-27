@@ -1,7 +1,7 @@
 #!/bin/bash
-# The strict voice-resolution plan costs ~6 of the 31-minute build (guru
-# option 2, #core:#208). On PR builds it runs only when the diff touches a
-# voice or CI file; on main it always runs. This test proves the gate the
+# The strict voice-resolution plan costs ~6 of the 31-minute build. On PR
+# builds it runs only when the diff touches a voice or CI file; on main it
+# always runs. This test proves the gate the
 # build step consults: the paths list lives in ONE file (strict-voice-paths.txt
 # beside this test), and every uncertain situation defaults to RUNNING — a
 # skipped plan must only ever be a proven-unrelated change, never an accident.
@@ -9,6 +9,8 @@ set -u
 SCRIPT="$(cd "$(dirname "$0")/../commands" && pwd)/auris-build-and-test.sh"
 LIBDIR="$(cd "$(dirname "$0")" && pwd)"
 PATHS_FILE="$LIBDIR/strict-voice-paths.txt"
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
 PASS=0; FAIL=0
 report() { if [ "$1" -eq 0 ]; then echo "PASS  $2"; PASS=$((PASS+1)); else echo "FAIL  $2"; FAIL=$((FAIL+1)); fi; }
 
@@ -21,17 +23,21 @@ extract_fn() {
 # Run the gate in a fresh bash: assemble the extracted function plus one call
 # (paths file and branch as quoted arguments), changed files on stdin; the
 # exit status is the verdict (0 = run the plan).
-gate() {
-  local branch="$1" changed="$2" dir rc
+gate_at() {
+  local paths_file="$1" branch="$2" changed="$3" dir rc
   dir=$(mktemp -d)
   {
     extract_fn strict_voice_plan_should_run
-    printf 'strict_voice_plan_should_run %q %q\n' "$PATHS_FILE" "$branch"
+    printf 'strict_voice_plan_should_run %q %q\n' "$paths_file" "$branch"
   } > "$dir/gate.sh"
   bash "$dir/gate.sh" <<< "$changed"
   rc=$?
   rm -rf "$dir"
   return $rc
+}
+
+gate() {
+  gate_at "$PATHS_FILE" "$1" "$2"
 }
 
 # --- the gate decides ---
@@ -69,22 +75,18 @@ rc=$?
 report $? "a similar-looking but non-voice path skips (got exit $rc)"
 
 # --- every uncertain situation defaults to running ---
+# These point the gate at TEMP copies: the tracked strict-voice-paths.txt is
+# never moved or rewritten, so a killed run cannot leave the checkout damaged.
 
-out=$(gate feature/p1 "podcasts/VoiceControl/Sinks/CloudRouteSink.swift" ; )
-PF_BACKUP="$PATHS_FILE"; mv "$PATHS_FILE" "$PATHS_FILE.hidden" 2>/dev/null
-out=$(gate feature/p1 "podcasts/VoiceControl/Sinks/CloudRouteSink.swift")
+echo "# nothing" > "$TMP_DIR/missing.txt"
+out=$(gate_at "$TMP_DIR/missing.txt" feature/p1 "podcasts/VoiceControl/Sinks/CloudRouteSink.swift")
 rc=$?
-mv "$PATHS_FILE.hidden" "$PATHS_FILE" 2>/dev/null
 [ $rc -eq 0 ]
 report $? "a missing paths file runs the plan — never a silent skip (got exit $rc)"
 
-cat > "$PATHS_FILE.allcomments" <<'EOF'
-# nothing but comments
-EOF
-cp "$PATHS_FILE" "$PATHS_FILE.real"; mv "$PATHS_FILE.allcomments" "$PATHS_FILE"
-out=$(gate feature/p1 "podcasts/VoiceControl/Sinks/CloudRouteSink.swift")
+printf '# nothing but comments\n' > "$TMP_DIR/allcomments.txt"
+out=$(gate_at "$TMP_DIR/allcomments.txt" feature/p1 "podcasts/VoiceControl/Sinks/CloudRouteSink.swift")
 rc=$?
-mv "$PATHS_FILE.real" "$PATHS_FILE"
 [ $rc -eq 0 ]
 report $? "an all-comments paths file runs the plan — never a silent skip (got exit $rc)"
 
@@ -101,6 +103,63 @@ grep -q 'podcasts/VoiceControl/' "$PATHS_FILE" \
   && grep -q 'VoiceResolveStarvationStrict\\.xctestplan' "$PATHS_FILE" \
   && grep -q '\.buildkite/' "$PATHS_FILE"
 report $? "the list covers the voice dirs, the strict plan, and CI files"
+
+# --- the changed-files computation, against a throwaway git repo ---
+# The gate is only as good as the diff it decides on: renames out of a watched
+# directory must list the OLD path (--no-renames), the comparison must be
+# committed work against the merge-base (HEAD, not the working tree), and a
+# failure yields an empty list — which the gate reads as "run".
+
+repo="$TMP_DIR/repo"
+mkdir -p "$repo/podcasts/VoiceControl/Sinks" "$repo/podcasts/Utilities"
+git -C "$repo" init -q
+git -C "$repo" config user.email t@t && git -C "$repo" config user.name t
+git -C "$repo" config commit.gpgsign false
+echo v > "$repo/podcasts/VoiceControl/Sinks/CloudRouteSink.swift"
+git -C "$repo" add -A
+git -C "$repo" commit -q -m root   # the voice file exists on main, like the real one
+# The build always has origin/main; the throwaway repo needs the same anchor.
+git -C "$repo" update-ref refs/remotes/origin/main HEAD
+git -C "$repo" checkout -q -b feature
+
+changed_of() {
+  {
+    extract_fn strict_voice_changed_files
+    echo 'cd "$REPO"'
+    echo 'strict_voice_changed_files'
+  } > "$TMP_DIR/changed.sh"
+  REPO="$repo" bash "$TMP_DIR/changed.sh"
+}
+
+# unrelated commit: the diff is non-empty, none of it watched -> skip
+echo x > "$repo/podcasts/Utilities/Foo.swift"
+git -C "$repo" add -A && git -C "$repo" commit -qm unrelated
+changed="$(changed_of)"
+[ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -Eq -f <(grep -vE '^[[:space:]]*(#|$)' "$PATHS_FILE")
+report $? "an unrelated commit's diff lists no watched path (got: $changed)"
+
+# voice commit: the watched path is listed -> run
+echo y > "$repo/podcasts/VoiceControl/Sinks/CloudRouteSink.swift"
+git -C "$repo" add -A && git -C "$repo" commit -qm voice
+changed="$(changed_of)"
+printf '%s\n' "$changed" | grep -q '^podcasts/VoiceControl/Sinks/CloudRouteSink.swift'
+report $? "a voice commit lists the watched path (got: $changed)"
+
+# rename out of a watched directory: BOTH paths listed -> run
+mkdir -p "$repo/podcasts/Other"
+git -C "$repo" mv podcasts/VoiceControl/Sinks/CloudRouteSink.swift podcasts/Other/Moved.swift
+git -C "$repo" commit -qm rename
+changed="$(changed_of)"
+printf '%s\n' "$changed" | grep -q '^podcasts/VoiceControl/Sinks/CloudRouteSink.swift' \
+  && printf '%s\n' "$changed" | grep -q '^podcasts/Other/Moved.swift'
+report $? "a rename out of a watched dir lists BOTH paths — the old one still runs the plan (got: $changed)"
+
+# not compared against the working tree: an uncommitted edit adds nothing
+changed_before="$(changed_of)"
+echo z > "$repo/podcasts/Other/Moved.swift"
+changed_after="$(changed_of)"
+[ "$changed_before" = "$changed_after" ]
+report $? "the diff is committed work (HEAD), not the working tree"
 
 echo
 echo "passed: $PASS  failed: $FAIL"
