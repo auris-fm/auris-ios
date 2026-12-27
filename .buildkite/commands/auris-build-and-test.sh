@@ -907,10 +907,14 @@ set -e
 # proven-unrelated change, never an accident.
 strict_voice_plan_should_run() {
   local paths_file="$1" branch="$2" changed patterns rc
+  # Drain stdin first, before any branch check: the call site pipes into this
+  # under `set -euo pipefail`, and a gate that returned before reading would
+  # let the printf take SIGPIPE (141) — on main, the one build the plan must
+  # never skip.
+  changed=$(cat)
   if [ "$branch" = "main" ]; then
     return 0
   fi
-  changed=$(cat)
   if [ -z "$changed" ]; then
     return 0
   fi
