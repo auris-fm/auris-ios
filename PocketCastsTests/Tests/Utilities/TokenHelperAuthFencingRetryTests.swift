@@ -22,21 +22,14 @@ final class TokenHelperAuthFencingRetryTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        let previousEmail = ServerSettings.syncingEmail()
+        restoreHostSessionAfterThisTest()
+        addTeardownBlock {
+            FencedStubURLProtocol.requestHandler = nil
+        }
         ServerSettings.setSyncingEmail(email: Self.email)
         ServerSettings.saveSyncingPassword("1234")
         ServerSettings.syncingV2Token = Self.expiredToken
         ServerSettings.setRefreshToken(Self.refreshToken)
-        // The host's own signed-in state is restored in a teardown block, so the
-        // network guard's end-of-test leftover check (its own teardown block,
-        // registered first and therefore run last) sees the host as found.
-        addTeardownBlock { [previousEmail] in
-            ServerSettings.setSyncingEmail(email: previousEmail)
-            ServerSettings.saveSyncingPassword("")
-            ServerSettings.syncingV2Token = nil
-            ServerSettings.setRefreshToken(nil)
-            FencedStubURLProtocol.requestHandler = nil
-        }
 
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [FencedStubURLProtocol.self]

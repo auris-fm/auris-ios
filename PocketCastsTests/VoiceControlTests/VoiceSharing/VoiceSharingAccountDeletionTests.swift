@@ -429,10 +429,10 @@ final class VoiceSharingRealSignOutCompositionTests: XCTestCase {
     @MainActor
     func testRealSyncManagerSignoutPurgesRetainedAudioAndFencesTheOldLease() async throws {
         try skipWithoutKeychainEntitlement()
+        restoreHostSessionAfterThisTest()
         let keys = [ServerConstants.Values.syncingEmailKey, ServerConstants.Values.syncingPasswordKey,
                     ServerConstants.Values.syncingV2TokenKey, ServerConstants.Values.refreshTokenKey,
                     ServerConstants.Values.appleAuthUserIDKey]
-        let previousCredentials = try keys.map { try KeychainHelper.string(for: $0) }
         let domain = try XCTUnwrap(Bundle.main.bundleIdentifier)
         let previousDefaults = UserDefaults.standard.persistentDomain(forName: domain)
         let previousDelegate = ServerConfig.shared.syncDelegate
@@ -440,15 +440,6 @@ final class VoiceSharingRealSignOutCompositionTests: XCTestCase {
         ServerConfig.shared.syncDelegate = nil
         defer {
             ServerConfig.shared.syncDelegate = previousDelegate
-            for (key, value) in zip(keys, previousCredentials) {
-                if let value {
-                    XCTAssertTrue(KeychainHelper.save(string: value, key: key, accessibility: kSecAttrAccessibleAfterFirstUnlock))
-                } else {
-                    // Deleting an already-absent key returns false; verify the restored state instead.
-                    KeychainHelper.removeKey(key)
-                }
-                XCTAssertEqual(try KeychainHelper.string(for: key), value)
-            }
             if let previousDefaults { UserDefaults.standard.setPersistentDomain(previousDefaults, forName: domain) }
             else { UserDefaults.standard.removePersistentDomain(forName: domain) }
         }
@@ -541,24 +532,16 @@ final class VoiceSharingDeletionCallbackCompositionTests: XCTestCase {
             XCTFail("the separate test host must have no paid podcasts or uploaded cloud episodes")
             return
         }
+        restoreHostSessionAfterThisTest()
         let keys = [ServerConstants.Values.syncingEmailKey, ServerConstants.Values.syncingPasswordKey,
                     ServerConstants.Values.syncingV2TokenKey, ServerConstants.Values.refreshTokenKey,
                     ServerConstants.Values.appleAuthUserIDKey]
-        let savedCredentials = try keys.map { try KeychainHelper.string(for: $0) }
         let domain = try XCTUnwrap(Bundle.main.bundleIdentifier)
         let savedDefaults = UserDefaults.standard.persistentDomain(forName: domain)
         let savedDelegate = ServerConfig.shared.syncDelegate
         ServerConfig.shared.syncDelegate = nil // No unrelated cloud-file delegate work in the test host.
         defer {
             ServerConfig.shared.syncDelegate = savedDelegate
-            for (key, value) in zip(keys, savedCredentials) {
-                if let value {
-                    XCTAssertTrue(KeychainHelper.save(string: value, key: key, accessibility: kSecAttrAccessibleAfterFirstUnlock))
-                } else {
-                    KeychainHelper.removeKey(key)
-                }
-                XCTAssertEqual(try KeychainHelper.string(for: key), value)
-            }
             if let savedDefaults { UserDefaults.standard.setPersistentDomain(savedDefaults, forName: domain) }
             else { UserDefaults.standard.removePersistentDomain(forName: domain) }
         }

@@ -17,6 +17,7 @@ final class PlusUnlockTests: XCTestCase {
 
     override func setUpWithError() throws {
         try super.setUpWithError()
+        restoreHostSessionAfterThisTest()
 
         UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.subscriptionPaid)
         UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.subscriptionTier)
@@ -26,11 +27,7 @@ final class PlusUnlockTests: XCTestCase {
         originalDataManager = DataManager.shared
         dataManager = DataManager(dbQueue: GRDBQueue(dbPool: try DatabasePool(path: directory.appendingPathComponent("podcasts.sqlite").path)))
         DataManager.shared = dataManager
-        // Restored in a teardown block, so the network guard's end-of-test
-        // leftover check (its own teardown block, registered first and therefore
-        // run last) sees the host as this class found it.
         addTeardownBlock { [originalDataManager, directory] in
-            ServerSettings.syncingV2Token = nil
             DataManager.shared = originalDataManager!
             try? FileManager.default.removeItem(at: directory!)
             UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.subscriptionPaid)

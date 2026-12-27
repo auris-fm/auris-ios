@@ -9,7 +9,6 @@ import PocketCastsUtils
 /// path reacts. Acceptance, deletion and refresh never come through this gate
 /// (AccountApiClient carries its own credential).
 final class TermsHoldTests: XCTestCase {
-    private var previousToken: String?
     /// The terms fact lives in this suite, never in the test host's defaults.
     private var suiteName = ""
     private var defaults: UserDefaults!
@@ -17,18 +16,14 @@ final class TermsHoldTests: XCTestCase {
     override func setUpWithError() throws {
         try super.setUpWithError()
         try skipWithoutKeychainEntitlement()
+        restoreHostSessionAfterThisTest()
         suiteName = "TermsHoldTests-\(UUID().uuidString)"
         defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
-        previousToken = ServerSettings.syncingV2Token
-        ServerSettings.syncingV2Token = "held-access-token"
-        // Restored in a teardown block, so the network guard's end-of-test
-        // leftover check (its own teardown block, registered first and therefore
-        // run last) sees the host as this class found it.
-        addTeardownBlock { [previousToken, defaults, suiteName] in
+        addTeardownBlock { [defaults, suiteName] in
             defaults?.removePersistentDomain(forName: suiteName)
-            ServerSettings.syncingV2Token = previousToken
         }
+        ServerSettings.syncingV2Token = "held-access-token"
     }
 
     private func setTermsCurrent(_ current: Bool) {
@@ -107,9 +102,6 @@ final class TermsHoldTests: XCTestCase {
 /// live token as-is and refreshes an expired one through the exempt
 /// refresh route, committing the new session.
 final class FreshAccessTokenTests: XCTestCase {
-    private var previousToken: String?
-    private var previousRefresh: String?
-    private var previousUserId: String?
     /// The session's stored facts (the terms fact and the access-token expiry)
     /// live in this suite, never in the test host's defaults.
     private var suiteName = ""
@@ -118,18 +110,11 @@ final class FreshAccessTokenTests: XCTestCase {
     override func setUpWithError() throws {
         try super.setUpWithError()
         try skipWithoutKeychainEntitlement()
+        restoreHostSessionAfterThisTest()
         suiteName = "FreshAccessTokenTests-\(UUID().uuidString)"
         defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
-        previousToken = ServerSettings.syncingV2Token
-        previousRefresh = try ServerSettings.refreshToken()
-        previousUserId = ServerSettings.userId
-        let previousEmail = ServerSettings.syncingEmail()
-        addTeardownBlock { [previousToken, previousRefresh, previousUserId, previousEmail, defaults, suiteName] in
-            ServerSettings.syncingV2Token = previousToken
-            ServerSettings.setRefreshToken(previousRefresh)
-            ServerSettings.userId = previousUserId
-            ServerSettings.setSyncingEmail(email: previousEmail)
+        addTeardownBlock { [defaults, suiteName] in
             defaults?.removePersistentDomain(forName: suiteName)
         }
     }

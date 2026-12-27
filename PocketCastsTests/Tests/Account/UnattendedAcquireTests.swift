@@ -21,35 +21,18 @@ final class UnattendedAcquireTests: XCTestCase {
     private let credentialKeys = [ServerConstants.Values.syncingV2TokenKey, ServerConstants.Values.refreshTokenKey,
                                   ServerConstants.Values.syncingEmailKey, ServerConstants.Values.syncingPasswordKey,
                                   ServerConstants.Values.appleAuthUserIDKey]
-    private var savedCredentials: [String: String?] = [:]
-    private var savedUserId: String?
 
     override func setUpWithError() throws {
         try super.setUpWithError()
         try skipWithoutKeychainEntitlement()
-        savedUserId = ServerSettings.userId
+        restoreHostSessionAfterThisTest()
         for key in credentialKeys {
-            savedCredentials[key] = try KeychainHelper.string(for: key)
             XCTAssertTrue(KeychainHelper.removeKey(key))
         }
         // Signed in (an email), no access token and NO refresh token: the
         // state the cloud token provider's reader sees as empty.
         ServerSettings.setSyncingEmail(email: "unattended@example.com")
         ServerSettings.userId = "account-a"
-        // Restored in a teardown block, so the network guard's end-of-test
-        // leftover check (its own teardown block, registered first and therefore
-        // run last) sees the host as this class found it.
-        addTeardownBlock { [savedCredentials, savedUserId, credentialKeys] in
-            for key in credentialKeys {
-                if let value = savedCredentials[key] {
-                    XCTAssertTrue(KeychainHelper.save(string: value, key: key,
-                                                      accessibility: kSecAttrAccessibleAfterFirstUnlock))
-                } else {
-                    KeychainHelper.removeKey(key)
-                }
-            }
-            ServerSettings.userId = savedUserId
-        }
     }
 
     /// The provider's own background acquire (`syncSessionAccessToken`) with

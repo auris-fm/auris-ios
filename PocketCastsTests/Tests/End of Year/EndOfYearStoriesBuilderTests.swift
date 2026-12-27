@@ -9,14 +9,9 @@ class EndOfYearStoriesBuilderTests: XCTestCase {
         // Do not sync for episodes
         Settings.setHasSyncedEpisodesForPlayback(true, year: 2023)
 
-        // Pretend we're logged in — restored in a teardown block, so the network
-        // guard's end-of-test leftover check (its own teardown block, registered
-        // first and therefore run last) sees the host as this class found it.
-        let previousEmail = ServerSettings.syncingEmail()
+        // Pretend we're logged in.
+        restoreHostSessionAfterThisTest()
         ServerSettings.setSyncingEmail(email: "test@test.com")
-        addTeardownBlock {
-            ServerSettings.setSyncingEmail(email: previousEmail)
-        }
     }
 
     func testReturnListeningTimeStoryIfBiggerThanZero() async {

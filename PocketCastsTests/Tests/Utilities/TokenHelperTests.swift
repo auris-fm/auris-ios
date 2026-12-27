@@ -21,21 +21,9 @@ class TokenHelperTests: XCTestCase {
         try super.setUpWithError()
         // Checked before any shared state is captured or changed, so a skipped test leaves the host untouched.
         try skipWithoutKeychainEntitlement()
-        // Capture everything this class changes BEFORE changing any of it, and
-        // restore it in a teardown block: the network guard's end-of-test
-        // leftover check runs in its own teardown block (registered first and
-        // therefore last), so it sees the host as this class found it.
-        var previous: [String: String] = [:]
-        for key in credentialKeys {
-            previous[key] = try KeychainHelper.string(for: key)
-        }
-        let previousUserID = ServerSettings.userId
+        restoreHostSessionAfterThisTest()
         let previousIncompleteWrite = UserDefaults.standard.bool(forKey: "AurisIncompleteCredentialWrite")
-        addTeardownBlock { [previous, previousUserID, previousIncompleteWrite, credentialKeys] in
-            for key in credentialKeys {
-                XCTAssertTrue(KeychainHelper.save(string: previous[key], key: key, accessibility: kSecAttrAccessibleAfterFirstUnlock))
-            }
-            ServerSettings.userId = previousUserID
+        addTeardownBlock { [previousIncompleteWrite] in
             UserDefaults.standard.set(previousIncompleteWrite, forKey: "AurisIncompleteCredentialWrite")
         }
         ServerSettings.invalidateAuthentication {}

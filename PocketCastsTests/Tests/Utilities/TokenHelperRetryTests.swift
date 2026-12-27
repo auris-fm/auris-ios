@@ -23,18 +23,13 @@ class TokenHelperRetryTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        let previousEmail = ServerSettings.syncingEmail()
+        restoreHostSessionAfterThisTest()
+        addTeardownBlock {
+            SerialStubURLProtocol.requestHandler = nil
+        }
         ServerSettings.setSyncingEmail(email: Self.email)
         ServerSettings.saveSyncingPassword("1234")
         ServerSettings.syncingV2Token = "expired-token"
-        // The host's own signed-in state is restored in a teardown block, so the
-        // network guard's end-of-test leftover check (its own teardown block,
-        // registered first and therefore run last) sees the host as found.
-        addTeardownBlock { [previousEmail] in
-            SerialStubURLProtocol.requestHandler = nil
-            KeychainHelper.removeKey(ServerConstants.Values.syncingV2TokenKey)
-            ServerSettings.setSyncingEmail(email: previousEmail)
-        }
 
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [SerialStubURLProtocol.self]

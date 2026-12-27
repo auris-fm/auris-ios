@@ -18,7 +18,6 @@ final class SessionBearerHoldTests: XCTestCase {
         var paths: [String] { queue.sync { storage } }
     }
 
-    private var previousToken: String?
     /// The terms fact lives in this suite, never in the test host's defaults.
     private var suiteName = ""
     private var defaults: UserDefaults!
@@ -26,18 +25,14 @@ final class SessionBearerHoldTests: XCTestCase {
     override func setUpWithError() throws {
         try super.setUpWithError()
         try skipWithoutKeychainEntitlement()
+        restoreHostSessionAfterThisTest()
         suiteName = "SessionBearerHoldTests-\(UUID().uuidString)"
         defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
-        previousToken = ServerSettings.syncingV2Token
-        ServerSettings.syncingV2Token = "held-access-token"
-        // Restored in a teardown block, so the network guard's end-of-test
-        // leftover check (which runs in its own teardown block, registered
-        // first, and therefore last) sees the host as this class found it.
-        addTeardownBlock { [previousToken, defaults, suiteName] in
-            ServerSettings.syncingV2Token = previousToken
+        addTeardownBlock { [defaults, suiteName] in
             defaults?.removePersistentDomain(forName: suiteName)
         }
+        ServerSettings.syncingV2Token = "held-access-token"
     }
 
     private func setTermsCurrent(_ current: Bool) {

@@ -4,8 +4,6 @@ import PocketCastsUtils
 
 final class SessionAuthenticationTests: XCTestCase {
     private var values: [String: String] = [:]
-    private var storedEmail: String?
-    private var storedUserId: String?
     private var defaults: UserDefaults!
     private var suiteName: String!
     private let accessKey = ServerConstants.Values.syncingV2TokenKey
@@ -33,20 +31,12 @@ final class SessionAuthenticationTests: XCTestCase {
 
     override func setUpWithError() throws {
         try super.setUpWithError()
+        restoreHostSessionAfterThisTest()
         // The account identity hashes the SAME stored fields a real commit writes (email + user id),
         // so these controls must write through the same storages or they would hash a different
         // account than the one they committed.
-        storedEmail = ServerSettings.syncingEmail()
-        storedUserId = ServerSettings.userId
         ServerSettings.setSyncingEmail(email: "b@example.com")
         ServerSettings.userId = "account-b"
-        // Restored in a teardown block, so the network guard's end-of-test
-        // leftover check (its own teardown block, registered first and therefore
-        // run last) sees the host as this class found it.
-        addTeardownBlock { [storedEmail, storedUserId] in
-            ServerSettings.setSyncingEmail(email: storedEmail)
-            ServerSettings.userId = storedUserId
-        }
     }
 
     private func commit(_ response: AuthenticationResponse, _ attempt: AuthenticationAttempt, failAt: Int? = nil, alwaysFail: Bool = false) -> Bool {

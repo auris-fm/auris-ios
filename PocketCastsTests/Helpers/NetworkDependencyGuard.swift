@@ -281,17 +281,20 @@ private final class TestNameObserver: NSObject, XCTestObservation {
 
 /// The host process's signed-in state, as a test can leave it behind.
 ///
-/// Only state that outlives a test and lets production code dial the real
-/// gateway is here: the syncing email (`SyncManager.isUserLoggedIn`) and the
-/// stored session access token (`ServerSettings.syncingV2Token`). Each is read
-/// through the same accessor production reads.
+/// Only state that outlives a test and belongs to the host's signed-in session
+/// is here: the syncing email (`SyncManager.isUserLoggedIn`), the stored session
+/// access token (`ServerSettings.syncingV2Token`) and the stored account id
+/// (`ServerSettings.userId`, which a later suite's refresh would commit a session
+/// for). Each is read through the same accessor production reads.
 struct HostSessionState: Equatable {
     let syncingEmail: String?
     let accessToken: String?
+    let userId: String?
 
     static func read() -> HostSessionState {
         HostSessionState(syncingEmail: ServerSettings.syncingEmail(),
-                         accessToken: ServerSettings.syncingV2Token)
+                         accessToken: ServerSettings.syncingV2Token,
+                         userId: ServerSettings.userId)
     }
 
     /// The issue to record on a test that ended with host session state it
@@ -303,6 +306,9 @@ struct HostSessionState: Equatable {
         }
         if let token = ended.accessToken, !token.isEmpty, token != started.accessToken {
             left.append("a stored access token (syncingV2Token)")
+        }
+        if let id = ended.userId, !id.isEmpty, id != started.userId {
+            left.append("a stored account id (userId=\(id))")
         }
         guard !left.isEmpty else { return nil }
         let description = "left \(left.joined(separator: " and ")) behind: restore it in a teardown block"

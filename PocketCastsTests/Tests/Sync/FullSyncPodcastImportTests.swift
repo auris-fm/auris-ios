@@ -11,7 +11,6 @@ import XCTest
 final class FullSyncPodcastImportTests: XCTestCase {
     private let lastSyncAt = "2026-11-05T10:00:00Z"
     private let featureFlagMock = FeatureFlagMock()
-    private var originalSyncToken: String?
     private var originalDataManager: DataManager!
     private var directory: URL!
     private var databasePath: String!
@@ -20,8 +19,7 @@ final class FullSyncPodcastImportTests: XCTestCase {
 
     override func setUpWithError() throws {
         try super.setUpWithError()
-
-        originalSyncToken = ServerSettings.syncingV2Token
+        restoreHostSessionAfterThisTest()
         ServerSettings.syncingV2Token = "token"
 
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -34,13 +32,9 @@ final class FullSyncPodcastImportTests: XCTestCase {
         podcastUuid = UUID().uuidString.lowercased()
         FullSyncURLProtocol.reset(podcastUuid: podcastUuid)
         URLProtocol.registerClass(FullSyncURLProtocol.self)
-        // Restored in a teardown block, so the network guard's end-of-test
-        // leftover check (its own teardown block, registered first and therefore
-        // run last) sees the host as this class found it.
-        addTeardownBlock { [originalSyncToken, originalDataManager, directory, featureFlagMock] in
+        addTeardownBlock { [originalDataManager, directory, featureFlagMock] in
             URLProtocol.unregisterClass(FullSyncURLProtocol.self)
             featureFlagMock.reset()
-            ServerSettings.syncingV2Token = originalSyncToken
             DataManager.shared = originalDataManager!
             try? FileManager.default.removeItem(at: directory!)
         }
