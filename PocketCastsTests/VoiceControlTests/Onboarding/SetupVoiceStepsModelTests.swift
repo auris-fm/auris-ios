@@ -308,6 +308,14 @@ final class SetupVoiceStepsModelTests: XCTestCase {
         XCTAssertEqual(flow.step, .wakeWord, "the detection alone does not move step 3 on; Continue does")
     }
 
+    /// A miss hint belongs to listening: once the wake word is detected it must be gone.
+    func testHearingTheWakeWordClearsTheMissHint() {
+        var model = SetupWakeWordModel()
+        model.showRetryHint()
+        model.heardWakeWord()
+        XCTAssertFalse(model.retryHintShown, "the heard state has no miss hint")
+    }
+
     /// The heard-state footnote under the panel belongs to the downloading state only: with the
     /// voice ready the screen shows nothing under the panel.
     func testTheGoOnFootlineIsAbsentOnceTheVoiceIsReady() {
