@@ -874,6 +874,28 @@ run_bg bash .buildkite/lib/test-strict-voice-gate.sh
 STRICT_VOICE_GATE_SELFTEST_STATUS=$?
 set -e
 
+echo "--- :mag: Checking the draft-PR skip itself"
+# The pipeline file's own control: every step that runs on PR builds carries
+# the draft condition, and the main-only beta step stays main-only.
+set +e
+run_bg bash .buildkite/lib/test-pipeline-draft-skip.sh
+DRAFT_SKIP_SELFTEST_STATUS=$?
+set -e
+
+echo "--- :mag: Checking every lib self-test is launched"
+# A test file that nothing runs is a control that silently stopped existing.
+# Compare the lib's test scripts with the launches in this script; the python
+# coverage test is launched separately and excluded here.
+UNLAUNCHED=$(comm -23 \
+  <(ls .buildkite/lib/test-*.sh | sort) \
+  <(grep -oE '^[[:space:]]*run_bg bash [^ ]*\.buildkite/lib/test-[a-z0-9-]+\.sh' "${BASH_SOURCE[0]}" | awk '{print $NF}' | sort -u))
+SELFTEST_LAUNCH_COVERAGE_STATUS=0
+if [ -n "$UNLAUNCHED" ]; then
+  echo "test files never launched by this step:"
+  echo "$UNLAUNCHED" | sed 's/^/  /'
+  SELFTEST_LAUNCH_COVERAGE_STATUS=1
+fi
+
 echo "--- :mag: Checking the coverage guard itself"
 # The guard is only worth trusting if it can fail. These cases remove coverage
 # and assert it notices, against the result bundle this run just produced.
