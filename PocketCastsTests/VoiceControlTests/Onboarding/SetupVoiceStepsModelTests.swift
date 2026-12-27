@@ -142,8 +142,8 @@ final class SetupVoiceStepsModelTests: XCTestCase {
         XCTAssertEqual(flow.step, .account, "Continue goes to step 4")
     }
 
-    /// Spec ruling (replaces the earlier "wave while it listens"): while step 3 listens there is
-    /// no wave — just the panel with "“Auris”". The wave appears when the wake word is detected.
+    /// While step 3 listens there is no wave — just the panel with "“Auris”". The wave appears
+    /// once the wake word is detected.
     func testTheWaveAppearsOnlyOnceTheWakeWordIsDetected() {
         var flow = SetupFlowModel(defaults: scratchDefaults())
         flow.jumpTo(.wakeWord)
@@ -306,5 +306,14 @@ final class SetupVoiceStepsModelTests: XCTestCase {
 
         XCTAssertTrue(model.didHearYou)
         XCTAssertEqual(flow.step, .wakeWord, "the detection alone does not move step 3 on; Continue does")
+    }
+
+    /// The heard-state footnote under the panel belongs to the downloading state only: with the
+    /// voice ready the screen shows nothing under the panel.
+    func testTheGoOnFootlineIsAbsentOnceTheVoiceIsReady() {
+        var model = SetupWakeWordModel()
+        model.heardWakeWord()
+        XCTAssertNotNil(model.heardFootline(downloadPercent: 62), "downloading: the go-on line shows")
+        XCTAssertNil(model.heardFootline(downloadPercent: nil), "voice ready: nothing under the panel")
     }
 }

@@ -105,10 +105,15 @@ struct SetupWakeWordModel {
         self.now = now
     }
 
-    /// The wave the screen shows (spec ruling, replacing the earlier one): while step 3 listens
-    /// there is no wave — just the panel with "“Auris”". The wave appears when the wake word is
-    /// detected (the heard state).
+    /// The wave the screen shows: while step 3 listens there is no wave — just the panel with
+    /// "“Auris”". The wave appears only once the wake word is detected, inside the heard panel.
     var showsListeningWave: Bool { didHearYou }
+
+    /// The heard-state footnote under the panel ("You can go on; voice finishes getting ready in
+    /// the background."). It belongs to the downloading state only.
+    func heardFootline(downloadPercent: Int?) -> String? {
+        downloadPercent == nil ? nil : L10n.onboardingSetupHeardContinueBody
+    }
 
     /// The name was heard: listening stops (the miss clock with it). Going on is the screen's
     /// "Continue", not this event — onboarding.md step 3: "After 'I heard you', 'Continue' goes

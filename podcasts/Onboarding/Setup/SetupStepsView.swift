@@ -127,8 +127,8 @@ struct SetupWakeWordStepView: View {
                 .tracking(-0.7)
                 .foregroundColor(SetupDesign.body)
 
-            // Heard: the body switches to the confirmation (spec ruling 6, from the design's
-            // heard article); before it is heard the body explains what to say.
+            // Heard: the body switches to the confirmation ("Your microphone and wake word
+            // work."); before it is heard the body explains what to say.
             Text(model.didHearYou ? L10n.onboardingSetupHeardWorks : L10n.onboardingSetupWakeBody)
                 .font(SetupDesign.bodyFont)
                 .fixedSize(horizontal: false, vertical: true)
@@ -137,9 +137,9 @@ struct SetupWakeWordStepView: View {
 
             if model.didHearYou {
                 // Heard: the dark panel stays at the listening size, the caption becomes the
-                // detection line top-left, the wave sits inside it (spec 815cc162: the wave
-                // appears on detection, not while listening) and, while the download runs, the
-                // "Getting voice ready · N%" line and its bar sit inside it too.
+                // detection line top-left and the wave sits inside it, appearing on detection
+                // rather than while listening. While the download runs, the "Getting voice
+                // ready · N%" line and its bar sit inside the panel too.
                 SetupDemoPanel {
                     Text(L10n.onboardingSetupHeardDemoLabel)
                 } demo: {
@@ -157,12 +157,13 @@ struct SetupWakeWordStepView: View {
                     }
                 }
 
-                // While the download runs (only then): the design carries the
-                // "You can go on…" line under the panel.
-                Text(L10n.onboardingSetupHeardContinueBody)
-                    .font(SetupDesign.bodyFont)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .foregroundColor(SetupDesign.muted)
+                if let footline = model.heardFootline(downloadPercent: downloadPercent) {
+                    // Downloading: the "You can go on…" line under the panel.
+                    Text(footline)
+                        .font(SetupDesign.bodyFont)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .foregroundColor(SetupDesign.muted)
+                }
             } else {
                 SetupDemoPanel {
                     Text(ExternalMicrophoneProbe.connectedTitle(for: ExternalMicrophoneProbe.currentRouteInputs))
