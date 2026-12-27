@@ -306,6 +306,52 @@ final class InterruptionHandlingTests: XCTestCase {
         XCTAssertFalse(service.isListening, "listening stays off throughout")
     }
 
+    /// A hold released by an unrelated emission with no playback start pending
+    /// must not arm a LATER playback start: the flag dies with the main turn
+    /// that released the hold, so minutes later a start with a failing device
+    /// suppressed still changes nothing.
+    func test_aHoldReleasedWithNoPlaybackStartPending_doesNotArmALaterStart() async throws {
+        let session = FakeAudioSessionControlling()
+        session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
+        session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.available = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.availableAfterConfigure = [hfpPort("bt-mic", .bluetoothHFP)]
+        let capture = CountingFailingCapture()
+        let handler = AudioSessionInterruptionHandler()
+        let service = makeOfflineGateService(
+            session: session,
+            capture: capture,
+            handler: handler,
+            prefix: "interruption_playback_stale_flag"
+        )
+        service.startIfAllowed()
+        let attempted = await waitUntil(timeout: 5) { capture.startAttempts == 1 }
+        XCTAssertTrue(attempted, "precondition: the gate tried to start capture")
+        await drainMainQueue()
+        XCTAssertFalse(service.isListening, "precondition: the failed start keeps listening off")
+
+        // An interruption ends without resume, then an unrelated route change
+        // releases the hold. No playback start is pending anywhere.
+        postInterruption(.began)
+        await drainMainQueue()
+        postEnded(shouldResume: false)
+        let held = await waitUntil(timeout: 5) { handler.endedWithoutResume }
+        XCTAssertTrue(held, "precondition: the ended without resume holds the gate")
+        postRouteChange()
+        let released = await waitUntil(timeout: 5) { !handler.endedWithoutResume }
+        XCTAssertTrue(released, "precondition: the unrelated emission released the hold")
+        await drainMainQueue(times: 3)
+        XCTAssertFalse(handler.holdReleasedByOtherEmission,
+                       "the one-shot flag dies with the turn that released the hold")
+
+        // Minutes later the user taps play: the failing device stays suppressed.
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        await drainMainQueue(times: 3)
+        XCTAssertEqual(capture.startAttempts, 1,
+                       "a playback start with no hold and no in-flight release never retries the failing device")
+        XCTAssertFalse(service.isListening, "listening stays off throughout")
+    }
+
     /// Exposure is refreshed only on a route-change notification. If the
     /// session's route changes with no notification (the hole Android's PR
     /// 231 had), the exposure stays stale and, since the tick now re-reads
