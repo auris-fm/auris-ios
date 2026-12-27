@@ -216,12 +216,19 @@ CURLSTUB
 chmod +x "$d/bin/curl"
 {
   printf 'PATH=%q:$PATH\n' "$d/bin"
-  printf 'ARGV_LOG=%q\n' "$d/argv.log"
+  printf 'ARGV_LOG=%q\nexport ARGV_LOG\n' "$d/argv.log"
   printf 'main_skip_gh_token() { printf "sk-live-TOKENVALUE-abc123\\n"; }\n'
   extract_fn main_skip_gh_api
   printf 'main_skip_gh_api "/repos/auris-fm/auris-ios/commits/x"\n'
 } > "$d/run.sh"
+# The case is only meaningful if curl really ran and was aimed at the API:
+# a broken call would leave no argv.log and this case would pass vacuously.
 bash "$d/run.sh" >/dev/null 2>&1
+if [ ! -s "$d/argv.log" ] || ! tr '\0' '\n' < "$d/argv.log" | grep -q "api.github.com"; then
+  report 1 "curl actually ran against the API (argv log exists and names it)"
+else
+  report 0 "curl actually ran against the API (argv log exists and names it)"
+fi
 if grep -q "TOKENVALUE" "$d/argv.log" 2>/dev/null; then
   report 1 "the token never appears in curl's argv"
 else
