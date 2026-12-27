@@ -19,26 +19,25 @@
 # annotate.
 
 # shellcheck disable=SC2034  # read by the callers (the upload generator), not here
-# The GitHub token comes from the checkout's own credential helper. It is read
-# here and used in memory only: never echoed, never logged, never placed in a
-# URL. Only a main build consults it (PR code must not be able to reach it,
-# since PR code is what a PR build executes).
+# The GitHub token comes from the checkout's own credential helper. It is
+# read here and used in memory only: it is never echoed, logged, or placed in
+# a URL, and it reaches curl through stdin, not argv (this machine has other
+# accounts; argv is visible to them). The guard only runs on main — this
+# script adds no new exposure on PR builds, which could reach the same
+# credential helper either way but do not execute the guard.
 main_skip_gh_token() {
   printf 'protocol=https\nhost=github.com\n\n' | git credential fill 2>/dev/null \
     | sed -n 's/^password=//p' | head -1
 }
 
-# GET <path> against api.github.com with the checkout credential. The token is
-# passed via the Authorization header only.
+# GET <path> against api.github.com with the checkout credential. All headers
+# travel through stdin (-H @-) so the token never appears in curl's argv.
 main_skip_gh_api() {
   local path="$1" token
   token="$(main_skip_gh_token)"
   [ -n "$token" ] || return 9
-  curl -fsS --max-time 30 \
-    -H "Authorization: Bearer $token" \
-    -H "Accept: application/vnd.github+json" \
-    -H "X-GitHub-Api-Version: 2022-11-28" \
-    "https://api.github.com$path"
+  printf 'Authorization: Bearer %s\nAccept: application/vnd.github+json\nX-GitHub-Api-Version: 2022-11-28\n' "$token" \
+    | curl -fsS --max-time 30 -H @- "https://api.github.com$path"
 }
 
 # The decision below fetches three things with main_skip_gh_api: the PRs the
@@ -113,7 +112,7 @@ if len(merged) != 1:
 print(merged[0]["head"]["sha"])
 ')" || {
     if [ "$(printf '%s' "$prs" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null)" = "0" ]; then
-      AURIS_MAIN_SKIP_REASON="run: the squash commit has no associated PR (direct push)"
+      AURIS_MAIN_SKIP_REASON="run: no associated PR (direct push, or GitHub has not linked the squash yet)"
     else
       AURIS_MAIN_SKIP_REASON="run: zero or several merged PRs associated with the squash commit"
     fi

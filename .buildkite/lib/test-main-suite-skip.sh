@@ -202,6 +202,32 @@ out=$(bash "$TMP_DIR/ctx-missing.sh" | tail -1)
 [ "$out" = "rc=1" ]
 report $? "a steps file without both suite keys fails the context derivation (got: $out)"
 
+# --- the token never reaches curl's argv ---
+
+# argv is visible to every account on this machine; the credential must reach
+# curl through stdin only. A stub curl records its arguments verbatim and
+# fails, so the decision runs (fail-closed) while we assert on what curl saw.
+d="$TMP_DIR/argv"; mkdir -p "$d/bin"
+cat > "$d/bin/curl" <<'CURLSTUB'
+#!/bin/bash
+printf '%s\0' "$@" >> "$ARGV_LOG"
+exit 7
+CURLSTUB
+chmod +x "$d/bin/curl"
+{
+  printf 'PATH=%q:$PATH\n' "$d/bin"
+  printf 'ARGV_LOG=%q\n' "$d/argv.log"
+  printf 'main_skip_gh_token() { printf "sk-live-TOKENVALUE-abc123\\n"; }\n'
+  extract_fn main_skip_gh_api
+  printf 'main_skip_gh_api "/repos/auris-fm/auris-ios/commits/x"\n'
+} > "$d/run.sh"
+bash "$d/run.sh" >/dev/null 2>&1
+if grep -q "TOKENVALUE" "$d/argv.log" 2>/dev/null; then
+  report 1 "the token never appears in curl's argv"
+else
+  report 0 "the token never appears in curl's argv"
+fi
+
 echo
 echo "passed: $PASS  failed: $FAIL"
 [ "$FAIL" -eq 0 ]
