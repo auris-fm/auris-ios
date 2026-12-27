@@ -14,6 +14,27 @@ private final class TickBox {
     func cancel() { cancelled = true }
 }
 
+final class CountingFailingCapture: NativeAudioCapture {
+    private let lock = NSLock()
+    private var attempts = 0
+
+    var startAttempts: Int {
+        lock.lock(); defer { lock.unlock() }
+        return attempts
+    }
+
+    init() { super.init(session: FakeCaptureAudioSession()) }
+
+    override func start() throws {
+        lock.lock(); attempts += 1; lock.unlock()
+        throw NSError(
+            domain: "CountingFailingCapture",
+            code: 1,
+            userInfo: [NSLocalizedDescriptionKey: "capture start failed"]
+        )
+    }
+}
+
 @MainActor
 final class InterruptionHandlingTests: XCTestCase {
 
@@ -161,6 +182,174 @@ final class InterruptionHandlingTests: XCTestCase {
         let returned = await waitUntil(timeout: 5) { service.isListening }
         XCTAssertTrue(returned,
                       "the re-arm precedes the release, so the re-entrant delivery restarts listening")
+    }
+
+    /// The `playbackStarted` sink hops to main, so its delivery is queued. A
+    /// gate emission that lands on main BEFORE that delivery runs (here: a
+    /// condition source re-publishing `conflicts` on the same main-actor turn;
+    /// in production another app's audio, a battery change or a route change
+    /// re-publishing the condition monitor) still sees the standing hold and
+    /// releases it through `applyGate`'s hold-release branch. The sink then
+    /// finds `endedWithoutResume == false` and returns without re-arming: the
+    /// withhold stands, the release re-ran the gate while restarts were still
+    /// withheld, and listening never comes back.
+    ///
+    /// The user's play is a genuine trigger whatever released the hold first:
+    /// the sink must re-arm and put the gate up for re-evaluation even when
+    /// the hold is already gone.
+    func test_aPlaybackStartStillRestarts_whenAnotherEmissionReleasedTheHoldFirst() async throws {
+        let capture = InterruptibleCapture()
+        let session = FakeAudioSessionControlling()
+        session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
+        session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.available = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.availableAfterConfigure = [hfpPort("bt-mic", .bluetoothHFP)]
+        let handler = AudioSessionInterruptionHandler()
+        var monitor: LiveConditionMonitor?
+        var ignoredRouteMonitor: IOSAudioRouteMonitor?
+        let tickBox = TickBox()
+        let service = makeOfflineGateService(
+            session: session,
+            capture: capture,
+            handler: handler,
+            prefix: "interruption_playback_hold_released_first",
+            isPlaybackActive: { true },
+            conditionMonitorOut: &monitor,
+            routeMonitorOut: &ignoredRouteMonitor,
+            tickBox: tickBox
+        )
+        let conditionMonitor = try XCTUnwrap(monitor)
+        service.startIfAllowed()
+        let listening = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(listening, "precondition: listening on the fake isolated route")
+
+        // Spend the restart budget: one granted restart, then the second quick
+        // death withholds restarts, with no trigger in between.
+        capture.fireEngineConfigurationChange()
+        await waitUntil(timeout: 5) { capture.tapSession != 1 }
+        capture.fireEngineConfigurationChange()
+        let withheld = await waitUntil(timeout: 5) { !service.isListening }
+        XCTAssertTrue(withheld, "precondition: the second quick death withholds restarts")
+        await drainMainQueue()
+        XCTAssertFalse(service.isListening, "still withheld: the budget is spent")
+
+        // The call comes and goes while capture is off; the ended without resume
+        // records the hold.
+        postInterruption(.began)
+        await drainMainQueue()
+        postEnded(shouldResume: false)
+        let held = await waitUntil(timeout: 5) { handler.endedWithoutResume }
+        XCTAssertTrue(held, "precondition: the ended without resume left the hold standing")
+        await drainMainQueue()
+
+        // The user taps play. The sink's delivery is queued on main.
+        NotificationCenter.default.post(
+            name: Constants.Notifications.playbackStarted,
+            object: nil
+        )
+        // Same main-actor turn, before that delivery runs: an unrelated gate
+        // emission (a condition source republishing the same, clear conflicts).
+        // It lands on `applyGate` while the hold is still standing, so the
+        // hold-release branch releases the hold on THIS emission.
+        conditionMonitor.conflicts = GateConflicts(notOnCall: .allowed, notCasting: .allowed,
+                                                   batteryOk: .allowed, otherAppPlaying: .allowed)
+        XCTAssertFalse(handler.endedWithoutResume,
+                       "premise: the unrelated emission released the hold before the sink ran")
+
+        let returned = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(returned,
+                      "the user's play re-arms and re-runs the gate even when another emission released the hold first")
+    }
+
+    /// A playback start with no interruption in play changes nothing: the
+    /// failed-capture-start suppression (which external device failed) and the
+    /// withheld restart budget both stand, so even a genuine later trigger
+    /// (a physical device change) still refuses to re-attempt the same failing
+    /// device. Only a standing ended-without-resume hold (or news that another
+    /// emission released it) makes a playback start act.
+    func test_aPlaybackStartWithNoInterruption_leavesTheFailedStartSuppressionsAlone() async throws {
+        let session = FakeAudioSessionControlling()
+        session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
+        session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.available = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.availableAfterConfigure = [hfpPort("bt-mic", .bluetoothHFP)]
+        let capture = CountingFailingCapture()
+        let handler = AudioSessionInterruptionHandler()
+        let service = makeOfflineGateService(
+            session: session,
+            capture: capture,
+            handler: handler,
+            prefix: "interruption_playback_no_interruption",
+            isPlaybackActive: { true }
+        )
+        service.startIfAllowed()
+        let attempted = await waitUntil(timeout: 5) { capture.startAttempts == 1 }
+        XCTAssertTrue(attempted, "precondition: the gate tried to start capture")
+        await drainMainQueue()
+        XCTAssertFalse(service.isListening, "precondition: the failed start keeps listening off")
+
+        // The user taps play. No interruption ever began, so there is no hold:
+        // the start must not clear the failed-device suppression or re-arm the
+        // withheld restart budget.
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        await drainMainQueue(times: 3)
+        XCTAssertEqual(capture.startAttempts, 1,
+                       "a playback start with no interruption neither retries the failing device nor re-arms a withheld restart")
+
+        // The withheld budget still stands for a genuine later trigger: an
+        // unrelated audio-session change re-checks listening, but the same
+        // failing device stays suppressed.
+        postRouteChange()
+        await drainMainQueue(times: 3)
+        XCTAssertEqual(capture.startAttempts, 1,
+                       "the device-change trigger still does not re-attempt the failing device")
+        XCTAssertFalse(service.isListening, "listening stays off throughout")
+    }
+
+    /// A hold released by an unrelated emission with no playback start pending
+    /// must not arm a LATER playback start: the flag dies with the main turn
+    /// that released the hold, so minutes later a start with a failing device
+    /// suppressed still changes nothing.
+    func test_aHoldReleasedWithNoPlaybackStartPending_doesNotArmALaterStart() async throws {
+        let session = FakeAudioSessionControlling()
+        session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
+        session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.available = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.availableAfterConfigure = [hfpPort("bt-mic", .bluetoothHFP)]
+        let capture = CountingFailingCapture()
+        let handler = AudioSessionInterruptionHandler()
+        let service = makeOfflineGateService(
+            session: session,
+            capture: capture,
+            handler: handler,
+            prefix: "interruption_playback_stale_flag"
+        )
+        service.startIfAllowed()
+        let attempted = await waitUntil(timeout: 5) { capture.startAttempts == 1 }
+        XCTAssertTrue(attempted, "precondition: the gate tried to start capture")
+        await drainMainQueue()
+        XCTAssertFalse(service.isListening, "precondition: the failed start keeps listening off")
+
+        // An interruption ends without resume, then an unrelated route change
+        // releases the hold. No playback start is pending anywhere.
+        postInterruption(.began)
+        await drainMainQueue()
+        postEnded(shouldResume: false)
+        let held = await waitUntil(timeout: 5) { handler.endedWithoutResume }
+        XCTAssertTrue(held, "precondition: the ended without resume holds the gate")
+        postRouteChange()
+        let released = await waitUntil(timeout: 5) { !handler.endedWithoutResume }
+        XCTAssertTrue(released, "precondition: the unrelated emission released the hold")
+        await drainMainQueue(times: 3)
+        XCTAssertFalse(handler.holdReleasedByOtherEmission,
+                       "the one-shot flag dies with the turn that released the hold")
+
+        // Minutes later the user taps play: the failing device stays suppressed.
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        await drainMainQueue(times: 3)
+        XCTAssertEqual(capture.startAttempts, 1,
+                       "a playback start with no hold and no in-flight release never retries the failing device")
+        XCTAssertFalse(service.isListening, "listening stays off throughout")
     }
 
     /// Exposure is refreshed only on a route-change notification. If the

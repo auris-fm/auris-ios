@@ -28,7 +28,9 @@ annotate() {
 
 # The decision runs before anything is uploaded: a red self-test stops the
 # upload rather than silently deciding with broken logic.
-bash "$AURIS_LIB/test-main-suite-skip.sh" >/dev/null
+# The FAIL lines stay in the log: a red guard fails the step with its
+# diagnosis visible, and set -e still stops the upload.
+bash "$AURIS_LIB/test-main-suite-skip.sh"
 
 # The guard runs first, on every build: it handles a non-main branch itself
 # (no API call, reason set), so every path gets its reason from one place. The

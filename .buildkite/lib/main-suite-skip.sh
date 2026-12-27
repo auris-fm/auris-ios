@@ -26,7 +26,10 @@
 # script adds no new exposure on PR builds, which could reach the same
 # credential helper either way but do not execute the guard.
 main_skip_gh_token() {
-  printf 'protocol=https\nhost=github.com\n\n' | git credential fill 2>/dev/null \
+  # GIT_TERMINAL_PROMPT=0: with no stored credential, fill must fail fast
+  # (the caller reports "no credential" and the guard runs) instead of
+  # waiting on a prompt the job can never answer.
+  printf 'protocol=https\nhost=github.com\n\n' | GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null \
     | sed -n 's/^password=//p' | head -1
 }
 
@@ -57,6 +60,9 @@ main_skip_expected_contexts() {
       in_step && $0 ~ "^[[:space:]]*key: " key "$" { found = 1; exit }
       END { exit !found }
     ' "$steps_file" || return 1
+    # The prefix is the pipeline slug's per-step-status setting, confirmed
+    # against a real post-setting head: build 1141's statuses are exactly
+    # buildkite/auris-ios/{pipeline,pipeline-upload,lint,build-and-test}.
     printf 'buildkite/auris-ios/%s\n' "$key"
   done
 }
