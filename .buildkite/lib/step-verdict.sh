@@ -111,7 +111,9 @@ FILTER_SELFTEST_STATUS|the live log would lose a failure's detail
 VERDICT_SELFTEST_STATUS|the step verdict did not prove it trusts the guard
 BETA_UPLOAD_SELFTEST_STATUS|the beta-upload step did not prove it refuses a misconfigured agent
 RELEASE_ARTIFACT_SELFTEST_STATUS|the release-artifact gate did not prove it refuses a bad bundle
-RETRY_SELFTEST_STATUS|the startup-race retry did not prove it resets and retries once"
+RETRY_SELFTEST_STATUS|the startup-race retry did not prove it resets and retries once
+DRAFT_SKIP_SELFTEST_STATUS|the draft-PR skip did not prove every PR step carries the condition
+SELFTEST_LAUNCH_COVERAGE_STATUS|a lib self-test is not launched by this step"
   # One pass: every status is printed, and the first failure is remembered so it
   # can end the step after the loop (all of them are visible, not just the first).
   SELF_TEST_FAILED=""

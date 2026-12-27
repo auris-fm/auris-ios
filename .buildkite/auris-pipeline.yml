@@ -23,6 +23,14 @@ agents:
   queue: auris-ios
 
 steps:
+  # A draft PR is not ready for review, so its build answers a question no
+  # one asked yet: every step that runs on PR builds carries the draft
+  # condition and a draft skips it. Main and merge-queue builds have no
+  # draft state and always pass. A draft marked ready with no new push
+  # still builds — but only because two pipeline settings are set:
+  # "build when pull request becomes ready for review" on, and "skip
+  # existing build for commit and branch" off. A step already limited to
+  # main by its own condition (the beta upload) needs no draft term.
   # The lint gate every build runs, before the tests: the same strict `make
   # lint` the beta upload's archive executes through its SwiftLint build phase
   # (which the test step skips with SKIP_LINT=1, because linting is not its
@@ -30,9 +38,6 @@ steps:
   # it instead of surfacing on the next main build and breaking the beta lane.
   - label: ":swiftlint: Lint"
     key: lint
-    # A draft PR is not ready for review, so its build answers a question no
-    # one asked yet. The condition passes on main and merge-queue builds (no
-    # draft state), so only draft PRs skip.
     if: "!build.pull_request.draft"
     timeout_in_minutes: 30
     command: .buildkite/commands/auris-lint.sh
@@ -41,9 +46,6 @@ steps:
 
   - label: ":xcode: Build and test"
     key: build-and-test
-    # Same draft skip as the lint step: a draft PR's tests run when the PR is
-    # ready for review. Main and merge-queue builds have no draft state and
-    # always pass this condition.
     if: "!build.pull_request.draft"
     depends_on:
       - lint
