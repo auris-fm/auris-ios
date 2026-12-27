@@ -35,8 +35,11 @@ bash "$AURIS_LIB/test-main-suite-skip.sh" >/dev/null
 # A non-main branch never consults the guard (checked above), so the reason
 # has no value from it; the annotation still needs one. The skip path's reason
 # comes from the guard and must not be overwritten.
-AURIS_MAIN_SKIP_REASON="${AURIS_MAIN_SKIP_REASON:-run: branch ${BUILDKITE_BRANCH:-} is not main, the guard was not consulted}"
-if [ "${BUILDKITE_BRANCH:-}" = "main" ] && main_suite_skip_should_skip "${BUILDKITE_BRANCH:-}" "${BUILDKITE_COMMIT:-}"; then
+# The guard runs first, on every build: it handles a non-main branch itself
+# (no API call, reason set), so every path gets its reason from one place. The
+# branch check stays as the second condition — a safeguard against a decision
+# function that misbehaves, and a statement of intent: only main may skip.
+if main_suite_skip_should_skip "${BUILDKITE_BRANCH:-}" "${BUILDKITE_COMMIT:-}" && [ "${BUILDKITE_BRANCH:-}" = "main" ]; then
   annotate "info" "Main suite skipped: $AURIS_MAIN_SKIP_REASON. Only the TestFlight beta upload runs; the suite ran green on the identical PR head tree."
   buildkite-agent pipeline upload "$AURIS_STEPS_MAIN_SKIP"
 else

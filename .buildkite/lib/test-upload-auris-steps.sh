@@ -71,15 +71,13 @@ report $? "run path annotates that the suite runs (got: $out_run_ann)"
 
 # In the first 1133 run, a non-main branch short-circuited past the guard, the
 # run annotation read AURIS_MAIN_SKIP_REASON unset, and set -u killed the
-# upload (exit 1). The env here deliberately does NOT preset that variable:
-# the generator must supply the reason itself.
-#
-# The no-preset-reason case runs the REAL guard (lib/main-suite-skip.sh), not
-# a stub: a non-main branch makes no API call, so this is deterministic, and
-# the guard must supply the reason itself — the 1133 failure was exactly a
-# non-main run with no reason set, dying on set -u.
+# upload (exit 1). This case runs the REAL guard (lib/main-suite-skip.sh) with
+# no preset reason: a non-main branch makes no API call, so it is
+# deterministic, and the guard — not the generator — must supply the reason.
+# The assertion matches the guard's exact wording ("run: not main (branch
+# ...)"), so a generator-side fallback string cannot satisfy it.
 run_upload_no_reason() {
-  local branch="$1" real_lib="$2"
+  local branch="$1"
   local dir="$TMP_DIR/noreason"
   rm -rf "$dir"; mkdir -p "$dir/bin"
   cat > "$dir/bin/buildkite-agent" <<'STUB'
@@ -93,25 +91,19 @@ STUB
     printf 'BK_LOG=%q\nexport BK_LOG\n' "$dir/bk.log"
     printf 'BUILDKITE_BRANCH=%q\n' "$branch"
     printf 'BUILDKITE_COMMIT=%q\n' 1111111111111111111111111111111111111111
-    if [ "$real_lib" = "real" ]; then
-      # no decision stub at all: the generator sources the real guard
-      true
-    else
-      printf 'main_suite_skip_should_skip() { return %s; }\n' "$skip"
-    fi
-    # no AURIS_MAIN_SKIP_REASON here
+    # no decision stub, no AURIS_MAIN_SKIP_REASON:
+    # the generator sources the real guard
   } > "$dir/env"
   bash -c "source '$dir/env'; source '$CMD'" > "$dir/log" 2>&1
 }
 
-run_upload_no_reason "ios/feature" real
+run_upload_no_reason "ios/feature"
 [ $? -eq 0 ] && ! grep -qi "unbound variable" "$TMP_DIR/noreason/log"
 report $? "non-main run through the real guard does not die on set -u (the 1133 regression)"
 grep -q "auris-steps.yml" "$TMP_DIR/noreason/bk.log" && ! grep -q "main-skip.yml" "$TMP_DIR/noreason/bk.log"
 report $? "the non-main run uploads the full steps"
-grep -qi "not main" "$TMP_DIR/noreason/log"
+grep -q "run: not main (ios/feature)" "$TMP_DIR/noreason/log"
 report $? "the annotation carries the guard's not-main reason (got: $(tail -1 "$TMP_DIR/noreason/log"))"
-
 
 # --- PR build: no decision branch can ever pick the main-skip file ---
 
