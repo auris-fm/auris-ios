@@ -247,7 +247,7 @@ final class AccountApiClientTermsTests: XCTestCase {
 
     func test_termsDatedURL_isTheVersionedPage() {
         XCTAssertEqual(TermsOfService.datedURL.absoluteString, "\(ServerConstants.Urls.termsOfUse)/\(TermsOfService.currentVersion)")
-        XCTAssertTrue(TermsOfService.datedURL.absoluteString.hasSuffix("/2026-12-21"))
+        XCTAssertTrue(TermsOfService.datedURL.absoluteString.hasSuffix("/2027-01-01"))
     }
 
     func test_acceptTerms_postsVersion_andExpects204() async throws {
