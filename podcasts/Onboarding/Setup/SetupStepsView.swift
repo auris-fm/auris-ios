@@ -136,34 +136,33 @@ struct SetupWakeWordStepView: View {
                 .padding(.bottom, 8)
 
             if model.didHearYou {
-                if let downloadPercent {
-                    // Heard while the model still downloads: the panel stays and
-                    // carries the progress line and its bar.
-                    SetupDemoPanel {
-                        Text(ExternalMicrophoneProbe.connectedTitle(for: ExternalMicrophoneProbe.currentRouteInputs))
-                    } demo: {
-                        VStack(spacing: 12) {
-                            Text(L10n.onboardingGettingVoiceReady(downloadPercent))
-                            ProgressView(value: Double(downloadPercent), total: 100)
-                                .progressViewStyle(SetupDownloadProgressStyle())
-                        }
-                        .font(SetupDesign.demoFont)
-                    }
-                } else {
-                    // Heard with the voice ready: the panel shrinks to the "✓ Wake word detected"
-                    // label and the wave (spec ruling: the wave appears on detection, not while
-                    // listening).
-                    VStack(spacing: 12) {
+                // Heard: the dark panel stays at the listening size, the caption becomes the
+                // detection line top-left, the wave sits inside it (spec 815cc162: the wave
+                // appears on detection, not while listening) and, while the download runs, the
+                // "Getting voice ready · N%" line and its bar sit inside it too.
+                SetupDemoPanel {
+                    Text(L10n.onboardingSetupHeardDemoLabel)
+                } demo: {
+                    VStack(alignment: .leading, spacing: 12) {
                         if model.showsListeningWave {
                             SetupListeningWave()
                                 .accessibilityIdentifier("setup.wake.wave")
                         }
-                        Text(L10n.onboardingSetupHeardDemoLabel)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(SetupDesign.deepBlue)
+                        if let downloadPercent {
+                            Text(L10n.onboardingGettingVoiceReady(downloadPercent))
+                                .font(SetupDesign.demoFont)
+                            ProgressView(value: Double(downloadPercent), total: 100)
+                                .progressViewStyle(SetupDownloadProgressStyle())
+                        }
                     }
-                    .padding(.vertical, 8)
                 }
+
+                // While the download runs (only then): the design carries the
+                // "You can go on…" line under the panel.
+                Text(L10n.onboardingSetupHeardContinueBody)
+                    .font(SetupDesign.bodyFont)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundColor(SetupDesign.muted)
             } else {
                 SetupDemoPanel {
                     Text(ExternalMicrophoneProbe.connectedTitle(for: ExternalMicrophoneProbe.currentRouteInputs))

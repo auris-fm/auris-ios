@@ -166,7 +166,7 @@ struct SetupNumberedRow: View {
                     .foregroundColor(SetupDesign.ink)
                 Text(detail)
                     .font(SetupDesign.bodyFont)
-                    .lineSpacing(6)
+                    .lineSpacing(3) // the design's 16px/1.4 body leading
                     .foregroundColor(SetupDesign.muted)
             }
         }
