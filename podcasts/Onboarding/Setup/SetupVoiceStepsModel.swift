@@ -103,14 +103,6 @@ struct SetupWakeWordModel {
 
     init(now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.now = now
-        #if DEBUG
-        // Developer capture override: show the heard state on demand, as launch arguments land
-        // here as strings.
-        if UserDefaults.standard.string(forKey: "onboarding_setup_debug_heard") == "1" {
-            didHearYou = true
-            isListening = false
-        }
-        #endif
     }
 
     /// The wave the screen shows (spec ruling, replacing the earlier one): while step 3 listens

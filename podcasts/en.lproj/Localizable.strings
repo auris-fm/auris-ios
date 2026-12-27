@@ -6837,7 +6837,6 @@
 "auris_signin_agreement_privacy" = "[Privacy Policy](%@)";
 "onboarding_setup_step_of" = "Step %d of %d";
 "onboarding_getting_voice_ready" = "Getting voice ready · %d%%";
-"onboarding_setup_account_body" = "“Auris, how long does a habit take to stick?” Questions need an account. You can still listen and use voice playback controls without an account.";
 "onboarding_setup_account_title" = "Sign in to ask";
 "onboarding_setup_account_intro" = "Ask about what you just heard without reaching for your phone.";
 "onboarding_setup_account_no_account" = "You can still listen and use voice playback controls without an account.";
@@ -6869,9 +6868,6 @@
 "onboarding_setup_heard_continue_body" = "You can go on; voice finishes getting ready in the background.";
 "onboarding_setup_listen_without_voice" = "Listen without voice";
 "onboarding_setup_listening" = "Listening…";
-"onboarding_setup_microphone_external" = "External mic required. Auris uses your connected microphone. It never listens through the phone's built-in microphone.";
-"onboarding_setup_microphone_on_device" = "Your phone turns speech into text. Audio is processed on the device.";
-"onboarding_setup_microphone_router" = "When you ask a question, a local router checks whether the phone can answer it. If it needs the cloud, Auris sends the text and what's playing.";
 "onboarding_setup_microphone_title" = "Use your voice\nwhile you listen.";
 "onboarding_setup_say_pause" = "Say “Auris, pause”";
 "onboarding_setup_say_play" = "Say “Auris, play”";

@@ -23,21 +23,8 @@ struct SetupFlowModel {
     /// The step the user is on. A done flow reads as `headset` but never resumes.
     private(set) var step: SetupStep
 
-    #if DEBUG
-    /// Developer capture override: when this key holds a step number, the flow starts there
-    /// instead of at the stored resume point, so a step can be shown on demand (launch
-    /// arguments land here as strings, so the value is read as a string first).
-    static let debugStepKey = "onboarding_setup_debug_step"
-    #endif
-
     init(defaults: UserDefaults) {
         self.defaults = defaults
-        #if DEBUG
-        if let debugRaw = defaults.string(forKey: Self.debugStepKey), let debugStep = Int(debugRaw), let step = SetupStep(rawValue: debugStep) {
-            self.step = step
-            return
-        }
-        #endif
         if defaults.bool(forKey: Self.doneKey) {
             step = .headset
         } else if let raw = defaults.object(forKey: Self.resumeKey) as? Int,

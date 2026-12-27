@@ -47,6 +47,10 @@ extension DeveloperMenuSection {
             }),
             .action("Replay Onboarding", subtitle: "Opens setup from step 1; keeps the account and data") {
                 SetupFlowModel.replay(defaults: .standard)
+                // Resetting the flags does not present anything by itself: the onboarding flow
+                // has to be asked for, as the launch path does.
+                NavigationManager.shared.navigateTo(NavigationManager.onboardingFlow,
+                                                    data: ["flow": OnboardingFlow.Flow.initialOnboarding])
             },
             .action("Trigger Encourage Account Creation Modal") {
                 Settings.encourageAccountCreationReferenceDate = Date().addingTimeInterval(-Settings.encourageAccountCreationInterval)
