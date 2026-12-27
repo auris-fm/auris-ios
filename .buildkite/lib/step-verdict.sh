@@ -114,7 +114,9 @@ RELEASE_ARTIFACT_SELFTEST_STATUS|the release-artifact gate did not prove it refu
 RETRY_SELFTEST_STATUS|the startup-race retry did not prove it resets and retries once
 STRICT_VOICE_GATE_SELFTEST_STATUS|the strict-voice gate did not prove when the plan runs and when it skips
 DRAFT_SKIP_SELFTEST_STATUS|the draft-PR skip did not prove every PR step carries the condition
-SELFTEST_LAUNCH_COVERAGE_STATUS|a lib self-test is not launched by this step"
+SELFTEST_LAUNCH_COVERAGE_STATUS|a lib self-test is not launched by this step
+MAIN_SUITE_SKIP_SELFTEST_STATUS|the main-suite skip guard did not prove when main may skip the suite
+MAIN_SUITE_UPLOAD_SELFTEST_STATUS|the pipeline-upload generator did not prove which steps it uploads"
   # One pass: every status is printed, and the first failure is remembered so it
   # can end the step after the loop (all of them are visible, not just the first).
   SELF_TEST_FAILED=""
