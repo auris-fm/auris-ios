@@ -381,7 +381,7 @@ final class InterruptionHandlingTests: XCTestCase {
             routeMonitorOut: &ignoredRouteMonitor,
             tickBox: TickBox()
         )
-        let monitor = try! XCTUnwrap(ignoredMonitor)
+        let monitor = try XCTUnwrap(ignoredMonitor)
         service.startIfAllowed()
 
         let listening = await waitUntil(timeout: 5) { service.isListening }
@@ -389,9 +389,8 @@ final class InterruptionHandlingTests: XCTestCase {
         let routerReady = await waitUntil(timeout: 5) { service.intentRouterIsReadyForTesting }
         XCTAssertTrue(routerReady, "precondition: the router settled before the interruption")
 
-        // The interruption ends without resume; an unrelated route change then
-        // releases the hold. No playback start is pending, so the release turn
-        // closes with nothing acting on it.
+        // The interruption ends without resume; a same-values ModelsReady
+        // re-publish then releases the hold.
         postInterruption(.began)
         let stopped = await waitUntil(timeout: 5) { !service.isListening }
         XCTAssertTrue(stopped, "began stops listening")
@@ -399,28 +398,25 @@ final class InterruptionHandlingTests: XCTestCase {
         let held = await waitUntil(timeout: 5) { handler.endedWithoutResume }
         XCTAssertTrue(held, "precondition: the ended without resume holds the gate")
         // A re-publication of the same ModelsReady values is an emission that is
-        // NOT a genuine trigger: it releases the hold (still a closed-by-
-        // interruption posture) without re-arming the withheld restart, so
-        // nothing restarts on its own — the stranded state.
+        // NOT a genuine trigger, so it does not re-arm: the release's gate re-run
+        // still starts a fresh acquisition, and listening recovers on its own.
         monitor.updateModelsReady(.allowed)
         let released = await waitUntil(timeout: 5) { !handler.endedWithoutResume }
         XCTAssertTrue(released, "precondition: the unrelated emission released the hold")
-        await drainMainQueue(times: 3)
-        XCTAssertFalse(service.isListening,
-                       "precondition: no playback start followed the release, so listening stays off")
-        // The release's synchronous gate re-run re-acquires on its own: give it
-        // its turn and listening must come back with no play tap at all.
         let selfRecovered = await waitUntil(timeout: 5) { service.isListening }
         XCTAssertTrue(selfRecovered,
                       "a hold released by a non-trigger emission returns listening on its own")
         let routerSettledAgain = await waitUntil(timeout: 5) { service.intentRouterIsReadyForTesting }
         XCTAssertTrue(routerSettledAgain, "precondition: the router settled after the recovery")
 
-        // A later play tap finds no hold and no flag; it must change nothing
-        // harmful: listening stays on.
+        // A later play tap finds no hold and no flag; it must change nothing:
+        // listening stays on and capture was not stopped and restarted.
+        let startsAfterRecovery = capture.startCount
         NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
         await drainMainQueue(times: 3)
         XCTAssertTrue(service.isListening, "a later play tap leaves the recovered listening alone")
+        XCTAssertEqual(capture.startCount, startsAfterRecovery,
+                       "a later play tap does not stop and restart the recovered capture")
     }
 
     /// Exposure is refreshed only on a route-change notification. If the
@@ -643,11 +639,18 @@ final class InterruptionHandlingTests: XCTestCase {
     final class SessionAwareCapture: NativeAudioCapture {
         let monitorSession: FakeAudioSessionControlling
         private(set) var activeAtLastStart: Bool?
+        private let lock = NSLock()
+        private var starts = 0
+        var startCount: Int {
+            lock.lock(); defer { lock.unlock() }
+            return starts
+        }
         init(monitorSession: FakeAudioSessionControlling) {
             self.monitorSession = monitorSession
             super.init(session: FakeCaptureAudioSession())
         }
         override func start() throws {
+            lock.lock(); starts += 1; lock.unlock()
             activeAtLastStart = monitorSession.isActive
         }
     }
