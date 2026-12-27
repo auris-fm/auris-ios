@@ -67,6 +67,41 @@ report $? "run decision never uploads the main-skip file (got: $out_run_up)"
 grep -qi "run" <<< "$out_run_ann"
 report $? "run path annotates that the suite runs (got: $out_run_ann)"
 
+# --- the run path works without a pre-set reason (the 1133 regression) ---
+
+# In the first 1133 run, a non-main branch short-circuited past the guard, the
+# run annotation read AURIS_MAIN_SKIP_REASON unset, and set -u killed the
+# upload (exit 1). The env here deliberately does NOT preset that variable:
+# the generator must supply the reason itself.
+run_upload_no_reason() {
+  local branch="$1" skip="$2"
+  local dir="$TMP_DIR/noreason"
+  rm -rf "$dir"; mkdir -p "$dir/bin"
+  cat > "$dir/bin/buildkite-agent" <<'STUB'
+#!/bin/bash
+echo "BKCALL: $*" >> "${BK_LOG:?}"
+exit 0
+STUB
+  chmod +x "$dir/bin/buildkite-agent"
+  {
+    printf 'PATH=%q:$PATH\n' "$dir/bin"
+    printf 'BK_LOG=%q\nexport BK_LOG\n' "$dir/bk.log"
+    printf 'BUILDKITE_BRANCH=%q\n' "$branch"
+    printf 'BUILDKITE_COMMIT=%q\n' 1111111111111111111111111111111111111111
+    printf 'main_suite_skip_should_skip() { return %s; }\n' "$skip"
+    # no AURIS_MAIN_SKIP_REASON here
+  } > "$dir/env"
+  bash -c "source '$dir/env'; source '$CMD'" > "$dir/log" 2>&1
+}
+
+run_upload_no_reason "ios/feature" 1
+[ $? -eq 0 ] && ! grep -qi "unbound variable" "$TMP_DIR/noreason/log"
+report $? "run path without a preset reason does not die on set -u (the 1133 regression)"
+grep -q "auris-steps.yml" "$TMP_DIR/noreason/bk.log" && ! grep -q "main-skip.yml" "$TMP_DIR/noreason/bk.log"
+report $? "the guard-unconsulted run still uploads the full steps"
+grep -qi "not main" "$TMP_DIR/noreason/log"
+report $? "the annotation names that the guard was not consulted (got: $(tail -1 "$TMP_DIR/noreason/log"))"
+
 # --- PR build: no decision branch can ever pick the main-skip file ---
 
 run_upload "ios/feature" 0 out_pr_up out_pr_ann
