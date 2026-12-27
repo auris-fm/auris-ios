@@ -17,11 +17,6 @@ final class SetupSignInCompletionTests: XCTestCase {
         ServerSettings.setSyncingEmail(email: "sign-in-test@example.com")
     }
 
-    override func tearDown() {
-        ServerSettings.setSyncingEmail(email: nil)
-        super.tearDown()
-    }
-
     /// The Apple sheet comes back cancelled: `getToken` throws, and the coordinator's catch clears
     /// the step-5 claim — this drives that real failure path. The expectation is fulfilled when
     /// the production task reaches the stub, so the test observes the real flow, not a clock.
