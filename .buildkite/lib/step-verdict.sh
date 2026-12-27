@@ -112,6 +112,7 @@ VERDICT_SELFTEST_STATUS|the step verdict did not prove it trusts the guard
 BETA_UPLOAD_SELFTEST_STATUS|the beta-upload step did not prove it refuses a misconfigured agent
 RELEASE_ARTIFACT_SELFTEST_STATUS|the release-artifact gate did not prove it refuses a bad bundle
 RETRY_SELFTEST_STATUS|the startup-race retry did not prove it resets and retries once
+STRICT_VOICE_GATE_SELFTEST_STATUS|the strict-voice gate did not prove when the plan runs and when it skips
 DRAFT_SKIP_SELFTEST_STATUS|the draft-PR skip did not prove every PR step carries the condition
 SELFTEST_LAUNCH_COVERAGE_STATUS|a lib self-test is not launched by this step"
   # One pass: every status is printed, and the first failure is remembered so it
@@ -129,7 +130,11 @@ SELFTEST_LAUNCH_COVERAGE_STATUS|a lib self-test is not launched by this step"
 $SELF_TESTS
 EOF
   echo "strict voice-resolution plan exit: $STRICT_VOICE_RESOLUTION_STATUS"
-  echo "strict voice-resolution runner started: $STRICT_VOICE_RESOLUTION_RUNNER_STARTED"
+  if [ "${STRICT_VOICE_RESOLUTION_SKIPPED:-0}" -eq 1 ]; then
+    echo "strict voice-resolution plan: skipped (no voice or CI change on this branch)"
+  else
+    echo "strict voice-resolution runner started: $STRICT_VOICE_RESOLUTION_RUNNER_STARTED"
+  fi
   # The verdict is decided in one place, tests_verdict above: a red xcodebuild
   # passes only beside a guard 10. No gate on the raw status exists outside it,
   # so a known-only run cannot exit red here however the lines are ordered.

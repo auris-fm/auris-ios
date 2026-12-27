@@ -78,7 +78,7 @@ fi
 # be asserted. Arguments: name, want-exit, TEST_STATUS, COVERAGE_STATUS,
 # SELFTEST_STATUS, IB_CLEANUP_STATUS, words that must appear in the output.
 result_case() {
-  local name="$1" want="$2" test_status="$3" coverage_status="$4" selftest_status="$5" ib_status="$6" want_said="${7:-}" retry_status="${8:-0}" strict_status="${9:-0}" strict_runner_started="${10:-1}" release_artifact_status="${11:-0}"
+  local name="$1" want="$2" test_status="$3" coverage_status="$4" selftest_status="$5" ib_status="$6" want_said="${7:-}" retry_status="${8:-0}" strict_status="${9:-0}" strict_runner_started="${10:-1}" release_artifact_status="${11:-0}" strict_skipped="${12:-0}"
   local out rc
   out="$(bash -euo pipefail -c "
     source '$HERE/step-verdict.sh'
@@ -89,8 +89,10 @@ result_case() {
     FILTER_SELFTEST_STATUS=0 VERDICT_SELFTEST_STATUS=0 BETA_UPLOAD_SELFTEST_STATUS=0 \
     RETRY_SELFTEST_STATUS=$retry_status IB_CLEANUP_STATUS=$ib_status \
     RELEASE_ARTIFACT_SELFTEST_STATUS=$release_artifact_status \
+    STRICT_VOICE_GATE_SELFTEST_STATUS=0 \
     STRICT_VOICE_RESOLUTION_STATUS=$strict_status \
     STRICT_VOICE_RESOLUTION_RUNNER_STARTED=$strict_runner_started \
+    STRICT_VOICE_RESOLUTION_SKIPPED=$strict_skipped \
     step_result
   " 2>&1)"
   rc=$?
@@ -119,6 +121,7 @@ result_case "a green release-artifact self-test does not change a green run" 0 0
 result_case "a failed strict voice-resolution plan exits non-zero, with its message" 1 0 0 0 0 "voice lookup still reaches the cooperative pool" 0 1
 result_case "a strict plan whose runner never started a test is infrastructure, not the regression" 1 0 0 0 0 "test runner never started a test" 0 1 0
 result_case "a strict plan failure with a started runner is still the regression" 1 0 0 0 0 "voice lookup still reaches the cooperative pool" 0 1 1
+result_case "a skipped strict plan says so, and the run is still green" 0 0 0 0 0 "skipped (no voice or CI change on this branch)" 0 0 1 0 1
 result_case "Interface Builder survivors exit non-zero, with their message" 1 0 0 0 1 "could not all be stopped"
 result_case "a fully green run announces itself" 0 0 0 0 0 "Build and full plan passed"
 
