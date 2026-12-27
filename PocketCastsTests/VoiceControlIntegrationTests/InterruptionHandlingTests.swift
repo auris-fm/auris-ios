@@ -14,6 +14,27 @@ private final class TickBox {
     func cancel() { cancelled = true }
 }
 
+final class CountingFailingCapture: NativeAudioCapture {
+    private let lock = NSLock()
+    private var attempts = 0
+
+    var startAttempts: Int {
+        lock.lock(); defer { lock.unlock() }
+        return attempts
+    }
+
+    init() { super.init(session: FakeCaptureAudioSession()) }
+
+    override func start() throws {
+        lock.lock(); attempts += 1; lock.unlock()
+        throw NSError(
+            domain: "CountingFailingCapture",
+            code: 1,
+            userInfo: [NSLocalizedDescriptionKey: "capture start failed"]
+        )
+    }
+}
+
 @MainActor
 final class InterruptionHandlingTests: XCTestCase {
 
@@ -238,6 +259,51 @@ final class InterruptionHandlingTests: XCTestCase {
         let returned = await waitUntil(timeout: 5) { service.isListening }
         XCTAssertTrue(returned,
                       "the user's play re-arms and re-runs the gate even when another emission released the hold first")
+    }
+
+    /// A playback start with no interruption in play changes nothing: the
+    /// failed-capture-start suppression (which external device failed) and the
+    /// withheld restart budget both stand, so even a genuine later trigger
+    /// (a physical device change) still refuses to re-attempt the same failing
+    /// device. Only a standing ended-without-resume hold (or news that another
+    /// emission released it) makes a playback start act.
+    func test_aPlaybackStartWithNoInterruption_leavesTheFailedStartSuppressionsAlone() async throws {
+        let session = FakeAudioSessionControlling()
+        session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
+        session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.available = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.availableAfterConfigure = [hfpPort("bt-mic", .bluetoothHFP)]
+        let capture = CountingFailingCapture()
+        let handler = AudioSessionInterruptionHandler()
+        let service = makeOfflineGateService(
+            session: session,
+            capture: capture,
+            handler: handler,
+            prefix: "interruption_playback_no_interruption",
+            isPlaybackActive: { true }
+        )
+        service.startIfAllowed()
+        let attempted = await waitUntil(timeout: 5) { capture.startAttempts == 1 }
+        XCTAssertTrue(attempted, "precondition: the gate tried to start capture")
+        await drainMainQueue()
+        XCTAssertFalse(service.isListening, "precondition: the failed start keeps listening off")
+
+        // The user taps play. No interruption ever began, so there is no hold:
+        // the start must not clear the failed-device suppression or re-arm the
+        // withheld restart budget.
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        await drainMainQueue(times: 3)
+        XCTAssertEqual(capture.startAttempts, 1,
+                       "a playback start with no interruption neither retries the failing device nor re-arms a withheld restart")
+
+        // The withheld budget still stands for a genuine later trigger: an
+        // unrelated audio-session change re-checks listening, but the same
+        // failing device stays suppressed.
+        postRouteChange()
+        await drainMainQueue(times: 3)
+        XCTAssertEqual(capture.startAttempts, 1,
+                       "the device-change trigger still does not re-attempt the failing device")
+        XCTAssertFalse(service.isListening, "listening stays off throughout")
     }
 
     /// Exposure is refreshed only on a route-change notification. If the

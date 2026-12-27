@@ -655,10 +655,16 @@ class VoiceControlService: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { @MainActor [weak self] _ in
                 guard let self else { return }
-                // An interruption still ACTIVE (began, not ended) is the one
-                // state a playback start does not act on: the gate is closed by
-                // the live interruption and nothing here changes that.
-                guard self.interruptionHandler.endedWithoutResume || !self.interruptionHandler.isInterrupted else { return }
+                // A playback start acts only when a hold is behind it: either the
+                // ended-without-resume hold is standing (the release flips
+                // `isInterrupted`, re-running the gate synchronously), or another
+                // emission already released it while this queued delivery waited
+                // on main (the one-shot flag). With no hold at all a playback
+                // start changes nothing, as on main: it must not re-arm a
+                // withheld restart or clear a failed-start suppression, or every
+                // tap on play would retry a failing device.
+                let holdReleasedHere = self.interruptionHandler.consumeHoldReleasedByOtherEmission()
+                guard self.interruptionHandler.endedWithoutResume || holdReleasedHere else { return }
                 // A genuine trigger: re-arm, clear the start-failure and
                 // attempted-route dedups. Under a real withhold
                 // (`isArmed == false`) this is what clears it.
@@ -698,6 +704,10 @@ class VoiceControlService: ObservableObject {
             interruptionHandler.releaseEndedWithoutResumeHold(
                 releasedBy: "posture \(gatePosture) → \(gate.posture)"
             )
+            // This emission, not a playback start, did the releasing: the queued
+            // playback-start sink must still act on it (re-arm, clear dedups,
+            // nudge the gate), or listening would never restart.
+            interruptionHandler.recordHoldReleasedByOtherEmission()
             return
         }
         let previous = gateState

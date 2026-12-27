@@ -8,14 +8,6 @@ enum HostSessionItem: Equatable {
     case value(String)
     case absent
     case unreadable(String)
-
-    var describedValue: String {
-        switch self {
-        case .value(let value): return "value \(value)"
-        case .absent: return "absent"
-        case .unreadable(let error): return "unreadable (\(error))"
-        }
-    }
 }
 
 /// The host app's signed-in session — the stored credential items and the
@@ -72,7 +64,10 @@ struct HostSessionSnapshot: Equatable {
             switch self[keyPath: path] {
             case .value(let value):
                 if !KeychainHelper.save(string: value, key: key, accessibility: kSecAttrAccessibleAfterFirstUnlock) {
-                    XCTFail("host session restore could not save \(key) back: \(self[keyPath: path].describedValue)")
+                    // No captured value in the message: a restore failure must not
+                    // write the credential into the log, the xcresult or the kept
+                    // CI artifacts. The key name is enough to find the failure.
+                    XCTFail("host session restore could not save \(key) back")
                 }
             case .absent:
                 if !KeychainHelper.removeKey(key) {
