@@ -104,7 +104,10 @@ rc=$?
 report $? "an all-comments paths file runs the plan — never a silent skip (got exit $rc)"
 
 printf '^podcasts/VoiceControl/\n(^unbalanced\n' > "$TMP_DIR/broken-regex.txt"
-out=$(gate_at "$TMP_DIR/broken-regex.txt" feature/p1 "podcasts/VoiceControl/Sinks/CloudRouteSink.swift")
+# A file NO pattern matches: a grep that matched before hitting the broken
+# regex would exit 0 and pass this case for the wrong reason. Only the grep
+# error itself can make this run.
+out=$(gate_at "$TMP_DIR/broken-regex.txt" feature/p1 "README.md")
 rc=$?
 [ $rc -eq 0 ]
 report $? "a broken regex in the paths file runs the plan — grep's error is not a skip (got exit $rc)"
