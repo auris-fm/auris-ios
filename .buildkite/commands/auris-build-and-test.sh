@@ -862,6 +862,18 @@ run_bg bash .buildkite/lib/test-runner-retry.sh
 RETRY_SELFTEST_STATUS=$?
 set -e
 
+echo "--- :mag: Checking that the strict voice plan runs only when it must"
+# The plan costs ~6 of the 31-minute build, so a PR whose diff touches no voice
+# or CI file skips it. These cases drive the real
+# gate against the real paths list: main always runs, an unrelated diff skips,
+# voice/CI changes run, and every uncertain situation (missing or empty paths
+# file, unresolvable diff) runs — a skip must only ever be a proven-unrelated
+# change, never an accident.
+set +e
+run_bg bash .buildkite/lib/test-strict-voice-gate.sh
+STRICT_VOICE_GATE_SELFTEST_STATUS=$?
+set -e
+
 echo "--- :mag: Checking the coverage guard itself"
 # The guard is only worth trusting if it can fail. These cases remove coverage
 # and assert it notices, against the result bundle this run just produced.
@@ -882,6 +894,57 @@ set +e
 run_bg python3 .buildkite/lib/check-test-coverage.py "$RESULT_BUNDLE" --log "$LOG_DIR/test.log"
 COVERAGE_STATUS=$?
 set -e
+
+# Whether the strict voice-resolution plan must run on THIS build: always on
+# main; on a PR, only when the diff touches a voice or CI file (the plan costs
+# ~6 of the 31-minute build). The paths list lives
+# in ONE file, lib/strict-voice-paths.txt; the branch arrives as $2 and the
+# changed file names on stdin (`git diff --name-only` output). Pure and
+# side-effect free, so lib/test-strict-voice-gate.sh drives it directly.
+# Every uncertain situation defaults to RUNNING: an empty or unresolvable
+# diff, a missing or empty paths file, a patterns grep that errors for any
+# reason — a skip must only ever be a
+# proven-unrelated change, never an accident.
+strict_voice_plan_should_run() {
+  local paths_file="$1" branch="$2" changed patterns rc
+  # Drain stdin first, before any branch check: the call site pipes into this
+  # under `set -euo pipefail`, and a gate that returned before reading would
+  # let the printf take SIGPIPE (141) — on main, the one build the plan must
+  # never skip.
+  changed=$(cat)
+  if [ "$branch" = "main" ]; then
+    return 0
+  fi
+  if [ -z "$changed" ]; then
+    return 0
+  fi
+  if [ ! -s "$paths_file" ]; then
+    return 0
+  fi
+  patterns=$(grep -vE '^[[:space:]]*(#|$)' "$paths_file") || return 0
+  [ -n "$patterns" ] || return 0
+  printf '%s\n' "$changed" | grep -Eq -f <(printf '%s\n' "$patterns")
+  rc=$?
+  # grep exits 2+ when the patterns themselves are broken (an unbalanced
+  # regex, an unreadable file), not when nothing matches — and "nothing
+  # matches" is the only thing a skip may rest on. Anything else runs.
+  if [ "$rc" -ge 2 ]; then
+    return 0
+  fi
+  return "$rc"
+}
+
+# The changed file names the strict-voice gate decides on: everything that
+# differs from the merge-base with main, committed work only (--diff-filter is
+# deliberately not used — deletions count too), with renames expanded so a file
+# moved OUT of a watched directory still lists its old, watched path (rename
+# detection alone would report only the new, unwatched path and wrongly skip).
+# Empty on any git failure — which the gate reads as "run", the safe default.
+strict_voice_changed_files() {
+  local base
+  base=$(git merge-base origin/main HEAD 2>/dev/null) || return 0
+  git diff --no-renames --name-only "$base" HEAD 2>/dev/null || true
+}
 
 echo "--- :speech_balloon: Voice resolution must leave the cooperative pool (strict plan)"
 # UnitTests skips the end-to-end starvation repro by design: the local pool grows
@@ -917,11 +980,24 @@ run_strict_voice_resolution_phase() {
 }
 # Strict plan: start of the phase's verbatim call site (retry self-test)
 set +e
-run_strict_voice_resolution_phase
-STRICT_VOICE_RESOLUTION_STATUS=$?
-# The same startup race can strike the strict plan; the shared backstop resets
-# and retries it exactly like the main phase.
-startup_race_backstop "$LOG_DIR/strict-voice-resolution.log" STRICT_VOICE_RESOLUTION_STATUS run_strict_voice_resolution_phase
+# On main the plan always runs (BUILDKITE_BRANCH=main). On a PR it runs only
+# when the diff touches a voice or CI file; the paths list is
+# lib/strict-voice-paths.txt, and an unresolvable diff runs the plan — the
+# safe default. A skipped run is announced in the log, so a reader sees why
+# there is no strict-plan section rather than assuming it never happened.
+CHANGED_FILES=$(strict_voice_changed_files)
+if printf '%s\n' "$CHANGED_FILES" | strict_voice_plan_should_run \
+     "$AURIS_LIB_DIR/strict-voice-paths.txt" "${BUILDKITE_BRANCH:-}"; then
+  run_strict_voice_resolution_phase
+  STRICT_VOICE_RESOLUTION_STATUS=$?
+  # The same startup race can strike the strict plan; the shared backstop resets
+  # and retries it exactly like the main phase.
+  startup_race_backstop "$LOG_DIR/strict-voice-resolution.log" STRICT_VOICE_RESOLUTION_STATUS run_strict_voice_resolution_phase
+else
+  echo "strict voice-resolution plan skipped: no voice or CI file changed on this branch (${BUILDKITE_BRANCH:-})"
+  STRICT_VOICE_RESOLUTION_STATUS=0
+  STRICT_VOICE_RESOLUTION_SKIPPED=1
+fi
 set -e
 # Distinguish a real test failure from a runner that never started a test: the
 # latter says nothing about voice resolution, so the verdict below must not

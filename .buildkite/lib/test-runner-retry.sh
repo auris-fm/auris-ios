@@ -177,6 +177,7 @@ run_case() {
     echo 'CANCEL_SELFTEST_STATUS=0; IB_SELFTEST_STATUS=0; GRANTS_SELFTEST_STATUS=0'
     echo 'FILTER_SELFTEST_STATUS=0; VERDICT_SELFTEST_STATUS=0; BETA_UPLOAD_SELFTEST_STATUS=0'
     echo 'REPLAY_SELFTEST_STATUS=0; RETRY_SELFTEST_STATUS=0; IB_CLEANUP_STATUS=0'
+    echo 'STRICT_VOICE_GATE_SELFTEST_STATUS=0'
     echo 'STRICT_VOICE_RESOLUTION_STATUS=0'
     echo 'STRICT_VOICE_RESOLUTION_RUNNER_STARTED=1'
 
@@ -252,6 +253,10 @@ run_strict_case() {
     extract_fn grant_permissions
     extract_fn run_strict_voice_resolution_phase
     extract_fn startup_race_backstop
+    # The extracted strict call site consults the gate and the changed-files
+    # helper, so both real bodies must be present here too.
+    extract_fn strict_voice_plan_should_run
+    extract_fn strict_voice_changed_files
     echo "AURIS_LIB_DIR='$LIBDIR'"
     echo 'trap '"'"'echo "STEP_STATUS=$STRICT_VOICE_RESOLUTION_STATUS"'"'"' EXIT'
     # The flags the shared backstop records into; initialized here, outside the
@@ -263,7 +268,11 @@ run_strict_case() {
     echo 'BUILD_WATCHDOG_SELFTEST_STATUS=0; IB_SELFTEST_STATUS=0; CANCEL_SELFTEST_STATUS=0'
     echo 'GRANTS_SELFTEST_STATUS=0; FILTER_SELFTEST_STATUS=0; VERDICT_SELFTEST_STATUS=0'
     echo 'BETA_UPLOAD_SELFTEST_STATUS=0'
+    echo 'STRICT_VOICE_GATE_SELFTEST_STATUS=0'
     echo 'TEST_STATUS=0; COVERAGE_STATUS=0'
+    # The gate decides explicitly, not by accident: main always runs the plan,
+    # so these cases exercise the phase and its backstop, never the skip path.
+    echo 'BUILDKITE_BRANCH=main'
     echo "source \"$LIBDIR/step-verdict.sh\""
     echo 'step_result'
   } > "$dir/step.sh"
