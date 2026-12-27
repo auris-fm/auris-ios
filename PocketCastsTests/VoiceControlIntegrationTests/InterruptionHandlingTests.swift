@@ -356,7 +356,7 @@ final class InterruptionHandlingTests: XCTestCase {
     /// and a later play tap does no harm. Release by an emission that re-publishes
     /// the same values (a ModelsReady republish — not a genuine trigger, so it
     /// does not re-arm) flips `isInterrupted`, which re-runs the gate through the
-    /// normal path; the re-run re-acquires by itself. The only state where a later
+    /// normal path; the re-run restarts capture by itself. The only state where a later
     /// playback start finds nothing to act on has a failed-start suppression
     /// standing, and there not retrying is pinned by
     /// `test_aHoldReleasedWithNoPlaybackStartPending_doesNotArmALaterStart`.
@@ -399,7 +399,7 @@ final class InterruptionHandlingTests: XCTestCase {
         XCTAssertTrue(held, "precondition: the ended without resume holds the gate")
         // A re-publication of the same ModelsReady values is an emission that is
         // NOT a genuine trigger, so it does not re-arm: the release's gate re-run
-        // still starts a fresh acquisition, and listening recovers on its own.
+        // still restarts capture, and listening recovers on its own.
         monitor.updateModelsReady(.allowed)
         let released = await waitUntil(timeout: 5) { !handler.endedWithoutResume }
         XCTAssertTrue(released, "precondition: the unrelated emission released the hold")
