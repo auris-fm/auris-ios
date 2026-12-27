@@ -37,13 +37,8 @@ final class EpisodeManagerTests: DBTestCase {
         userEpisode.uploadStatus = UploadStatus.uploaded.rawValue
 
         // Mock the server settings token
-        let originalToken = ServerSettings.syncingV2Token
+        restoreHostSessionAfterThisTest()
         ServerSettings.syncingV2Token = "mock-token-123"
-
-        defer {
-            // Cleanup
-            ServerSettings.syncingV2Token = originalToken
-        }
 
         // When: Calling urlForEpisode with streamingOnly: true
         let streamingUrl = EpisodeManager.url(for: userEpisode, streamingOnly: true)
@@ -129,12 +124,8 @@ final class EpisodeManagerTests: DBTestCase {
         userEpisode.uploadStatus = UploadStatus.uploaded.rawValue
 
         // Mock no token available
-        let originalToken = ServerSettings.syncingV2Token
+        restoreHostSessionAfterThisTest()
         ServerSettings.syncingV2Token = nil
-
-        defer {
-            ServerSettings.syncingV2Token = originalToken
-        }
 
         // When: Calling urlForEpisode
         let url = EpisodeManager.url(for: userEpisode, streamingOnly: true)

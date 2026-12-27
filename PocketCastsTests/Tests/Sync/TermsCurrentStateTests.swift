@@ -1,5 +1,6 @@
 import XCTest
 @testable import PocketCastsServer
+import PocketCastsUtils
 
 /// accounts.md "Terms acceptance": whether the signed-in session has accepted
 /// the CURRENT terms is what holds uploads and signed-in requests — it is a
@@ -53,6 +54,9 @@ final class TermsCurrentCommitTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        // The commit writes the credentials to the keychain, the one part of the
+        // session it cannot keep in this suite.
+        restoreHostSessionAfterThisTest()
         suiteName = "TermsCurrentCommitTests-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)
         defaults.removePersistentDomain(forName: suiteName)

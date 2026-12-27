@@ -39,8 +39,8 @@ final class PodcastManagerTests: DBTestCase {
     }
 
     func testCleanupKeepsDownloadsInPlaylist() async throws {
+        restoreHostSessionAfterThisTest()
         ServerSettings.setSyncingEmail(email: "test@example.com")
-        defer { ServerSettings.setSyncingEmail(email: nil) }
 
         let (_, episode) = try makeDownloadedPodcastAndEpisode()
         let playlist = EpisodeFilter()
@@ -59,8 +59,8 @@ final class PodcastManagerTests: DBTestCase {
     }
 
     func testCleanupKeepsDownloadsNotInPlaylist() async throws {
+        restoreHostSessionAfterThisTest()
         ServerSettings.setSyncingEmail(email: "test@example.com")
-        defer { ServerSettings.setSyncingEmail(email: nil) }
 
         let (_, episode) = try makeDownloadedPodcastAndEpisode()
 
@@ -74,8 +74,8 @@ final class PodcastManagerTests: DBTestCase {
 
     func testUnsubscribeRemovesDownloadsInPlaylist() throws {
         try skipWithoutKeychainEntitlement()
+        restoreHostSessionAfterThisTest()
         ServerSettings.setSyncingEmail(email: "test@example.com")
-        defer { ServerSettings.setSyncingEmail(email: nil) }
 
         let (podcast, episode) = try makeDownloadedPodcastAndEpisode()
         let playlist = EpisodeFilter()
@@ -95,8 +95,8 @@ final class PodcastManagerTests: DBTestCase {
 
     func testUnsubscribeRemovesDownloadsNotInPlaylist() throws {
         try skipWithoutKeychainEntitlement()
+        restoreHostSessionAfterThisTest()
         ServerSettings.setSyncingEmail(email: "test@example.com")
-        defer { ServerSettings.setSyncingEmail(email: nil) }
 
         let (podcast, episode) = try makeDownloadedPodcastAndEpisode()
         let podcastManager = PodcastManager(dataManager: dataManager, downloadManager: downloadManager)

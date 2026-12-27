@@ -14,41 +14,24 @@ fileprivate extension URL {
 }
 
 class TokenHelperTests: XCTestCase {
-    private var previous: [String: String] = [:]
-    private var previousUserID: String?
-    private var previousIncompleteWrite = false
-    private var setUpCompleted = false
     private let credentialKeys = [ServerConstants.Values.syncingV2TokenKey, ServerConstants.Values.refreshTokenKey,
                                   ServerConstants.Values.syncingEmailKey, ServerConstants.Values.syncingPasswordKey, ServerConstants.Values.appleAuthUserIDKey]
 
     override func setUpWithError() throws {
         try super.setUpWithError()
         // Checked before any shared state is captured or changed, so a skipped test leaves the host untouched.
-        setUpCompleted = false
         try skipWithoutKeychainEntitlement()
-        // Past the probe, tearDown must restore whatever setUp captured, even if the capture below throws.
-        setUpCompleted = true
-        previousUserID = ServerSettings.userId
-        previousIncompleteWrite = UserDefaults.standard.bool(forKey: "AurisIncompleteCredentialWrite")
+        restoreHostSessionAfterThisTest()
+        let previousIncompleteWrite = UserDefaults.standard.bool(forKey: "AurisIncompleteCredentialWrite")
+        addTeardownBlock { [previousIncompleteWrite] in
+            UserDefaults.standard.set(previousIncompleteWrite, forKey: "AurisIncompleteCredentialWrite")
+        }
         ServerSettings.invalidateAuthentication {}
         for key in credentialKeys {
-            previous[key] = try KeychainHelper.string(for: key)
             XCTAssertTrue(KeychainHelper.removeKey(key))
         }
         UserDefaults.standard.set(false, forKey: "AurisIncompleteCredentialWrite")
     }
-
-    override func tearDownWithError() throws {
-        // Only a skipped setUp bypasses this: it captured nothing, so restoring would overwrite the host's real state.
-        guard setUpCompleted else { return try super.tearDownWithError() }
-        for key in credentialKeys {
-            XCTAssertTrue(KeychainHelper.save(string: previous[key], key: key, accessibility: kSecAttrAccessibleAfterFirstUnlock))
-        }
-        ServerSettings.userId = previousUserID
-        UserDefaults.standard.set(previousIncompleteWrite, forKey: "AurisIncompleteCredentialWrite")
-        try super.tearDownWithError()
-    }
-
 
     @MainActor
     func testBackgroundSignoutCompletesCredentialClearBeforeMainAndPreservesWatchRestore() async throws {
