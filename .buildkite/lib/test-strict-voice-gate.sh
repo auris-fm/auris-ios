@@ -78,8 +78,7 @@ report $? "a similar-looking but non-voice path skips (got exit $rc)"
 # These point the gate at TEMP copies: the tracked strict-voice-paths.txt is
 # never moved or rewritten, so a killed run cannot leave the checkout damaged.
 
-echo "# nothing" > "$TMP_DIR/missing.txt"
-out=$(gate_at "$TMP_DIR/missing.txt" feature/p1 "podcasts/VoiceControl/Sinks/CloudRouteSink.swift")
+out=$(gate_at "$TMP_DIR/does-not-exist.txt" feature/p1 "podcasts/VoiceControl/Sinks/CloudRouteSink.swift")
 rc=$?
 [ $rc -eq 0 ]
 report $? "a missing paths file runs the plan — never a silent skip (got exit $rc)"
@@ -160,6 +159,19 @@ echo z > "$repo/podcasts/Other/Moved.swift"
 changed_after="$(changed_of)"
 [ "$changed_before" = "$changed_after" ]
 report $? "the diff is committed work (HEAD), not the working tree"
+
+# PURE rename: a fresh branch off the root commit moves the voice file with
+# its content untouched. Only rename detection can collapse this to the new
+# path — so without --no-renames this case FAILS, which is the point.
+git -C "$repo" reset -q --hard          # drop the uncommitted edit above
+git -C "$repo" checkout -q -B pure-rename "$(git -C "$repo" rev-list --max-parents=0 HEAD)"
+mkdir -p "$repo/podcasts/Other"         # the root branch has no Other/ yet
+git -C "$repo" mv podcasts/VoiceControl/Sinks/CloudRouteSink.swift podcasts/Other/Moved.swift
+git -C "$repo" commit -qm "pure rename out of the watched dir"
+changed="$(changed_of)"
+printf '%s\n' "$changed" | grep -q '^podcasts/VoiceControl/Sinks/CloudRouteSink.swift' \
+  && printf '%s\n' "$changed" | grep -q '^podcasts/Other/Moved.swift'
+report $? "a PURE rename out of a watched dir lists BOTH paths (got: $changed)"
 
 echo
 echo "passed: $PASS  failed: $FAIL"
