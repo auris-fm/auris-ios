@@ -126,6 +126,8 @@ struct SetupProviderButton: View {
 /// The dark panel a step demonstrates things in: a small caption line and a
 /// large centred line ("Waiting for an external mic" / "Say "Auris"").
 struct SetupDemoPanel<Caption: View, Demo: View>: View {
+    /// A caption-only panel (connected headset) drops the big line's 36pt padding.
+    var compact = false
     @ViewBuilder let caption: () -> Caption
     @ViewBuilder let demo: () -> Demo
 
@@ -139,8 +141,9 @@ struct SetupDemoPanel<Caption: View, Demo: View>: View {
                 .font(SetupDesign.demoFont)
                 .foregroundColor(SetupDesign.card)
                 .multilineTextAlignment(.leading)
-                .padding(.vertical, 36)
+                .padding(.vertical, compact ? 0 : 36)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .background(SetupDesign.ink)
         .clipShape(RoundedRectangle(cornerRadius: 22))

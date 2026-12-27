@@ -36,14 +36,21 @@ struct SetupHeadsetStepView: View {
                     .foregroundColor(SetupDesign.muted)
                     .padding(.bottom, 8)
 
-                SetupDemoPanel {
-                    Text(model.canContinue
-                         ? L10n.onboardingSetupHeadsetConnected
-                         : L10n.onboardingSetupHeadsetWaiting)
-                } demo: {
-                    Text(model.canContinue
-                         ? ExternalMicrophoneProbe.connectedTitle(for: ExternalMicrophoneProbe.currentRouteInputs)
-                         : L10n.onboardingSetupHeadsetDemoBody)
+                // Connected: the mic's name is the caption (spec 3ed0244b) and the panel
+                // shrinks to it. Waiting: the caption is the status and the big line explains
+                // what appears here once the mic connects.
+                if model.canContinue {
+                    SetupDemoPanel(compact: true) {
+                        Text(ExternalMicrophoneProbe.connectedTitle(for: ExternalMicrophoneProbe.currentRouteInputs))
+                    } demo: {
+                        EmptyView()
+                    }
+                } else {
+                    SetupDemoPanel {
+                        Text(L10n.onboardingSetupHeadsetWaiting)
+                    } demo: {
+                        Text(L10n.onboardingSetupHeadsetDemoBody)
+                    }
                 }
 
                 Text(L10n.onboardingSetupHeadsetNoMicNeeded)
@@ -54,13 +61,13 @@ struct SetupHeadsetStepView: View {
 
                 if model.canContinue {
                     SetupPrimaryButton(title: L10n.onboardingSetupContinue, action: onContinue)
-                } else {
-                    // Deliberate difference from the design's spec: no "Check again"
-                    // button — the probe watches the route and the panel updates live.
-                    SetupQuietButton(title: L10n.onboardingSetupListenWithoutVoice, action: onListenWithoutVoice)
-                        .padding(.top, 8)
-                        .padding(.bottom, 8)
                 }
+                // Stays in both states: voice is optional even once a mic connects.
+                // Deliberate difference from the design: no "Check again" button — the
+                // probe watches the route and the panel updates live.
+                SetupQuietButton(title: L10n.onboardingSetupListenWithoutVoice, action: onListenWithoutVoice)
+                    .padding(.top, 8)
+                    .padding(.bottom, 8)
             }
         }
         .padding(.top, 38)
