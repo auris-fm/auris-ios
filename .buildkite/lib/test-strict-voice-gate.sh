@@ -69,6 +69,20 @@ report $? "a change to the strict plan itself runs the plan (got: $out)"
 out=$(gate feature/p1 ".buildkite/commands/auris-build-and-test.sh")
 report $? "a CI change runs the plan (got: $out)"
 
+out=$(gate feature/p1 "podcasts.xcodeproj/project.pbxproj")
+report $? "a project-file change runs the plan (got: $out)"
+
+out=$(gate feature/p1 "podcasts.xcodeproj/xcshareddata/xcschemes/pocketcasts.xcscheme")
+report $? "a scheme change runs the plan (got: $out)"
+
+out=$(gate feature/p1 "Modules/Package.resolved")
+report $? "a package-pin change runs the plan (got: $out)"
+
+out=$(gate feature/p1 "Modules/Package.swift.bak")
+rc=$?
+[ $rc -eq 1 ]
+report $? "a lookalike the \$ anchor excludes skips (got exit $rc)"
+
 out=$(gate feature/p1 "podcasts/NotVoiceControl/X.swift")
 rc=$?
 [ $rc -ne 0 ]
@@ -100,7 +114,9 @@ grep -q 'podcasts/VoiceControl/' "$PATHS_FILE" \
   && grep -q 'PocketCastsTests/VoiceControlTests/' "$PATHS_FILE" \
   && grep -q 'PocketCastsTests/VoiceControlIntegrationTests/' "$PATHS_FILE" \
   && grep -q 'VoiceResolveStarvationStrict\\.xctestplan' "$PATHS_FILE" \
-  && grep -q '\.buildkite/' "$PATHS_FILE"
+  && grep -q '\.buildkite/' "$PATHS_FILE" \
+  && grep -qF 'podcasts\.xcodeproj/' "$PATHS_FILE" \
+  && grep -qF 'Modules/Package\.(swift|resolved)$' "$PATHS_FILE"
 report $? "the list covers the voice dirs, the strict plan, and CI files"
 
 # --- the changed-files computation, against a throwaway git repo ---
@@ -144,14 +160,17 @@ changed="$(changed_of)"
 printf '%s\n' "$changed" | grep -q '^podcasts/VoiceControl/Sinks/CloudRouteSink.swift'
 report $? "a voice commit lists the watched path (got: $changed)"
 
-# rename out of a watched directory: BOTH paths listed -> run
+# moved-and-edited out of a watched directory: content changed, so git does
+# not see a rename — both paths are listed by any diff -> run
 mkdir -p "$repo/podcasts/Other"
 git -C "$repo" mv podcasts/VoiceControl/Sinks/CloudRouteSink.swift podcasts/Other/Moved.swift
-git -C "$repo" commit -qm rename
+git -C "$repo" commit -qm move
+echo edited > "$repo/podcasts/Other/Moved.swift"
+git -C "$repo" add -A && git -C "$repo" commit -qm edit
 changed="$(changed_of)"
 printf '%s\n' "$changed" | grep -q '^podcasts/VoiceControl/Sinks/CloudRouteSink.swift' \
   && printf '%s\n' "$changed" | grep -q '^podcasts/Other/Moved.swift'
-report $? "a rename out of a watched dir lists BOTH paths — the old one still runs the plan (got: $changed)"
+report $? "a moved-and-edited voice file lists both paths — the old one still runs the plan (got: $changed)"
 
 # not compared against the working tree: an uncommitted edit adds nothing
 changed_before="$(changed_of)"
