@@ -45,6 +45,9 @@ extension DeveloperMenuSection {
             }, set: { isOn in
                 Settings.shouldShowInitialOnboardingFlow = isOn
             }),
+            .action("Replay Onboarding", subtitle: "Opens setup from step 1; keeps the account and data") {
+                SetupFlowModel.replay(defaults: .standard)
+            },
             .action("Trigger Encourage Account Creation Modal") {
                 Settings.encourageAccountCreationReferenceDate = Date().addingTimeInterval(-Settings.encourageAccountCreationInterval)
             }

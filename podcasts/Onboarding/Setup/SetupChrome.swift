@@ -1,8 +1,9 @@
 import SwiftUI
 import PocketCastsUtils
 
-/// The shared chrome of every setup screen: the mark with "Auris" and the four-step
-/// progress bar ("Step N of 4"). No Skip or Not now exists anywhere in setup.
+/// The shared chrome of every setup screen: the mark with "Auris", the progress
+/// meter ("Step N of 4"), and the step inside the design's cream card. No Skip
+/// or Not now exists anywhere in setup.
 struct SetupChrome<Content: View>: View {
     let stepNumber: Int
     let stepCount: Int
@@ -15,55 +16,41 @@ struct SetupChrome<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Image("auris-symbol-small")
-                    .resizable()
-                    .renderingMode(.template)
-                    .foregroundColor(.primary)
-                    .frame(width: 24, height: 24)
-                Text("Auris")
-                    .font(.system(size: 17, weight: .semibold))
-            }
-            .padding(.top, 16)
-
-            ProgressView(value: Double(stepNumber), total: Double(stepCount))
-                .progressViewStyle(SetupProgressStyle(stepCount: stepCount))
-                .padding(.top, 12)
-
-            Text(L10n.onboardingSetupStepOf(stepNumber, stepCount))
-                .font(.system(size: 13))
-                .foregroundColor(.secondary)
-                .padding(.top, 6)
-
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        }
-        .padding(.horizontal, 16)
-    }
-}
-
-/// The step progress bar: segments, not a smooth fill, so "Step N of 4" reads at a glance.
-struct SetupProgressStyle: ProgressViewStyle {
-    let stepCount: Int
-
-    func makeBody(configuration: Configuration) -> some View {
-        let filled = Self.filledSegments(fraction: configuration.fractionCompleted ?? 0, stepCount: stepCount)
-        GeometryReader { _ in
-            HStack(spacing: 4) {
-                ForEach(1...stepCount, id: \.self) { segment in
-                    Capsule()
-                        .fill(segment <= filled ? Color.primary : Color.secondary.opacity(0.3))
+        SetupCard {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 6) {
+                    Image("auris-symbol-small")
+                        .resizable()
+                        .blendMode(.multiply)
+                        .frame(width: 32, height: 32)
+                    Text("Auris")
+                        .font(.system(size: 21, weight: .bold))
+                        .foregroundColor(SetupDesign.ink)
                 }
+                .padding(.top, 32)
+
+                HStack(spacing: 14) {
+                    GeometryReader { proxy in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(SetupDesign.lightBlue)
+                            Capsule()
+                                .fill(SetupDesign.deepBlue)
+                                .frame(width: SetupDesign.fillFraction(stepNumber: stepNumber, stepCount: stepCount) * proxy.size.width)
+                        }
+                    }
+                    .frame(height: 5)
+                    Text(L10n.onboardingSetupStepOf(stepNumber, stepCount))
+                        .font(.system(size: 12))
+                        .foregroundColor(SetupDesign.muted)
+                        .fixedSize()
+                }
+                .padding(.top, 20)
+
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
+            .padding(.horizontal, 22)
         }
-        .frame(height: 4)
     }
 
-    /// `ProgressView(value:total:)` hands over a fraction; the segments shown are the steps that
-    /// fraction stands for (step 1 of 4 is 0.25: the first segment). The epsilon keeps a fraction
-    /// that rounds just under its step from losing a segment.
-    static func filledSegments(fraction: Double, stepCount: Int) -> Int {
-        Int(fraction * Double(stepCount) + 0.001)
-    }
 }

@@ -1,16 +1,21 @@
 import XCTest
 @testable import podcasts
 
-/// The progress bar's segments follow the step count and the step the fraction stands for.
+/// The meter fills to the step the screen is on: a fraction of the bar, clamped to [0, 1].
 final class SetupChromeTests: XCTestCase {
-    func testEachStepFillsItsOwnSegment() {
-        XCTAssertEqual(SetupProgressStyle.filledSegments(fraction: 1.0 / 5, stepCount: 5), 1)
-        XCTAssertEqual(SetupProgressStyle.filledSegments(fraction: 3.0 / 5, stepCount: 5), 3)
-        XCTAssertEqual(SetupProgressStyle.filledSegments(fraction: 1, stepCount: 5), 5)
+    func testTheMeterFillsByTheStepCountNotAFixedFour() {
+        XCTAssertEqual(SetupDesign.fillFraction(stepNumber: 1, stepCount: 5), 0.2)
+        XCTAssertEqual(SetupDesign.fillFraction(stepNumber: 3, stepCount: 5), 0.6)
+        XCTAssertEqual(SetupDesign.fillFraction(stepNumber: 5, stepCount: 5), 1.0)
     }
 
-    func testTheSegmentsFollowTheStepCountNotAFixedFive() {
-        XCTAssertEqual(SetupProgressStyle.filledSegments(fraction: 0.5, stepCount: 4), 2)
-        XCTAssertEqual(SetupProgressStyle.filledSegments(fraction: 1.0 / 3, stepCount: 3), 1)
+    func testTheLastStepFillsTheWholeBar() {
+        XCTAssertEqual(SetupDesign.fillFraction(stepNumber: 4, stepCount: 4), 1.0)
+    }
+
+    func testTheMeterNeverLeavesTheBar() {
+        XCTAssertEqual(SetupDesign.fillFraction(stepNumber: 0, stepCount: 4), 0)
+        XCTAssertEqual(SetupDesign.fillFraction(stepNumber: 9, stepCount: 4), 1.0)
+        XCTAssertEqual(SetupDesign.fillFraction(stepNumber: 1, stepCount: 0), 0)
     }
 }

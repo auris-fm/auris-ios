@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Step 1 — headset. Checks for an external microphone on its own and shows the name once one
-/// connects; without one, "Listen without voice" goes straight to the account step.
+/// Step 1 — headset. Checks for an external microphone on its own and shows the
+/// name once one connects; without one, "Listen without voice" goes straight to
+/// the account step.
 struct SetupHeadsetStepView: View {
     @Binding var model: SetupHeadsetModel
     /// The unsupported-language offer. On a phone whose language has no voice support,
@@ -22,47 +23,53 @@ struct SetupHeadsetStepView: View {
 
                 Spacer()
 
-                Button(L10n.onboardingSetupListenWithoutVoice, action: onListenWithoutVoice)
-                    .buttonStyle(.plain)
-                    .font(.system(size: 17))
-                    .padding(.top, 12)
+                SetupQuietButton(title: L10n.onboardingSetupListenWithoutVoice, action: onListenWithoutVoice)
+                    .padding(.bottom, 8)
             } else {
                 Text(L10n.onboardingSetupHeadsetTitle)
-                    .font(.system(size: 28, weight: .semibold))
+                    .font(SetupDesign.titleFont)
+                    .tracking(-0.7)
+                    .foregroundColor(SetupDesign.body)
 
                 Text(L10n.onboardingSetupHeadsetBody)
-                    .font(.system(size: 17))
-                    .foregroundColor(.secondary)
+                    .font(SetupDesign.bodyFont)
+                    .foregroundColor(SetupDesign.muted)
+                    .padding(.bottom, 8)
 
-                if model.canContinue {
-                    Text(ExternalMicrophoneProbe.connectedTitle(for: ExternalMicrophoneProbe.currentRouteInputs))
-                        .font(.system(size: 17, weight: .semibold))
-                        .padding(.top, 24)
+                SetupDemoPanel {
+                    Text(model.canContinue
+                         ? L10n.onboardingSetupHeadsetConnected
+                         : L10n.onboardingSetupHeadsetWaiting)
+                } demo: {
+                    Text(model.canContinue
+                         ? ExternalMicrophoneProbe.connectedTitle(for: ExternalMicrophoneProbe.currentRouteInputs)
+                         : L10n.onboardingSetupHeadsetDemoBody)
                 }
+
+                Text(L10n.onboardingSetupHeadsetNoMicNeeded)
+                    .font(SetupDesign.bodyFont)
+                    .foregroundColor(SetupDesign.muted)
 
                 Spacer()
 
                 if model.canContinue {
-                    Button(L10n.onboardingSetupContinue, action: onContinue)
-                        .buttonStyle(RoundedButtonStyle(theme: Theme.shared))
+                    SetupPrimaryButton(title: L10n.onboardingSetupContinue, action: onContinue)
                 } else {
-                    Text(L10n.onboardingSetupHeadsetWaiting)
-                        .font(.system(size: 15))
-                        .foregroundColor(.secondary)
-
-                    Button(L10n.onboardingSetupListenWithoutVoice, action: onListenWithoutVoice)
-                        .buttonStyle(.plain)
-                        .font(.system(size: 17))
-                        .padding(.top, 12)
+                    // Deliberate difference from the design's spec: no "Check again"
+                    // button — the probe watches the route and the panel updates live.
+                    SetupQuietButton(title: L10n.onboardingSetupListenWithoutVoice, action: onListenWithoutVoice)
+                        .padding(.top, 8)
+                        .padding(.bottom, 8)
                 }
             }
         }
-        .padding(.top, 32)
+        .padding(.top, 20)
         .padding(.bottom, 24)
     }
 }
 
-/// Step 2 — microphone. Says what the microphone is used for, then asks the system only on tap.
+/// Step 2 — microphone. Says what the microphone is used for, then asks the
+/// system only on tap.
 struct SetupMicrophoneStepView: View {
     @Binding var model: SetupMicrophoneModel
     let onAllowTapped: () -> Void
@@ -70,26 +77,40 @@ struct SetupMicrophoneStepView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(L10n.onboardingSetupMicrophoneTitle)
-                .font(.system(size: 28, weight: .semibold))
+                .font(SetupDesign.titleFont)
+                .tracking(-0.7)
+                .foregroundColor(SetupDesign.body)
 
-            Text(L10n.onboardingSetupMicrophoneExternal)
-            Text(L10n.onboardingSetupMicrophoneOnDevice)
-            Text(L10n.onboardingSetupMicrophoneRouter)
+            Text(L10n.onboardingSetupMicrophoneIntro)
+                .font(SetupDesign.bodyFont)
+                .foregroundColor(SetupDesign.muted)
+                .padding(.bottom, 8)
+
+            SetupNumberedRow(number: 1,
+                             title: L10n.onboardingSetupMicRowExternalTitle,
+                             detail: L10n.onboardingSetupMicRowExternalBody)
+                .padding(.bottom, 9)
+            SetupNumberedRow(number: 2,
+                             title: L10n.onboardingSetupMicRowOnDeviceTitle,
+                             detail: L10n.onboardingSetupMicRowOnDeviceBody)
+                .padding(.bottom, 9)
+            SetupNumberedRow(number: 3,
+                             title: L10n.onboardingSetupMicRowRouterTitle,
+                             detail: L10n.onboardingSetupMicRowRouterBody)
 
             Spacer()
 
-            Button(L10n.onboardingSetupAllowMicrophone, action: onAllowTapped)
-                .buttonStyle(RoundedButtonStyle(theme: Theme.shared))
+            SetupPrimaryButton(title: L10n.onboardingSetupAllowMicrophone, action: onAllowTapped)
         }
-        .font(.system(size: 17))
-        .padding(.top, 32)
+        .padding(.top, 20)
         .padding(.bottom, 24)
     }
 }
 
-/// Step 3 — wake word. A wave while listening, "I heard you" on detection; a miss keeps listening
-/// with a hint rather than moving on. "Continue" is the way forward after the name is heard;
-/// while the download still runs the screen says so and shows its progress.
+/// Step 3 — wake word. A wave while listening, "I heard you" on detection; a
+/// miss keeps listening with a hint rather than moving on. "Continue" is the
+/// way forward after the name is heard; while the download still runs the
+/// screen says so and shows its progress.
 struct SetupWakeWordStepView: View {
     @Binding var model: SetupWakeWordModel
     /// The download progress shown after the name is heard (nil when it is done).
@@ -102,46 +123,70 @@ struct SetupWakeWordStepView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(model.didHearYou ? L10n.onboardingSetupHeardYou : L10n.onboardingSetupWakeTitle)
-                .font(.system(size: 28, weight: .semibold))
+                .font(SetupDesign.titleFont)
+                .tracking(-0.7)
+                .foregroundColor(SetupDesign.body)
 
-            Text(L10n.onboardingSetupWakeBody)
-                .font(.system(size: 17))
-                .foregroundColor(.secondary)
-
-            if model.showsListeningWave {
-                SetupListeningWave()
-                    .accessibilityIdentifier("setup.wake.wave")
-            }
-
-            Text(model.didHearYou ? L10n.onboardingSetupHeardWorks : L10n.onboardingSetupListening)
-                .font(.system(size: 17, weight: .semibold))
-                .padding(.top, 24)
+            // Heard: the body switches to the confirmation (spec ruling 6, from the design's
+            // heard article); before it is heard the body explains what to say.
+            Text(model.didHearYou ? L10n.onboardingSetupHeardWorks : L10n.onboardingSetupWakeBody)
+                .font(SetupDesign.bodyFont)
+                .fixedSize(horizontal: false, vertical: true)
+                .foregroundColor(SetupDesign.muted)
+                .padding(.bottom, 8)
 
             if model.didHearYou {
                 if let downloadPercent {
-                    Text(L10n.onboardingGettingVoiceReady(downloadPercent))
+                    // Heard while the model still downloads: the panel stays and
+                    // carries the progress line and its bar.
+                    SetupDemoPanel {
+                        Text(ExternalMicrophoneProbe.connectedTitle(for: ExternalMicrophoneProbe.currentRouteInputs))
+                    } demo: {
+                        VStack(spacing: 12) {
+                            Text(L10n.onboardingGettingVoiceReady(downloadPercent))
+                            ProgressView(value: Double(downloadPercent), total: 100)
+                                .progressViewStyle(SetupDownloadProgressStyle())
+                        }
+                        .font(SetupDesign.demoFont)
+                    }
+                } else {
+                    // Heard with the voice ready: the panel shrinks to one label.
+                    Text(L10n.onboardingSetupHeardDemoLabel)
                         .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(SetupDesign.deepBlue)
+                        .padding(.vertical, 8)
                 }
-                Text(L10n.onboardingSetupHeardContinueBody)
-                    .font(.system(size: 15))
-                    .foregroundColor(.secondary)
+            } else {
+                SetupDemoPanel {
+                    Text(ExternalMicrophoneProbe.connectedTitle(for: ExternalMicrophoneProbe.currentRouteInputs))
+                } demo: {
+                    if model.showsListeningWave {
+                        VStack(spacing: 12) {
+                            Text(L10n.onboardingSetupWakeDemoLine)
+                            SetupListeningWave()
+                                .accessibilityIdentifier("setup.wake.wave")
+                        }
+                    } else {
+                        Text(L10n.onboardingSetupWakeDemoLine)
+                    }
+                }
             }
 
             if model.retryHintShown {
                 Text(L10n.onboardingSetupWakeHint)
-                    .font(.system(size: 15))
-                    .foregroundColor(.secondary)
+                    .font(SetupDesign.bodyFont)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundColor(SetupDesign.muted)
             }
 
             Spacer()
 
             if model.didHearYou {
-                Button(L10n.onboardingSetupContinue, action: onContinue)
-                    .buttonStyle(RoundedButtonStyle(theme: Theme.shared))
+                SetupPrimaryButton(title: L10n.onboardingSetupContinue, action: onContinue)
                     .accessibilityIdentifier("setup.wake.continue")
             }
         }
-        .padding(.top, 32)
+        .padding(.top, 20)
         .padding(.bottom, 24)
         // The detector feeds `onHeard` when the bundled wake-word model confirms the name.
         .onReceive(NotificationCenter.default.publisher(for: .onboardingWakeWordHeard)) { _ in
@@ -157,6 +202,22 @@ struct SetupWakeWordStepView: View {
         .onReceive(Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()) { _ in
             model.tick()
         }
+    }
+}
+
+/// The download bar inside the heard panel: an 8pt fully rounded bar, pale
+/// card-coloured track under the light blue fill.
+struct SetupDownloadProgressStyle: ProgressViewStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(SetupDesign.card)
+                Capsule()
+                    .fill(SetupDesign.lightBlue)
+                    .frame(width: (configuration.fractionCompleted ?? 0) * proxy.size.width)
+            }
+        }
+        .frame(height: 8)
     }
 }
 
@@ -184,17 +245,16 @@ struct SetupListeningWave: View {
                     }
                     x += 2
                 }
-                canvas.stroke(line, with: .color(.primary), lineWidth: 2)
+                canvas.stroke(line, with: .color(SetupDesign.lightBlue), lineWidth: 2)
             }
         }
         .frame(height: 40)
-        .padding(.top, 12)
     }
 }
 
-/// Step 4 — optional account. Providers, then email, then guest, with the terms line above. Each
-/// choice reaches the same sign-in path the login landing screen uses, so every provider completes
-/// a real sign-in.
+/// Step 4 — optional account. Providers, then email, then guest, with the terms
+/// line above. Each choice reaches the same sign-in path the login landing
+/// screen uses, so every provider completes a real sign-in.
 struct SetupAccountStepView: View {
     let model: SetupAccountModel
     /// Provider and email taps land here: the coordinator starts the real sign-in.
@@ -205,57 +265,52 @@ struct SetupAccountStepView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(L10n.onboardingSetupAccountTitle)
-                .font(.system(size: 28, weight: .semibold))
-            Text(L10n.onboardingSetupAccountBody)
-                .font(.system(size: 17))
-                .foregroundColor(.secondary)
+                .font(SetupDesign.titleFont)
+                .tracking(-0.7)
+                .foregroundColor(SetupDesign.body)
+
+            Text(L10n.onboardingSetupAccountIntro)
+                .font(SetupDesign.bodyFont)
+                .fixedSize(horizontal: false, vertical: true)
+                .foregroundColor(SetupDesign.muted)
+
+            SetupQuotePanel(quote: L10n.onboardingSetupAccountQuote)
+                .padding(.vertical, 8)
+
+            Text(L10n.onboardingSetupAccountNoAccount)
+                .font(SetupDesign.bodyFont)
+                .fixedSize(horizontal: false, vertical: true)
+                .foregroundColor(SetupDesign.muted)
+
+            Spacer()
 
             // accounts.md "Sign-in": the agreement line the sign-in screens show, naming the
             // providers this build offers and linking Terms and Privacy. Links open in Safari
             // through the text's own link runs.
             Text(SignInAgreement.text())
                 .font(.system(size: 13))
-                .foregroundColor(.secondary)
-                .padding(.top, 16)
-
-            Spacer()
+                .fixedSize(horizontal: false, vertical: true)
+                .foregroundColor(SetupDesign.muted)
+                .padding(.bottom, 8)
 
             ForEach(model.providers, id: \.rawValue) { provider in
-                Button {
+                SetupPrimaryButton(title: provider == .apple
+                                   ? L10n.onboardingSetupContinueApple
+                                   : L10n.onboardingSetupContinueGoogle) {
                     onProvider(provider)
-                } label: {
-                    Text(provider == .apple ? L10n.onboardingSetupContinueApple : L10n.onboardingSetupContinueGoogle)
-                        .font(.system(size: 17, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(Color(uiColor: .secondarySystemBackground))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
-                .buttonStyle(.plain)
                 .accessibilityIdentifier("setup.signin.provider.\(provider.rawValue)")
             }
 
-            Button(action: onEmail) {
-                Text(L10n.onboardingSetupContinueEmail)
-                    .font(.system(size: 17, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(Color(uiColor: .secondarySystemBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("setup.signin.email")
+            SetupProviderButton(title: L10n.onboardingSetupContinueEmail, action: onEmail)
+                .accessibilityIdentifier("setup.signin.email")
 
-            Button(action: onGuest) {
-                Text(L10n.onboardingSetupContinueGuest)
-                    .font(.system(size: 17))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("setup.signin.guest")
+            SetupQuietButton(title: L10n.onboardingSetupContinueGuest, action: onGuest)
+                .accessibilityIdentifier("setup.signin.guest")
+                .padding(.top, 8)
+                .padding(.bottom, 8)
         }
-        .padding(.top, 32)
+        .padding(.top, 20)
         .padding(.bottom, 24)
     }
 }

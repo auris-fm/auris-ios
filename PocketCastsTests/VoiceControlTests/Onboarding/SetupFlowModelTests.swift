@@ -119,4 +119,18 @@ final class SetupFlowModelTests: XCTestCase {
         let reloaded = SetupFlowModel(defaults: defaults)
         XCTAssertFalse(reloaded.shouldPlayOpening)
     }
+
+    /// Developer replay: a done flow opens again from step 1; the account and all data stay.
+    func testReplayReopensADoneFlowAtTheHeadsetStep() {
+        var model = SetupFlowModel(defaults: defaults)
+        model.jumpTo(.account)
+        model.markDone()
+        XCTAssertTrue(model.isDone)
+
+        SetupFlowModel.replay(defaults: defaults)
+
+        let replayed = SetupFlowModel(defaults: defaults)
+        XCTAssertFalse(replayed.isDone)
+        XCTAssertEqual(replayed.step, .headset)
+    }
 }
