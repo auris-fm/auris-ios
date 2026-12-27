@@ -22,6 +22,10 @@ final class TokenHelperAuthFencingRetryTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        restoreHostSessionAfterThisTest()
+        addTeardownBlock {
+            FencedStubURLProtocol.requestHandler = nil
+        }
         ServerSettings.setSyncingEmail(email: Self.email)
         ServerSettings.saveSyncingPassword("1234")
         ServerSettings.syncingV2Token = Self.expiredToken
@@ -35,15 +39,6 @@ final class TokenHelperAuthFencingRetryTests: XCTestCase {
                                       XCTAssertEqual(refreshToken, Self.refreshToken)
                                       return AuthenticationResponse(token: Self.freshToken, uuid: "test-user-uuid", email: Self.email, refreshToken: Self.refreshedRefresh)
                                   })
-    }
-
-    override func tearDown() {
-        ServerSettings.setSyncingEmail(email: nil)
-        ServerSettings.saveSyncingPassword("")
-        ServerSettings.syncingV2Token = nil
-        ServerSettings.setRefreshToken(nil)
-        FencedStubURLProtocol.requestHandler = nil
-        super.tearDown()
     }
 
     /// The expired token gets a 401, the refresh grant issues a fresh pair, and the retried

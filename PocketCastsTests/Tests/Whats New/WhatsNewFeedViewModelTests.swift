@@ -452,9 +452,8 @@ final class WhatsNewFeedViewModelTests: XCTestCase {
     /// reconcile its read state against whatever account the test host happens to be signed in as.
     private func manager(publishing json: String? = nil,
                          refreshInterval: TimeInterval = WhatsNewManager.refreshInterval) -> WhatsNewManager {
-        let email = ServerSettings.syncingEmail()
+        restoreHostSessionAfterThisTest()
         ServerSettings.setSyncingEmail(email: nil)
-        addTeardownBlock { ServerSettings.setSyncingEmail(email: email) }
 
         if let json {
             publish(json)

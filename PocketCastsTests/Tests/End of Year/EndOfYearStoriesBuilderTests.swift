@@ -9,7 +9,8 @@ class EndOfYearStoriesBuilderTests: XCTestCase {
         // Do not sync for episodes
         Settings.setHasSyncedEpisodesForPlayback(true, year: 2023)
 
-        // Pretend we're logged in
+        // Pretend we're logged in.
+        restoreHostSessionAfterThisTest()
         ServerSettings.setSyncingEmail(email: "test@test.com")
     }
 

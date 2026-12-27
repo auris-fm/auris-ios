@@ -1,0 +1,19 @@
+# Which changed files make a PR build run the strict voice-resolution plan
+# (VoiceResolveStarvationStrict.xctestplan, ~6 min). One regex per line,
+# matched with grep -E against `git diff --name-only` output. This file is
+# the ONE place the list lives: the build step reads it, and
+# lib/test-strict-voice-gate.sh proves both the list's coverage and the
+# gate's decisions against it. On main the plan always runs regardless of
+# this list; on a PR, no match means the plan is skipped.
+# Every uncertain situation (missing file, empty diff, empty list) runs the
+# plan — a skip must only ever be a proven-unrelated change.
+^podcasts/VoiceControl/
+^PocketCastsTests/VoiceControlTests/
+^PocketCastsTests/VoiceControlIntegrationTests/
+^PocketCastsTests/VoiceResolveStarvationStrict\.xctestplan
+^\.buildkite/
+# Build configuration the plan runs through: the scheme wires the plan into
+# the build, the project file carries build settings and target membership,
+# and the package pins define the graph the repro compiles against.
+^podcasts\.xcodeproj/
+^Modules/Package\.(swift|resolved)$

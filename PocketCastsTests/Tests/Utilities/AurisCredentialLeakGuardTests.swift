@@ -15,15 +15,12 @@ class AurisCredentialLeakGuardTests: XCTestCase {
     static let aurisRefreshToken = "auris-refresh-REDACTED"
     static let uuid = "11111111-2222-3333-4444-555555555555"
 
-    private var previous: [String: String] = [:]
     private var previousGatewayDirect = false
-    private var previousUserId: String?
     /// The session facts a refresh commit writes (the terms fact among them)
     /// live in this suite, never in the test host's defaults.
     private var suiteName = ""
     private var defaults: UserDefaults!
     private var previousGatewayBase: [String: Bool] = [:]
-    private var setUpCompleted = false
     private let credentialKeys = [ServerConstants.Values.syncingV2TokenKey, ServerConstants.Values.refreshTokenKey,
                                   ServerConstants.Values.syncingEmailKey, ServerConstants.Values.syncingPasswordKey]
 
@@ -31,23 +28,26 @@ class AurisCredentialLeakGuardTests: XCTestCase {
 
     override func setUpWithError() throws {
         try super.setUpWithError()
-        setUpCompleted = false
         try skipWithoutKeychainEntitlement()
+        restoreHostSessionAfterThisTest()
+        // The gateway flag is this class's own: set up and put back here.
+        previousGatewayDirect = UserDefaults.standard.bool(forKey: GatewayURLProvider.directUpstreamKey)
+        addTeardownBlock { [previousGatewayDirect] in
+            LeakRecordingStubURLProtocol.requestHandler = nil
+            UserDefaults.standard.set(previousGatewayDirect, forKey: GatewayURLProvider.directUpstreamKey)
+            self.defaults?.removePersistentDomain(forName: self.suiteName)
+        }
         suiteName = "AurisCredentialLeakGuardTests-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)
         defaults.removePersistentDomain(forName: suiteName)
-        setUpCompleted = true
         ServerSettings.invalidateAuthentication {}
         for key in credentialKeys {
-            previous[key] = try KeychainHelper.string(for: key)
             XCTAssertTrue(KeychainHelper.removeKey(key))
         }
-        previousGatewayDirect = UserDefaults.standard.bool(forKey: GatewayURLProvider.directUpstreamKey)
         UserDefaults.standard.set(true, forKey: GatewayURLProvider.directUpstreamKey)
 
         // The renewal gate reads the signed-in state from the stored email, and
         // commit pins the session to the account it was captured for.
-        previousUserId = ServerSettings.userId
         ServerSettings.setSyncingEmail(email: Self.email)
         ServerSettings.userId = Self.uuid
 
@@ -63,25 +63,7 @@ class AurisCredentialLeakGuardTests: XCTestCase {
 
         LeakRecordingStubURLProtocol._requests = []
         tokenHelper = TokenHelper(urlConnection: tokenHelperConnection())
-    }
 
-    override func tearDownWithError() throws {
-        guard setUpCompleted else { return try super.tearDownWithError() }
-        LeakRecordingStubURLProtocol.requestHandler = nil
-        UserDefaults.standard.set(previousGatewayDirect, forKey: GatewayURLProvider.directUpstreamKey)
-        // The stored account id is part of the session this test committed and
-        // must not outlive it: a later suite's refresh then commits a session
-        // for the wrong account (TokenHelperAuthFencingRetryTests fails).
-        ServerSettings.userId = previousUserId
-        defaults.removePersistentDomain(forName: suiteName)
-        for key in credentialKeys {
-            if let value = previous[key] {
-                XCTAssertTrue(KeychainHelper.save(string: value, key: key, accessibility: kSecAttrAccessibleAfterFirstUnlock))
-            } else {
-                XCTAssertTrue(KeychainHelper.removeKey(key))
-            }
-        }
-        try super.tearDownWithError()
     }
 
     /// The direct Pocket Casts refresh (MainServerHandler's secure call) must not

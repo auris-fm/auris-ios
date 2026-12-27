@@ -17,6 +17,7 @@ final class PlusUnlockTests: XCTestCase {
 
     override func setUpWithError() throws {
         try super.setUpWithError()
+        restoreHostSessionAfterThisTest()
 
         UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.subscriptionPaid)
         UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.subscriptionTier)
@@ -26,15 +27,12 @@ final class PlusUnlockTests: XCTestCase {
         originalDataManager = DataManager.shared
         dataManager = DataManager(dbQueue: GRDBQueue(dbPool: try DatabasePool(path: directory.appendingPathComponent("podcasts.sqlite").path)))
         DataManager.shared = dataManager
-    }
-
-    override func tearDownWithError() throws {
-        ServerSettings.syncingV2Token = nil
-        DataManager.shared = originalDataManager
-        try FileManager.default.removeItem(at: directory)
-        UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.subscriptionPaid)
-        UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.subscriptionTier)
-        try super.tearDownWithError()
+        addTeardownBlock { [originalDataManager, directory] in
+            DataManager.shared = originalDataManager!
+            try? FileManager.default.removeItem(at: directory!)
+            UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.subscriptionPaid)
+            UserDefaults.standard.removeObject(forKey: ServerConstants.UserDefaults.subscriptionTier)
+        }
     }
 
     // MARK: - The central grant
