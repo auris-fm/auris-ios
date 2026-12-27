@@ -1138,11 +1138,6 @@ private extension MainTabBarController {
     }
 }
 
-// MARK: - Guided first try
-
-extension MainTabBarController {
-
-}
 
 // MARK: - Notifications
 
