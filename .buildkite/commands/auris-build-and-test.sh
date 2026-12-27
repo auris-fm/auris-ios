@@ -893,13 +893,12 @@ set -e
 
 echo "--- :mag: Checking every lib self-test is launched"
 # A test file that nothing runs is a control that silently stopped existing.
-# Compare the lib's test scripts with every launcher under .buildkite (this
-# step plus the upload command, which re-runs its own before deciding), so a
-# test launched only from another command is not flagged as unlaunched; the
-# python coverage test is launched separately and excluded here.
+# Every lib self-test must launch from this step (the upload command re-runs
+# its own before deciding, but that does not relieve this step); the python
+# coverage test is launched separately and excluded here.
 UNLAUNCHED=$(comm -23 \
   <(ls .buildkite/lib/test-*.sh | sort) \
-  <(grep -rhoE '^[[:space:]]*(run_bg )?bash [^ ]*\.buildkite/lib/test-[a-z0-9-]+\.sh' .buildkite/commands/ | grep -oE '\.buildkite/lib/test-[a-z0-9-]+\.sh' | sort -u))
+  <(grep -oE '^[[:space:]]*run_bg bash [^ ]*\.buildkite/lib/test-[a-z0-9-]+\.sh' "${BASH_SOURCE[0]}" | awk '{print $NF}' | sort -u))
 SELFTEST_LAUNCH_COVERAGE_STATUS=0
 if [ -n "$UNLAUNCHED" ]; then
   echo "test files never launched by this step:"

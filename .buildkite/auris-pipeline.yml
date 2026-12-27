@@ -28,5 +28,6 @@ agents:
 steps:
   - label: ":pipeline: Upload auris steps"
     key: pipeline-upload
+    if: "!build.pull_request.draft"
     timeout_in_minutes: 10
     command: .buildkite/commands/upload-auris-steps.sh

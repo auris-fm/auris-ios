@@ -28,6 +28,13 @@ cond_ok=0
 [ "$awk_status" -eq 0 ] && cond_ok=1
 report "$((1 - cond_ok))" "every step not limited to main carries the draft condition"
 
+# The upload step lives in auris-pipeline.yml, not here, and a draft must not
+# spend an agent on a checkout and the self-test battery either: the same
+# draft condition has to gate it there.
+upload_step="$(cd "$(dirname "$0")/.." && pwd)/auris-pipeline.yml"
+grep -A2 'key: pipeline-upload' "$upload_step" | grep -q 'if: "!build.pull_request.draft"'
+report $? "the upload step in auris-pipeline.yml carries the draft condition"
+
 n_mainonly=$(awk 'BEGIN{RS="\n  - "} NR>1 && $0 ~ /if: build\.branch == "main"/ {n++} END{print n+0}' "$PIPELINE")
 mainonly_ok=0
 [ "$n_mainonly" -eq 1 ] && mainonly_ok=1
