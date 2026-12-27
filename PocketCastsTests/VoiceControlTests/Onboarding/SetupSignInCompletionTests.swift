@@ -13,6 +13,7 @@ final class SetupSignInCompletionTests: XCTestCase {
         let name = "SetupSignInCompletionTests-\(UUID().uuidString)"
         scratch = UserDefaults(suiteName: name)
         scratch.removePersistentDomain(forName: name)
+        restoreHostSessionAfterThisTest()
         ServerSettings.setSyncingEmail(email: "sign-in-test@example.com")
     }
 
