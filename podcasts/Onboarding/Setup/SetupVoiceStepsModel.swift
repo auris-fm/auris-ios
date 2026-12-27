@@ -113,9 +113,10 @@ struct SetupWakeWordModel {
         #endif
     }
 
-    /// The wave the screen shows while it listens (onboarding.md, step 3): up while the model is
-    /// listening, gone once the name is heard.
-    var showsListeningWave: Bool { isListening }
+    /// The wave the screen shows (spec ruling, replacing the earlier one): while step 3 listens
+    /// there is no wave — just the panel with "“Auris”". The wave appears when the wake word is
+    /// detected (the heard state).
+    var showsListeningWave: Bool { didHearYou }
 
     /// The name was heard: listening stops (the miss clock with it). Going on is the screen's
     /// "Continue", not this event — onboarding.md step 3: "After 'I heard you', 'Continue' goes

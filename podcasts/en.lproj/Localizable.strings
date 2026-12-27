@@ -6863,7 +6863,7 @@
 "onboarding_setup_headset_body" = "Connect earbuds, a headset or another external microphone.";
 "onboarding_setup_headset_connected" = "External microphone · Connected";
 "onboarding_setup_headset_title" = "Check your headset";
-"onboarding_setup_headset_waiting" = "Waiting for an external microphone…";
+"onboarding_setup_headset_waiting" = "Waiting for an external mic";
 "onboarding_setup_heard_you" = "I heard you.";
 "onboarding_setup_heard_works" = "Your microphone and wake word work.";
 "onboarding_setup_heard_continue_body" = "You can go on; voice finishes getting ready in the background.";
@@ -6872,7 +6872,7 @@
 "onboarding_setup_microphone_external" = "External mic required. Auris uses your connected microphone. It never listens through the phone's built-in microphone.";
 "onboarding_setup_microphone_on_device" = "Your phone turns speech into text. Audio is processed on the device.";
 "onboarding_setup_microphone_router" = "When you ask a question, a local router checks whether the phone can answer it. If it needs the cloud, Auris sends the text and what's playing.";
-"onboarding_setup_microphone_title" = "Use your voice while you listen.";
+"onboarding_setup_microphone_title" = "Use your voice\nwhile you listen.";
 "onboarding_setup_say_pause" = "Say “Auris, pause”";
 "onboarding_setup_say_play" = "Say “Auris, play”";
 "onboarding_setup_say_skip" = "Say “Auris, skip ahead 30 seconds”";

@@ -135,10 +135,10 @@ struct SetupDemoPanel<Caption: View, Demo: View>: View {
                 .font(SetupDesign.waveFont)
                 .foregroundColor(SetupDesign.lightBlue)
             demo()
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .font(SetupDesign.demoFont)
                 .foregroundColor(SetupDesign.card)
-                .multilineTextAlignment(.center)
+                .multilineTextAlignment(.leading)
                 .padding(.vertical, 36)
         }
         .padding(16)

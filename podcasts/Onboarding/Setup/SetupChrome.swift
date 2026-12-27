@@ -1,9 +1,9 @@
 import SwiftUI
 import PocketCastsUtils
 
-/// The shared chrome of every setup screen: the mark with "Auris", the progress
-/// meter ("Step N of 4"), and the step inside the design's cream card. No Skip
-/// or Not now exists anywhere in setup.
+/// The shared chrome of every setup screen: the step inside the design's cream
+/// card, the progress meter ("Step N of 4") and the brand row beneath it, in
+/// the design's order. No Skip or Not now exists anywhere in setup.
 struct SetupChrome<Content: View>: View {
     let stepNumber: Int
     let stepCount: Int
@@ -18,17 +18,6 @@ struct SetupChrome<Content: View>: View {
     var body: some View {
         SetupCard {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 6) {
-                    Image("auris-symbol-small")
-                        .resizable()
-                        .blendMode(.multiply)
-                        .frame(width: 32, height: 32)
-                    Text("Auris")
-                        .font(.system(size: 21, weight: .bold))
-                        .foregroundColor(SetupDesign.ink)
-                }
-                .padding(.top, 32)
-
                 HStack(spacing: 14) {
                     GeometryReader { proxy in
                         ZStack(alignment: .leading) {
@@ -44,13 +33,21 @@ struct SetupChrome<Content: View>: View {
                         .foregroundColor(SetupDesign.muted)
                         .fixedSize()
                 }
-                .padding(.top, 20)
+                .padding(.bottom, 19)
+
+                HStack(spacing: 6) {
+                    Image("auris-symbol-small")
+                        .resizable()
+                        .blendMode(.multiply)
+                        .frame(width: 32, height: 32)
+                    Text("Auris")
+                        .font(.system(size: 21, weight: .bold))
+                        .foregroundColor(SetupDesign.ink)
+                }
 
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
-            .padding(.horizontal, 22)
         }
     }
-
 }

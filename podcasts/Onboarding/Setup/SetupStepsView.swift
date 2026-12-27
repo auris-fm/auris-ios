@@ -63,8 +63,8 @@ struct SetupHeadsetStepView: View {
                 }
             }
         }
-        .padding(.top, 20)
-        .padding(.bottom, 24)
+        .padding(.top, 38)
+        .padding(.bottom, 0)
     }
 }
 
@@ -102,8 +102,8 @@ struct SetupMicrophoneStepView: View {
 
             SetupPrimaryButton(title: L10n.onboardingSetupAllowMicrophone, action: onAllowTapped)
         }
-        .padding(.top, 20)
-        .padding(.bottom, 24)
+        .padding(.top, 38)
+        .padding(.bottom, 0)
     }
 }
 
@@ -150,25 +150,25 @@ struct SetupWakeWordStepView: View {
                         .font(SetupDesign.demoFont)
                     }
                 } else {
-                    // Heard with the voice ready: the panel shrinks to one label.
-                    Text(L10n.onboardingSetupHeardDemoLabel)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(SetupDesign.deepBlue)
-                        .padding(.vertical, 8)
+                    // Heard with the voice ready: the panel shrinks to the "✓ Wake word detected"
+                    // label and the wave (spec ruling: the wave appears on detection, not while
+                    // listening).
+                    VStack(spacing: 12) {
+                        if model.showsListeningWave {
+                            SetupListeningWave()
+                                .accessibilityIdentifier("setup.wake.wave")
+                        }
+                        Text(L10n.onboardingSetupHeardDemoLabel)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(SetupDesign.deepBlue)
+                    }
+                    .padding(.vertical, 8)
                 }
             } else {
                 SetupDemoPanel {
                     Text(ExternalMicrophoneProbe.connectedTitle(for: ExternalMicrophoneProbe.currentRouteInputs))
                 } demo: {
-                    if model.showsListeningWave {
-                        VStack(spacing: 12) {
-                            Text(L10n.onboardingSetupWakeDemoLine)
-                            SetupListeningWave()
-                                .accessibilityIdentifier("setup.wake.wave")
-                        }
-                    } else {
-                        Text(L10n.onboardingSetupWakeDemoLine)
-                    }
+                    Text(L10n.onboardingSetupWakeDemoLine)
                 }
             }
 
@@ -186,8 +186,8 @@ struct SetupWakeWordStepView: View {
                     .accessibilityIdentifier("setup.wake.continue")
             }
         }
-        .padding(.top, 20)
-        .padding(.bottom, 24)
+        .padding(.top, 38)
+        .padding(.bottom, 0)
         // The detector feeds `onHeard` when the bundled wake-word model confirms the name.
         .onReceive(NotificationCenter.default.publisher(for: .onboardingWakeWordHeard)) { _ in
             onHeard()
@@ -286,20 +286,26 @@ struct SetupAccountStepView: View {
 
             // accounts.md "Sign-in": the agreement line the sign-in screens show, naming the
             // providers this build offers and linking Terms and Privacy. Links open in Safari
-            // through the text's own link runs.
+            // through the text's own link runs; they take the design's link navy.
             Text(SignInAgreement.text())
                 .font(.system(size: 13))
                 .fixedSize(horizontal: false, vertical: true)
                 .foregroundColor(SetupDesign.muted)
+                .tint(SetupDesign.deepBlue)
                 .padding(.bottom, 8)
 
-            ForEach(model.providers, id: \.rawValue) { provider in
-                SetupPrimaryButton(title: provider == .apple
-                                   ? L10n.onboardingSetupContinueApple
-                                   : L10n.onboardingSetupContinueGoogle) {
-                    onProvider(provider)
+            // The design fills only the first provider; the others use the outlined style.
+            ForEach(Array(model.providers.enumerated()), id: \.element.rawValue) { index, provider in
+                let title = provider == .apple
+                    ? L10n.onboardingSetupContinueApple
+                    : L10n.onboardingSetupContinueGoogle
+                if index == 0 {
+                    SetupPrimaryButton(title: title) { onProvider(provider) }
+                        .accessibilityIdentifier("setup.signin.provider.\(provider.rawValue)")
+                } else {
+                    SetupProviderButton(title: title) { onProvider(provider) }
+                        .accessibilityIdentifier("setup.signin.provider.\(provider.rawValue)")
                 }
-                .accessibilityIdentifier("setup.signin.provider.\(provider.rawValue)")
             }
 
             SetupProviderButton(title: L10n.onboardingSetupContinueEmail, action: onEmail)
@@ -310,7 +316,7 @@ struct SetupAccountStepView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 8)
         }
-        .padding(.top, 20)
-        .padding(.bottom, 24)
+        .padding(.top, 38)
+        .padding(.bottom, 0)
     }
 }
