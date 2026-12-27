@@ -352,6 +352,77 @@ final class InterruptionHandlingTests: XCTestCase {
         XCTAssertFalse(service.isListening, "listening stays off throughout")
     }
 
+    /// A hold released by a non-trigger emission returns listening on its own,
+    /// and a later play tap does no harm. Release by an emission that re-publishes
+    /// the same values (a ModelsReady republish — not a genuine trigger, so it
+    /// does not re-arm) flips `isInterrupted`, which re-runs the gate through the
+    /// normal path; the re-run re-acquires by itself. The only state where a later
+    /// playback start finds nothing to act on has a failed-start suppression
+    /// standing, and there not retrying is pinned by
+    /// `test_aHoldReleasedWithNoPlaybackStartPending_doesNotArmALaterStart`.
+    /// Regression pin for the review bot's "stranded listening" reading of the
+    /// playback-start sink: there is no stranded state without a suppression.
+    func test_aHoldReleasedByANonTriggerEmission_returnsListeningOnItsOwn_andALaterPlayTapIsHarmless() async throws {
+        let session = FakeAudioSessionControlling()
+        session.outputs = [hfpPort("bt-out", .bluetoothA2DP)]
+        session.inputs = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.available = [hfpPort("bt-mic", .bluetoothHFP)]
+        session.availableAfterConfigure = [hfpPort("bt-mic", .bluetoothHFP)]
+        let capture = SessionAwareCapture(monitorSession: session)
+        let handler = AudioSessionInterruptionHandler()
+        var ignoredMonitor: LiveConditionMonitor?
+        var ignoredRouteMonitor: IOSAudioRouteMonitor?
+        let service = makeOfflineGateService(
+            session: session,
+            capture: capture,
+            handler: handler,
+            prefix: "interruption_playback_later_turn",
+            conditionMonitorOut: &ignoredMonitor,
+            routeMonitorOut: &ignoredRouteMonitor,
+            tickBox: TickBox()
+        )
+        let monitor = try! XCTUnwrap(ignoredMonitor)
+        service.startIfAllowed()
+
+        let listening = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(listening, "precondition: listening on the fake isolated route")
+        let routerReady = await waitUntil(timeout: 5) { service.intentRouterIsReadyForTesting }
+        XCTAssertTrue(routerReady, "precondition: the router settled before the interruption")
+
+        // The interruption ends without resume; an unrelated route change then
+        // releases the hold. No playback start is pending, so the release turn
+        // closes with nothing acting on it.
+        postInterruption(.began)
+        let stopped = await waitUntil(timeout: 5) { !service.isListening }
+        XCTAssertTrue(stopped, "began stops listening")
+        postEnded(shouldResume: false)
+        let held = await waitUntil(timeout: 5) { handler.endedWithoutResume }
+        XCTAssertTrue(held, "precondition: the ended without resume holds the gate")
+        // A re-publication of the same ModelsReady values is an emission that is
+        // NOT a genuine trigger: it releases the hold (still a closed-by-
+        // interruption posture) without re-arming the withheld restart, so
+        // nothing restarts on its own — the stranded state.
+        monitor.updateModelsReady(.allowed)
+        let released = await waitUntil(timeout: 5) { !handler.endedWithoutResume }
+        XCTAssertTrue(released, "precondition: the unrelated emission released the hold")
+        await drainMainQueue(times: 3)
+        XCTAssertFalse(service.isListening,
+                       "precondition: no playback start followed the release, so listening stays off")
+        // The release's synchronous gate re-run re-acquires on its own: give it
+        // its turn and listening must come back with no play tap at all.
+        let selfRecovered = await waitUntil(timeout: 5) { service.isListening }
+        XCTAssertTrue(selfRecovered,
+                      "a hold released by a non-trigger emission returns listening on its own")
+        let routerSettledAgain = await waitUntil(timeout: 5) { service.intentRouterIsReadyForTesting }
+        XCTAssertTrue(routerSettledAgain, "precondition: the router settled after the recovery")
+
+        // A later play tap finds no hold and no flag; it must change nothing
+        // harmful: listening stays on.
+        NotificationCenter.default.post(name: Constants.Notifications.playbackStarted, object: nil)
+        await drainMainQueue(times: 3)
+        XCTAssertTrue(service.isListening, "a later play tap leaves the recovered listening alone")
+    }
+
     /// Exposure is refreshed only on a route-change notification. If the
     /// session's route changes with no notification (the hole Android's PR
     /// 231 had), the exposure stays stale and, since the tick now re-reads
