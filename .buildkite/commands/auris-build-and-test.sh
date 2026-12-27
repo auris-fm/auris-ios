@@ -902,10 +902,11 @@ set -e
 # changed file names on stdin (`git diff --name-only` output). Pure and
 # side-effect free, so lib/test-strict-voice-gate.sh drives it directly.
 # Every uncertain situation defaults to RUNNING: an empty or unresolvable
-# diff, a missing or empty paths file — a skip must only ever be a
+# diff, a missing or empty paths file, a patterns grep that errors for any
+# reason — a skip must only ever be a
 # proven-unrelated change, never an accident.
 strict_voice_plan_should_run() {
-  local paths_file="$1" branch="$2" changed patterns
+  local paths_file="$1" branch="$2" changed patterns rc
   if [ "$branch" = "main" ]; then
     return 0
   fi
@@ -919,6 +920,14 @@ strict_voice_plan_should_run() {
   patterns=$(grep -vE '^[[:space:]]*(#|$)' "$paths_file") || return 0
   [ -n "$patterns" ] || return 0
   printf '%s\n' "$changed" | grep -Eq -f <(printf '%s\n' "$patterns")
+  rc=$?
+  # grep exits 2+ when the patterns themselves are broken (an unbalanced
+  # regex, an unreadable file), not when nothing matches — and "nothing
+  # matches" is the only thing a skip may rest on. Anything else runs.
+  if [ "$rc" -ge 2 ]; then
+    return 0
+  fi
+  return "$rc"
 }
 
 # The changed file names the strict-voice gate decides on: everything that
@@ -974,7 +983,7 @@ set +e
 # there is no strict-plan section rather than assuming it never happened.
 CHANGED_FILES=$(strict_voice_changed_files)
 if printf '%s\n' "$CHANGED_FILES" | strict_voice_plan_should_run \
-     "$(dirname "$0")/../lib/strict-voice-paths.txt" "${BUILDKITE_BRANCH:-}"; then
+     "$AURIS_LIB_DIR/strict-voice-paths.txt" "${BUILDKITE_BRANCH:-}"; then
   run_strict_voice_resolution_phase
   STRICT_VOICE_RESOLUTION_STATUS=$?
   # The same startup race can strike the strict plan; the shared backstop resets

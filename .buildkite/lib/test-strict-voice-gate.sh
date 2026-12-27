@@ -103,6 +103,12 @@ rc=$?
 [ $rc -eq 0 ]
 report $? "an all-comments paths file runs the plan — never a silent skip (got exit $rc)"
 
+printf '^podcasts/VoiceControl/\n(^unbalanced\n' > "$TMP_DIR/broken-regex.txt"
+out=$(gate_at "$TMP_DIR/broken-regex.txt" feature/p1 "podcasts/VoiceControl/Sinks/CloudRouteSink.swift")
+rc=$?
+[ $rc -eq 0 ]
+report $? "a broken regex in the paths file runs the plan — grep's error is not a skip (got exit $rc)"
+
 # --- the list is the one place, and it is not empty ---
 
 [ -s "$PATHS_FILE" ]
@@ -117,7 +123,7 @@ grep -q 'podcasts/VoiceControl/' "$PATHS_FILE" \
   && grep -q '\.buildkite/' "$PATHS_FILE" \
   && grep -qF 'podcasts\.xcodeproj/' "$PATHS_FILE" \
   && grep -qF 'Modules/Package\.(swift|resolved)$' "$PATHS_FILE"
-report $? "the list covers the voice dirs, the strict plan, and CI files"
+report $? "the list covers the voice dirs, the strict plan, the CI files, and the project and package pins"
 
 # --- the changed-files computation, against a throwaway git repo ---
 # The gate is only as good as the diff it decides on: renames out of a watched

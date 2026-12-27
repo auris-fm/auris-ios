@@ -159,9 +159,6 @@ run_case() {
     extract_fn grant_test_permissions
     extract_fn grant_permissions
     extract_fn run_test_phase
-    # The strict-voice gate: the extracted call site consults it, so the real
-    # function body must be present here too.
-    extract_fn strict_voice_plan_should_run
     # The trap is installed before the extracted call site too: the gate's
     # exit fires before a trap registered only below it would ever be
     # installed.
@@ -256,9 +253,10 @@ run_strict_case() {
     extract_fn grant_permissions
     extract_fn run_strict_voice_resolution_phase
     extract_fn startup_race_backstop
-    # The extracted strict call site consults the gate, so its body must be
-    # present here too.
+    # The extracted strict call site consults the gate and the changed-files
+    # helper, so both real bodies must be present here too.
     extract_fn strict_voice_plan_should_run
+    extract_fn strict_voice_changed_files
     echo "AURIS_LIB_DIR='$LIBDIR'"
     echo 'trap '"'"'echo "STEP_STATUS=$STRICT_VOICE_RESOLUTION_STATUS"'"'"' EXIT'
     # The flags the shared backstop records into; initialized here, outside the
