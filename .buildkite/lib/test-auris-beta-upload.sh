@@ -10,7 +10,9 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$HERE/../.."
 CMD="$ROOT/.buildkite/commands/auris-beta-upload.sh"
-PIPE="$ROOT/.buildkite/auris-pipeline.yml"
+# The beta-upload step lives in the steps file the upload command ships, not
+# in auris-pipeline.yml (one upload step since the main-suite-skip change).
+PIPE="$ROOT/.buildkite/auris-steps.yml"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
