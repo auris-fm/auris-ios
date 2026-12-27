@@ -20,6 +20,12 @@ class VoiceControlService: ObservableObject {
     private let conditionMonitor: LiveConditionMonitor
     private let routeMonitor: IOSAudioRouteMonitor
     private let interruptionHandler: AudioSessionInterruptionHandler
+    /// Asks the gate chain for a fresh evaluation with the CURRENT inputs
+    /// without any input changing. The chain only re-runs when one of its
+    /// inputs publishes, so a trigger that must be acted on after the fact
+    /// (a playback start whose hold another emission already released)
+    /// nudges it here.
+    private let gateReevaluation = PassthroughSubject<Void, Never>()
     private let asrEngine: VoiceAsrEngine
     private let wakeWordDetector: WakeWordDetectorProtocol
     private let intentRouter: any IntentClassifying
@@ -516,8 +522,12 @@ class VoiceControlService: ObservableObject {
             ),
             // The active interruption is a gate INPUT: began closes the gate, ended
             // re-runs it. Without it, any other input emission re-arms capture while
-            // the interruption is live.
-            interruptionHandler.$isInterrupted
+            // the interruption is live. A `gateReevaluation` nudge re-runs the gate
+            // with the current interruption value (no input changed).
+            Publishers.Merge(
+                interruptionHandler.$isInterrupted,
+                gateReevaluation.map { [interruptionHandler] _ in interruptionHandler.isInterrupted }
+            )
         )
         // Pass the published Bool through — do not re-read the signal inside the
         // gate (that raced with log-before-assign and inverted wakeWord/continuous).
@@ -645,20 +655,36 @@ class VoiceControlService: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { @MainActor [weak self] _ in
                 guard let self else { return }
-                guard self.interruptionHandler.endedWithoutResume else { return }
+                // A playback start acts only when a hold is behind it: either the
+                // ended-without-resume hold is standing (the release flips
+                // `isInterrupted`, re-running the gate synchronously), or another
+                // emission already released it while this queued delivery waited
+                // on main (the one-shot flag). With no hold at all a playback
+                // start changes nothing, as on main: it must not re-arm a
+                // withheld restart or clear a failed-start suppression, or every
+                // tap on play would retry a failing device.
+                let holdReleasedHere = self.interruptionHandler.consumeHoldReleasedByOtherEmission()
+                guard self.interruptionHandler.endedWithoutResume || holdReleasedHere else { return }
                 // A genuine trigger: re-arm, clear the start-failure and
-                // attempted-route dedups, THEN release. The release flips
-                // `isInterrupted`, and the gate re-runs synchronously — the
-                // re-entrant delivery lands before this sink returns and must
-                // see the fresh restart budget, exactly as
-                // `processRestartTriggers` re-arms before its emission. Under
-                // a real withhold (`isArmed == false`), re-arm alone clears
-                // it: `stopWasUserOrInterruption` would leave `mayStart`
-                // false in either order.
+                // attempted-route dedups. Under a real withhold
+                // (`isArmed == false`) this is what clears it.
                 self.restartPolicy.reArm()
                 self.captureStartFailedInputUID = nil
                 self.acquisitionAttemptedRoute = nil
-                self.interruptionHandler.releaseEndedWithoutResumeHold(releasedBy: "playback started")
+                if self.interruptionHandler.endedWithoutResume {
+                    // The hold is standing: the release flips `isInterrupted`,
+                    // and the gate re-runs synchronously — the re-entrant
+                    // delivery lands before this sink returns and must see the
+                    // fresh restart budget.
+                    self.interruptionHandler.releaseEndedWithoutResumeHold(releasedBy: "playback started")
+                } else {
+                    // The hold was already released by another emission (a
+                    // route change or a condition source re-publishing while
+                    // this queued delivery waited on main): nothing flips now,
+                    // so ask the gate for a fresh evaluation with the re-armed
+                    // budget.
+                    self.gateReevaluation.send(())
+                }
             }
             .store(in: &cancellables)
     }
@@ -678,6 +704,10 @@ class VoiceControlService: ObservableObject {
             interruptionHandler.releaseEndedWithoutResumeHold(
                 releasedBy: "posture \(gatePosture) → \(gate.posture)"
             )
+            // This emission, not a playback start, did the releasing: the queued
+            // playback-start sink must still act on it (re-arm, clear dedups,
+            // nudge the gate), or listening would never restart.
+            interruptionHandler.recordHoldReleasedByOtherEmission()
             return
         }
         let previous = gateState
