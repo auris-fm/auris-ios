@@ -876,7 +876,7 @@ echo "--- :mag: Checking every lib self-test is launched"
 # coverage test is launched separately and excluded here.
 UNLAUNCHED=$(comm -23 \
   <(ls .buildkite/lib/test-*.sh | sort) \
-  <(grep -o 'run_bg bash \.buildkite/lib/test-[a-z-]*\.sh' "${BASH_SOURCE[0]}" | awk '{print $3}' | sort -u))
+  <(grep -oE '^[[:space:]]*run_bg bash [^ ]*\.buildkite/lib/test-[a-z0-9-]+\.sh' "${BASH_SOURCE[0]}" | awk '{print $NF}' | sort -u))
 SELFTEST_LAUNCH_COVERAGE_STATUS=0
 if [ -n "$UNLAUNCHED" ]; then
   echo "test files never launched by this step:"
