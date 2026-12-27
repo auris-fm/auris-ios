@@ -45,6 +45,21 @@ gate() {
 out=$(gate main "podcasts/Utilities/Foo.swift")
 report $? "main always runs the plan (got: $out)"
 
+# The call site pipes into the gate under `set -euo pipefail`. A gate that
+# returned on main before draining stdin lets the writer take SIGPIPE (141)
+# once the pipe buffer fills, and pipefail turns the whole pipeline non-zero —
+# skipping the plan on main. The diff must be bigger than a pipe buffer to
+# show it at all.
+dir=$(mktemp -d)
+extract_fn strict_voice_plan_should_run > "$dir/gate.sh"
+printf 'strict_voice_plan_should_run %q %q\n' "$PATHS_FILE" main >> "$dir/gate.sh"
+big=$(awk 'BEGIN{s=""; for(i=0;i<20000;i++) s=s "podcasts/Utilities/Foo.swift\n"; print s}')
+( set -euo pipefail; printf '%s\n' "$big" | bash "$dir/gate.sh" )
+rc=$?
+rm -rf "$dir"
+[ $rc -eq 0 ]
+report $? "a piped main build is not skipped by SIGPIPE under pipefail (got exit $rc)"
+
 out=$(gate feature/p1 "")
 report $? "an unresolvable or empty diff runs the plan — the safe default (got: $out)"
 
