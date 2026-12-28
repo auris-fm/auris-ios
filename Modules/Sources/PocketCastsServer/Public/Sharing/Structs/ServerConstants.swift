@@ -68,7 +68,7 @@ public enum ServerConstants {
             production() ? "https://pocketcasts.com/pair" : "https://pocketcasts.net/pair"
         }
 
-        public static let support = "https://support.pocketcasts.com/ios/"
+        public static let support = "https://auris.fm/support"
         public static let cancelSubscription = "https://support.pocketcasts.com/knowledge-base/how-to-cancel-a-subscription/"
         /// Auris' own legal pages (accounts.md "Legal links"): the single source
         /// every screen reads.
@@ -81,10 +81,12 @@ public enum ServerConstants {
         public static let appStore = "https://apps.apple.com/app/id414834813"
         public static let appStoreReview = "https://apps.apple.com/app/id414834813?action=write-review"
         public static let podrollLearnMore = "https://support.pocketcasts.com/knowledge-base/podroll/"
-        public static let supportPlaybackDownloadErrors = "https://support.pocketcasts.com/knowledge-base/download-and-playback-errors/"
-        public static let supportEpisodeAccessIssues = "https://support.pocketcasts.com/knowledge-base/episode-access-issues/"
-        public static let supportEpisodeNotFound = "https://support.pocketcasts.com/knowledge-base/episode-not-found/"
-        public static let supportEpisodeServerProblem = "https://support.pocketcasts.com/knowledge-base/episode-server-problem/"
+        /// Playback-error help links all point at Auris support; users never
+        /// land on Pocket Casts' knowledge base.
+        public static let supportPlaybackDownloadErrors = support
+        public static let supportEpisodeAccessIssues = support
+        public static let supportEpisodeNotFound = support
+        public static let supportEpisodeServerProblem = support
     }
 
     private static func production() -> Bool {
