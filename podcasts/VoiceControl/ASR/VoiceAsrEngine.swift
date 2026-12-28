@@ -11,7 +11,11 @@ class VoiceAsrEngine {
     private let signalFilter: SignalFilter
     private let wakeWordDetector: WakeWordDetectorProtocol
     private let gracePeriodSignal: GracePeriodSignal
-    private let stageTimer: RecognitionStageTimer
+    /// The clock each utterance's own stage timer reads. A timer per utterance:
+    /// concurrent utterances (admission is free-running) must never share one —
+    /// a second utterance's `mark()` landing inside the first's `build()` is
+    /// the index-out-of-range crash.
+    private let stageClock: MonotonicClock
     private let wakeThreshold: Float
     private let translationStage: TranslationStage?
 
@@ -802,7 +806,7 @@ class VoiceAsrEngine {
         self.signalFilter = signalFilter
         self.wakeWordDetector = wakeWordDetector
         self.gracePeriodSignal = gracePeriodSignal
-        self.stageTimer = RecognitionStageTimer(clock: clock)
+        self.stageClock = clock
         self.wakeThreshold = wakeThreshold
         self.translationStage = translationStage
         let cache = routeDelayCache
@@ -1454,6 +1458,8 @@ class VoiceAsrEngine {
             if !captureHandedToRouting { contributionCollector?.finalizeDeferredCompletion(context: utteranceContext) }
         }
         lastUtteranceContextForTesting = utteranceContext
+        // THIS turn's stage timer: concurrent utterances each own theirs.
+        let stageTimer = RecognitionStageTimer(clock: stageClock)
 
         // The acoustic end of speech travels with the utterance: the endpoint fires a hangover
         // later, and a latency record measured from the endpoint would report a wait shorter than
@@ -1793,7 +1799,7 @@ class VoiceAsrEngine {
         }
         let asrMs = Int(Date().timeIntervalSince(asrStartedAt) * 1000)
         stageTimer.mark() // ASR result
-        emitStageTiming(detectedConfidence: detectedConfidence)
+        emitStageTiming(stageTimer, detectedConfidence: detectedConfidence)
 
         // The check's deadline is ASR's completion: whatever has not answered by
         // now is an error, recorded once, and never consulted again.
@@ -2102,7 +2108,7 @@ class VoiceAsrEngine {
 
     /// Computes and emits the per-utterance stage timings. `detectedConfidence`
     /// is the wake detector score for positive detections; nil otherwise.
-    private func emitStageTiming(detectedConfidence: Float?) {
+    private func emitStageTiming(_ stageTimer: RecognitionStageTimer, detectedConfidence: Float?) {
         let wakeResult = detectedConfidence.map { $0 >= wakeThreshold ? "detected" : "not_detected" }
         guard let timing = stageTimer.build(
             wakeResult: wakeResult ?? "not_detected",

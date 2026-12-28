@@ -67,7 +67,8 @@ final class NoQueueAsrTests: XCTestCase {
         }
     }
 
-    private func makeEngine(backend: AsrBackend, wake: WakeWordDetectorProtocol, segmenter: NativeVadSegmenter) -> VoiceAsrEngine {
+    private func makeEngine(backend: AsrBackend, wake: WakeWordDetectorProtocol, segmenter: NativeVadSegmenter,
+                            clock: MonotonicClock = SystemMonotonicClock()) -> VoiceAsrEngine {
         let grace = GracePeriodSignal()
         grace.onCommandRecognized()
         let engine = VoiceAsrEngine(
@@ -77,6 +78,7 @@ final class NoQueueAsrTests: XCTestCase {
             signalFilter: SignalFilter(),
             wakeWordDetector: wake,
             gracePeriodSignal: grace,
+            clock: clock,
             translationStage: nil
         )
         engine.listeningMode = .continuous
@@ -520,6 +522,46 @@ final class NoQueueAsrTests: XCTestCase {
         )
         lock.lock(); defer { lock.unlock() }
         XCTAssertEqual(backend.transcribeCalls, 2)
+    }
+    /// The two utterances the crash saw: both admitted while nothing claims
+    /// the recognition slot yet (the gate runs late), with a clock that
+    /// yields between its reads so the old shared `RecognitionStageTimer`
+    /// interleaved its array. The build must never trap.
+    func test_concurrentAdmission_stageTimersNeverShareMarks() async throws {
+        final class YieldingClock: MonotonicClock, @unchecked Sendable {
+            private let lock = NSLock()
+            private var t: CFTimeInterval = 0
+            func now() -> CFTimeInterval {
+                lock.lock(); defer { lock.unlock() }
+                t += 0.001
+                return t
+            }
+        }
+        let backend = GatedAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"))
+        defer { backend.releaseAll() }
+        let segmenter = NativeVadSegmenter()
+        let engine = makeEngine(backend: backend, wake: ContinuousWakeStub(), segmenter: segmenter, clock: YieldingClock())
+        let emit = installProductionEmitter(engine: engine, segmenter: segmenter)
+
+        var stageTimings: [[String]] = []
+        let timingsLock = NSLock()
+        engine.onStageTiming = { timing in
+            timingsLock.lock()
+            stageTimings.append([String(format: "%.1f", timing.segmentToWakeMs)])
+            timingsLock.unlock()
+        }
+        emit([Float](repeating: 0.01, count: 1600))
+        emit([Float](repeating: 0.02, count: 1600))
+        backend.releaseAll()
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(5)) { backend.transcribeCalls >= 1 },
+            "admission must complete without trapping")
+        // The second utterance must not have contributed its marks to the
+        // first's timing: with one shared timer the first build saw 5+ marks
+        // (or crashed on the count/subscript race) and reported garbage.
+        let timings = { () -> [[String]] in timingsLock.lock(); defer { timingsLock.unlock() }; return stageTimings }()
+        XCTAssertLessThanOrEqual(timings.count, 1, "at most the one admitted utterance emits a timing")
+        await Task.yield()
     }
 }
 
