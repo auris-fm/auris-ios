@@ -1213,41 +1213,50 @@ report "a clean fetch runs the ancestry check once, and an off-main HEAD is stil
 #     too, so the check names every file rather than walking one chain; a
 #     second Release definition would split the preflight from the archive
 #     this PR keeps joined.
-secrets_override_files() { # echoes each file outside {base, debug} that sets SECRETS_DIR
-  local f
-  for f in "$ROOT"/config/*.xcconfig "$ROOT"/Config/PocketCastsTV.*.xcconfig; do
+secrets_override_files() { # $1 = repo root; echoes each offending file
+  # Only the base and the Debug override may set SECRETS_DIR, in any file the
+  # configurations can pick up: config/*.xcconfig and the TV app's own
+  # Config/PocketCastsTV.*.xcconfig (target-level bases can override project
+  # settings, so naming every file beats walking one include chain). Both
+  # globs must match at least their known count: a glob that silently matches
+  # nothing -- after a folder rename, say -- would check nothing.
+  local root="$1" f matches=0
+  for f in "$root"/config/*.xcconfig; do
     [ -f "$f" ] || continue
+    matches=$((matches + 1))
     case "$(basename "$f")" in
       PocketCasts.base.xcconfig|PocketCasts.debug.xcconfig) continue ;;
     esac
     grep -qE '^[[:space:]]*SECRETS_DIR[[:space:]]*=' "$f" && { echo "$f"; return 0; }
   done
+  [[ "$matches" -ge 5 ]] || fail "the config glob matched only $matches file(s); the check would see nothing"
+  matches=0
+  for f in "$root"/"Pocket Casts TV App"/Config/PocketCastsTV.*.xcconfig; do
+    [ -f "$f" ] || continue
+    matches=$((matches + 1))
+    case "$(basename "$f")" in
+      PocketCastsTV.base.xcconfig|PocketCastsTV.debug.xcconfig) continue ;;
+    esac
+    grep -qE '^[[:space:]]*SECRETS_DIR[[:space:]]*=' "$f" && { echo "$f"; return 0; }
+  done
+  [[ "$matches" -ge 4 ]] || fail "the TV config glob matched only $matches file(s); the check would see nothing"
   return 1
 }
 
 # The real tree must be clean; otherwise a config edit would hide the finding.
-out=$(secrets_override_files); rc=$?
+out=$(secrets_override_files "$ROOT"); rc=$?
 [[ "$rc" == 0 ]] && fail "an xcconfig outside the base and debug sets SECRETS_DIR ($out)"
 [[ "$rc" == 1 ]] || fail "the secrets-override check failed for another reason (rc: $rc)"
 echo "ok: no SECRETS_DIR override outside the base and debug"
 
-# Red proof: the same check run against a MUTATED copy of config/ -- a
-# Release file that grows its own SECRETS_DIR -- must be caught. The check
-# takes the tree root as its argument for exactly this.
-secrets_override_files_in() { # $1 = repo root
-  local f
-  for f in "$1"/config/*.xcconfig "$1"/Config/PocketCastsTV.*.xcconfig; do
-    [ -f "$f" ] || continue
-    case "$(basename "$f")" in
-      PocketCasts.base.xcconfig|PocketCasts.debug.xcconfig) continue ;;
-    esac
-    grep -qE '^[[:space:]]*SECRETS_DIR[[:space:]]*=' "$f" && { echo "$f"; return 0; }
-  done
-  return 1
-}
-rm -rf "$TMP/mutrepo"; mkdir -p "$TMP/mutrepo"; cp -R "$ROOT/config" "$TMP/mutrepo/config"
+# Red proof: the SAME function against a MUTATED copy of the tree -- a Release
+# file that grows its own SECRETS_DIR -- must be caught. One function, two
+# trees, so the mutation proves the check that guards the real files.
+rm -rf "$TMP/mutrepo"; mkdir -p "$TMP/mutrepo"
+cp -R "$ROOT/config" "$TMP/mutrepo/config"
+cp -R "$ROOT/Pocket Casts TV App/Config" "$TMP/mutrepo/Config"
 printf '\nSECRETS_DIR = $(HOME)/sneaky\n' >> "$TMP/mutrepo/config/PocketCasts.release.xcconfig"
-out=$(secrets_override_files_in "$TMP/mutrepo")
+out=$(secrets_override_files "$TMP/mutrepo")
 [[ -n "$out" ]] || fail "the mutation (a Release SECRETS_DIR override) was NOT caught"
 echo "ok red: mutation caught at $out"
 report "no SECRETS_DIR override exists outside the base and debug, and a mutated one is caught"
