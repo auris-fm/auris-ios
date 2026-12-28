@@ -68,7 +68,7 @@ public enum ServerConstants {
             production() ? "https://pocketcasts.com/pair" : "https://pocketcasts.net/pair"
         }
 
-        public static let support = "https://support.pocketcasts.com/ios/"
+        public static let support = "https://auris.fm/support"
         public static let cancelSubscription = "https://support.pocketcasts.com/knowledge-base/how-to-cancel-a-subscription/"
         public static let termsOfUse = "https://support.pocketcasts.com/article/terms-of-use/"
         public static let privacyPolicy = "https://support.pocketcasts.com/article/privacy-policy/"

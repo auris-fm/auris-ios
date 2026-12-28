@@ -13,8 +13,8 @@ enum SupportRequestType {
 /// Describes the email a support or feedback request is sent as: who it goes to, its subject,
 /// and the device details and logs that go with it.
 struct SupportConfig {
-    static let supportAddress = "support@pocketcasts.com"
-    static let chatbotSupportAddress = "chatbot-support@pocketcasts.com"
+    static let supportAddress = "info@auris.fm"
+    static let chatbotSupportAddress = "info@auris.fm"
 
     struct Attachment {
         let fileName: String
