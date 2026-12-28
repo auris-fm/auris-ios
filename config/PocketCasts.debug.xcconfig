@@ -32,3 +32,11 @@ OTHER_SWIFT_FLAGS = -D STAGING -D DEBUG
 // \$() breaks up the // so xcconfig does not treat it as a comment delimiter.
 // Baked into the build so it survives reinstalls on a shared simulator.
 AURIS_CLOUD_BASE_URL = https:/$()/api-staging.auris.fm
+
+// Staging reads its own secrets: a Google iOS client ID is tied to one bundle
+// id, so the staging app (`fm.auris.debug`) cannot reuse the production pair
+// that lives in the base SECRETS_DIR. Debug builds read secrets-debug/;
+// Release (the TestFlight archive and everything the beta preflight checks)
+// keeps the base dir. The directory is seeded by copying the base one and
+// swapping `google_sign_in_secret` and `GoogleSignIn.txt` for the staging IDs.
+SECRETS_DIR = $(HOME)/.configure/pocketcasts-ios/secrets-debug
