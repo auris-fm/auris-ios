@@ -45,13 +45,25 @@ struct TermsNoticeModel {
             // the request carries its own credential, and while held nothing
             // refreshes an expired token — freshAccessToken() refreshes it.
             let token = try await freshToken()
-            // The current server answers with a renewed session: swap the
-            // access token, keep the refresh token, feed terms_current to
-            // the hold. An older server's `204` means accepted, nothing to
-            // swap.
-            if let session = try await client.acceptTerms(accessToken: token) {
-                ServerSettings.commitTermsAcceptance(session, defaults: defaults)
+            // The attempt is captured BEFORE the request: the current server
+            // answers with a renewed session, and its commit goes through the
+            // one renewal path. A sign-out between request and answer
+            // supersedes the attempt, so the commit leaves the session — and
+            // the hold — untouched.
+            guard let attempt = ServerSettings.beginAuthentication(explicit: false) else {
+                return .failed(Self.message(for: APIError.TOKEN_DEAUTH))
             }
+            if let session = try await client.acceptTerms(accessToken: token) {
+                guard ServerSettings.commitAuthentication(AuthenticationResponse(session: session),
+                                                          for: attempt, defaults: defaults) else {
+                    ServerSettings.finishAuthentication(attempt)
+                    return .failed(L10n.aurisTermsNoticeNoSession)
+                }
+                ServerSettings.finishAuthentication(attempt)
+                return .accepted
+            }
+            // An older server's `204`: accepted, nothing to swap.
+            ServerSettings.finishAuthentication(attempt)
             ServerSettings.setAccountTermsCurrent(true, defaults: defaults)
             return .accepted
         } catch let error as APIError where error == .TOKEN_DEAUTH {

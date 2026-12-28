@@ -442,31 +442,6 @@ public extension ServerSettings {
         defaults.removeObject(forKey: ServerConstants.UserDefaults.accountTermsCurrent)
     }
 
-    /// Commits the renewed session a terms acceptance's `200` body carries:
-    /// swap the access token, keep the stored refresh token unless the body
-    /// brings a new one, record the expiry from `expires_in`, and feed the
-    /// body's `terms_current` to the hold. Not a sign-in: identity (uuid,
-    /// email) is unchanged, so none of the attempt bookkeeping applies, and
-    /// storage is injectable so controls can exercise it without touching
-    /// the keychain.
-    static func commitTermsAcceptance(_ session: AccountSession,
-                                      read: (String) throws -> String? = { try KeychainHelper.string(for: $0) },
-                                      write: ((String?, String) -> Bool)? = nil,
-                                      defaults: UserDefaults = .standard) {
-        let save = write ?? { KeychainHelper.save(string: $0, key: $1, accessibility: kSecAttrAccessibleAfterFirstUnlock) }
-        save(session.accessToken, ServerConstants.Values.syncingV2TokenKey)
-        if !session.refreshToken.isEmpty {
-            save(session.refreshToken, ServerConstants.Values.refreshTokenKey)
-        }
-        if session.expiresInBackground > 0 {
-            defaults.set(Date().addingTimeInterval(TimeInterval(session.expiresInBackground)).timeIntervalSince1970,
-                         forKey: ServerConstants.UserDefaults.accessTokenExpiresAt)
-        } else {
-            defaults.removeObject(forKey: ServerConstants.UserDefaults.accessTokenExpiresAt)
-        }
-        setAccountTermsCurrent(session.accountTermsCurrent, defaults: defaults)
-    }
-
     class var syncingV2Token: String? {
         get {
             authenticationLock.withLock {

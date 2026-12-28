@@ -304,14 +304,14 @@ final class AccountApiClientTermsTests: XCTestCase {
         }
     }
 
-    /// The commit swaps the access token, keeps the stored refresh token when
-    /// the body has none, records the expiry, and feeds `terms_current` to
-    /// the hold — all through injectable storage so no test touches the
-    /// keychain.
-    func test_commitTermsAcceptance_swapsAccess_keepsRefresh_setsExpiryAndTerms() {
+    /// The `200` acceptance commits through the one renewal path: an attempt
+    /// begun before the request, a commit of the response's session. Access
+    /// swapped, the stored refresh token kept when the body has none, expiry
+    /// recorded, `terms_current` fed to the hold. Storage is injectable, so
+    /// no test touches the keychain.
+    func test_termsCommit_200_swapsAccess_keepsRefresh_setsExpiryAndTerms() {
         let defaults = UserDefaults(suiteName: "terms-accept-tests")!
         defaults.removePersistentDomain(forName: "terms-accept-tests")
-        // Keyed by the REAL storage keys, which is what the commit writes.
         let refreshKey = ServerConstants.Values.refreshTokenKey
         let accessKey = ServerConstants.Values.syncingV2TokenKey
         var stored = [refreshKey: "stored-refresh", accessKey: "old-access"]
@@ -319,22 +319,26 @@ final class AccountApiClientTermsTests: XCTestCase {
         let write: ((String?, String) -> Bool)? = { value, key in
             if let value { stored[key] = value } else { stored.removeValue(forKey: key) }
             return true
+        }
+        guard let attempt = ServerSettings.beginAuthentication(explicit: false) else {
+            return XCTFail("a fresh non-explicit attempt should always begin")
         }
         let session = AccountSession(accessToken: "new-access", refreshToken: "", expiresInBackground: 3600,
                                      accountId: "acc-1", accountEmail: "a@b.c", accountTermsCurrent: true)
-        ServerSettings.commitTermsAcceptance(session, read: read, write: write, defaults: defaults)
+        XCTAssertTrue(ServerSettings.commitAuthentication(AuthenticationResponse(session: session),
+                                                          for: attempt, read: read, write: write, defaults: defaults))
         XCTAssertEqual(stored[accessKey], "new-access", "access token swapped")
         XCTAssertEqual(stored[refreshKey], "stored-refresh", "refresh token kept")
-        let expiresAt = defaults.object(forKey: ServerConstants.UserDefaults.accessTokenExpiresAt) as? Double
-        XCTAssertNotNil(expiresAt, "expiry recorded from expires_in")
+        XCTAssertNotNil(defaults.object(forKey: ServerConstants.UserDefaults.accessTokenExpiresAt), "expiry recorded from expires_in")
         XCTAssertTrue(ServerSettings.accountTermsCurrent(defaults: defaults), "terms fact fed to the hold")
     }
 
-    /// A body that carries a refresh token replaces the stored one.
-    func test_commitTermsAcceptance_withNewRefreshToken_replacesIt() {
+    /// A sign-out between request and answer supersedes the attempt: the
+    /// commit is refused and the stored session is untouched.
+    func test_termsCommit_afterSignOut_isRefusedAndTouchesNothing() {
         let defaults = UserDefaults(suiteName: "terms-accept-tests")!
         defaults.removePersistentDomain(forName: "terms-accept-tests")
-        // Keyed by the REAL storage keys, which is what the commit writes.
+        defaults.set(false, forKey: ServerConstants.UserDefaults.accountTermsCurrent)
         let refreshKey = ServerConstants.Values.refreshTokenKey
         let accessKey = ServerConstants.Values.syncingV2TokenKey
         var stored = [refreshKey: "stored-refresh", accessKey: "old-access"]
@@ -343,11 +347,40 @@ final class AccountApiClientTermsTests: XCTestCase {
             if let value { stored[key] = value } else { stored.removeValue(forKey: key) }
             return true
         }
-        let session = AccountSession(accessToken: "new-access", refreshToken: "new-refresh", expiresInBackground: 0,
+        guard let attempt = ServerSettings.beginAuthentication(explicit: false) else {
+            return XCTFail("a fresh non-explicit attempt should always begin")
+        }
+        // A sign-in (explicit) bumps the generation, superseding the attempt.
+        let signIn = ServerSettings.beginAuthentication(email: "x@y.z")
+        ServerSettings.finishAuthentication(signIn!)
+        let session = AccountSession(accessToken: "new-access", refreshToken: "", expiresInBackground: 3600,
                                      accountId: "acc-1", accountEmail: "a@b.c", accountTermsCurrent: true)
-        ServerSettings.commitTermsAcceptance(session, read: read, write: write, defaults: defaults)
-        XCTAssertEqual(stored[refreshKey], "new-refresh", "a body refresh token replaces the stored one")
-        XCTAssertNil(defaults.object(forKey: ServerConstants.UserDefaults.accessTokenExpiresAt), "no expires_in, no recorded expiry")
+        XCTAssertFalse(ServerSettings.commitAuthentication(AuthenticationResponse(session: session),
+                                                           for: attempt, read: read, write: write, defaults: defaults))
+        XCTAssertEqual(stored[accessKey], "old-access", "the session was not touched")
+        XCTAssertEqual(stored[refreshKey], "stored-refresh", "the session was not touched")
+        XCTAssertFalse(ServerSettings.accountTermsCurrent(defaults: defaults), "the hold stays")
+    }
+
+    /// A failed write keeps the hold and rolls the stored values back.
+    func test_termsCommit_failedWrite_keepsTheHold() {
+        let defaults = UserDefaults(suiteName: "terms-accept-tests")!
+        defaults.removePersistentDomain(forName: "terms-accept-tests")
+        defaults.set(false, forKey: ServerConstants.UserDefaults.accountTermsCurrent)
+        let refreshKey = ServerConstants.Values.refreshTokenKey
+        let accessKey = ServerConstants.Values.syncingV2TokenKey
+        var stored = [refreshKey: "stored-refresh", accessKey: "old-access"]
+        let read: (String) throws -> String? = { stored[$0] }
+        let write: ((String?, String) -> Bool)? = { _, _ in false }
+        guard let attempt = ServerSettings.beginAuthentication(explicit: false) else {
+            return XCTFail("a fresh non-explicit attempt should always begin")
+        }
+        let session = AccountSession(accessToken: "new-access", refreshToken: "", expiresInBackground: 3600,
+                                     accountId: "acc-1", accountEmail: "a@b.c", accountTermsCurrent: true)
+        XCTAssertFalse(ServerSettings.commitAuthentication(AuthenticationResponse(session: session),
+                                                           for: attempt, read: read, write: write, defaults: defaults))
+        XCTAssertEqual(stored[accessKey], "old-access", "the failed write rolled back")
+        XCTAssertFalse(ServerSettings.accountTermsCurrent(defaults: defaults), "the hold stays")
     }
 
     /// A 409 from the acceptance route surfaces with the server's code.
