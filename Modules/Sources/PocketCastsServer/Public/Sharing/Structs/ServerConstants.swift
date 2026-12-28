@@ -81,10 +81,10 @@ public enum ServerConstants {
         public static let podrollLearnMore = "https://support.pocketcasts.com/knowledge-base/podroll/"
         /// Playback-error help links all point at Auris support; users never
         /// land on Pocket Casts' knowledge base.
-        public static let supportPlaybackDownloadErrors = "https://auris.fm/support"
-        public static let supportEpisodeAccessIssues = "https://auris.fm/support"
-        public static let supportEpisodeNotFound = "https://auris.fm/support"
-        public static let supportEpisodeServerProblem = "https://auris.fm/support"
+        public static let supportPlaybackDownloadErrors = support
+        public static let supportEpisodeAccessIssues = support
+        public static let supportEpisodeNotFound = support
+        public static let supportEpisodeServerProblem = support
     }
 
     private static func production() -> Bool {

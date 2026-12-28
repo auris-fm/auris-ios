@@ -7,7 +7,7 @@ import XCTest
 /// email, the logs email, and the online-support page — so a Pocket Casts
 /// address cannot quietly come back.
 final class SupportAddressTests: XCTestCase {
-    func testSupportAndChatbotAddressesAreAuris() {
+    func testSupportAddressIsAuris() {
         XCTAssertEqual(SupportConfig.supportAddress, "info@auris.fm")
     }
 
