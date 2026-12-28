@@ -70,8 +70,10 @@ public enum ServerConstants {
 
         public static let support = "https://support.pocketcasts.com/ios/"
         public static let cancelSubscription = "https://support.pocketcasts.com/knowledge-base/how-to-cancel-a-subscription/"
-        public static let termsOfUse = "https://support.pocketcasts.com/article/terms-of-use/"
-        public static let privacyPolicy = "https://support.pocketcasts.com/article/privacy-policy/"
+        /// Auris' own legal pages (accounts.md "Legal links"): the single source
+        /// every screen reads.
+        public static let termsOfUse = "https://auris.fm/terms"
+        public static let privacyPolicy = "https://auris.fm/privacy"
         public static let plusInfo = "https://pocketcasts.com/plus/"
         public static let pocketcastsDotCom = "https://pocketcasts.com/"
         public static let automatticDotCom = "https://automattic.com/"
