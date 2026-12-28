@@ -1,4 +1,5 @@
 import XCTest
+import PocketCastsUtils
 @testable import PocketCastsServer
 @testable import podcasts
 
@@ -132,6 +133,30 @@ final class TermsNoticeTests: XCTestCase {
         let outcome = await model(client, freshToken: { "held-access-token" }).agree()
         XCTAssertEqual(outcome, .failed(L10n.aurisTermsNoticeNoSession))
         XCTAssertFalse(termsCurrent())
+    }
+
+    /// A current server's `200` session commits through agree: the access
+    /// token swaps in the host session, the hold releases, and agree reports
+    /// accepted. This is the suite's one case driving the full 200 path
+    /// (decode → `commitAuthentication` → `.accepted`); the host session is
+    /// restored by the shared teardown.
+    func test_agree_200_commitsAndReleasesTheHold() async {
+        setTermsCurrent(false)
+        // The commit keeps the stored refresh token when the body has none,
+        // and refuses without one — the snapshot restores whatever the host
+        // had, so the test can plant a stored refresh.
+        KeychainHelper.save(string: "stored-host-refresh", key: ServerConstants.Values.refreshTokenKey,
+                            accessibility: kSecAttrAccessibleAfterFirstUnlock)
+        XCTAssertNotEqual(ServerSettings.syncingV2Token, "renewed-access")
+        let client = StubClient()
+        client.session = AccountSession(accessToken: "renewed-access", refreshToken: "", expiresInBackground: 3600,
+                                        accountId: ServerSettings.userId ?? "acc-1", accountEmail: "a@b.c", accountTermsCurrent: true)
+        let outcome = await model(client, freshToken: { "held-access-token" }).agree()
+        XCTAssertEqual(outcome, .accepted)
+        XCTAssertEqual(ServerSettings.syncingV2Token, "renewed-access", "the renewed access token swapped in")
+        XCTAssertEqual(try? KeychainHelper.string(for: ServerConstants.Values.refreshTokenKey),
+                       "stored-host-refresh", "the stored refresh token is kept")
+        XCTAssertTrue(termsCurrent())
     }
 
     /// An older server's `204` still means accepted, with terms current.

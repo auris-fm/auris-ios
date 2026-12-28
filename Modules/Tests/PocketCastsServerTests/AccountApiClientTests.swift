@@ -222,7 +222,7 @@ final class AccountApiClientTermsTests: XCTestCase {
         let connector = TermsStubConnector()
         connector.respond = { _ in (self.body("{}"), self.httpResponse(204)) }
         let client = client(connector)
-        try await client.acceptTerms(accessToken: "held-access-token")
+        _ = try await client.acceptTerms(accessToken: "held-access-token")
         XCTAssertEqual(connector.lastRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer held-access-token")
         try await client.deleteAccount(accessToken: "held-access-token")
         XCTAssertEqual(connector.lastRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer held-access-token")
@@ -253,7 +253,7 @@ final class AccountApiClientTermsTests: XCTestCase {
     func test_acceptTerms_postsVersion_andExpects204() async throws {
         let connector = TermsStubConnector()
         connector.respond = { _ in (nil, self.httpResponse(204)) }
-        try await client(connector).acceptTerms()
+        _ = try await client(connector).acceptTerms()
         let request = try XCTUnwrap(connector.lastRequest)
         XCTAssertEqual(request.url?.absoluteString, "https://api-staging.auris.fm/api/v1/account/terms")
         let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String])
@@ -298,7 +298,6 @@ final class AccountApiClientTermsTests: XCTestCase {
         do {
             _ = try await client(connector).acceptTerms()
             XCTFail("expected a decode refusal")
-        } catch is DecodingError {
         } catch let AccountAPIError.api(status, _) {
             XCTAssertEqual(status, 200)
         }
@@ -415,7 +414,7 @@ final class AccountApiClientTermsTests: XCTestCase {
         let connector = TermsStubConnector()
         connector.respond = { _ in (self.body(#"{"error":"terms_outdated"}"#), self.httpResponse(409)) }
         do {
-            try await client(connector).acceptTerms()
+            _ = try await client(connector).acceptTerms()
             XCTFail("expected terms_outdated")
         } catch let AccountAPIError.api(status, code) {
             XCTAssertEqual(status, 409)
