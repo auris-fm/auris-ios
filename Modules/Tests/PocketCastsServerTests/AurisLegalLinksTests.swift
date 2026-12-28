@@ -13,5 +13,4 @@ final class AurisLegalLinksTests: XCTestCase {
     func test_privacyPolicy_isTheAurisPrivacyPage() {
         XCTAssertEqual(ServerConstants.Urls.privacyPolicy, "https://auris.fm/privacy")
     }
-
 }
