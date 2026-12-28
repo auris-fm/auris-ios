@@ -12,11 +12,15 @@ final class TermsNoticeTests: XCTestCase {
         var error: Error?
         /// The session a current-server `200` carries; nil reads as `204`.
         var session: AccountSession?
+        /// Runs mid-request, so a test can start a competing sign-in while
+        /// the acceptance is in flight.
+        var duringRequest: (() -> Void)?
         private(set) var calls = 0
         private(set) var lastToken: String?
         func acceptTerms(accessToken: String) async throws -> AccountSession? {
             calls += 1
             lastToken = accessToken
+            duringRequest?()
             if let error { throw error }
             accepted = true
             return session
@@ -114,13 +118,17 @@ final class TermsNoticeTests: XCTestCase {
 
     /// A current server answers with a renewed session, and an explicit
     /// sign-in started while the accept request is in flight supersedes the
-    /// attempt: agree fails and the hold stays. The commit is refused before
-    /// any write, so the real keychain is never touched.
+    /// attempt: agree fails and the hold stays. The generation guard refuses
+    /// the commit before any keychain read or write.
     func test_agree_200WithRefusedCommit_failsAndKeepsTheHold() async {
         setTermsCurrent(false)
         let client = StubClient()
         client.session = AccountSession(accessToken: "new-access", refreshToken: "", expiresInBackground: 3600,
                                         accountId: "acc-1", accountEmail: "a@b.c", accountTermsCurrent: true)
+        client.duringRequest = {
+            let signIn = ServerSettings.beginAuthentication(email: "x@y.z")
+            ServerSettings.finishAuthentication(signIn!)
+        }
         let outcome = await model(client, freshToken: { "held-access-token" }).agree()
         XCTAssertEqual(outcome, .failed(L10n.aurisTermsNoticeNoSession))
         XCTAssertFalse(termsCurrent())
