@@ -215,10 +215,10 @@ assert_real_credentials() {
   return 1
 }
 
-# Where the beta's secrets live: derived from the ONE definition the builds
-# use, the SECRETS_DIR line in PocketCasts.base.xcconfig. No Release override
-# exists: the preflight checks the file at exactly the directory the archive
-# reads, so a second path cannot drift back in. (Debug has its own SECRETS_DIR
+# Where the beta's secrets live: derived from the Release definition, the
+# SECRETS_DIR line in PocketCasts.base.xcconfig. No Release override exists:
+# the preflight checks the file at exactly the directory the archive reads,
+# so a second path cannot drift back in. (Debug has its own SECRETS_DIR
 # override in PocketCasts.debug.xcconfig — staging secrets — but the beta
 # archives Release and greps the base file only.) The remainder after $(HOME)
 # resolves against this run's HOME, exactly as the build resolves it. A line
