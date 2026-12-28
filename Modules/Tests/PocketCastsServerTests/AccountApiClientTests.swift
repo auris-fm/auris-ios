@@ -222,7 +222,7 @@ final class AccountApiClientTermsTests: XCTestCase {
         let connector = TermsStubConnector()
         connector.respond = { _ in (self.body("{}"), self.httpResponse(204)) }
         let client = client(connector)
-        try await client.acceptTerms(accessToken: "held-access-token")
+        _ = try await client.acceptTerms(accessToken: "held-access-token")
         XCTAssertEqual(connector.lastRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer held-access-token")
         try await client.deleteAccount(accessToken: "held-access-token")
         XCTAssertEqual(connector.lastRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer held-access-token")
@@ -253,11 +253,160 @@ final class AccountApiClientTermsTests: XCTestCase {
     func test_acceptTerms_postsVersion_andExpects204() async throws {
         let connector = TermsStubConnector()
         connector.respond = { _ in (nil, self.httpResponse(204)) }
-        try await client(connector).acceptTerms()
+        _ = try await client(connector).acceptTerms()
         let request = try XCTUnwrap(connector.lastRequest)
         XCTAssertEqual(request.url?.absoluteString, "https://api-staging.auris.fm/api/v1/account/terms")
         let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String])
         XCTAssertEqual(json["terms_version"], TermsOfService.currentVersion)
+    }
+
+    /// The current server answers the acceptance with `200` and a renewed
+    /// session: a new access token, `expires_in`, and the account object with
+    /// its `terms_current`. The refresh token may be absent — the stored one
+    /// is kept — so the decode tolerates that.
+    func test_acceptTerms_200Body_returnsTheRenewedSession() async throws {
+        let connector = TermsStubConnector()
+        connector.respond = { _ in (self.body(#"{"access_token":"new-access","expires_in":3600,"account":{"id":"acc-1","email":"a@b.c","terms_current":true}}"#), self.httpResponse(200)) }
+        let session = try await client(connector).acceptTerms()
+        XCTAssertEqual(session?.accessToken, "new-access")
+        XCTAssertEqual(session?.expiresInBackground, 3600)
+        XCTAssertEqual(session?.accountTermsCurrent, true)
+        XCTAssertEqual(session?.refreshToken, "", "no refresh token in the body: the stored one is kept")
+    }
+
+    /// A body that does carry a refresh token decodes with it.
+    func test_acceptTerms_200Body_withRefreshToken_decodesIt() async throws {
+        let connector = TermsStubConnector()
+        connector.respond = { _ in (self.body(#"{"access_token":"new-access","refresh_token":"new-refresh","expires_in":3600,"account":{"id":"acc-1","terms_current":true}}"#), self.httpResponse(200)) }
+        let session = try await client(connector).acceptTerms()
+        XCTAssertEqual(session?.refreshToken, "new-refresh")
+    }
+
+    /// An older server's `204` still means accepted, with nothing to swap.
+    func test_acceptTerms_204_returnsNil() async throws {
+        let connector = TermsStubConnector()
+        connector.respond = { _ in (nil, self.httpResponse(204)) }
+        let session = try await client(connector).acceptTerms()
+        XCTAssertNil(session)
+    }
+
+    /// A non-accepted body (a `200` without an access token) is refused, not
+    /// read as acceptance.
+    func test_acceptTerms_200WithoutToken_throws() async throws {
+        let connector = TermsStubConnector()
+        connector.respond = { _ in (self.body(#"{"account":{"terms_current":true}}"#), self.httpResponse(200)) }
+        do {
+            _ = try await client(connector).acceptTerms()
+            XCTFail("expected a decode refusal")
+        } catch let AccountAPIError.api(status, _) {
+            XCTAssertEqual(status, 200)
+        }
+    }
+
+    /// The `200` acceptance commits through the one renewal path: an attempt
+    /// begun before the request, a commit of the response's session. Access
+    /// swapped, the stored refresh token kept when the body has none, expiry
+    /// recorded, `terms_current` fed to the hold. Storage is injectable, so
+    /// no test touches the keychain.
+    func test_termsCommit_200_swapsAccess_keepsRefresh_setsExpiryAndTerms() {
+        let defaults = UserDefaults(suiteName: "terms-accept-tests")!
+        defaults.removePersistentDomain(forName: "terms-accept-tests")
+        let refreshKey = ServerConstants.Values.refreshTokenKey
+        let accessKey = ServerConstants.Values.syncingV2TokenKey
+        var stored = [refreshKey: "stored-refresh", accessKey: "old-access"]
+        let read: (String) throws -> String? = { stored[$0] }
+        let write: ((String?, String) -> Bool)? = { value, key in
+            if let value { stored[key] = value } else { stored.removeValue(forKey: key) }
+            return true
+        }
+        guard let attempt = ServerSettings.beginAuthentication(explicit: false) else {
+            return XCTFail("a fresh non-explicit attempt should always begin")
+        }
+        let session = AccountSession(accessToken: "new-access", refreshToken: "", expiresInBackground: 3600,
+                                     accountId: "acc-1", accountEmail: "a@b.c", accountTermsCurrent: true)
+        XCTAssertTrue(ServerSettings.commitAuthentication(AuthenticationResponse(session: session),
+                                                          for: attempt, read: read, write: write, defaults: defaults))
+        XCTAssertEqual(stored[accessKey], "new-access", "access token swapped")
+        XCTAssertEqual(stored[refreshKey], "stored-refresh", "refresh token kept")
+        XCTAssertNotNil(defaults.object(forKey: ServerConstants.UserDefaults.accessTokenExpiresAt), "expiry recorded from expires_in")
+        XCTAssertTrue(ServerSettings.accountTermsCurrent(defaults: defaults), "terms fact fed to the hold")
+    }
+
+    /// A sign-out between request and answer supersedes the attempt: the
+    /// commit is refused and the stored session is untouched.
+    func test_termsCommit_afterSignOut_isRefusedAndTouchesNothing() {
+        let defaults = UserDefaults(suiteName: "terms-accept-tests")!
+        defaults.removePersistentDomain(forName: "terms-accept-tests")
+        defaults.set(false, forKey: ServerConstants.UserDefaults.accountTermsCurrent)
+        let refreshKey = ServerConstants.Values.refreshTokenKey
+        let accessKey = ServerConstants.Values.syncingV2TokenKey
+        var stored = [refreshKey: "stored-refresh", accessKey: "old-access"]
+        let read: (String) throws -> String? = { stored[$0] }
+        let write: ((String?, String) -> Bool)? = { value, key in
+            if let value { stored[key] = value } else { stored.removeValue(forKey: key) }
+            return true
+        }
+        guard let attempt = ServerSettings.beginAuthentication(explicit: false) else {
+            return XCTFail("a fresh non-explicit attempt should always begin")
+        }
+        // A real sign-out supersedes the attempt.
+        ServerSettings.invalidateAuthentication(defaults: defaults) { }
+        let session = AccountSession(accessToken: "new-access", refreshToken: "", expiresInBackground: 3600,
+                                     accountId: "acc-1", accountEmail: "a@b.c", accountTermsCurrent: true)
+        XCTAssertFalse(ServerSettings.commitAuthentication(AuthenticationResponse(session: session),
+                                                           for: attempt, read: read, write: write, defaults: defaults))
+        XCTAssertEqual(stored[accessKey], "old-access", "the session was not touched")
+        XCTAssertEqual(stored[refreshKey], "stored-refresh", "the session was not touched")
+        XCTAssertFalse(ServerSettings.accountTermsCurrent(defaults: defaults), "the hold stays")
+    }
+
+    /// A sign-in (explicit) between request and answer supersedes the attempt
+    /// the same way a sign-out does.
+    func test_termsCommit_afterSignIn_isRefusedAndTouchesNothing() {
+        let defaults = UserDefaults(suiteName: "terms-accept-tests")!
+        defaults.removePersistentDomain(forName: "terms-accept-tests")
+        defaults.set(false, forKey: ServerConstants.UserDefaults.accountTermsCurrent)
+        let refreshKey = ServerConstants.Values.refreshTokenKey
+        let accessKey = ServerConstants.Values.syncingV2TokenKey
+        var stored = [refreshKey: "stored-refresh", accessKey: "old-access"]
+        let read: (String) throws -> String? = { stored[$0] }
+        let write: ((String?, String) -> Bool)? = { value, key in
+            if let value { stored[key] = value } else { stored.removeValue(forKey: key) }
+            return true
+        }
+        guard let attempt = ServerSettings.beginAuthentication(explicit: false) else {
+            return XCTFail("a fresh non-explicit attempt should always begin")
+        }
+        // An explicit sign-in bumps the generation, superseding the attempt.
+        let signIn = ServerSettings.beginAuthentication(email: "x@y.z")
+        ServerSettings.finishAuthentication(signIn!)
+        let session = AccountSession(accessToken: "new-access", refreshToken: "", expiresInBackground: 3600,
+                                     accountId: "acc-1", accountEmail: "a@b.c", accountTermsCurrent: true)
+        XCTAssertFalse(ServerSettings.commitAuthentication(AuthenticationResponse(session: session),
+                                                           for: attempt, read: read, write: write, defaults: defaults))
+        XCTAssertEqual(stored[accessKey], "old-access", "the session was not touched")
+        XCTAssertFalse(ServerSettings.accountTermsCurrent(defaults: defaults), "the hold stays")
+    }
+
+    /// A failed write keeps the hold and rolls the stored values back.
+    func test_termsCommit_failedWrite_keepsTheHold() {
+        let defaults = UserDefaults(suiteName: "terms-accept-tests")!
+        defaults.removePersistentDomain(forName: "terms-accept-tests")
+        defaults.set(false, forKey: ServerConstants.UserDefaults.accountTermsCurrent)
+        let refreshKey = ServerConstants.Values.refreshTokenKey
+        let accessKey = ServerConstants.Values.syncingV2TokenKey
+        var stored = [refreshKey: "stored-refresh", accessKey: "old-access"]
+        let read: (String) throws -> String? = { stored[$0] }
+        let write: ((String?, String) -> Bool)? = { _, _ in false }
+        guard let attempt = ServerSettings.beginAuthentication(explicit: false) else {
+            return XCTFail("a fresh non-explicit attempt should always begin")
+        }
+        let session = AccountSession(accessToken: "new-access", refreshToken: "", expiresInBackground: 3600,
+                                     accountId: "acc-1", accountEmail: "a@b.c", accountTermsCurrent: true)
+        XCTAssertFalse(ServerSettings.commitAuthentication(AuthenticationResponse(session: session),
+                                                           for: attempt, read: read, write: write, defaults: defaults))
+        XCTAssertEqual(stored[accessKey], "old-access", "the failed write rolled back")
+        XCTAssertFalse(ServerSettings.accountTermsCurrent(defaults: defaults), "the hold stays")
     }
 
     /// A 409 from the acceptance route surfaces with the server's code.
@@ -265,7 +414,7 @@ final class AccountApiClientTermsTests: XCTestCase {
         let connector = TermsStubConnector()
         connector.respond = { _ in (self.body(#"{"error":"terms_outdated"}"#), self.httpResponse(409)) }
         do {
-            try await client(connector).acceptTerms()
+            _ = try await client(connector).acceptTerms()
             XCTFail("expected terms_outdated")
         } catch let AccountAPIError.api(status, code) {
             XCTAssertEqual(status, 409)

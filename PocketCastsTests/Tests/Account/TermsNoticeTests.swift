@@ -1,4 +1,5 @@
 import XCTest
+import PocketCastsUtils
 @testable import PocketCastsServer
 @testable import podcasts
 
@@ -10,13 +11,20 @@ final class TermsNoticeTests: XCTestCase {
     private final class StubClient: TermsAccepting {
         var accepted = false
         var error: Error?
+        /// The session a current-server `200` carries; nil reads as `204`.
+        var session: AccountSession?
+        /// Runs mid-request, so a test can start a competing sign-in while
+        /// the acceptance is in flight.
+        var duringRequest: (() -> Void)?
         private(set) var calls = 0
         private(set) var lastToken: String?
-        func acceptTerms(accessToken: String) async throws {
+        func acceptTerms(accessToken: String) async throws -> AccountSession? {
             calls += 1
             lastToken = accessToken
+            duringRequest?()
             if let error { throw error }
             accepted = true
+            return session
         }
     }
 
@@ -109,6 +117,57 @@ final class TermsNoticeTests: XCTestCase {
         XCTAssertTrue(termsCurrent())
     }
 
+    /// A current server answers with a renewed session, and an explicit
+    /// sign-in started while the accept request is in flight supersedes the
+    /// attempt: agree fails and the hold stays. The generation guard refuses
+    /// the commit before any keychain read or write.
+    func test_agree_200WithRefusedCommit_failsAndKeepsTheHold() async {
+        setTermsCurrent(false)
+        let client = StubClient()
+        client.session = AccountSession(accessToken: "new-access", refreshToken: "", expiresInBackground: 3600,
+                                        accountId: "acc-1", accountEmail: "a@b.c", accountTermsCurrent: true)
+        client.duringRequest = {
+            let signIn = ServerSettings.beginAuthentication(email: "x@y.z")
+            ServerSettings.finishAuthentication(signIn!)
+        }
+        let outcome = await model(client, freshToken: { "held-access-token" }).agree()
+        XCTAssertEqual(outcome, .failed(L10n.aurisTermsNoticeNoSession))
+        XCTAssertFalse(termsCurrent())
+    }
+
+    /// A current server's `200` session commits through agree: the access
+    /// token swaps in the host session, the hold releases, and agree reports
+    /// accepted. This is the suite's one case driving the full 200 path
+    /// (decode → `commitAuthentication` → `.accepted`); the host session is
+    /// restored by the shared teardown.
+    func test_agree_200_commitsAndReleasesTheHold() async {
+        setTermsCurrent(false)
+        // The commit keeps the stored refresh token when the body has none,
+        // and refuses without one — the snapshot restores whatever the host
+        // had, so the test can plant a stored refresh.
+        KeychainHelper.save(string: "stored-host-refresh", key: ServerConstants.Values.refreshTokenKey,
+                            accessibility: kSecAttrAccessibleAfterFirstUnlock)
+        XCTAssertNotEqual(ServerSettings.syncingV2Token, "renewed-access")
+        let client = StubClient()
+        client.session = AccountSession(accessToken: "renewed-access", refreshToken: "", expiresInBackground: 3600,
+                                        accountId: ServerSettings.userId ?? "acc-1", accountEmail: "a@b.c", accountTermsCurrent: true)
+        let outcome = await model(client, freshToken: { "held-access-token" }).agree()
+        XCTAssertEqual(outcome, .accepted)
+        XCTAssertEqual(ServerSettings.syncingV2Token, "renewed-access", "the renewed access token swapped in")
+        XCTAssertEqual(try? KeychainHelper.string(for: ServerConstants.Values.refreshTokenKey),
+                       "stored-host-refresh", "the stored refresh token is kept")
+        XCTAssertTrue(termsCurrent())
+    }
+
+    /// An older server's `204` still means accepted, with terms current.
+    func test_agree_204_returnsAcceptedWithTermsCurrent() async {
+        setTermsCurrent(false)
+        let client = StubClient()
+        let outcome = await model(client).agree()
+        XCTAssertEqual(outcome, .accepted)
+        XCTAssertTrue(termsCurrent())
+    }
+
     func test_notNow_leavesTheHoldUntouched() async {
         setTermsCurrent(false)
         let client = StubClient()
@@ -127,11 +186,11 @@ final class TermsNoticeTests: XCTestCase {
 @MainActor
 final class TermsNoticePresenterTests: XCTestCase {
     private final class AcceptingStub: TermsAccepting {
-        func acceptTerms(accessToken: String) async throws {}
+        func acceptTerms(accessToken: String) async throws -> AccountSession? { nil }
     }
 
     private final class FailingStub: TermsAccepting {
-        func acceptTerms(accessToken: String) async throws { throw URLError(.notConnectedToInternet) }
+        func acceptTerms(accessToken: String) async throws -> AccountSession? { throw URLError(.notConnectedToInternet) }
     }
 
     private var suiteName = ""
