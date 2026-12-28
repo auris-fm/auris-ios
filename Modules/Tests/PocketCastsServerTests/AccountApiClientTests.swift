@@ -260,6 +260,96 @@ final class AccountApiClientTermsTests: XCTestCase {
         XCTAssertEqual(json["terms_version"], TermsOfService.currentVersion)
     }
 
+    /// The current server answers the acceptance with `200` and a renewed
+    /// session: a new access token, `expires_in`, and the account object with
+    /// its `terms_current`. The refresh token may be absent — the stored one
+    /// is kept — so the decode tolerates that.
+    func test_acceptTerms_200Body_returnsTheRenewedSession() async throws {
+        let connector = TermsStubConnector()
+        connector.respond = { _ in (self.body(#"{"access_token":"new-access","expires_in":3600,"account":{"id":"acc-1","email":"a@b.c","terms_current":true}}"#), self.httpResponse(200)) }
+        let session = try await client(connector).acceptTerms()
+        XCTAssertEqual(session?.accessToken, "new-access")
+        XCTAssertEqual(session?.expiresInBackground, 3600)
+        XCTAssertEqual(session?.accountTermsCurrent, true)
+        XCTAssertEqual(session?.refreshToken, "", "no refresh token in the body: the stored one is kept")
+    }
+
+    /// A body that does carry a refresh token decodes with it.
+    func test_acceptTerms_200Body_withRefreshToken_decodesIt() async throws {
+        let connector = TermsStubConnector()
+        connector.respond = { _ in (self.body(#"{"access_token":"new-access","refresh_token":"new-refresh","expires_in":3600,"account":{"id":"acc-1","terms_current":true}}"#), self.httpResponse(200)) }
+        let session = try await client(connector).acceptTerms()
+        XCTAssertEqual(session?.refreshToken, "new-refresh")
+    }
+
+    /// An older server's `204` still means accepted, with nothing to swap.
+    func test_acceptTerms_204_returnsNil() async throws {
+        let connector = TermsStubConnector()
+        connector.respond = { _ in (nil, self.httpResponse(204)) }
+        let session = try await client(connector).acceptTerms()
+        XCTAssertNil(session)
+    }
+
+    /// A non-accepted body (a `200` without an access token) is refused, not
+    /// read as acceptance.
+    func test_acceptTerms_200WithoutToken_throws() async throws {
+        let connector = TermsStubConnector()
+        connector.respond = { _ in (self.body(#"{"account":{"terms_current":true}}"#), self.httpResponse(200)) }
+        do {
+            _ = try await client(connector).acceptTerms()
+            XCTFail("expected a decode refusal")
+        } catch is DecodingError {
+        } catch let AccountAPIError.api(status, _) {
+            XCTAssertEqual(status, 200)
+        }
+    }
+
+    /// The commit swaps the access token, keeps the stored refresh token when
+    /// the body has none, records the expiry, and feeds `terms_current` to
+    /// the hold — all through injectable storage so no test touches the
+    /// keychain.
+    func test_commitTermsAcceptance_swapsAccess_keepsRefresh_setsExpiryAndTerms() {
+        let defaults = UserDefaults(suiteName: "terms-accept-tests")!
+        defaults.removePersistentDomain(forName: "terms-accept-tests")
+        // Keyed by the REAL storage keys, which is what the commit writes.
+        let refreshKey = ServerConstants.Values.refreshTokenKey
+        let accessKey = ServerConstants.Values.syncingV2TokenKey
+        var stored = [refreshKey: "stored-refresh", accessKey: "old-access"]
+        let read: (String) throws -> String? = { stored[$0] }
+        let write: ((String?, String) -> Bool)? = { value, key in
+            if let value { stored[key] = value } else { stored.removeValue(forKey: key) }
+            return true
+        }
+        let session = AccountSession(accessToken: "new-access", refreshToken: "", expiresInBackground: 3600,
+                                     accountId: "acc-1", accountEmail: "a@b.c", accountTermsCurrent: true)
+        ServerSettings.commitTermsAcceptance(session, read: read, write: write, defaults: defaults)
+        XCTAssertEqual(stored[accessKey], "new-access", "access token swapped")
+        XCTAssertEqual(stored[refreshKey], "stored-refresh", "refresh token kept")
+        let expiresAt = defaults.object(forKey: ServerConstants.UserDefaults.accessTokenExpiresAt) as? Double
+        XCTAssertNotNil(expiresAt, "expiry recorded from expires_in")
+        XCTAssertTrue(ServerSettings.accountTermsCurrent(defaults: defaults), "terms fact fed to the hold")
+    }
+
+    /// A body that carries a refresh token replaces the stored one.
+    func test_commitTermsAcceptance_withNewRefreshToken_replacesIt() {
+        let defaults = UserDefaults(suiteName: "terms-accept-tests")!
+        defaults.removePersistentDomain(forName: "terms-accept-tests")
+        // Keyed by the REAL storage keys, which is what the commit writes.
+        let refreshKey = ServerConstants.Values.refreshTokenKey
+        let accessKey = ServerConstants.Values.syncingV2TokenKey
+        var stored = [refreshKey: "stored-refresh", accessKey: "old-access"]
+        let read: (String) throws -> String? = { stored[$0] }
+        let write: ((String?, String) -> Bool)? = { value, key in
+            if let value { stored[key] = value } else { stored.removeValue(forKey: key) }
+            return true
+        }
+        let session = AccountSession(accessToken: "new-access", refreshToken: "new-refresh", expiresInBackground: 0,
+                                     accountId: "acc-1", accountEmail: "a@b.c", accountTermsCurrent: true)
+        ServerSettings.commitTermsAcceptance(session, read: read, write: write, defaults: defaults)
+        XCTAssertEqual(stored[refreshKey], "new-refresh", "a body refresh token replaces the stored one")
+        XCTAssertNil(defaults.object(forKey: ServerConstants.UserDefaults.accessTokenExpiresAt), "no expires_in, no recorded expiry")
+    }
+
     /// A 409 from the acceptance route surfaces with the server's code.
     func test_acceptTerms_olderVersion_throwsTermsOutdated() async throws {
         let connector = TermsStubConnector()

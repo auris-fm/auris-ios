@@ -12,11 +12,12 @@ final class TermsNoticeTests: XCTestCase {
         var error: Error?
         private(set) var calls = 0
         private(set) var lastToken: String?
-        func acceptTerms(accessToken: String) async throws {
+        func acceptTerms(accessToken: String) async throws -> AccountSession? {
             calls += 1
             lastToken = accessToken
             if let error { throw error }
             accepted = true
+            return nil
         }
     }
 
@@ -127,11 +128,11 @@ final class TermsNoticeTests: XCTestCase {
 @MainActor
 final class TermsNoticePresenterTests: XCTestCase {
     private final class AcceptingStub: TermsAccepting {
-        func acceptTerms(accessToken: String) async throws {}
+        func acceptTerms(accessToken: String) async throws -> AccountSession? { nil }
     }
 
     private final class FailingStub: TermsAccepting {
-        func acceptTerms(accessToken: String) async throws { throw URLError(.notConnectedToInternet) }
+        func acceptTerms(accessToken: String) async throws -> AccountSession? { throw URLError(.notConnectedToInternet) }
     }
 
     private var suiteName = ""

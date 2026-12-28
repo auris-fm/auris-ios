@@ -5,11 +5,12 @@ import PocketCastsUtils
 /// What the updated-terms notice needs from the network: one acceptance call,
 /// with the session's access token (the route is exempt from the hold).
 protocol TermsAccepting {
-    func acceptTerms(accessToken: String) async throws
+    /// The renewed session a `200` acceptance carries, or nil on a `204`.
+    func acceptTerms(accessToken: String) async throws -> AccountSession?
 }
 
 extension AccountApiClient: TermsAccepting {
-    func acceptTerms(accessToken: String) async throws {
+    func acceptTerms(accessToken: String) async throws -> AccountSession? {
         try await acceptTerms(accessToken: Optional(accessToken))
     }
 }
@@ -44,7 +45,13 @@ struct TermsNoticeModel {
             // the request carries its own credential, and while held nothing
             // refreshes an expired token — freshAccessToken() refreshes it.
             let token = try await freshToken()
-            try await client.acceptTerms(accessToken: token)
+            // The current server answers with a renewed session: swap the
+            // access token, keep the refresh token, feed terms_current to
+            // the hold. An older server's `204` means accepted, nothing to
+            // swap.
+            if let session = try await client.acceptTerms(accessToken: token) {
+                ServerSettings.commitTermsAcceptance(session, defaults: defaults)
+            }
             ServerSettings.setAccountTermsCurrent(true, defaults: defaults)
             return .accepted
         } catch let error as APIError where error == .TOKEN_DEAUTH {
