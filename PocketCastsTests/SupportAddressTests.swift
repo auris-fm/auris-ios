@@ -23,4 +23,10 @@ final class SupportAddressTests: XCTestCase {
             XCTAssertEqual(URL(string: url)?.host, "auris.fm", "\(url) must not be a Pocket Casts knowledge-base link")
         }
     }
+
+    func testSupportEmailTagsAreAuris() {
+        // Plus is centrally granted for everyone (accounts task 1), so "plus" is in the list.
+        XCTAssertEqual(SupportConfig(type: .support).tags,
+                       ["platform_ios", "app_version_\(Settings.appVersion())", "auris", "plus"])
+    }
 }

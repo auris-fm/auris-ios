@@ -51,7 +51,7 @@ struct SupportConfig {
     }
 
     var tags: [String] {
-        var tagList = ["platform_ios", "app_version_\(Settings.appVersion())", "pocket_casts"]
+        var tagList = ["platform_ios", "app_version_\(Settings.appVersion())", "auris"]
 
         if SubscriptionHelper.hasActiveSubscription() {
             tagList.append("plus")
