@@ -1229,7 +1229,10 @@ secrets_override_files() { # $1 = repo root; echoes each offending file
     esac
     grep -qE '^[[:space:]]*SECRETS_DIR[[:space:]]*=' "$f" && { echo "$f"; return 0; }
   done
-  [[ "$matches" -ge 5 ]] || fail "the config glob matched only $matches file(s); the check would see nothing"
+  # 2 = "a glob saw nothing", not "an override was found": this function runs
+  # inside $(...), so a fail() here would only exit the subshell and read as a
+  # clean tree to the caller.
+  [[ "$matches" -ge 5 ]] || return 2
   matches=0
   for f in "$root"/"Pocket Casts TV App"/Config/PocketCastsTV.*.xcconfig; do
     [ -f "$f" ] || continue
@@ -1239,7 +1242,7 @@ secrets_override_files() { # $1 = repo root; echoes each offending file
     esac
     grep -qE '^[[:space:]]*SECRETS_DIR[[:space:]]*=' "$f" && { echo "$f"; return 0; }
   done
-  [[ "$matches" -ge 4 ]] || fail "the TV config glob matched only $matches file(s); the check would see nothing"
+  [[ "$matches" -ge 4 ]] || return 2
   return 1
 }
 
@@ -1254,12 +1257,21 @@ echo "ok: no SECRETS_DIR override outside the base and debug"
 # trees, so the mutation proves the check that guards the real files.
 rm -rf "$TMP/mutrepo"; mkdir -p "$TMP/mutrepo"
 cp -R "$ROOT/config" "$TMP/mutrepo/config"
-cp -R "$ROOT/Pocket Casts TV App/Config" "$TMP/mutrepo/Config"
+cp -R "$ROOT/Pocket Casts TV App" "$TMP/mutrepo/Pocket Casts TV App"
 printf '\nSECRETS_DIR = $(HOME)/sneaky\n' >> "$TMP/mutrepo/config/PocketCasts.release.xcconfig"
 out=$(secrets_override_files "$TMP/mutrepo")
 [[ -n "$out" ]] || fail "the mutation (a Release SECRETS_DIR override) was NOT caught"
 echo "ok red: mutation caught at $out"
 report "no SECRETS_DIR override exists outside the base and debug, and a mutated one is caught"
+
+# Red proof 2: a mutated copy with the TV folder MISSING must fail the count
+# guard (rc 2), not read as a clean tree.
+rm -rf "$TMP/notvrepo"; mkdir -p "$TMP/notvrepo"
+cp -R "$ROOT/config" "$TMP/notvrepo/config"
+out=$(secrets_override_files "$TMP/notvrepo"); rc=$?
+[[ "$rc" == 2 ]] || fail "a missing TV folder read as rc $rc (want 2, the guard), output: $out"
+echo "ok red: missing TV folder caught by the count guard (rc 2)"
+report "a glob that matches nothing fails the check instead of passing silently"
 
 
 echo "all auris-beta-upload self-tests passed"
