@@ -79,10 +79,12 @@ public enum ServerConstants {
         public static let appStore = "https://apps.apple.com/app/id414834813"
         public static let appStoreReview = "https://apps.apple.com/app/id414834813?action=write-review"
         public static let podrollLearnMore = "https://support.pocketcasts.com/knowledge-base/podroll/"
-        public static let supportPlaybackDownloadErrors = "https://support.pocketcasts.com/knowledge-base/download-and-playback-errors/"
-        public static let supportEpisodeAccessIssues = "https://support.pocketcasts.com/knowledge-base/episode-access-issues/"
-        public static let supportEpisodeNotFound = "https://support.pocketcasts.com/knowledge-base/episode-not-found/"
-        public static let supportEpisodeServerProblem = "https://support.pocketcasts.com/knowledge-base/episode-server-problem/"
+        /// Playback-error help links all point at Auris support; users never
+        /// land on Pocket Casts' knowledge base.
+        public static let supportPlaybackDownloadErrors = "https://auris.fm/support"
+        public static let supportEpisodeAccessIssues = "https://auris.fm/support"
+        public static let supportEpisodeNotFound = "https://auris.fm/support"
+        public static let supportEpisodeServerProblem = "https://auris.fm/support"
     }
 
     private static func production() -> Bool {

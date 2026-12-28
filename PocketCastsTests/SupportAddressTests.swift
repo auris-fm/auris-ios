@@ -9,10 +9,18 @@ import XCTest
 final class SupportAddressTests: XCTestCase {
     func testSupportAndChatbotAddressesAreAuris() {
         XCTAssertEqual(SupportConfig.supportAddress, "info@auris.fm")
-        XCTAssertEqual(SupportConfig.chatbotSupportAddress, "info@auris.fm")
     }
 
     func testOnlineSupportURLOpensAurisSupport() {
         XCTAssertEqual(ServerConstants.Urls.support, "https://auris.fm/support")
+    }
+
+    func testPlaybackErrorHelpLinksPointAtAurisSupport() {
+        for url in [ServerConstants.Urls.supportPlaybackDownloadErrors,
+                    ServerConstants.Urls.supportEpisodeAccessIssues,
+                    ServerConstants.Urls.supportEpisodeNotFound,
+                    ServerConstants.Urls.supportEpisodeServerProblem] {
+            XCTAssertEqual(URL(string: url)?.host, "auris.fm", "\(url) must not be a Pocket Casts knowledge-base link")
+        }
     }
 }

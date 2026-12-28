@@ -7,14 +7,12 @@ enum SupportRequestType {
     case feedback
     case satisfactionSurvey
     case support
-    case chatbotSupport
 }
 
 /// Describes the email a support or feedback request is sent as: who it goes to, its subject,
 /// and the device details and logs that go with it.
 struct SupportConfig {
     static let supportAddress = "info@auris.fm"
-    static let chatbotSupportAddress = "info@auris.fm"
 
     struct Attachment {
         let fileName: String
@@ -25,7 +23,7 @@ struct SupportConfig {
     private let maxCharacterCount = 65000
 
     var recipient: String {
-        type == .chatbotSupport ? Self.chatbotSupportAddress : Self.supportAddress
+        Self.supportAddress
     }
 
     var isFeedback: Bool {
@@ -61,10 +59,6 @@ struct SupportConfig {
 
         if case .satisfactionSurvey = type {
             tagList.append("satisfaction_survey")
-        }
-
-        if case .chatbotSupport = type {
-            tagList.append("chatbot_support")
         }
 
         return tagList
