@@ -34,7 +34,7 @@ final class VoiceSharingCoordinator {
          cohortPublisher: VoiceSharingCohortPublisher? = nil,
          scheduledWorkObserver: ScheduledWorkObserver? = nil) {
         self.scheduledWorkObserver = scheduledWorkObserver
-        let store = enrollmentStore ?? .shared
+        let store = enrollmentStore
         self.enrollmentStore = store
         self.cohortPublisher = cohortPublisher ?? VoiceSharingCohortPublisher(store: store)
         // THE baseline arrives from the store, ATOMICALLY with the subscription.
@@ -152,11 +152,6 @@ final class VoiceSharingCoordinator {
         for handler in handlers { handler() }
     }
 
-    var registerGateLostHandlerForTestingCount: Int {
-        gateLostHandlersLock.lock(); let n = gateLostHandlers.count; gateLostHandlersLock.unlock()
-        return n
-    }
-
     func consentGateLostForTesting() { consentGateLost() }
 
     private func removeGateLostHandler(_ id: UUID) {
@@ -201,11 +196,13 @@ final class VoiceSharingCoordinator {
         // leave the old center with a live observer pointing at this coordinator.
         for o in identityObservers { identityCenter?.removeObserver(o) }
         identityObservers.removeAll()
+        cancelPendingRefresh()
         identityCenter = center
         let willSignOut = center.addObserver(
             forName: .serverUserWillBeSignedOut, object: nil, queue: .main
         ) { [weak self] _ in
             guard let self else { return }
+            self.cancelPendingRefresh()
             self.enrollmentStore.transitionToAccount(signedIn: false)
             self.consentGateLost()
         }
@@ -215,9 +212,9 @@ final class VoiceSharingCoordinator {
             guard let self else { return }
             if loginStateReadable() {
                 self.enrollmentStore.transitionToAccount(signedIn: true)
-                let task = Task { await self.refreshProjectionFromServer(accountClient: scheduledRefreshClient) }
-                self.scheduleRefresh(task)
+                self.startProjectionRefresh(accountClient: scheduledRefreshClient)
             } else {
+                self.cancelPendingRefresh()
                 self.enrollmentStore.transitionToAccount(signedIn: false)
                 self.consentGateLost()
             }
@@ -227,13 +224,13 @@ final class VoiceSharingCoordinator {
         // session that predates this process — settle the launch state now.
         if startupAuthReadable() {
             enrollmentStore.transitionToAccount(signedIn: true)
-            let task = Task { await refreshProjectionFromServer(accountClient: scheduledRefreshClient) }
-            scheduleRefresh(task)
+            startProjectionRefresh(accountClient: scheduledRefreshClient)
         }
         return { [weak self] in
             guard let self else { return }
             for o in self.identityObservers { center.removeObserver(o) }
             self.identityObservers.removeAll()
+            self.cancelPendingRefresh()
         }
     }
 
@@ -269,6 +266,31 @@ final class VoiceSharingCoordinator {
             capturedWork.removeAll { tasks.contains($0) }
             capturedWorkLock.unlock()
         }
+    }
+
+    /// The projection refresh armed by the CURRENT installation. Kept so an identity
+    /// invalidation — sign-out, a login-state loss, reinstalling the observers, or
+    /// removing them — can CANCEL it: a refresh armed for one identity must not still
+    /// be running after that identity is gone. Only the latest arm is kept: a newer
+    /// arm replaces (and cancels) the previous one.
+    private var pendingRefresh: Task<Void, Never>?
+    private let pendingRefreshLock = NSLock()
+
+    /// Starts one projection refresh in place of any still pending.
+    private func startProjectionRefresh(accountClient: VoiceSharingAccountClient?) {
+        let task = Task { await self.refreshProjectionFromServer(accountClient: accountClient) }
+        pendingRefreshLock.lock()
+        pendingRefresh?.cancel()
+        pendingRefresh = task
+        pendingRefreshLock.unlock()
+        scheduleRefresh(task)
+    }
+
+    private func cancelPendingRefresh() {
+        pendingRefreshLock.lock()
+        pendingRefresh?.cancel()
+        pendingRefresh = nil
+        pendingRefreshLock.unlock()
     }
 
     private func scheduleRefresh(_ task: Task<Void, Never>) {

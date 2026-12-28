@@ -72,13 +72,17 @@ enum VoiceSharingContributionEncoder {
         /// them, and only when it actually measured.
         let score: Double?
         let threshold: Double?
+        /// How long the stage's own operation took, measured around it (the
+        /// translation call's wall-clock). Nil leaves the member absent — only
+        /// a site that ran and timed the operation sets it.
+        let durationMs: Double?
 
         init(state: String, reason: String? = nil, text: String? = nil, decision: String? = nil,
              translatedText: String? = nil, targetLanguage: String? = nil,
              routingDisposition: String? = nil, sourceLanguage: String? = nil,
              routerInput: String? = nil, predictedIntent: String? = nil,
              predictedTool: String? = nil, outcome: String? = nil,
-             score: Double? = nil, threshold: Double? = nil) {
+             score: Double? = nil, threshold: Double? = nil, durationMs: Double? = nil) {
             self.state = state
             self.reason = reason
             self.text = text
@@ -93,6 +97,7 @@ enum VoiceSharingContributionEncoder {
             self.outcome = outcome
             self.score = score
             self.threshold = threshold
+            self.durationMs = durationMs
         }
 
         func withDecision(_ decision: String) -> StageOutcome {
@@ -317,6 +322,7 @@ enum VoiceSharingContributionEncoder {
             if let decision = outcome.decision { entry["decision"] = decision }
             if let score = outcome.score { entry["score"] = score }
             if let threshold = outcome.threshold { entry["threshold"] = threshold }
+            if let durationMs = outcome.durationMs { entry["duration_ms"] = durationMs }
             if let translated = outcome.translatedText { entry["translated_text"] = translated }
             if let target = outcome.targetLanguage { entry["target_language"] = target }
             if let disposition = outcome.routingDisposition {

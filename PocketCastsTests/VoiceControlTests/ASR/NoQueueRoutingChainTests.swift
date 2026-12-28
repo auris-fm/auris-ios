@@ -47,9 +47,6 @@ final class NoQueueRoutingChainTests: XCTestCase {
             return text == "pause" ? [10] : [1, 10, 2]
         }
         func classify(promptTokenIds: [Int], poolStart: Int, poolEnd: Int) throws -> String { "no_match:" }
-        func generate(prefill: String, nPredict: Int) throws -> String {
-            "<|tool_call_start|>[cloud_route(request='what did the host mean by that remark')]<|tool_call_end|>"
-        }
         func reset() {}
         func release() {}
         var lastError: String { "" }

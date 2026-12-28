@@ -45,7 +45,6 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
 
         let inference = FakeLfmInference()
         inference.classifyLabel = "cloud_route:route"
-        inference.generateResult = "<|tool_call_start|>[cloud_route(request='play something upbeat')]<|tool_call_end|>"
         let modelManager = ModelManager(
             storageDir: FileManager.default.temporaryDirectory
                 .appendingPathComponent("lfm_seed_\(UUID().uuidString)")
@@ -196,7 +195,6 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
 
         let inference = FakeLfmInference()
         inference.classifyLabel = "cloud_route:route"
-        inference.generateResult = "<|tool_call_start|>[cloud_route(request='play something upbeat')]<|tool_call_end|>"
         let modelManager = ModelManager(
             storageDir: FileManager.default.temporaryDirectory
                 .appendingPathComponent("lfm_seed_\(UUID().uuidString)")
@@ -322,7 +320,6 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
         objc_setAssociatedObject(self, "graceauditcloud_cfg", (defaults, fixtureConfig), .OBJC_ASSOCIATION_RETAIN)
         let inference = FakeLfmInference()
         inference.classifyLabel = "cloud_route:route"
-        inference.generateResult = "<|tool_call_start|>[cloud_route(request='play something upbeat')]<|tool_call_end|>"
         let modelManager = ModelManager(
             storageDir: FileManager.default.temporaryDirectory
                 .appendingPathComponent("lfm_seed_\(UUID().uuidString)")
@@ -474,7 +471,6 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
         objc_setAssociatedObject(self, "graceauditpriv_cfg", (defaults, fixtureConfig), .OBJC_ASSOCIATION_RETAIN)
         let inference = FakeLfmInference()
         inference.classifyLabel = "cloud_route:route"
-        inference.generateResult = "<|tool_call_start|>[cloud_route(request='play something upbeat')]<|tool_call_end|>"
         let modelManager = ModelManager(
             storageDir: FileManager.default.temporaryDirectory
                 .appendingPathComponent("lfm_seed_\(UUID().uuidString)")
@@ -556,7 +552,6 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
         objc_setAssociatedObject(self, "graceauditsucc_cfg", (defaults, fixtureConfig), .OBJC_ASSOCIATION_RETAIN)
         let inference = FakeLfmInference()
         inference.classifyLabel = "cloud_route:route"
-        inference.generateResult = "<|tool_call_start|>[cloud_route(request='play something upbeat')]<|tool_call_end|>"
         let modelManager = ModelManager(
             storageDir: FileManager.default.temporaryDirectory
                 .appendingPathComponent("lfm_seed_\(UUID().uuidString)")
@@ -719,7 +714,6 @@ final class GracePlaybackLifetimeAudit: XCTestCase {
         objc_setAssociatedObject(self, "graceaudittrunc_cfg", (defaults, fixtureConfig), .OBJC_ASSOCIATION_RETAIN)
         let inference = FakeLfmInference()
         inference.classifyLabel = "cloud_route:route"
-        inference.generateResult = "<|tool_call_start|>[cloud_route(request='play something upbeat')]<|tool_call_end|>"
         let modelManager = ModelManager(
             storageDir: FileManager.default.temporaryDirectory
                 .appendingPathComponent("lfm_seed_\(UUID().uuidString)")

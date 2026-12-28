@@ -188,8 +188,6 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         let inference = FakeLfmInference()
         bridgeInference = inference
         inference.classifyLabel = "cloud_route:"
-        inference.generateResult =
-            "<|tool_call_start|>[cloud_route(request='play the next one')]<|tool_call_end|>"
         let modelManager = ModelManager(
             storageDir: FileManager.default.temporaryDirectory
                 .appendingPathComponent("lfm_bridge_\(UUID().uuidString)")
@@ -365,15 +363,15 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
 
     private final class RecordingFeedbackRenderer: AudioFeedbackRenderer {
         let requested: OSAllocatedUnfairLock<[String]> = .init(initialState: [])
-        override func render(_ response: VoiceResponse, language: String? = nil) {
+        override func render(_ response: VoiceResponse) {
             switch response {
             case .silent: break
             case .earcon(let id): requested.withLock { $0.append("earcon:\(id)") }
-            case .spoken(let text): requested.withLock { $0.append("spoken:\(text)") }
-            case .combined(let id, let text):
-                requested.withLock { $0.append("earcon:\(id)"); $0.append("spoken:\(text)") }
+            case .spoken(let line): requested.withLock { $0.append("spoken:\(line.text)") }
+            case .combined(let id, let line):
+                requested.withLock { $0.append("earcon:\(id)"); $0.append("spoken:\(line.text)") }
             }
-            super.render(response, language: language)
+            super.render(response)
         }
     }
 
@@ -1738,8 +1736,6 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         // directly in the .intent case, where the pre-dial release lives.
         await MainActor.run {
             self.bridgeInference?.classifyLabel = "cloud_route:route"
-            self.bridgeInference?.generateResult =
-                "<|tool_call_start|>[cloud_route(action='route', request='play the next one')]<|tool_call_end|>"
         }
 
         // 1. The cloud route through the ENGINE's real recognition path; its dial parks.

@@ -19,6 +19,7 @@ final class VoiceSharingBearerTraceControls: XCTestCase {
 
     override func setUpWithError() throws {
         try super.setUpWithError()
+        restoreHostSessionAfterThisTest()
         root = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("BearerTrace-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -177,7 +178,6 @@ final class VoiceSharingBearerTraceControls: XCTestCase {
     func test_accountReadRetryPresentsTheRecoveredBearerAndDoesNotReExchange() async throws {
         // An authenticated session: the store fence is what a projection is read and applied under.
         ServerSettings.userId = "acct-1"
-        defer { ServerSettings.userId = nil }
         StubServer.reset()
         StubServer.setAccepted("tok-from-refresh")
         storedToken = "tok-from-exchange"
@@ -263,15 +263,9 @@ final class VoiceSharingBearerTraceControls: XCTestCase {
     /// tasks it schedules are awaited, the complete auth state is established and restored, and the
     /// only requests that ever appear are reads. Restart and account replacement are contrasted.
     func test_coordinatorIdentityNotificationsRefreshThroughInjectedClientAndNeverMutate() async throws {
-        // Complete auth state, established and restored: the login callback reads syncingEmail.
-        let previousEmail = ServerSettings.syncingEmail()
-        let previousUserID = ServerSettings.userId
+        // Complete auth state: the login callback reads syncingEmail.
         ServerSettings.setSyncingEmail(email: "ios-control@auris.test")
         ServerSettings.userId = "acct-1"
-        defer {
-            ServerSettings.setSyncingEmail(email: previousEmail)
-            ServerSettings.userId = previousUserID
-        }
 
         StubServer.reset()
         StubServer.setAccepted("tok-from-refresh")

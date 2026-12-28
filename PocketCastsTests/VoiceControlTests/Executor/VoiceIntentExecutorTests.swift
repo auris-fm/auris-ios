@@ -238,7 +238,7 @@ final class VoiceIntentExecutorTests: XCTestCase {
         let generation = gracePeriodSignal.currentGeneration()
         XCTAssertTrue(gracePeriodSignal.claimRefusalTone(), "this window is spent")
 
-        mockCloudRouteSink.response = .spoken("Connection lost. Please try again.")
+        mockCloudRouteSink.response = .spoken(SpokenLine(text: "Connection lost. Please try again.", language: "en"))
         mockCloudRouteSink.outcome = .failed(code: "connection_lost")
 
         _ = await executor.execute(CloudRouteIntent(
@@ -258,7 +258,7 @@ final class VoiceIntentExecutorTests: XCTestCase {
         let generation = gracePeriodSignal.currentGeneration()
         XCTAssertTrue(gracePeriodSignal.claimRefusalTone(), "this window is spent")
 
-        mockCloudRouteSink.response = .spoken("Cloud processing is coming soon.")
+        mockCloudRouteSink.response = .spoken(SpokenLine(text: "Cloud processing is coming soon.", language: "en"))
         mockCloudRouteSink.outcome = .refused
 
         _ = await executor.execute(CloudRouteIntent(
@@ -357,8 +357,8 @@ final class VoiceIntentExecutorTests: XCTestCase {
         // same single-result seam the real sink uses.
         mockPlaybackSink.skipResult = "The Daily"
         let response = await executor.execute(PlaybackIntent.nextEpisode)
-        if case .spoken(let text) = response {
-            XCTAssertTrue(text.contains("The Daily"))
+        if case .spoken(let line) = response {
+            XCTAssertTrue(line.text.contains("The Daily"))
         } else {
             XCTFail("Expected spoken response")
         }
@@ -545,7 +545,7 @@ private final class MockPlaybackSink: VoicePlaybackSink {
     var skipResult: String? = "Episode A"
     func nextEpisode() -> VoiceResponse { nextEpisodeWithFact().response }
     func nextEpisodeWithFact() -> (response: VoiceResponse, fact: SinkActionFact?) {
-        let response = VoiceResponse.spoken("Playback: \(skipResult ?? "next episode")")
+        let response = VoiceResponse.spoken(SpokenLine(text: "Playback: \(skipResult ?? "next episode")", language: "en"))
         return skipResult != nil
             ? (response, SinkActionFact(state: "completed", reason: nil))
             : (response, SinkActionFact(state: "not_run", reason: "precondition_failed"))
@@ -576,7 +576,7 @@ private final class MockEffectsSink: VoiceEffectsSink {
     }
     func setTrimMode(_ mode: TrimMode) -> VoiceResponse { lastTrimMode = mode; return .earcon(.success) }
     func setVolumeBoost(enabled: Bool) -> VoiceResponse { lastVolumeBoostEnabled = enabled; return .earcon(.success) }
-    func queryEffects() -> VoiceResponse { .spoken("Speed is 1x") }
+    func queryEffects() -> VoiceResponse { .spoken(SpokenLine(text: "Speed is 1x", language: "en")) }
 }
 
 private final class MockVolumeSink: VoiceVolumeSink {
@@ -585,7 +585,7 @@ private final class MockVolumeSink: VoiceVolumeSink {
 
     func setVolume(_ volume: Int) -> VoiceResponse { lastSetVolume = volume; return .silent }
     func adjustVolume(delta: Int) -> VoiceResponse { lastAdjustDelta = delta; return .silent }
-    func queryVolume() -> VoiceResponse { .spoken("Volume is 80") }
+    func queryVolume() -> VoiceResponse { .spoken(SpokenLine(text: "Volume is 80", language: "en")) }
 }
 
 private final class MockSleepSink: VoiceSleepSink {
@@ -600,7 +600,7 @@ private final class MockSleepSink: VoiceSleepSink {
     func endOfChapter() -> VoiceResponse { .earcon(.success) }
     func addTime(minutes: Int) -> VoiceResponse { .earcon(.success) }
     func cancel() -> VoiceResponse { .earcon(.success) }
-    func query() -> VoiceResponse { .spoken("30 minutes remaining") }
+    func query() -> VoiceResponse { .spoken(SpokenLine(text: "30 minutes remaining", language: "en")) }
 }
 
 private final class MockChapterSink: VoiceChapterSink {
@@ -611,11 +611,11 @@ private final class MockChapterSink: VoiceChapterSink {
     func previous() -> VoiceResponse { .earcon(.success) }
     func byIndex(_ index: Int) -> VoiceResponse { lastIndex = index; return .earcon(.success) }
     func byTitle(_ title: String) -> VoiceResponse { lastTitle = title; return .earcon(.success) }
-    func openLink(index: Int?, query: String?) -> VoiceResponse { .spoken("Opening link") }
-    func queryList() -> VoiceResponse { .spoken("5 chapters") }
-    func queryCurrent() -> VoiceResponse { .spoken("Chapter 3") }
-    func queryCount() -> VoiceResponse { .spoken("5 chapters") }
-    func queryNext() -> VoiceResponse { .spoken("Chapter 4: The Plot Thickens") }
+    func openLink(index: Int?, query: String?) -> VoiceResponse { .spoken(SpokenLine(text: "Opening link", language: "en")) }
+    func queryList() -> VoiceResponse { .spoken(SpokenLine(text: "5 chapters", language: "en")) }
+    func queryCurrent() -> VoiceResponse { .spoken(SpokenLine(text: "Chapter 3", language: "en")) }
+    func queryCount() -> VoiceResponse { .spoken(SpokenLine(text: "5 chapters", language: "en")) }
+    func queryNext() -> VoiceResponse { .spoken(SpokenLine(text: "Chapter 4: The Plot Thickens", language: "en")) }
 }
 
 private final class MockBookmarkSink: VoiceBookmarkSink {
@@ -627,9 +627,9 @@ private final class MockBookmarkSink: VoiceBookmarkSink {
     func play(ref: String) -> VoiceResponse { .earcon(.success) }
     func delete(ref: String) -> VoiceResponse { .earcon(.success) }
     func deleteAll() -> VoiceResponse { .earcon(.success) }
-    func queryList() -> VoiceResponse { .spoken("3 bookmarks") }
-    func queryCount() -> VoiceResponse { .spoken("3 bookmarks") }
-    func queryNearby() -> VoiceResponse { .spoken("No nearby bookmarks") }
+    func queryList() -> VoiceResponse { .spoken(SpokenLine(text: "3 bookmarks", language: "en")) }
+    func queryCount() -> VoiceResponse { .spoken(SpokenLine(text: "3 bookmarks", language: "en")) }
+    func queryNearby() -> VoiceResponse { .spoken(SpokenLine(text: "No nearby bookmarks", language: "en")) }
 }
 
 private final class MockQueueSink: VoiceQueueSink {
@@ -643,34 +643,34 @@ private final class MockQueueSink: VoiceQueueSink {
     func clear() -> VoiceResponse { .earcon(.success) }
     func removeByPodcast(podcast: String) -> VoiceResponse { .earcon(.success) }
     func sort(sortOrder: podcasts.SortOrder) -> VoiceResponse { .earcon(.success) }
-    func queryContents() -> VoiceResponse { .spoken("5 episodes in queue") }
-    func queryNext() -> VoiceResponse { .spoken("Next: The Daily") }
-    func queryLength() -> VoiceResponse { .spoken("2 hours remaining") }
-    func queryIsQueued(episode: String) -> VoiceResponse { .spoken("Yes") }
+    func queryContents() -> VoiceResponse { .spoken(SpokenLine(text: "5 episodes in queue", language: "en")) }
+    func queryNext() -> VoiceResponse { .spoken(SpokenLine(text: "Next: The Daily", language: "en")) }
+    func queryLength() -> VoiceResponse { .spoken(SpokenLine(text: "2 hours remaining", language: "en")) }
+    func queryIsQueued(episode: String) -> VoiceResponse { .spoken(SpokenLine(text: "Yes", language: "en")) }
 }
 
 private final class MockPlaybackQuerySink: VoicePlaybackQuerySink {
-    func whatsPlaying() -> VoiceResponse { .spoken("Currently playing The Daily") }
-    func position() -> VoiceResponse { .spoken("5:30") }
-    func timeRemaining() -> VoiceResponse { .spoken("10 minutes remaining") }
-    func episodeDuration() -> VoiceResponse { .spoken("15 minutes") }
-    func publishDate() -> VoiceResponse { .spoken("Published June 1") }
-    func episodeDescription() -> VoiceResponse { .spoken("Today we discuss...") }
-    func downloadStatus() -> VoiceResponse { .spoken("Downloaded") }
-    func episodeTitle() -> VoiceResponse { .spoken("The Daily") }
-    func currentPodcast() -> VoiceResponse { .spoken("The Daily") }
+    func whatsPlaying() -> VoiceResponse { .spoken(SpokenLine(text: "Currently playing The Daily", language: "en")) }
+    func position() -> VoiceResponse { .spoken(SpokenLine(text: "5:30", language: "en")) }
+    func timeRemaining() -> VoiceResponse { .spoken(SpokenLine(text: "10 minutes remaining", language: "en")) }
+    func episodeDuration() -> VoiceResponse { .spoken(SpokenLine(text: "15 minutes", language: "en")) }
+    func publishDate() -> VoiceResponse { .spoken(SpokenLine(text: "Published June 1", language: "en")) }
+    func episodeDescription() -> VoiceResponse { .spoken(SpokenLine(text: "Today we discuss...", language: "en")) }
+    func downloadStatus() -> VoiceResponse { .spoken(SpokenLine(text: "Downloaded", language: "en")) }
+    func episodeTitle() -> VoiceResponse { .spoken(SpokenLine(text: "The Daily", language: "en")) }
+    func currentPodcast() -> VoiceResponse { .spoken(SpokenLine(text: "The Daily", language: "en")) }
 }
 
 private final class MockStatsQuerySink: VoiceStatsQuerySink {
-    func listeningTime(period: String?) -> VoiceResponse { .spoken("10 hours this week") }
-    func topPodcasts(period: String?) -> VoiceResponse { .spoken("Your top podcast is...") }
-    func episodesFinished(period: String?) -> VoiceResponse { .spoken("15 episodes this month") }
-    func listeningStreak() -> VoiceResponse { .spoken("5 day streak") }
-    func subscriptionCount() -> VoiceResponse { .spoken("12 subscriptions") }
-    func unplayedTotal() -> VoiceResponse { .spoken("50 unplayed") }
-    func downloadStats() -> VoiceResponse { .spoken("5 downloads pending") }
-    func newEpisodes(timeframe: String?) -> VoiceResponse { .spoken("20 new episodes") }
-    func timeSinceLastListen() -> VoiceResponse { .spoken("2 hours ago") }
+    func listeningTime(period: String?) -> VoiceResponse { .spoken(SpokenLine(text: "10 hours this week", language: "en")) }
+    func topPodcasts(period: String?) -> VoiceResponse { .spoken(SpokenLine(text: "Your top podcast is...", language: "en")) }
+    func episodesFinished(period: String?) -> VoiceResponse { .spoken(SpokenLine(text: "15 episodes this month", language: "en")) }
+    func listeningStreak() -> VoiceResponse { .spoken(SpokenLine(text: "5 day streak", language: "en")) }
+    func subscriptionCount() -> VoiceResponse { .spoken(SpokenLine(text: "12 subscriptions", language: "en")) }
+    func unplayedTotal() -> VoiceResponse { .spoken(SpokenLine(text: "50 unplayed", language: "en")) }
+    func downloadStats() -> VoiceResponse { .spoken(SpokenLine(text: "5 downloads pending", language: "en")) }
+    func newEpisodes(timeframe: String?) -> VoiceResponse { .spoken(SpokenLine(text: "20 new episodes", language: "en")) }
+    func timeSinceLastListen() -> VoiceResponse { .spoken(SpokenLine(text: "2 hours ago", language: "en")) }
 }
 
 private final class MockCloudRouteSink: VoiceCloudRouteSink {
@@ -681,7 +681,7 @@ private final class MockCloudRouteSink: VoiceCloudRouteSink {
     /// Overridable so a case can drive a non-completing turn: the executor's grace
     /// decision now depends on this, not on the rendered response.
     var outcome: CloudRouteOutcome = .completed
-    var response: VoiceResponse = .spoken("Here's what I found")
+    var response: VoiceResponse = .spoken(SpokenLine(text: "Here's what I found", language: "en"))
 
     /// The captured origin the executor passed, so a case can assert the turn carries the
     /// window it was dispatched under rather than a live one.

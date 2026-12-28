@@ -180,8 +180,6 @@ final class SinglePredecessorInterruptionControl: XCTestCase {
 
         let inference = FakeLfmInference()
         inference.classifyLabel = "cloud_route:"
-        inference.generateResult =
-            "<|tool_call_start|>[cloud_route(request='play the next one')]<|tool_call_end|>"
         let modelManager = ModelManager(
             storageDir: FileManager.default.temporaryDirectory
                 .appendingPathComponent("lfm_singlepred_\(UUID().uuidString)")

@@ -2060,7 +2060,9 @@ class VoiceAsrEngine {
             report(.init(state: "failed", reason: "provider_error"))
             return (result, "translate=unready(\(detected))")
         }
+        let translateStart = CACurrentMediaTime()
         let translated = await translationStage.translate(text: result.text, sourceLanguage: detected)
+        let translateDurationMs = (CACurrentMediaTime() - translateStart) * 1000
         guard !translated.isEmpty else {
             report(.init(state: "failed", reason: "provider_error"))
             return (result, "translate=blank(\(detected))")
@@ -2073,7 +2075,8 @@ class VoiceAsrEngine {
         // The owning schema already carries `translated_text` and `target_language`, so a successful
         // translation now states what it actually produced instead of only that it ran.
         report(.init(state: "completed", reason: nil,
-                     translatedText: translated, targetLanguage: "en"))
+                     translatedText: translated, targetLanguage: "en",
+                     durationMs: translateDurationMs))
         return (
             AsrResult(text: translated, detectedLanguage: "en"),
             "translate=\(detected)→en '\(translated)'"

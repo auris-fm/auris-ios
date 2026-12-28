@@ -14,41 +14,24 @@ fileprivate extension URL {
 }
 
 class TokenHelperTests: XCTestCase {
-    private var previous: [String: String] = [:]
-    private var previousUserID: String?
-    private var previousIncompleteWrite = false
-    private var setUpCompleted = false
     private let credentialKeys = [ServerConstants.Values.syncingV2TokenKey, ServerConstants.Values.refreshTokenKey,
                                   ServerConstants.Values.syncingEmailKey, ServerConstants.Values.syncingPasswordKey, ServerConstants.Values.appleAuthUserIDKey]
 
     override func setUpWithError() throws {
         try super.setUpWithError()
         // Checked before any shared state is captured or changed, so a skipped test leaves the host untouched.
-        setUpCompleted = false
         try skipWithoutKeychainEntitlement()
-        // Past the probe, tearDown must restore whatever setUp captured, even if the capture below throws.
-        setUpCompleted = true
-        previousUserID = ServerSettings.userId
-        previousIncompleteWrite = UserDefaults.standard.bool(forKey: "AurisIncompleteCredentialWrite")
+        restoreHostSessionAfterThisTest()
+        let previousIncompleteWrite = UserDefaults.standard.bool(forKey: "AurisIncompleteCredentialWrite")
+        addTeardownBlock { [previousIncompleteWrite] in
+            UserDefaults.standard.set(previousIncompleteWrite, forKey: "AurisIncompleteCredentialWrite")
+        }
         ServerSettings.invalidateAuthentication {}
         for key in credentialKeys {
-            previous[key] = try KeychainHelper.string(for: key)
             XCTAssertTrue(KeychainHelper.removeKey(key))
         }
         UserDefaults.standard.set(false, forKey: "AurisIncompleteCredentialWrite")
     }
-
-    override func tearDownWithError() throws {
-        // Only a skipped setUp bypasses this: it captured nothing, so restoring would overwrite the host's real state.
-        guard setUpCompleted else { return try super.tearDownWithError() }
-        for key in credentialKeys {
-            XCTAssertTrue(KeychainHelper.save(string: previous[key], key: key, accessibility: kSecAttrAccessibleAfterFirstUnlock))
-        }
-        ServerSettings.userId = previousUserID
-        UserDefaults.standard.set(previousIncompleteWrite, forKey: "AurisIncompleteCredentialWrite")
-        try super.tearDownWithError()
-    }
-
 
     @MainActor
     func testBackgroundSignoutCompletesCredentialClearBeforeMainAndPreservesWatchRestore() async throws {
@@ -249,51 +232,6 @@ class TokenHelperTests: XCTestCase {
         release.signal()
         wait(for: [finished], timeout: 3)
         XCTAssertFalse(stateLock.withLock { queryTimedOut }, "renewal held its lock while waiting on main")
-    }
-
-    func testPasswordMigrationBackoffIsSharedAndResetsForANewSession() {
-        ServerSettings.setSyncingEmail(email: "test@test.com")
-        ServerSettings.saveSyncingPassword("legacy-password")
-        let now = Date()
-        var attempts = 0
-        let failedAttempt = { attempts += 1 }
-        ServerSettings.refreshPasswordSessionIfNeeded(now: now, acquire: failedAttempt)
-        ServerSettings.refreshPasswordSessionIfNeeded(now: now.addingTimeInterval(1), acquire: failedAttempt)
-        XCTAssertEqual(attempts, 1, "a failed migration must not repeat at every credential lookup")
-        ServerSettings.refreshPasswordSessionIfNeeded(now: now.addingTimeInterval(61), acquire: failedAttempt)
-        XCTAssertEqual(attempts, 2, "a transient failure becomes eligible after the retry interval")
-
-        SyncManager.clearTokensFromKeyChain()
-        ServerSettings.setSyncingEmail(email: "new@example.com")
-        ServerSettings.saveSyncingPassword("new-password")
-        ServerSettings.refreshPasswordSessionIfNeeded(now: now.addingTimeInterval(62), acquire: failedAttempt)
-        XCTAssertEqual(attempts, 3, "a different session does not inherit the prior session's backoff")
-    }
-
-    func testConcurrentPasswordMigrationIsSuppressedEvenPastTheRetryDeadline() {
-        ServerSettings.setSyncingEmail(email: "test@test.com")
-        ServerSettings.saveSyncingPassword("legacy-password")
-        let entered = DispatchSemaphore(value: 0)
-        let release = DispatchSemaphore(value: 0)
-        let finished = expectation(description: "first migration returned")
-        let now = Date()
-        let stateLock = NSLock()
-        var released = false
-        DispatchQueue.global().async {
-            ServerSettings.refreshPasswordSessionIfNeeded(now: now) {
-                entered.signal()
-                let succeeded = release.wait(timeout: .now() + 2) == .success
-                stateLock.withLock { released = succeeded }
-            }
-            finished.fulfill()
-        }
-        XCTAssertEqual(entered.wait(timeout: .now() + 1), .success)
-        ServerSettings.refreshPasswordSessionIfNeeded(now: now.addingTimeInterval(120)) {
-            XCTFail("an in-flight migration must suppress another provider's attempt")
-        }
-        release.signal()
-        wait(for: [finished], timeout: 3)
-        XCTAssertTrue(stateLock.withLock { released }, "test release must beat the bounded cleanup timeout")
     }
 
     func testRenewalCanOmitAccountFieldsButCannotChangeTheCapturedAccount() throws {

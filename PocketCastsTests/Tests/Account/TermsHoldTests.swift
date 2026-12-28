@@ -9,7 +9,6 @@ import PocketCastsUtils
 /// path reacts. Acceptance, deletion and refresh never come through this gate
 /// (AccountApiClient carries its own credential).
 final class TermsHoldTests: XCTestCase {
-    private var previousToken: String?
     /// The terms fact lives in this suite, never in the test host's defaults.
     private var suiteName = ""
     private var defaults: UserDefaults!
@@ -17,17 +16,14 @@ final class TermsHoldTests: XCTestCase {
     override func setUpWithError() throws {
         try super.setUpWithError()
         try skipWithoutKeychainEntitlement()
+        restoreHostSessionAfterThisTest()
         suiteName = "TermsHoldTests-\(UUID().uuidString)"
         defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
-        previousToken = ServerSettings.syncingV2Token
+        addTeardownBlock { [defaults, suiteName] in
+            defaults?.removePersistentDomain(forName: suiteName)
+        }
         ServerSettings.syncingV2Token = "held-access-token"
-    }
-
-    override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
-        ServerSettings.syncingV2Token = previousToken
-        super.tearDown()
     }
 
     private func setTermsCurrent(_ current: Bool) {
@@ -106,9 +102,6 @@ final class TermsHoldTests: XCTestCase {
 /// live token as-is and refreshes an expired one through the exempt
 /// refresh route, committing the new session.
 final class FreshAccessTokenTests: XCTestCase {
-    private var previousToken: String?
-    private var previousRefresh: String?
-    private var previousUserId: String?
     /// The session's stored facts (the terms fact and the access-token expiry)
     /// live in this suite, never in the test host's defaults.
     private var suiteName = ""
@@ -117,20 +110,13 @@ final class FreshAccessTokenTests: XCTestCase {
     override func setUpWithError() throws {
         try super.setUpWithError()
         try skipWithoutKeychainEntitlement()
+        restoreHostSessionAfterThisTest()
         suiteName = "FreshAccessTokenTests-\(UUID().uuidString)"
         defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
-        previousToken = ServerSettings.syncingV2Token
-        previousRefresh = try ServerSettings.refreshToken()
-        previousUserId = ServerSettings.userId
-    }
-
-    override func tearDown() {
-        ServerSettings.syncingV2Token = previousToken
-        ServerSettings.setRefreshToken(previousRefresh)
-        ServerSettings.userId = previousUserId
-        defaults.removePersistentDomain(forName: suiteName)
-        super.tearDown()
+        addTeardownBlock { [defaults, suiteName] in
+            defaults?.removePersistentDomain(forName: suiteName)
+        }
     }
 
     private func setTermsCurrent(_ current: Bool) {

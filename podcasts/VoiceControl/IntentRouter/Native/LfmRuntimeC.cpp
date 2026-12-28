@@ -103,18 +103,6 @@ char *lfm_classify(const int *prompt_token_ids, int n_tokens, int pool_start, in
     }
 }
 
-char *lfm_generate(const char *prefill, int n_predict) {
-    try {
-        g_lastError.clear();
-        const std::string generated = LfmRuntimeHolder::instance().generate(
-            prefill == nullptr ? std::string() : std::string(prefill),
-            n_predict);
-        return DupCString(generated);
-    } catch (const std::exception &error) {
-        SetError(error);
-        return nullptr;
-    }
-}
 
 void lfm_free_string(char *value) {
     std::free(value);

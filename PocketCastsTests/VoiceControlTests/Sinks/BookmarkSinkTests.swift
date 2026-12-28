@@ -19,8 +19,8 @@ final class BookmarkSinkTests: XCTestCase {
         switch response {
         case .earcon(.success):
             break // an episode is loaded and the bookmark was added
-        case .spoken(let text):
-            XCTAssertFalse(text.isEmpty, "the explanation must say something")
+        case .spoken(let line):
+            XCTAssertFalse(line.text.isEmpty, "the explanation must say something")
         default:
             XCTFail("Expected the success earcon or a spoken explanation, got \(response)")
         }
@@ -29,8 +29,8 @@ final class BookmarkSinkTests: XCTestCase {
     func test_delete_nonexistent_returnsSpoken() {
         let sink = BookmarkSink(playbackManager: .shared)
         let response = sink.delete(ref: "nonexistent")
-        if case .spoken(let text) = response {
-            XCTAssertTrue(text.contains("not found") || text.contains("Bookmark"))
+        if case .spoken(let line) = response {
+            XCTAssertTrue(line.text.contains("not found") || line.text.contains("Bookmark"))
         } else if case .earcon(.success) = response {
             // If ref exists for some reason, success is valid
         } else {
@@ -41,8 +41,8 @@ final class BookmarkSinkTests: XCTestCase {
     func test_play_nonexistent_returnsSpoken() {
         let sink = BookmarkSink(playbackManager: .shared)
         let response = sink.play(ref: "nonexistent")
-        if case .spoken(let text) = response {
-            XCTAssertTrue(text.contains("not found") || text.contains("Bookmark"))
+        if case .spoken(let line) = response {
+            XCTAssertTrue(line.text.contains("not found") || line.text.contains("Bookmark"))
         } else if case .earcon(.success) = response {
             // If ref exists for some reason, success is valid
         } else {
@@ -53,8 +53,8 @@ final class BookmarkSinkTests: XCTestCase {
     func test_queryCount_returnsSpoken() {
         let sink = BookmarkSink(playbackManager: .shared)
         let response = sink.queryCount()
-        if case .spoken(let text) = response {
-            XCTAssertTrue(text.contains("bookmarks") || text.contains("0"))
+        if case .spoken(let line) = response {
+            XCTAssertTrue(line.text.contains("bookmarks") || line.text.contains("0"))
         } else {
             XCTFail("Expected spoken response")
         }
@@ -63,8 +63,8 @@ final class BookmarkSinkTests: XCTestCase {
     func test_queryList_returnsSpoken() {
         let sink = BookmarkSink(playbackManager: .shared)
         let response = sink.queryList()
-        if case .spoken(let text) = response {
-            XCTAssertTrue(text.contains("bookmarks"))
+        if case .spoken(let line) = response {
+            XCTAssertTrue(line.text.contains("bookmarks"))
         } else {
             XCTFail("Expected spoken response")
         }
@@ -73,8 +73,8 @@ final class BookmarkSinkTests: XCTestCase {
     func test_queryNearby_returnsSpoken() {
         let sink = BookmarkSink(playbackManager: .shared)
         let response = sink.queryNearby()
-        if case .spoken(let text) = response {
-            XCTAssertTrue(text.contains("bookmarks") || text.contains("No"))
+        if case .spoken(let line) = response {
+            XCTAssertTrue(line.text.contains("bookmarks") || line.text.contains("No"))
         } else {
             XCTFail("Expected spoken response")
         }

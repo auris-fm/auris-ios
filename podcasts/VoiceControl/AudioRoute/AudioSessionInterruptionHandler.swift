@@ -13,6 +13,33 @@ class AudioSessionInterruptionHandler: ObservableObject {
     /// resume only through a later state change.
     @Published private(set) var endedWithoutResume = false
 
+    /// One-shot: an unrelated gate emission (not a playback start) released a
+    /// standing ended-without-resume hold while a playback-start delivery was
+    /// already queued on main. The playback-start sink acts only under a
+    /// standing hold or when this flag is set, so a playback start with no hold
+    /// behind it changes nothing, as on main. The flag clears when the queued
+    /// sink consumes it, when a new interruption begins, when a fresh
+    /// ended-without-resume hold replaces it, and at the end of the main turn
+    /// that released the hold: main is first-in first-out, so only a
+    /// playback-start delivery already queued ahead of the clearing block can
+    /// ever see it, and no flag outlives the turn it belongs to.
+    private(set) var holdReleasedByOtherEmission = false
+
+    /// Records that this emission, not a playback start, released the hold.
+    func recordHoldReleasedByOtherEmission() {
+        holdReleasedByOtherEmission = true
+        DispatchQueue.main.async { [weak self] in
+            self?.holdReleasedByOtherEmission = false
+        }
+    }
+
+    /// Consumes the one-shot flag: true exactly once per release.
+    func consumeHoldReleasedByOtherEmission() -> Bool {
+        guard holdReleasedByOtherEmission else { return false }
+        holdReleasedByOtherEmission = false
+        return true
+    }
+
     /// Releases a stale no-resume hold. Called by the service when a gate
     /// emission arrives that is still closed by the interruption but whose
     /// interruption has already ended without resume. The `isInterrupted` flip
@@ -73,6 +100,7 @@ class AudioSessionInterruptionHandler: ObservableObject {
                     // after; the resulting closed emission stops nothing new.
                     self.onInterruptionBegan?()
                     self.endedWithoutResume = false
+                    self.holdReleasedByOtherEmission = false
                     self.isInterrupted = true
 
                 case .ended:
@@ -96,6 +124,7 @@ class AudioSessionInterruptionHandler: ObservableObject {
                         }
                     } else {
                         self.endedWithoutResume = true
+                        self.holdReleasedByOtherEmission = false
                     }
 
                 @unknown default:
