@@ -300,12 +300,13 @@ run_upload APP_STORE_CONNECT_API_KEY_KEY=
 [[ "$(lanes_run)" != *"auris_beta_build"* ]] || fail "archived despite a missing key (lanes: $(lanes_run))"
 report "a missing key fails closed before archiving"
 
-# 9. One definition of the secrets directory, resolved the way the build
-#    resolves it. The script derives the directory from the xcconfig's
-#    SECRETS_DIR line against THIS run's HOME — no override exists — and the
-#    preflight shape-checks the JSON at exactly that path (no local Swift
-#    credentials here, so the JSON route is the one exercised). A temporary
-#    HOME proves the chain follows $(HOME), not a hard-coded path.
+# 9. The Release secrets directory, resolved the way the build resolves it:
+#    the script derives it from the base xcconfig's SECRETS_DIR line against
+#    THIS run's HOME — Release has no override (Debug's secrets-debug never
+#    reaches this script) — and the preflight shape-checks the JSON at exactly
+#    that path (no local Swift credentials here, so the JSON route is the one
+#    exercised). A temporary HOME proves the chain follows $(HOME), not a
+#    hard-coded path.
 make_upload_repo
 rm "$TMP/up/podcasts/Credentials/LocalApiCredentials.swift"
 mkdir -p "$TMP/auris-home/.configure/pocketcasts-ios/secrets"
