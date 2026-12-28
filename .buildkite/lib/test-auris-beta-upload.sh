@@ -1205,5 +1205,44 @@ run_fetch_case
 [[ ! -e "$TMP/sleep_calls" ]] || fail "slept between attempts although every fetch succeeded ($(cat "$TMP/sleep_calls" | tr '\n' ' '))"
 report "a clean fetch runs the ancestry check once, and an off-main HEAD is still refused"
 
+# 12. The Release invariant is enforced, not just written down: no file the
+#     Release configuration includes, other than the base, may set SECRETS_DIR.
+#     The beta step derives its directory from the base's line, and this PR's
+#     Debug override is the only per-configuration one; a second Release
+#     definition would split the preflight from the archive it vetted. The
+#     check walks the include chain from PocketCasts.release.xcconfig, so a
+#     future file slid into the chain is covered too.
+secrets_override_outside_base() { # $1 = start file, $2 = base file
+  # Returns 0 and echoes the offending file if the start file, or anything it
+  # transitively includes, sets SECRETS_DIR and is not the base itself.
+  local start="$1" base="$2" f inc out
+  [ "$start" = "$base" ] && return 1
+  if grep -qE '^[[:space:]]*SECRETS_DIR[[:space:]]*=' "$start" 2>/dev/null; then
+    echo "$start"; return 0
+  fi
+  while IFS= read -r inc; do
+    [ -n "$inc" ] || continue
+    f="$(dirname "$start")/$inc"
+    [ -f "$f" ] || continue
+    if out=$(secrets_override_outside_base "$f" "$base"); then echo "$out"; return 0; fi
+  done < <(grep -E '^[[:space:]]*#include' "$start" 2>/dev/null | sed -E 's/^[[:space:]]*#include[[:space:]]*"([^"]+)".*/\1/')
+  return 1
+}
+
+# The real tree must be clean; otherwise a config edit would hide the finding.
+out=$(secrets_override_outside_base "$ROOT/config/PocketCasts.release.xcconfig" "$ROOT/config/PocketCasts.base.xcconfig"); rc=$?
+[[ "$rc" == 0 ]] && fail "the Release chain sets SECRETS_DIR outside the base ($out)"
+[[ "$rc" == 1 ]] || fail "the Release-chain check failed for another reason (rc: $rc)"
+echo "ok: no SECRETS_DIR override in the Release chain outside the base"
+
+# Red proof: the same check run against a MUTATED copy of config/ -- a
+# Release file that grows its own SECRETS_DIR -- must be caught.
+rm -rf "$TMP/mutconf"; cp -R "$ROOT/config" "$TMP/mutconf"
+printf '\nSECRETS_DIR = $(HOME)/sneaky\n' >> "$TMP/mutconf/PocketCasts.release.xcconfig"
+out=$(secrets_override_outside_base "$TMP/mutconf/PocketCasts.release.xcconfig" "$TMP/mutconf/PocketCasts.base.xcconfig")
+[[ -n "$out" ]] || fail "the mutation (a Release SECRETS_DIR override) was NOT caught"
+echo "ok red: mutation caught at $out"
+report "no SECRETS_DIR override exists in the Release chain outside the base, and a mutated one is caught"
+
 
 echo "all auris-beta-upload self-tests passed"
