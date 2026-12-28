@@ -46,10 +46,11 @@ public struct AccountSession: Equatable, Codable {
             throw DecodingError.valueNotFound(String.self, .init(codingPath: root.codingPath, debugDescription: "session has no access_token"))
         }
         accessToken = access
-        guard let refresh = try? root.decode(String.self, forKey: .refreshToken), !refresh.isEmpty else {
-            throw DecodingError.valueNotFound(String.self, .init(codingPath: root.codingPath, debugDescription: "session has no refresh_token"))
-        }
-        refreshToken = refresh
+        // The refresh token may be absent on a terms-acceptance renewal (the
+        // stored one is kept); "" reads as "no new refresh token". The refresh
+        // route always carries one, and its commit keeps the stored token on
+        // an empty field, so this tolerance cannot drop a real refresh token.
+        refreshToken = (try? root.decode(String.self, forKey: .refreshToken)) ?? ""
         expiresInBackground = (try? root.decode(Int.self, forKey: .expiresIn)) ?? 0
         let account = try root.nestedContainer(keyedBy: AccountKeys.self, forKey: .account)
         accountId = try account.decode(String.self, forKey: .id)
@@ -142,17 +143,30 @@ public struct AccountApiClient {
         try await session(for: post(path: Self.applePath, body: ["identity_token": identityToken, "authorization_code": authorizationCode, "terms_version": TermsOfService.currentVersion], expect: 200))
     }
 
-    /// `POST /api/v1/account/terms` — accept the current terms (`204`; an
-    /// older version answers `409 terms_outdated`). Carries the session's
-    /// access token: the person is held precisely while accepting, so the
-    /// route is exempt from the credential hold and must present its own.
-    public func acceptTerms(accessToken: String? = nil) async throws {
+    /// `POST /api/v1/account/terms` — accept the current terms. An older
+    /// server answers `204`; the current one answers `200` with a renewed
+    /// session (`access_token`, `expires_in`, `account` with its
+    /// `terms_current` — the refresh token may be absent, in which case the
+    /// stored one is kept, so the decoded session's `refreshToken` reads `""`).
+    /// Returns the renewed session, or nil on a `204`. An older version still
+    /// answers `409 terms_outdated`. Carries the session's access token: the
+    /// person is held precisely while accepting, so the route is exempt from
+    /// the credential hold and must present its own.
+    public func acceptTerms(accessToken: String? = nil) async throws -> AccountSession? {
         var request = try request(method: "POST", path: Self.termsPath, body: ["terms_version": TermsOfService.currentVersion])
         if let accessToken, !accessToken.isEmpty {
             request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         }
         let (data, http) = try await connector.send(request: request)
-        guard http.statusCode == 204 else {
+        switch http.statusCode {
+        case 204:
+            return nil
+        case 200:
+            guard let data, let session = try? JSONDecoder().decode(AccountSession.self, from: data) else {
+                throw AccountAPIError.api(status: 200, code: Self.errorCode(from: data))
+            }
+            return session
+        default:
             throw AccountAPIError.api(status: http.statusCode, code: Self.errorCode(from: data))
         }
     }

@@ -5,11 +5,12 @@ import PocketCastsUtils
 /// What the updated-terms notice needs from the network: one acceptance call,
 /// with the session's access token (the route is exempt from the hold).
 protocol TermsAccepting {
-    func acceptTerms(accessToken: String) async throws
+    /// The renewed session a `200` acceptance carries, or nil on a `204`.
+    func acceptTerms(accessToken: String) async throws -> AccountSession?
 }
 
 extension AccountApiClient: TermsAccepting {
-    func acceptTerms(accessToken: String) async throws {
+    func acceptTerms(accessToken: String) async throws -> AccountSession? {
         try await acceptTerms(accessToken: Optional(accessToken))
     }
 }
@@ -44,7 +45,25 @@ struct TermsNoticeModel {
             // the request carries its own credential, and while held nothing
             // refreshes an expired token — freshAccessToken() refreshes it.
             let token = try await freshToken()
-            try await client.acceptTerms(accessToken: token)
+            // The attempt is captured BEFORE the request: the current server
+            // answers with a renewed session, and its commit goes through the
+            // one renewal path. A sign-out between request and answer
+            // supersedes the attempt, so the commit leaves the session — and
+            // the hold — untouched.
+            guard let attempt = ServerSettings.beginAuthentication(explicit: false) else {
+                return .failed(Self.message(for: APIError.TOKEN_DEAUTH))
+            }
+            if let session = try await client.acceptTerms(accessToken: token) {
+                guard ServerSettings.commitAuthentication(AuthenticationResponse(session: session),
+                                                          for: attempt, defaults: defaults) else {
+                    ServerSettings.finishAuthentication(attempt)
+                    return .failed(L10n.aurisTermsNoticeNoSession)
+                }
+                ServerSettings.finishAuthentication(attempt)
+                return .accepted
+            }
+            // An older server's `204`: accepted, nothing to swap.
+            ServerSettings.finishAuthentication(attempt)
             ServerSettings.setAccountTermsCurrent(true, defaults: defaults)
             return .accepted
         } catch let error as APIError where error == .TOKEN_DEAUTH {
