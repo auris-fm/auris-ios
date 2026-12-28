@@ -37,6 +37,14 @@ Internal contributors need to install and set up [`a8c-secrets`](https://github.
 
 Re-run it whenever the secrets are rotated; the build does not decrypt them for you.
 
+Debug builds read a separate `~/.configure/pocketcasts-ios/secrets-debug/` (staging's
+own client ID pair). Seed it by copying `secrets/` and swapping in the staging
+`google_sign_in_secret` and `GoogleSignIn.txt`. Release and the TestFlight beta
+keep reading the base `secrets/`.
+
+Rotating a key means updating both folders — a key rotated only in `secrets/`
+leaves Debug builds on the stale staging value, and the reverse breaks Release.
+
 External contributors don't need the secrets; see [below](#external-contributors).
 
 ## External contributors

@@ -300,12 +300,13 @@ run_upload APP_STORE_CONNECT_API_KEY_KEY=
 [[ "$(lanes_run)" != *"auris_beta_build"* ]] || fail "archived despite a missing key (lanes: $(lanes_run))"
 report "a missing key fails closed before archiving"
 
-# 9. One definition of the secrets directory, resolved the way the build
-#    resolves it. The script derives the directory from the xcconfig's
-#    SECRETS_DIR line against THIS run's HOME — no override exists — and the
-#    preflight shape-checks the JSON at exactly that path (no local Swift
-#    credentials here, so the JSON route is the one exercised). A temporary
-#    HOME proves the chain follows $(HOME), not a hard-coded path.
+# 9. The Release secrets directory, resolved the way the build resolves it:
+#    the script derives it from the base xcconfig's SECRETS_DIR line against
+#    THIS run's HOME — Release has no override (Debug's secrets-debug never
+#    reaches this script) — and the preflight shape-checks the JSON at exactly
+#    that path (no local Swift credentials here, so the JSON route is the one
+#    exercised). A temporary HOME proves the chain follows $(HOME), not a
+#    hard-coded path.
 make_upload_repo
 rm "$TMP/up/podcasts/Credentials/LocalApiCredentials.swift"
 mkdir -p "$TMP/auris-home/.configure/pocketcasts-ios/secrets"
@@ -1203,6 +1204,74 @@ run_fetch_case
 [[ "$(cat "$TMP/merge_base_calls" 2>/dev/null)" == "called" ]] || fail "expected exactly one ancestry check after the clean fetch, got: $(cat "$TMP/merge_base_calls" 2>/dev/null | tr '\n' ' ')"
 [[ ! -e "$TMP/sleep_calls" ]] || fail "slept between attempts although every fetch succeeded ($(cat "$TMP/sleep_calls" | tr '\n' ' '))"
 report "a clean fetch runs the ancestry check once, and an off-main HEAD is still refused"
+
+# 12. The Release invariant is enforced, not just written down: of every
+#     xcconfig the configurations can pick up -- config/*.xcconfig and
+#     Config/PocketCastsTV.*.xcconfig -- only the base and the Debug override
+#     may set SECRETS_DIR. Target-level bases (PocketCasts.app.xcconfig) can
+#     override project-level ones, and files the base includes can set it
+#     too, so the check names every file rather than walking one chain; a
+#     second Release definition would split the preflight from the archive
+#     this PR keeps joined.
+secrets_override_files() { # $1 = repo root; echoes each offending file
+  # Only the base and the Debug override may set SECRETS_DIR, in any file the
+  # configurations can pick up: config/*.xcconfig and the TV app's own
+  # Config/PocketCastsTV.*.xcconfig (target-level bases can override project
+  # settings, so naming every file beats walking one include chain). Both
+  # globs must match at least their known count: a glob that silently matches
+  # nothing -- after a folder rename, say -- would check nothing.
+  local root="$1" f matches=0
+  for f in "$root"/config/*.xcconfig; do
+    [ -f "$f" ] || continue
+    matches=$((matches + 1))
+    case "$(basename "$f")" in
+      PocketCasts.base.xcconfig|PocketCasts.debug.xcconfig) continue ;;
+    esac
+    grep -qE '^[[:space:]]*SECRETS_DIR[[:space:]]*=' "$f" && { echo "$f"; return 0; }
+  done
+  # 2 = "a glob saw nothing", not "an override was found": this function runs
+  # inside $(...), so a fail() here would only exit the subshell and read as a
+  # clean tree to the caller.
+  [[ "$matches" -ge 5 ]] || return 2
+  matches=0
+  for f in "$root"/"Pocket Casts TV App"/Config/PocketCastsTV.*.xcconfig; do
+    [ -f "$f" ] || continue
+    matches=$((matches + 1))
+    case "$(basename "$f")" in
+      PocketCastsTV.base.xcconfig|PocketCastsTV.debug.xcconfig) continue ;;
+    esac
+    grep -qE '^[[:space:]]*SECRETS_DIR[[:space:]]*=' "$f" && { echo "$f"; return 0; }
+  done
+  [[ "$matches" -ge 4 ]] || return 2
+  return 1
+}
+
+# The real tree must be clean; otherwise a config edit would hide the finding.
+out=$(secrets_override_files "$ROOT"); rc=$?
+[[ "$rc" == 0 ]] && fail "an xcconfig outside the base and debug sets SECRETS_DIR ($out)"
+[[ "$rc" == 1 ]] || fail "the secrets-override check failed for another reason (rc: $rc)"
+echo "ok: no SECRETS_DIR override outside the base and debug"
+
+# Red proof: the SAME function against a MUTATED copy of the tree -- a Release
+# file that grows its own SECRETS_DIR -- must be caught. One function, two
+# trees, so the mutation proves the check that guards the real files.
+rm -rf "$TMP/mutrepo"; mkdir -p "$TMP/mutrepo"
+cp -R "$ROOT/config" "$TMP/mutrepo/config"
+cp -R "$ROOT/Pocket Casts TV App" "$TMP/mutrepo/Pocket Casts TV App"
+printf '\nSECRETS_DIR = $(HOME)/sneaky\n' >> "$TMP/mutrepo/config/PocketCasts.release.xcconfig"
+out=$(secrets_override_files "$TMP/mutrepo")
+[[ -n "$out" ]] || fail "the mutation (a Release SECRETS_DIR override) was NOT caught"
+echo "ok red: mutation caught at $out"
+report "no SECRETS_DIR override exists outside the base and debug, and a mutated one is caught"
+
+# Red proof 2: a mutated copy with the TV folder MISSING must fail the count
+# guard (rc 2), not read as a clean tree.
+rm -rf "$TMP/notvrepo"; mkdir -p "$TMP/notvrepo"
+cp -R "$ROOT/config" "$TMP/notvrepo/config"
+out=$(secrets_override_files "$TMP/notvrepo"); rc=$?
+[[ "$rc" == 2 ]] || fail "a missing TV folder read as rc $rc (want 2, the guard), output: $out"
+echo "ok red: missing TV folder caught by the count guard (rc 2)"
+report "a glob that matches nothing fails the check instead of passing silently"
 
 
 echo "all auris-beta-upload self-tests passed"
