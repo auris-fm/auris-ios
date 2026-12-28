@@ -262,6 +262,12 @@ run_strict_case() {
     # The flags the shared backstop records into; initialized here, outside the
     # call site itself.
     echo 'BACKSTOP_FIRED=0; BACKSTOP_ATTEMPT1_LOGS=""'
+    # Before the extracted call site, not after: the site executes inline at
+    # its own position in step.sh, and on the gated call site the branch is
+    # what decides the plan runs at all. Set here, it is in place before that
+    # line runs; set after (as it once was), the plan skipped and the case
+    # failed with attempts=0.
+    echo 'BUILDKITE_BRANCH=main'
     extract_strict_site
     echo 'REPLAY_SELFTEST_STATUS=0; RETRY_SELFTEST_STATUS=0; IB_CLEANUP_STATUS=0'
     echo 'SELFTEST_STATUS=0; BUILD_STEP_SELFTEST_STATUS=0; WATCHDOG_SELFTEST_STATUS=0'
@@ -270,9 +276,6 @@ run_strict_case() {
     echo 'BETA_UPLOAD_SELFTEST_STATUS=0'
     echo 'STRICT_VOICE_GATE_SELFTEST_STATUS=0'
     echo 'TEST_STATUS=0; COVERAGE_STATUS=0'
-    # The gate decides explicitly, not by accident: main always runs the plan,
-    # so these cases exercise the phase and its backstop, never the skip path.
-    echo 'BUILDKITE_BRANCH=main'
     echo "source \"$LIBDIR/step-verdict.sh\""
     echo 'step_result'
   } > "$dir/step.sh"
