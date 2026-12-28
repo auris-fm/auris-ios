@@ -155,13 +155,12 @@ class OnlineSupportController: PCViewController, WKNavigationDelegate, UIAdaptiv
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if let urlStr = navigationAction.request.url?.absoluteString, urlStr.contains("mailto") {
             let feedback = urlStr.contains("Feedback")
-            let chatbot = urlStr.lowercased().contains("chatbot-support@pocketcasts.com")
             AnalyticsHelper.userGuideEmail(feedback: feedback)
-            let type: SupportRequestType = chatbot ? .chatbotSupport : (feedback ? .feedback : .support)
+            let type: SupportRequestType = feedback ? .feedback : .support
             emailHelper.presentSupportDialog(self, type: type)
             decisionHandler(.cancel)
             return
-        } else if let urlStr = navigationAction.request.url?.absoluteString, !urlStr.contains("device=ios"), urlStr.contains("support.pocketcasts.com") {
+        } else if let urlStr = navigationAction.request.url?.absoluteString, !urlStr.contains("device=ios"), urlStr.contains("auris.fm/support") {
             let newUrlStr = "\(urlStr)\(urlStr.contains("?") ? "&" : "?")device=ios"
             if let newUrl = URL(string: newUrlStr) {
                 let newRequest = URLRequest(url: newUrl)
