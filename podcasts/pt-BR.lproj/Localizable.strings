@@ -1897,14 +1897,6 @@ podcasts com você</string>
     <string>OK</string>
     <key>on</key>
     <string>Ativado</string>
-    <key>onboarding_quote_author</key>
-    <string>Usuário do Pocket Casts</string>
-    <key>onboarding_quote_best</key>
-    <string>De longe, o melhor aplicativo. De longe</string>
-    <key>onboarding_quote_customization</key>
-    <string>São inúmeras opções de personalização</string>
-    <key>onboarding_quote_folders</key>
-    <string>Organizar meus podcasts por pastas é genial</string>
     <key>onboarding_recommendations_subtitle</key>
     <string>Aqui estão alguns ótimos programas por onde começar. Toque para seguir, pesquisar ou importar de outros aplicativos.</string>
     <key>onboarding_recommendations_title</key>
@@ -4542,5 +4534,18 @@ Então, pode ficar tranquilo porque enquanto você organiza sua página de podca
     <string>Anual</string>
     <key>you_might_like</key>
     <string>Talvez você goste</string>
+    <key>onboarding_getting_voice_ready</key>
+    <string>Preparando a voz · %d%%</string>
+    <key>onboarding_needs_free_space</key>
+    <string>Precisa de %@ de espaço livre</string>
+    <key>onboarding_needs_translation</key>
+    <string>Precisa da tradução para %@</string>
+    <key>onboarding_download_failed</key>
+    <string>Falha no download</string>
+    <key>onboarding_retry</key>
+    <string>Tentar novamente</string>
+    <key>onboarding_voice_offer_line</key>
+    <string>A voz ainda não está disponível no seu idioma. Você pode usar a voz em um destes idiomas:</string>
+
   </dict>
 </plist>

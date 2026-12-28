@@ -825,6 +825,7 @@ final class CloudProducerInterleavingControls: XCTestCase {
 /// audio the producer emits, so these answers are inert by construction.
 private final class SilentPlaybackSink: VoicePlaybackSink, @unchecked Sendable {
     var isPlaying: Bool { false }
+    var currentTime: TimeInterval = 0
     func pause() -> VoiceResponse { .silent }
     func resume() -> VoiceResponse { .silent }
     func seekRelative(deltaSeconds: Int?, direction: SeekDirection) -> VoiceResponse { .silent }

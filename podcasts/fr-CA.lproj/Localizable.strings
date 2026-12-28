@@ -1895,14 +1895,6 @@ podcasts partout avec</string>
     <string>OK</string>
     <key>on</key>
     <string>Sur</string>
-    <key>onboarding_quote_author</key>
-    <string>Utilisateur Pocket Casts</string>
-    <key>onboarding_quote_best</key>
-    <string>La meilleure application de podcast existante. De loin</string>
-    <key>onboarding_quote_customization</key>
-    <string>Le degré de personnalisation est incroyable</string>
-    <key>onboarding_quote_folders</key>
-    <string>Organiser mes podcasts par dossiers est génial</string>
     <key>onboarding_recommendations_subtitle</key>
     <string>Voici quelques super émissions pour commencer. Appuyez pour vous abonner, rechercher ou importer depuis d’autres applications.</string>
     <key>onboarding_recommendations_title</key>
@@ -4540,5 +4532,18 @@ Vous pouvez donc avoir l’esprit tranquille, sachant que le dur labeur consacr�
     <string>Annuellement</string>
     <key>you_might_like</key>
     <string>Vous pourriez aimer</string>
+    <key>onboarding_getting_voice_ready</key>
+    <string>Préparation de la voix · %d%%</string>
+    <key>onboarding_needs_free_space</key>
+    <string>Il faut %@ d'espace libre</string>
+    <key>onboarding_needs_translation</key>
+    <string>Traduction de %@ requise</string>
+    <key>onboarding_download_failed</key>
+    <string>Échec du téléchargement</string>
+    <key>onboarding_retry</key>
+    <string>Réessayer</string>
+    <key>onboarding_voice_offer_line</key>
+    <string>La voix n'est pas encore offerte dans votre langue. Vous pouvez utiliser la voix dans l'une de ces langues :</string>
+
   </dict>
 </plist>

@@ -1897,14 +1897,6 @@ Pocket Casts Plus</string>
     <string>OK</string>
     <key>on</key>
     <string>上</string>
-    <key>onboarding_quote_author</key>
-    <string>Pocket Casts 使用者</string>
-    <key>onboarding_quote_best</key>
-    <string>市面上最棒的 Podcast 應用程式 截至目前為止</string>
-    <key>onboarding_quote_customization</key>
-    <string>可自訂的數量爆炸多</string>
-    <key>onboarding_quote_folders</key>
-    <string>採用資料夾整理 Podcast 根本是天才的發想</string>
     <key>onboarding_recommendations_subtitle</key>
     <string>以下提供一些精彩節目，展開你的旅程。 點選即可追蹤、搜尋，或從其他應用程式匯入。</string>
     <key>onboarding_recommendations_title</key>
@@ -4542,5 +4534,18 @@ Pocket Casts Plus</string>
     <string>每年</string>
     <key>you_might_like</key>
     <string>你可能喜歡</string>
+    <key>onboarding_voice_offer_line</key>
+    <string>你的語言尚未支援語音。你可以使用以下其中一種語言的語音：</string>
+    <key>onboarding_getting_voice_ready</key>
+    <string>正在準備語音 · %d%%</string>
+    <key>onboarding_needs_free_space</key>
+    <string>需要 %@ 可用空間</string>
+    <key>onboarding_needs_translation</key>
+    <string>需要 %@ 翻譯</string>
+    <key>onboarding_download_failed</key>
+    <string>下載失敗</string>
+    <key>onboarding_retry</key>
+    <string>重試</string>
+
   </dict>
 </plist>

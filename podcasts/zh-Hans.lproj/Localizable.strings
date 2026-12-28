@@ -1897,14 +1897,6 @@ Auris。</string>
     <string>确定</string>
     <key>on</key>
     <string>开启</string>
-    <key>onboarding_quote_author</key>
-    <string>Pocket Casts 用户</string>
-    <key>onboarding_quote_best</key>
-    <string>目前最好用的播客应用程序。 到目前为止</string>
-    <key>onboarding_quote_customization</key>
-    <string>自定义程度高到惊人</string>
-    <key>onboarding_quote_folders</key>
-    <string>用文件夹整理播客节目真是天才设计</string>
     <key>onboarding_recommendations_subtitle</key>
     <string>以下是一些值得一听的精彩节目。 轻点以关注、搜索或从其他应用程序导入。</string>
     <key>onboarding_recommendations_title</key>
@@ -4542,5 +4534,18 @@ Auris。</string>
     <string>每年</string>
     <key>you_might_like</key>
     <string>您可能会喜欢</string>
+    <key>onboarding_voice_offer_line</key>
+    <string>你的语言暂不支持语音。你可以使用以下任一语言使用语音：</string>
+    <key>onboarding_getting_voice_ready</key>
+    <string>正在准备语音 · %d%%</string>
+    <key>onboarding_needs_free_space</key>
+    <string>需要 %@ 可用空间</string>
+    <key>onboarding_needs_translation</key>
+    <string>需要 %@ 翻译</string>
+    <key>onboarding_download_failed</key>
+    <string>下载失败</string>
+    <key>onboarding_retry</key>
+    <string>重试</string>
+
   </dict>
 </plist>

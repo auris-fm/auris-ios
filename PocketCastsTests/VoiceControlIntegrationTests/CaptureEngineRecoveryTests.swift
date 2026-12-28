@@ -468,7 +468,8 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         monitor.setup = GateSetup(
             enabledByUser: GateCondition.blocked(reason: "user_disabled"),
             deviceSupported: .allowed,
-            modelsReady: .allowed
+            modelsReady: .allowed,
+            setupAllowsListening: .allowed
         )
         await waitUntil(timeout: 5) { !service.isListening }
         let afterStop = capture.tapSession
@@ -477,7 +478,8 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         monitor.setup = GateSetup(
             enabledByUser: .allowed,
             deviceSupported: .allowed,
-            modelsReady: .allowed
+            modelsReady: .allowed,
+            setupAllowsListening: .allowed
         )
         await waitUntil(timeout: 5) { capture.tapSession > afterStop }
         await settle()
@@ -555,13 +557,15 @@ final class CaptureEngineRecoveryTests: XCTestCase {
         monitor.setup = GateSetup(
             enabledByUser: GateCondition.blocked(reason: "user_disabled"),
             deviceSupported: .allowed,
-            modelsReady: .allowed
+            modelsReady: .allowed,
+            setupAllowsListening: .allowed
         )
         await waitUntil(timeout: 5) { !service.isListening }
         monitor.setup = GateSetup(
             enabledByUser: .allowed,
             deviceSupported: .allowed,
-            modelsReady: .allowed
+            modelsReady: .allowed,
+            setupAllowsListening: .allowed
         )
         await settle()
         XCTAssertFalse(service.isListening, "the re-enabled start failed")

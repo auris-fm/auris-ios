@@ -1891,14 +1891,6 @@ Nota: Potser necessitaràs enviar-te per correu electrònic el fitxer OPML, mant
     <string>D'acord</string>
     <key>on</key>
     <string>Activat</string>
-    <key>onboarding_quote_author</key>
-    <string>Un usuari de Pocket Casts</string>
-    <key>onboarding_quote_best</key>
-    <string>La millor aplicació de pòdcasts. Amb diferència</string>
-    <key>onboarding_quote_customization</key>
-    <string>El nivell de personalització que ofereix és una bogeria.</string>
-    <key>onboarding_quote_folders</key>
-    <string>És genial organitzar els meus pòdcasts en carpetes</string>
     <key>onboarding_recommendations_subtitle</key>
     <string>Aquí tens alguns programes fantàstics per a començar. Toca per a seguir-los, cercar-ne més o importar-ne des d’altres aplicacions.</string>
     <key>onboarding_recommendations_title</key>
@@ -4534,5 +4526,18 @@ Amb aquesta funció, la feina que has fet per a organitzar la teva pàgina de p�
     <string>Per any</string>
     <key>you_might_like</key>
     <string>Et pot agradar</string>
+    <key>onboarding_getting_voice_ready</key>
+    <string>Preparant la veu · %d%%</string>
+    <key>onboarding_needs_free_space</key>
+    <string>Cal %@ d'espai lliure</string>
+    <key>onboarding_needs_translation</key>
+    <string>Cal la traducció de %@</string>
+    <key>onboarding_download_failed</key>
+    <string>Ha fallat la baixada</string>
+    <key>onboarding_retry</key>
+    <string>Torna-hi</string>
+    <key>onboarding_voice_offer_line</key>
+    <string>La veu encara no està disponible en el teu idioma. Pots fer servir la veu en una d'aquestes llengües:</string>
+
   </dict>
 </plist>

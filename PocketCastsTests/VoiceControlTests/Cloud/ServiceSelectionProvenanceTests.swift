@@ -65,6 +65,7 @@ final class ServiceSelectionProvenanceTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        installHostAccount(for: self)
         suiteName = "service_selection_provenance_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.set("https://127.0.0.1:1", forKey: CloudConfig.baseURLKey)

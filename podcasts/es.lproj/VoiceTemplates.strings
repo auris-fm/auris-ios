@@ -45,3 +45,6 @@
    (docs/specs/cloud-assistant.md#error-codes).
    Never mentions records or storage. */
 "cloud_error_corrupt_record" = "Lo siento, he perdido el hilo de nuestra conversación. Vuelve a preguntar para empezar una nueva.";
+
+/* The question needs an account: guest users hear this instead of the error earcon. */
+"general.sign_in_required" = "Necesitas iniciar sesión para preguntar eso.";

@@ -1893,14 +1893,6 @@ podcasts mee</string>
     <string>Ok</string>
     <key>on</key>
     <string>Aan</string>
-    <key>onboarding_quote_author</key>
-    <string>Pocket Casts-gebruiker</string>
-    <key>onboarding_quote_best</key>
-    <string>Beste podcastapp die er is. Veruit</string>
-    <key>onboarding_quote_customization</key>
-    <string>De hoeveelheid aanpassingsmogelijkheden is waanzinnig</string>
-    <key>onboarding_quote_folders</key>
-    <string>Mijn podcasts organiseren op basis van mappen is geniaal</string>
     <key>onboarding_recommendations_subtitle</key>
     <string>Hier zijn een aantal geweldige shows om mee te beginnen. Tik om te volgen, zoeken of importeren vanuit andere apps.</string>
     <key>onboarding_recommendations_title</key>
@@ -4534,5 +4526,18 @@ Je kan nu dus met een gerust hart de lay-out van de pagina podcasts gaan aanpass
     <string>Jaarlijks</string>
     <key>you_might_like</key>
     <string>Dit vind je misschien ook leuk</string>
+    <key>onboarding_getting_voice_ready</key>
+    <string>Spraak wordt voorbereid · %d%%</string>
+    <key>onboarding_needs_free_space</key>
+    <string>%@ vrije ruimte nodig</string>
+    <key>onboarding_needs_translation</key>
+    <string>Vertaalpakket voor %@ nodig</string>
+    <key>onboarding_download_failed</key>
+    <string>Download mislukt</string>
+    <key>onboarding_retry</key>
+    <string>Opnieuw</string>
+    <key>onboarding_voice_offer_line</key>
+    <string>Spraak wordt in jouw taal nog niet ondersteund. Je kunt spraak in een van deze talen gebruiken:</string>
+
   </dict>
 </plist>

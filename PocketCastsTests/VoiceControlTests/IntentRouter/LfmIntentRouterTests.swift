@@ -75,11 +75,7 @@ final class LfmIntentRouterTests: XCTestCase {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [FailingURLProtocol.self]
         let session = URLSession(configuration: config)
-        let manager = ModelManager(
-            storageDir: tempDir,
-            downloader: ModelDownloader(),
-            session: session
-        )
+        let manager = ModelManager(storageDir: tempDir, session: session)
         seedLfmAssets(manager: manager)
         let router = LfmIntentRouter(modelManager: manager, inference: inference)
 

@@ -1321,6 +1321,7 @@ final class NewerWakeStaleOriginTests: XCTestCase {
 
 private struct StubPlaybackSink: VoicePlaybackSink {
     var isPlaying: Bool { false }
+    var currentTime: TimeInterval = 0
     func pause() -> VoiceResponse { VoiceResponse.silent }
     func resume() -> VoiceResponse { VoiceResponse.silent }
     func seekRelative(deltaSeconds: Int?, direction: SeekDirection) -> VoiceResponse { VoiceResponse.silent }
@@ -1343,6 +1344,7 @@ private final class RecordingPlaybackSink: VoicePlaybackSink {
     private(set) var pausedCount = 0
     private(set) var resumeCount = 0
     var isPlaying: Bool { lock.lock(); defer { lock.unlock() }; return playing }
+    var currentTime: TimeInterval = 0
     private var playing = true
 
     func pause() -> VoiceResponse {
