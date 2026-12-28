@@ -266,8 +266,7 @@ run_strict_case() {
     # its own position in step.sh, and on the gated call site the branch is
     # what decides the plan runs at all. Set here, it is in place before that
     # line runs; set after (as it once was), the plan skipped and the case
-    # failed with attempts=0. Main always runs the plan, so these cases
-    # exercise the phase and its backstop, never the skip path.
+    # failed with attempts=0.
     echo 'BUILDKITE_BRANCH=main'
     extract_strict_site
     echo 'REPLAY_SELFTEST_STATUS=0; RETRY_SELFTEST_STATUS=0; IB_CLEANUP_STATUS=0'
