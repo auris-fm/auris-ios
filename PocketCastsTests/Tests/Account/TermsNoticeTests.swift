@@ -10,6 +10,8 @@ final class TermsNoticeTests: XCTestCase {
     private final class StubClient: TermsAccepting {
         var accepted = false
         var error: Error?
+        /// The session a current-server `200` carries; nil reads as `204`.
+        var session: AccountSession?
         private(set) var calls = 0
         private(set) var lastToken: String?
         func acceptTerms(accessToken: String) async throws -> AccountSession? {
@@ -17,7 +19,7 @@ final class TermsNoticeTests: XCTestCase {
             lastToken = accessToken
             if let error { throw error }
             accepted = true
-            return nil
+            return session
         }
     }
 
@@ -106,6 +108,29 @@ final class TermsNoticeTests: XCTestCase {
         }).agree()
         XCTAssertEqual(refreshes, 1)
         XCTAssertEqual(client.lastToken, "fresh-after-refresh")
+        XCTAssertEqual(outcome, .accepted)
+        XCTAssertTrue(termsCurrent())
+    }
+
+    /// A current server answers with a renewed session, and an explicit
+    /// sign-in started while the accept request is in flight supersedes the
+    /// attempt: agree fails and the hold stays. The commit is refused before
+    /// any write, so the real keychain is never touched.
+    func test_agree_200WithRefusedCommit_failsAndKeepsTheHold() async {
+        setTermsCurrent(false)
+        let client = StubClient()
+        client.session = AccountSession(accessToken: "new-access", refreshToken: "", expiresInBackground: 3600,
+                                        accountId: "acc-1", accountEmail: "a@b.c", accountTermsCurrent: true)
+        let outcome = await model(client, freshToken: { "held-access-token" }).agree()
+        XCTAssertEqual(outcome, .failed(L10n.aurisTermsNoticeNoSession))
+        XCTAssertFalse(termsCurrent())
+    }
+
+    /// An older server's `204` still means accepted, with terms current.
+    func test_agree_204_returnsAcceptedWithTermsCurrent() async {
+        setTermsCurrent(false)
+        let client = StubClient()
+        let outcome = await model(client).agree()
         XCTAssertEqual(outcome, .accepted)
         XCTAssertTrue(termsCurrent())
     }

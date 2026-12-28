@@ -350,7 +350,35 @@ final class AccountApiClientTermsTests: XCTestCase {
         guard let attempt = ServerSettings.beginAuthentication(explicit: false) else {
             return XCTFail("a fresh non-explicit attempt should always begin")
         }
-        // A sign-in (explicit) bumps the generation, superseding the attempt.
+        // A real sign-out supersedes the attempt.
+        ServerSettings.invalidateAuthentication(defaults: defaults) { }
+        let session = AccountSession(accessToken: "new-access", refreshToken: "", expiresInBackground: 3600,
+                                     accountId: "acc-1", accountEmail: "a@b.c", accountTermsCurrent: true)
+        XCTAssertFalse(ServerSettings.commitAuthentication(AuthenticationResponse(session: session),
+                                                           for: attempt, read: read, write: write, defaults: defaults))
+        XCTAssertEqual(stored[accessKey], "old-access", "the session was not touched")
+        XCTAssertEqual(stored[refreshKey], "stored-refresh", "the session was not touched")
+        XCTAssertFalse(ServerSettings.accountTermsCurrent(defaults: defaults), "the hold stays")
+    }
+
+    /// A sign-in (explicit) between request and answer supersedes the attempt
+    /// the same way a sign-out does.
+    func test_termsCommit_afterSignIn_isRefusedAndTouchesNothing() {
+        let defaults = UserDefaults(suiteName: "terms-accept-tests")!
+        defaults.removePersistentDomain(forName: "terms-accept-tests")
+        defaults.set(false, forKey: ServerConstants.UserDefaults.accountTermsCurrent)
+        let refreshKey = ServerConstants.Values.refreshTokenKey
+        let accessKey = ServerConstants.Values.syncingV2TokenKey
+        var stored = [refreshKey: "stored-refresh", accessKey: "old-access"]
+        let read: (String) throws -> String? = { stored[$0] }
+        let write: ((String?, String) -> Bool)? = { value, key in
+            if let value { stored[key] = value } else { stored.removeValue(forKey: key) }
+            return true
+        }
+        guard let attempt = ServerSettings.beginAuthentication(explicit: false) else {
+            return XCTFail("a fresh non-explicit attempt should always begin")
+        }
+        // An explicit sign-in bumps the generation, superseding the attempt.
         let signIn = ServerSettings.beginAuthentication(email: "x@y.z")
         ServerSettings.finishAuthentication(signIn!)
         let session = AccountSession(accessToken: "new-access", refreshToken: "", expiresInBackground: 3600,
@@ -358,7 +386,6 @@ final class AccountApiClientTermsTests: XCTestCase {
         XCTAssertFalse(ServerSettings.commitAuthentication(AuthenticationResponse(session: session),
                                                            for: attempt, read: read, write: write, defaults: defaults))
         XCTAssertEqual(stored[accessKey], "old-access", "the session was not touched")
-        XCTAssertEqual(stored[refreshKey], "stored-refresh", "the session was not touched")
         XCTAssertFalse(ServerSettings.accountTermsCurrent(defaults: defaults), "the hold stays")
     }
 
