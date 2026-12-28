@@ -25,7 +25,7 @@ final class SupportAddressTests: XCTestCase {
     }
 
     func testSupportEmailTagsAreAuris() {
-        // Plus is centrally granted for everyone (accounts task 1), so "plus" is in the list.
+        // Plus is granted to everyone, so "plus" is always in the list.
         XCTAssertEqual(SupportConfig(type: .support).tags,
                        ["platform_ios", "app_version_\(Settings.appVersion())", "auris", "plus"])
     }
