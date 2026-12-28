@@ -57,8 +57,27 @@ open class SubscriptionHelper: NSObject {
     }
 
     public class func hasActiveSubscription() -> Bool {
-        let status = UserDefaults.standard.bool(forKey: ServerConstants.UserDefaults.subscriptionPaid)
-        return status
+        // Accounts task 1 (Plus unlocked for everyone): one central grant.
+        // Every Plus-gated device feature is unlocked for everyone, signed in
+        // or not. Paths that call Pocket Casts' servers do NOT read this —
+        // they read the explicit switches below and stay off.
+        true
+    }
+
+    /// The features whose execution would call Pocket Casts' servers. They stay
+    /// off whatever the Plus entitlement says until each one moves to an Auris
+    /// route — this switch is the one place that decides, and every such path
+    /// reads it.
+    public enum PocketCastsServerPath {
+        case cloudFiles            // user-episode upload, storage, cloud listing
+        case generatedTranscripts  // show-notes service transcript text
+        case generatedChapters     // show-notes service episode metadata
+        case bookmarkSync          // bookmark records to Pocket Casts sync
+        case endOfYearRatingsSync  // Playback 2026 ratings sync
+    }
+
+    public class func pocketCastsServerPathEnabled(_ path: PocketCastsServerPath) -> Bool {
+        false
     }
 
     public class func hasRenewingSubscription() -> Bool {

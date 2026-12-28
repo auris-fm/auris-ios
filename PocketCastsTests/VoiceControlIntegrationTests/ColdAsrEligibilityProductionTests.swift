@@ -76,6 +76,7 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        installHostAccount(for: self)
         suiteName = "cold_asr_eligibility_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
@@ -133,8 +134,6 @@ final class ColdAsrEligibilityProductionTests: XCTestCase {
         // refusal however green it looked.
         let inference = FakeLfmInference()
         inference.classifyLabel = "no_match:"
-        inference.generateResult =
-            "<|tool_call_start|>[cloud_route(request='what did the host mean by that remark')]<|tool_call_end|>"
         let modelManager = ModelManager(
             storageDir: FileManager.default.temporaryDirectory.appendingPathComponent("cold_asr_\(UUID().uuidString)")
         )

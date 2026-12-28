@@ -16,13 +16,17 @@ class TokenHelperRetryTests: XCTestCase {
     private static let email = "test@test.com"
     private static let freshToken = "fresh-token"
 
-    private var readStateURL: URL { ServerHelper.asUrl(ServerConstants.Urls.api() + "user/whats_new/read_state/list") }
-    private var loginURL: URL { ServerHelper.asUrl(ServerConstants.Urls.api() + "user/login") }
+    private var readStateURL: URL { ServerHelper.asUrl("https://api-staging.auris.fm/user/whats_new/read_state/list") }
+    private var loginURL: URL { ServerHelper.asUrl("https://api-staging.auris.fm/user/login") }
 
     private var tokenHelper: TokenHelper!
 
     override func setUp() {
         super.setUp()
+        restoreHostSessionAfterThisTest()
+        addTeardownBlock {
+            SerialStubURLProtocol.requestHandler = nil
+        }
         ServerSettings.setSyncingEmail(email: Self.email)
         ServerSettings.saveSyncingPassword("1234")
         ServerSettings.syncingV2Token = "expired-token"
@@ -30,12 +34,6 @@ class TokenHelperRetryTests: XCTestCase {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [SerialStubURLProtocol.self]
         tokenHelper = TokenHelper(urlConnection: URLConnection(handler: URLSession(configuration: configuration)))
-    }
-
-    override func tearDown() {
-        SerialStubURLProtocol.requestHandler = nil
-        KeychainHelper.removeKey(ServerConstants.Values.syncingV2TokenKey)
-        super.tearDown()
     }
 
     /// The expired token gets a 401, the login call issues a new one, and the retried request completes.

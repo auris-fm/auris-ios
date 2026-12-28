@@ -49,12 +49,10 @@ extension AddCustomViewController: UICollectionViewDelegate, UICollectionViewDat
             cell.imageView.image = artwork
             cell.imageView.contentMode = .scaleToFill
             cell.imageView.isHidden = false
-        } else if indexPath == greyIndexPath {
-            cell.imageView.isHidden = true
         } else {
-            cell.imageView.image = UIImage(named: "locked")
-            cell.imageView.contentMode = .center
-            cell.imageView.isHidden = SubscriptionHelper.hasActiveSubscription()
+            // The grey swatch and every colour swatch are plain swatches: no
+            // padlock sits on them (every colour is selectable).
+            cell.imageView.isHidden = true
         }
         return cell
     }
@@ -64,14 +62,8 @@ extension AddCustomViewController: UICollectionViewDelegate, UICollectionViewDat
     }
 
     func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath) -> Bool {
-        if SubscriptionHelper.hasActiveSubscription() {
-            return true
-        }
-
-        if artwork != nil, indexPath.item < 2 {
-            return true
-        }
-        showSubscriptionRequired()
-        return false
+        // Picking a colour is an on-device choice for a local file, unlocked
+        // for everyone.
+        true
     }
 }

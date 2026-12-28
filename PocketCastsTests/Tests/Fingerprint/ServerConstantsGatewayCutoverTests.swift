@@ -2,38 +2,32 @@ import Foundation
 import PocketCastsServer
 import XCTest
 
-/// `ServerConstants.Urls.api()` always returns the direct Pocket Casts
-/// upstream, even when a gateway is configured; the gateway configuration
-/// reaches only the voice/fingerprint cloud client.
+/// API-family-only cutover (Android `GatewayUrlResolver` parity): only
+/// `ServerConstants.Urls.api()` collapses onto the gateway; discover/search/etc.
+/// stay on their Pocket Casts hosts.
 final class ServerConstantsGatewayCutoverTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suiteName: String!
+    private var previousShared: GatewayURLProvider!
 
     override func setUp() {
         super.setUp()
         suiteName = "server_constants_cutover_\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)!
+        previousShared = GatewayURLProvider.shared
     }
 
     override func tearDown() {
+        GatewayURLProvider.shared = previousShared
         defaults.removePersistentDomain(forName: suiteName)
         super.tearDown()
     }
 
-    /// Even with a gateway configured (the staging build's default), the API
-    /// base stays on Pocket Casts. RED on the pre-fix code, which collapsed
-    /// onto the gateway here.
-    func testApiStaysDirectEvenWhenAGatewayIsConfigured() {
-        defaults.set("https://api-staging.auris.fm", forKey: GatewayURLProvider.baseURLKey)
+    func testApiOnlyCutoverCollapsesApiAndLeavesCdnHostsDirect() {
+        defaults.set("https://api.auris.fm", forKey: GatewayURLProvider.baseURLKey)
+        GatewayURLProvider.shared = GatewayURLProvider(defaults: defaults, buildDefaultGatewayURL: "")
 
-        XCTAssertTrue(ServerConstants.Urls.api().hasPrefix("https://api.pocketcasts."),
-                      "api() must be the direct Pocket Casts upstream, got \(ServerConstants.Urls.api())")
-    }
-
-    /// The other Pocket Casts hosts were always direct; they stay so.
-    func testOtherHostsStayDirect() {
-        defaults.set("https://api-staging.auris.fm", forKey: GatewayURLProvider.baseURLKey)
-
+        XCTAssertEqual(ServerConstants.Urls.api(), "https://api.auris.fm/")
         XCTAssertTrue(ServerConstants.Urls.discover().hasPrefix("https://static.pocketcasts."))
         XCTAssertTrue(ServerConstants.Urls.discover().hasSuffix("/discover/"))
         XCTAssertTrue(ServerConstants.Urls.search.hasPrefix("https://search.pocketcasts."))
@@ -44,14 +38,15 @@ final class ServerConstantsGatewayCutoverTests: XCTestCase {
         XCTAssertEqual(ServerConstants.Urls.files(), "https://files.pocketcasts.com/files/")
     }
 
-    /// The kill switch is moot for api() now, but forcing direct upstream must
-    /// still leave every host untouched.
-    func testKillSwitchLeavesApiDirect() {
-        defaults.set("https://api-staging.auris.fm", forKey: GatewayURLProvider.baseURLKey)
+    /// The API host flip is unconditional (accounts plan): every build calls
+    /// api.auris.fm, so the local kill switch no longer moves `api()` — only
+    /// the resolvable overrides stop collapsing to the gateway.
+    func testKillSwitchKeepsTheAurisApiHost() {
+        defaults.set("https://api.auris.fm", forKey: GatewayURLProvider.baseURLKey)
         defaults.set(true, forKey: GatewayURLProvider.directUpstreamKey)
-        let provider = GatewayURLProvider(defaults: defaults, buildDefaultGatewayURL: "https://api-staging.auris.fm")
+        GatewayURLProvider.shared = GatewayURLProvider(defaults: defaults, buildDefaultGatewayURL: "")
 
-        XCTAssertTrue(ServerConstants.Urls.api().hasPrefix("https://api.pocketcasts."))
-        XCTAssertFalse(provider.isCutoverActive())
+        XCTAssertEqual(ServerConstants.Urls.api(), "https://api.auris.fm/")
+        XCTAssertTrue(ServerConstants.Urls.discover().hasPrefix("https://static.pocketcasts."))
     }
 }

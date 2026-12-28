@@ -2,6 +2,7 @@ import PocketCastsDataModel
 import PocketCastsServer
 import SafariServices
 import UIKit
+import AVFoundation
 import Combine
 import Kingfisher
 import PocketCastsUtils
@@ -64,16 +65,19 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
         DataManager.shared.copyAllData()
 
         alert?.hideAlert(true, completion: {
-            // Start the full sync
-            let controller = SyncSigninViewController()
-            controller.loginAgain = true
+            // Start the full sync: the single sign-in screen, through the
+            // onboarding login coordinator (syncReason is already .login).
             SceneHelper.rootViewController()?.dismiss(animated: true)
-            SceneHelper.rootViewController()?.present(controller, animated: true, completion: nil)
+            if let root = SceneHelper.rootViewController() {
+                let controller = LoginCoordinator.make(continuePurchasing: nil, isOnboarding: false, traitCollection: root.traitCollection)
+                root.present(controller, animated: true)
+            }
         })
     }
 
     private var miniPlayerBottomConstraint: NSLayoutConstraint?
     private var isMiniPlayerAnchoredToTabBar = false
+    private let voiceReadyLine = VoiceReadyLineController()
 
     private var isShowingErrorToast = false
     private var dismissErrorWorkItem: DispatchWorkItem?
@@ -121,6 +125,7 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
 
         NavigationManager.shared.mainViewControllerDidLoad(controller: self)
         setupMiniPlayer()
+        setupVoiceReadyLine()
         updateTabBarColor()
         setupKeyboardShortcuts()
 
@@ -144,7 +149,6 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
         observeWhatsNewFeed()
 
         observersForEndOfYearStats()
-        observersForPlayback2026()
         addBookmarkCreatedToastHandler()
         addBookmarkEnrichmentHandler()
         if FeatureFlag.displayErrorsOnPlayer.enabled {
@@ -220,9 +224,20 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
     }
 
     private func showInitialOnboardingIfNeeded() {
-        if SyncManager.isUserLoggedIn() {
+        let isSignedIn = SyncManager.isUserLoggedIn()
+        // Setup never opens for a signed-in user: `SetupLaunch.decision` holds that rule, the
+        // same one the voice gate reads through `SetupListening`.
+        switch SetupLaunch.decision(defaults: .standard,
+                                    firstRunRequested: Settings.shouldShowInitialOnboardingFlow,
+                                    isSignedIn: isSignedIn) {
+        case .firstRun, .resume:
+            presentInitialOnboarding()
             return
+        case .none:
+            break
         }
+
+        guard !isSignedIn else { return }
 
         // Recurring account-creation modal targets logged-out users who completed initial onboarding:
         // first eligible launch, then every 60 days.
@@ -242,6 +257,14 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
             return
         }
 
+        presentInitialOnboarding()
+    }
+
+    private func presentInitialOnboarding() {
+        SetupLaunch.willPresent(defaults: .standard,
+                                firstRunRequested: Settings.shouldShowInitialOnboardingFlow,
+                                isSignedIn: SyncManager.isUserLoggedIn())
+
         didPresentInitialOnboardingThisLaunch = true
         NavigationManager.shared.navigateTo(NavigationManager.onboardingFlow, data: ["flow": OnboardingFlow.Flow.initialOnboarding])
 
@@ -253,6 +276,37 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
         updateTabBarColor()
         setNeedsStatusBarAppearanceUpdate()
         refreshUpNextTabBadge()
+        voiceReadyLine.themeDidChange()
+    }
+
+    /// The "Getting voice ready · N%" line the spec puts in the app after setup, lifted above
+    /// the tab bar and the mini player. Hidden on its own once the models are ready.
+    private func setupVoiceReadyLine() {
+        voiceReadyLine.start(in: view) { [weak self] in
+            guard let self else { return 0 }
+            return Self.bottomChromeInset(in: self.view, tabBar: self.tabBar, miniPlayerView: NavigationManager.shared.miniPlayer?.view)
+        }
+    }
+
+    /// The height the bottom chrome takes up in `view`: the tab bar when it sits at the bottom,
+    /// and the mini player when it is on screen, whichever reaches higher. Reads frames, never
+    /// constraints: on iOS 26 the mini player is a tab accessory, and on iPad regular width the
+    /// tab bar floats at the top, so neither view is a subview of `view` on every layout.
+    static func bottomChromeInset(in view: UIView, tabBar: UITabBar, miniPlayerView: UIView?) -> CGFloat {
+        var top = view.bounds.maxY - view.safeAreaInsets.bottom
+        if tabBar.isDescendant(of: view) {
+            let tabBarTop = tabBar.convert(tabBar.bounds, to: view).minY
+            if tabBarTop > view.bounds.midY {
+                top = min(top, tabBarTop)
+            }
+        }
+        if let miniPlayerView, miniPlayerView.window != nil, !miniPlayerView.isHidden {
+            let frame = miniPlayerView.convert(miniPlayerView.bounds, to: view)
+            if frame.height > 0 {
+                top = min(top, frame.minY)
+            }
+        }
+        return max(0, view.bounds.maxY - top)
     }
 
     private func setupMiniPlayer() {
@@ -298,6 +352,7 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         anchorMiniPlayerToBottom()
+        voiceReadyLine.place()
     }
 
     // MARK: - UITabBarDelegate
@@ -528,34 +583,6 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
         }
     }
 
-    func navigateToAddCustom(_ url: URL) {
-        appDelegate()?.miniPlayer()?.closeUpNextAndFullPlayer(completion: {
-            self.switchToTab(.profile)
-
-            if let navController = self.selectedViewController as? UINavigationController {
-                if let existingUploadedViewController = (navController.viewControllers.last as? UploadedViewController) {
-                    existingUploadedViewController.closeAllChildrenViewControllers()
-                }
-                navController.popToRootViewController(animated: false)
-
-                let uploadedViewController = UploadedViewController()
-                uploadedViewController.fileURL = url
-                navController.pushViewController(uploadedViewController, animated: false)
-            }
-        })
-    }
-
-    func navigateToFiles() {
-        switchToTab(.profile)
-
-        if let navController = selectedViewController as? UINavigationController {
-            navController.popToRootViewController(animated: false)
-
-            let filesController = UploadedViewController()
-            navController.pushViewController(filesController, animated: true)
-        }
-    }
-
     func showSubscriptionCancelledAcknowledge() {
         let cancelledVC = CancelledAcknowledgeViewController()
         let controller = view.window?.rootViewController
@@ -572,24 +599,6 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
 
     func showPlusMarketingPage() {
         showInSafariViewController(urlString: ServerConstants.Urls.plusInfo)
-    }
-
-    func showPromotionPage(promoCode: String?) {
-        switchToTab(.profile)
-        if let navController = selectedViewController as? UINavigationController {
-            navController.popToRootViewController(animated: false)
-
-            if let profileVC = navController.topViewController as? ProfileViewController {
-                profileVC.presentedViewController?.dismiss(animated: true, completion: nil)
-                profileVC.promoCode = promoCode
-            }
-        }
-    }
-
-    func showPromotionFinishedAcknowledge() {
-        let promoFinishedVC = PromotionFinishedViewController()
-        let controller = view.window?.rootViewController
-        controller?.present(SJUIUtils.popupNavController(for: promoFinishedVC), animated: true, completion: nil)
     }
 
     func showPrivacyPolicy() {
@@ -616,9 +625,7 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
     }
 
     func showApproveDevice(code: String?) {
-        guard let controller = view.window?.rootViewController else { return }
-        let vc = ThemedHostingController(rootView: DeviceApproveView(userCode: code, model: DeviceApproveViewModel(presentingViewController: controller)))
-        controller.present(vc, animated: true)
+        // Device sign-in is not offered in Auris (accounts plan).
     }
 
     func navigateToFilterTab() {
@@ -945,14 +952,6 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
         }
     }
 
-    private func checkPromotionFinishedAcknowledged() {
-        let promoFinishedAcknowledged = Settings.promotionFinishedAcknowledged
-        let giftDays = SubscriptionHelper.subscriptionGiftDays()
-        let timeToSubscriptionExpiry = SubscriptionHelper.timeToSubscriptionExpiry() ?? 0
-        if giftDays > 0, !promoFinishedAcknowledged, timeToSubscriptionExpiry < 0 { NavigationManager.shared.navigateTo(NavigationManager.showPromotionFinishedPageKey, data: nil)
-        }
-    }
-
     // There are different areas of the app that relies on presenting VCs from the tab bar
     // However, sometimes the tab bar is already displaying the player.
     // This code simple checks if the tab bar is already presenting something and, if yes,
@@ -1098,15 +1097,17 @@ private extension MainTabBarController {
 private extension MainTabBarController {
     func showLaunchPromptsIfNeeded(isFirstAppearance: Bool) {
         checkSubscriptionStatusChanged()
-        checkPromotionFinishedAcknowledged()
         checkWhatsNewAcknowledged()
 
         // Show any app launch announcements/prompts only once
         if isFirstAppearance {
             showWhatsNewIfNeeded()
             showEndOfYearPromptIfNeeded()
-            showPlayback2026SheetIfNeeded()
         }
+
+        // accounts.md "Terms acceptance": a session whose terms are not
+        // current sees the updated-terms notice once the main screen is up.
+        TermsNoticePresenter.presentFromKeyWindow()
 
         showInitialOnboardingIfNeeded()
 
@@ -1122,24 +1123,9 @@ private extension MainTabBarController {
         endOfYear.showPromptBasedOnState(in: self)
     }
 
-    func showPlayback2026SheetIfNeeded() {
-        Task {
-            guard await Playback2026.checkEligibility(), !isShowingWhatsNew, AnnouncementFlow.current == .none, !isInitialOnboardingPending else { return }
-
-            Playback2026.showSheetIfNeeded(in: self)
-        }
-    }
-
     private var isInitialOnboardingPending: Bool {
         let hasCompletedInitialOnboarding = Settings.shouldShowInitialOnboardingFlow == false && Settings.hasSeenInitialOnboardingBefore
         return !SyncManager.isUserLoggedIn() && !hasCompletedInitialOnboarding
-    }
-
-    func observersForPlayback2026() {
-        NotificationCenter.default.addObserver(forName: .onboardingFlowDidDismiss, object: nil, queue: .main) { [weak self] _ in
-            guard let self, !Playback2026.startAfterSignInIfNeeded(from: self) else { return }
-            self.showPlayback2026SheetIfNeeded()
-        }
     }
 
     func showWhatsNewIfNeeded() {

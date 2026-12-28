@@ -11,6 +11,16 @@ public class BackgroundSyncManager: NSObject {
 
     public static let shared = BackgroundSyncManager()
 
+    /// The session bearer's source (`TokenHelper.requestBearer()` in
+    /// production): nothing while the terms are held, so a held background
+    /// refresh schedules nothing.
+    private let tokenHelper: TokenHelper
+
+    init(tokenHelper: TokenHelper = .shared) {
+        self.tokenHelper = tokenHelper
+        super.init()
+    }
+
     #if os(watchOS)
     var pendingWatchBackgroundTasks: [String: WKURLSessionRefreshBackgroundTask] = [:]
     public func processBackgroundTaskCallback(task: WKURLSessionRefreshBackgroundTask, identifier: String) {
@@ -49,11 +59,18 @@ public class BackgroundSyncManager: NSObject {
         // For this cut down version we just want:
         // Refresh, Up Next Sync, Regular Sync
 
+        // The bearer comes from the one accessor: while the terms are held it is
+        // nothing, so no session is created and nothing is scheduled — the
+        // held session behaves as signed out (accounts.md "Terms acceptance").
+        guard let token = tokenHelper.requestBearer() else {
+            FileLog.shared.addMessage("BackgroundSyncManager: no session bearer (signed out or terms held), background refresh skipped")
+            return
+        }
+
         // we also need to perform all these on the same URLSession as download tasks, so the app can be put to sleep and woken up when they are done later
 
         let urlSession = createUrlSession(identifier: BackgroundSyncManager.sessionIdPrefix + UUID().uuidString)
-        guard let token = ServerSettings.syncingV2Token,
-              let refreshTask = refreshDownloadTask(subscribedPodcasts: subscribedPodcasts, urlSession: urlSession),
+        guard let refreshTask = refreshDownloadTask(subscribedPodcasts: subscribedPodcasts, urlSession: urlSession),
               let upNextTask = upNextDownloadTask(token: token, urlSession: urlSession),
               let syncTask = syncDownloadTask(token: token, urlSession: urlSession) else {
             FileLog.shared.addMessage("Unable to create tasks required to perform background refresh")

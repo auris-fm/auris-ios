@@ -167,6 +167,13 @@ extension SyncTask {
         if checkIsDeleted, podcastItem.hasIsDeleted {
             podcast.subscribed = podcastItem.isDeleted.value ? 0 : 1
         }
+
+        // sync.md: a podcast record carries date_added, and the grid comes
+        // from these records — the `user/podcast/list` path that applied it
+        // before is gone.
+        if podcastItem.hasDateAdded {
+            podcast.addedDate = podcastItem.dateAdded.date
+        }
     }
 
     private func importEpisode(_ episodeItem: Api_SyncUserEpisode) {

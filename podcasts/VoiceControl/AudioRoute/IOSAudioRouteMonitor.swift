@@ -73,6 +73,15 @@ enum MicExposureClassifier {
 struct AudioPort: Equatable {
     let portType: AVAudioSession.Port
     let uid: String
+    /// The port's human-readable name from the route (`AVAudioSessionPortDescription.portName`,
+    /// e.g. "AirPods"); empty when the route reports none.
+    let portName: String
+
+    init(portType: AVAudioSession.Port, uid: String, portName: String = "") {
+        self.portType = portType
+        self.uid = uid
+        self.portName = portName
+    }
 }
 
 /// Outcome of a route-acquisition attempt. `.acquired` is the only value that
@@ -156,15 +165,15 @@ final class RealAudioSession: AudioSessionControlling {
     var isActive: Bool { sessionIsActive }
 
     var currentOutputs: [AudioPort] {
-        session.currentRoute.outputs.map { AudioPort(portType: $0.portType, uid: $0.uid) }
+        session.currentRoute.outputs.map { AudioPort(portType: $0.portType, uid: $0.uid, portName: $0.portName) }
     }
 
     var currentInputs: [AudioPort] {
-        session.currentRoute.inputs.map { AudioPort(portType: $0.portType, uid: $0.uid) }
+        session.currentRoute.inputs.map { AudioPort(portType: $0.portType, uid: $0.uid, portName: $0.portName) }
     }
 
     var availableInputs: [AudioPort] {
-        (session.availableInputs ?? []).map { AudioPort(portType: $0.portType, uid: $0.uid) }
+        (session.availableInputs ?? []).map { AudioPort(portType: $0.portType, uid: $0.uid, portName: $0.portName) }
     }
 
     func configureInputCapableSession() throws {

@@ -16,7 +16,9 @@ class URLRequestTests: XCTestCase {
         )
         LocalizationHelper.provider = provider
 
-        let url = try XCTUnwrap(URL(string: "https://api.pocketcasts.com/"))
+        // The allowlist is seeded from ServerConstants.Urls.api() at init; after the
+        // accounts cutover that host is Auris's, so the request must use it.
+        let url = try XCTUnwrap(URL(string: ServerConstants.Urls.api()))
         var request = URLRequest(url: url)
         request.addLocalizationHeaders()
 

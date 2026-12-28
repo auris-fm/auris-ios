@@ -1,0 +1,25 @@
+steps:
+  # The skip path uploads only the beta upload: on main the suite steps are
+  # left out entirely (see auris-pipeline.yml), and the beta upload is the one
+  # step main is for. Its dependency on build-and-test is dropped — the tests
+  # did not run in this build, and a skipped dependency must not block the
+  # upload. test-upload-auris-steps.sh asserts this file stays in step with
+  # the beta step in auris-steps.yml.
+  - label: ":rocket: TestFlight beta upload"
+    key: beta-upload
+    if: build.branch == "main"
+    # Measured costs on the iOS agent: llama device build ~1 min warm /
+    # ~4 min cold, and the hour-long stall in the step that hit this ceiling
+    # was `bundle install` re-fetching every gem into a wiped vendor/bundle,
+    # now fixed by the persistent AURIS_BUNDLE_PATH. Nothing measured needs
+    # more than an hour for the archive itself.
+    timeout_in_minutes: 60
+    command: .buildkite/commands/auris-beta-upload.sh
+    # The archive, its dSYM and the step log are kept on every run: they are
+    # the evidence of what was signed and uploaded, and the artifact a person
+    # installs to check a build when TestFlight is not enough.
+    artifact_paths:
+      - "artifacts/*.ipa"
+      - "artifacts/*.xcarchive.zip"
+      - "artifacts/*.app.dSYM.zip"
+      - "artifacts/*.log"

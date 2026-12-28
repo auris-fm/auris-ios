@@ -2,7 +2,15 @@ import Foundation
 
 public struct AuthenticationResponse: Codable {
     public var localAttempt: AuthenticationAttempt? = nil
-    private enum CodingKeys: String, CodingKey { case token, uuid, email, refreshToken, isNewAccount }
+    /// The Auris session's `terms_current` fact, carried from sign-in and
+    /// refresh into the commit so `ServerSettings.accountTermsCurrent` always
+    /// describes the session in hand. Nil from legacy responses.
+    public var accountTermsCurrent: Bool? = nil
+    /// The session's `expires_in` in seconds (Auris sessions only): the
+    /// commit stores an absolute expiry from it so a held session can tell a
+    /// live access token from an expired one (`TokenHelper.freshAccessToken`).
+    public var expiresIn: Int? = nil
+    private enum CodingKeys: String, CodingKey { case token, uuid, email, refreshToken, isNewAccount, accountTermsCurrent, expiresIn }
     public let token: String?
     public let uuid: String?
     public let email: String?
@@ -44,5 +52,20 @@ public struct AuthenticationResponse: Codable {
         email = apiResponse.email.isEmpty ? nil : apiResponse.email
         refreshToken = apiResponse.refreshToken
         isNewAccount = apiResponse.isNew
+    }
+
+    /// From an Auris account session (`/api/v1/account/*`, accounts.md).
+    /// The Auris routes never create an account as a side effect of sign-in
+    /// except through first-use; `isNewAccount` is true only on the very first
+    /// sign-in of an identity, which the session alone cannot tell us, so it is
+    /// false and the account-created flow is driven elsewhere.
+    public init(session: AccountSession) {
+        token = session.accessToken
+        uuid = session.accountId
+        email = session.accountEmail
+        refreshToken = session.refreshToken
+        isNewAccount = false
+        accountTermsCurrent = session.accountTermsCurrent
+        expiresIn = session.expiresInBackground
     }
 }

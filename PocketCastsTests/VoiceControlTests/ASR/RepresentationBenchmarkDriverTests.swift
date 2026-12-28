@@ -18,7 +18,6 @@ final class RepresentationBenchmarkDriverTests: XCTestCase {
             stageLatencies: RouterStageLatencies(
                 tokenizeMs: tokenize,
                 classifyMs: classify,
-                generateMs: generate,
                 parseRepairMs: nil,
                 mapperDialogMs: nil
             ),
@@ -121,7 +120,7 @@ extension RepresentationBenchmarkDriverTests {
             modelRelease: "test", quant: "q4", inputFormat: "f", sourceLanguage: "zh",
             translationKind: "none", classifierLabel: nil, finalOutcome: RouterStageDiagnostic.outcomeNoIntent,
             failedStage: RouterStageDiagnostic.stageTokenize, reason: RouterStageDiagnostic.reasonTokenizeFailed,
-            stageLatencies: RouterStageLatencies(tokenizeMs: 5, classifyMs: nil, generateMs: nil, parseRepairMs: nil, mapperDialogMs: nil),
+            stageLatencies: RouterStageLatencies(tokenizeMs: 5, classifyMs: nil, parseRepairMs: nil, mapperDialogMs: nil),
             totalLatencyMs: 10
         )
         let driver = RepresentationBenchmarkDriver(config: .init(warmupIterations: 0, measuredIterations: 1))

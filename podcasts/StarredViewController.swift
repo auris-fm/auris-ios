@@ -79,49 +79,11 @@ class StarredViewController: PCViewController {
         (view as? ThemeableView)?.style = .primaryUi02
         setupNavBar()
         insetAdjuster.setupInsetAdjustmentsForMiniPlayer(scrollView: starredTable)
-        if SyncManager.isUserLoggedIn() {
-            refreshEpisodesFromServer(animated: false)
-        } else {
-            refreshEpisodesFromDatabase(animated: false)
-        }
+        // Starred is a local view: the star state syncs through /api/v1/sync
+        // records and `starred/list` has no Auris route.
+        refreshEpisodesFromDatabase(animated: false)
         addEventObservers()
         Analytics.track(.starredShown)
-    }
-
-    func refreshEpisodesFromServer(animated: Bool) {
-        loadingIndicator.isHidden = false
-        loadingIndicator.startAnimating()
-        refreshQueue.addOperation {
-            ApiServerHandler.shared.retrieveStarred { episodes in
-                guard let episodes else {
-                    DispatchQueue.main.sync {
-                        self.loadingIndicator.stopAnimating()
-                    }
-
-                    return
-                }
-
-                var newData = [ListEpisode]()
-                for episode in episodes {
-                    newData.append(ListEpisode(episode: episode, tintColor: AppTheme.appTintColor))
-                }
-
-                DispatchQueue.main.sync { [weak self] in
-                    guard let strongSelf = self else { return }
-                    strongSelf.loadingIndicator.stopAnimating()
-                    strongSelf.starredTable.isHidden = (newData.isEmpty)
-                    if animated {
-                        let changeSet = StagedChangeset(source: strongSelf.episodes, target: newData)
-                        strongSelf.starredTable.reload(using: changeSet, with: .none, setData: { data in
-                            strongSelf.episodes = data
-                        })
-                    } else {
-                        strongSelf.episodes = newData
-                        strongSelf.starredTable.reloadData()
-                    }
-                }
-            }
-        }
     }
 
     func refreshEpisodesFromDatabase(animated: Bool) {

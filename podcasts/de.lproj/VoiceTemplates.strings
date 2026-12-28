@@ -45,3 +45,6 @@
    (docs/specs/cloud-assistant.md#error-codes).
    Never mentions records or storage. */
 "cloud_error_corrupt_record" = "Entschuldigung, ich habe den Überblick über unser Gespräch verloren. Bitte frag noch einmal, dann beginnt ein neues.";
+
+/* The question needs an account: guest users hear this instead of the error earcon. */
+"general.sign_in_required" = "Du musst dich anmelden, um das zu fragen.";

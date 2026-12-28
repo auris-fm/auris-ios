@@ -4,22 +4,10 @@ import PocketCastsDataModel
 public class RecommendationHelper {
     public init() {}
 
+    /// `discover/recommend_episodes` has no Auris route (cloud-api.md), so the
+    /// server-backed suggestion feature is removed: there is always no
+    /// recommended episode.
     public func recommendEpisode() async -> Episode? {
-        if !SyncManager.isUserLoggedIn() {
-            return nil
-        }
-
-        return await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let recommendTask = RecommendEpisodesTask()
-                var episode: Episode?
-                recommendTask.completion = { recommendedEpisode in
-                    episode = recommendedEpisode
-                }
-                recommendTask.runTaskSynchronously()
-
-                continuation.resume(returning: episode)
-            }
-        }
+        nil
     }
 }

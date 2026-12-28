@@ -114,7 +114,7 @@ final class VoiceSharingAccountClient {
                 // Bounded diagnostic: status + the structured error code only — never raw body text.
                 var code = "<none>"
                 if let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                   let c = object["code"] as? String { code = String(c.prefix(100)) }
+                   let c = object["error"] as? String { code = String(c.prefix(100)) }
                 // Correlation identifier only: the edge ray, if any,
                 // ties this attempt to gateway/edge logs. Never a verdict on the producing layer.
                 let ray = String((http.value(forHTTPHeaderField: "cf-ray") ?? "-").prefix(64))
@@ -290,6 +290,7 @@ final class VoiceSharingAccountClient {
         // identity — the server scopes ownership from the authenticated account.
         guard let credential = await tokenProvider.token(), !credential.isEmpty else { return nil }
         request.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization")
+        AurisRequestID.apply(to: &request, label: "VoiceSharing")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let userAgent = userAgentProvider()
         if !userAgent.isEmpty { request.setValue(userAgent, forHTTPHeaderField: "User-Agent") }

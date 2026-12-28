@@ -342,33 +342,28 @@ final class WhatsNewManagerTests: XCTestCase {
     // MARK: - Read state sync
 
     /// A message read on another device is read here too, and the file on disk keeps it that way.
-    func testTakesOnWhatTheUserReadOnAnotherDevice() async {
+    /// What's New read state is device-only in Auris (sync plan): what this device
+    /// read stays in its local store and nothing is pushed to or taken on from the account.
+    func testReadingAMessageKeepsItOnTheDevice() async {
         let account = account()
-        account.readMessageIDs = [messageID]
+        account.readMessageIDs = [otherMessageID]
         let store = temporaryReadStateStore()
         let manager = manager(cache: temporaryCache(), readStateStore: store, account: account)
 
         await manager.refreshIfNeeded().value
         await manager.syncReadState().value
 
-        XCTAssertEqual(manager.readState.readMessageIDs, [messageID])
-        XCTAssertEqual(store.load().readMessageIDs, [messageID])
-    }
-
-    func testReadingAMessagePushesItToTheAccount() async {
-        let account = account()
-        let manager = manager(cache: temporaryCache(), account: account)
-        await manager.refreshIfNeeded().value
-
         manager.markAsRead([messageID])
         await manager.syncReadState().value
 
-        XCTAssertEqual(account.readMessageIDs, [messageID])
+        XCTAssertEqual(manager.readState.readMessageIDs, [messageID])
+        XCTAssertEqual(store.load().readMessageIDs, [messageID])
+        XCTAssertEqual(account.readMessageIDs, [otherMessageID])
     }
 
-    /// The account answers about the messages it's asked about, and this build's catalog is the whole
-    /// of that: a message the feed has dropped can't come back through the account.
-    func testTakesOnOnlyTheMessagesThisBuildsCatalogHas() async {
+    /// With no account feed to take on, a message only this build's catalog has never
+    /// enters the device's read state.
+    func testOnlyThisBuildsCatalogFillsTheReadState() async {
         let account = account()
         account.readMessageIDs = [messageID, otherMessageID]
         let manager = manager(cache: temporaryCache(), account: account)
@@ -376,7 +371,7 @@ final class WhatsNewManagerTests: XCTestCase {
         await manager.refreshIfNeeded().value
         await manager.syncReadState().value
 
-        XCTAssertEqual(manager.readState.readMessageIDs, [messageID])
+        XCTAssertEqual(manager.readState.readMessageIDs, [])
     }
 
     /// Offline, or with the account answering an error, what this device has read has to survive to

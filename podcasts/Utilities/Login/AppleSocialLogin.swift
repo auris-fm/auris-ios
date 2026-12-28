@@ -11,22 +11,24 @@ class AppleSocialLogin: NSObject, SocialLogin {
 
     private var idToken = ""
 
-    private var continuation: UnsafeContinuation<String, Error>?
+    private var authorizationCode = ""
+
+    private var continuation: UnsafeContinuation<(identityToken: String, authorizationCode: String), Error>?
 
     required init(viewController: UIViewController) {
         self.viewController = viewController
     }
 
     func getToken() async throws {
-        idToken = try await idToken(from: viewController!)
+        (idToken, authorizationCode) = try await idToken(from: viewController!)
     }
 
     func login() async throws -> AuthenticationResponse {
-        try await AuthenticationHelper.validateLogin(identityToken: idToken, provider: .apple)
+        try await AuthenticationHelper.signInWithAurisApple(identityToken: idToken, authorizationCode: authorizationCode)
     }
 
     @MainActor
-    private func idToken(from viewController: UIViewController) async throws -> String {
+    private func idToken(from viewController: UIViewController) async throws -> (identityToken: String, authorizationCode: String) {
         try await withUnsafeThrowingContinuation { continuation in
             self.continuation = continuation
 
@@ -56,8 +58,10 @@ extension AppleSocialLogin: ASAuthorizationControllerDelegate {
         switch authorization.credential {
         case let appleIDCredential as ASAuthorizationAppleIDCredential:
             if let identityTokenData = appleIDCredential.identityToken,
-               let identityToken = String(data: identityTokenData, encoding: .utf8) {
-                continuation?.resume(returning: identityToken)
+               let identityToken = String(data: identityTokenData, encoding: .utf8),
+               let codeData = appleIDCredential.authorizationCode,
+               let code = String(data: codeData, encoding: .utf8) {
+                continuation?.resume(returning: (identityToken, code))
             } else {
                 continuation?.resume(throwing: AppleSocialLoginError.emptyIdToken)
             }

@@ -2,12 +2,23 @@ import SwiftUI
 import PocketCastsServer
 
 extension DeveloperMenuSection {
+    /// Where the Setup preview keeps its state: a scratch suite, never `.standard`.
+    private static let setupPreviewDefaults: UserDefaults = UserDefaults(suiteName: "DeveloperMenuSetup")!
+
     static var screens: DeveloperMenuSection {
         DeveloperMenuSection(title: "Screens", items: [
             .menu("Present Screen", sections: [
                 DeveloperMenuSection(title: "Onboarding", items: [
-                    .sheet("Intro Carousel") { _ in
-                        IntroCarouselView(coordinator: LoginCoordinator())
+                    .sheet("Setup") { dismiss in
+                        // A throwaway suite: trying setup from here never touches the real
+                        // first-run state (the step it resumes at, whether it is done).
+                        SetupRootView(
+                            defaults: Self.setupPreviewDefaults,
+                            externalMicrophoneConnected: ExternalMicrophoneProbe.isConnected,
+                            voiceSettings: VoiceSettings(defaults: Self.setupPreviewDefaults)
+                        ) {
+                            dismiss()
+                        }
                     },
                     .sheet("Onboarding Recommendations") { _ in
                         NavigationStack {
@@ -27,9 +38,6 @@ extension DeveloperMenuSection {
                     },
                     .sheet("Cancel Subscription Survey") { _ in
                         CancelSubscriptionSurveyView(viewModel: CancelSubscriptionSurveyViewModel(navigationController: nil))
-                    },
-                    .sheet("TV Device Approval") { _ in
-                        DeviceApproveView(userCode: "", model: DeviceApproveViewModel(presentingViewController: SceneHelper.rootViewController(includeTopMost: true) ?? UIViewController()))
                     }
                 ])
             ]),

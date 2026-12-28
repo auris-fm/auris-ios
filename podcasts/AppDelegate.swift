@@ -78,6 +78,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         }
 
         setupSecrets()
+        // The background model download starts on the launch path, not from voice arming.
+        startOnboardingModelDownload()
         addAnalyticsObservers()
         setupAnalytics()
 
@@ -176,6 +178,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
         setupSignOutListener()
 
+        // Pocket Casts sessions are not compatible with Auris accounts: a
+        // session stored by an earlier build is discarded once, and the app
+        // starts signed out (local data stays).
+        SyncManager.discardLegacySessionIfNeeded()
+
         if FeatureFlag.earlyReloadSubscriptionStatus.enabled,
            SyncManager.isUserLoggedIn(),
            appInstallState == .updated {
@@ -266,12 +273,22 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             if let service = VoiceControlAssembly().buildVoiceControlService(ttsEngine: AVSpeechTtsEngine()) {
                 voiceControlService = service
                 VoiceControlService.shared = service
+                NotificationCenter.default.post(name: .voiceControlServiceDidAppear, object: nil)
             } else {
                 FileLog.shared.addMessage("[VoicePipeline] Assembly could not build service (unsupported locale or wake-word manifest/models not ready)")
             }
         }
         voiceControlService?.startIfAllowed()
+        if voiceControlObserver == nil {
+            voiceControlObserver = NotificationCenter.default.addObserver(
+                forName: .onboardingVoiceLanguageChosen, object: nil, queue: .main
+            ) { [weak self] _ in
+                self?.setupVoiceControlIfNeeded()
+            }
+        }
     }
+
+    private var voiceControlObserver: NSObjectProtocol?
 
     /// SCRATCH acceptance operator entry.
     ///
@@ -326,6 +343,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+        if identifier == BackgroundModelFileTransport.sessionIdentifier {
+            // Ours: re-present the session, complete when its events are delivered.
+            OnboardingDownloadStatus.shared.handleBackgroundSession(identifier: identifier, completionHandler: completionHandler)
+            return
+        }
         backgroundSessionCompletionHandler = completionHandler
     }
 
@@ -598,5 +620,16 @@ struct SentryLogger: ErrorLogger {
     #if os(iOS)
     CrashLoggingAdapter.shared?.crashLogging?.logError(error, tags: context ?? [:], level: .warning)
     #endif
+    }
+}
+
+// MARK: - Onboarding launch download
+
+extension AppDelegate {
+    /// Starts the model download at launch — before any microphone prompt, independent of
+    /// voice ever being enabled.
+    func startOnboardingModelDownload(status: OnboardingDownloadStatus = .shared) {
+        status.installSessionDelegateBridge()
+        status.startAtLaunch()
     }
 }

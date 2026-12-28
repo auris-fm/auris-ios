@@ -22,71 +22,17 @@ extension AccountViewController: UITableViewDataSource, UITableViewDelegate {
     }
 
     func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
-        let row = tableData[indexPath.section][indexPath.row]
-        switch row {
-        case .upgradeView:
-            return upgradePromptViewSize?.height ?? UITableView.automaticDimension
-
-        default:
-            return UITableView.automaticDimension
-        }
+        UITableView.automaticDimension
     }
 
     func tableView(_ tableView: UITableView, estimatedHeightForRowAt indexPath: IndexPath) -> CGFloat {
-        let row = tableData[indexPath.section][indexPath.row]
-        switch row {
-        case .upgradeView:
-            return 350
-        default:
-            return 70
-        }
+        70
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let row = tableData[indexPath.section][indexPath.row]
 
         switch row {
-        case .upgradeView:
-            let cell: PlusAccountPromptTableCell
-            if let dequeuedCell = tableView.dequeueReusableCell(withIdentifier: PlusAccountPromptTableCell.reuseIdentifier) as? PlusAccountPromptTableCell {
-                cell = dequeuedCell
-            } else {
-                cell = PlusAccountPromptTableCell(reuseIdentifier: PlusAccountPromptTableCell.reuseIdentifier, model: model)
-            }
-            cell.updateParent(self)
-            cell.contentSizeUpdated = { [weak self] size in
-                self?.upgradePromptViewSize = size
-            }
-
-            return cell
-
-        case .upgradeAccount:
-            let cell = tableView.dequeueReusableCell(withIdentifier: AccountViewController.actionCellId, for: indexPath) as! AccountActionCell
-            cell.cellLabel.text = L10n.upgradeAccount
-            cell.cellImage.image = UIImage(named: "patron-heart")?.withRenderingMode(.alwaysTemplate)
-            cell.counterView.isHidden = true
-            cell.showsDisclosureIndicator = false
-
-            cell.imageAndTextColor = AppTheme.patronTextColor
-
-            return cell
-
-
-        case .supporterContributions:
-            let cell = tableView.dequeueReusableCell(withIdentifier: AccountViewController.actionCellId, for: indexPath) as! AccountActionCell
-            cell.cellLabel.text = L10n.supporterContributions
-            cell.cellImage.image = UIImage(named: "account-heart")
-            cell.iconStyle = .primaryInteractive01
-
-            let activeSubscriptionsCount = SubscriptionHelper.numActiveSubscriptionBundles()
-            if activeSubscriptionsCount > 0 {
-                cell.counterView.isHidden = false
-                cell.counterLabel.text = "\(activeSubscriptionsCount)"
-            } else {
-                cell.counterView.isHidden = true
-            }
-            cell.showsDisclosureIndicator = true
-            return cell
         case .changeAvatar:
             let cell = tableView.dequeueReusableCell(withIdentifier: AccountViewController.actionCellId, for: indexPath) as! AccountActionCell
             cell.cellLabel.text = L10n.settingsChangeAvatar
@@ -95,27 +41,11 @@ extension AccountViewController: UITableViewDataSource, UITableViewDelegate {
             cell.counterView.isHidden = true
             cell.showsDisclosureIndicator = false
             return cell
-        case .changeEmail:
-            let cell = tableView.dequeueReusableCell(withIdentifier: AccountViewController.actionCellId, for: indexPath) as! AccountActionCell
-            cell.cellLabel.text = L10n.accountChangeEmail
-            cell.cellImage.image = UIImage(named: "mail")
-            cell.iconStyle = .primaryInteractive01
-            cell.counterView.isHidden = true
-            cell.showsDisclosureIndicator = false
-            return cell
-        case .changePassword:
-            let cell = tableView.dequeueReusableCell(withIdentifier: AccountViewController.actionCellId, for: indexPath) as! AccountActionCell
-            cell.cellLabel.text = L10n.changePassword
-            cell.cellImage.image = UIImage(named: "key")
-            cell.iconStyle = .primaryInteractive01
-            cell.showsDisclosureIndicator = false
-            cell.counterView.isHidden = true
-            return cell
         case .newsletter:
             let cell = tableView.dequeueReusableCell(withIdentifier: AccountViewController.newsletterCellId, for: indexPath) as! NewsletterCell
             cell.cellSwitch.setOn(ServerSettings.marketingOptIn(), animated: false)
             cell.cellSwitch.removeTarget(self, action: nil, for: UIControl.Event.valueChanged)
-            cell.cellSwitch.addTarget(self, action: #selector(newsletterOptInChanged(_:)), for: UIControl.Event.valueChanged)
+            cell.cellSwitch.addTarget(self, action: #selector(AccountViewController.newsletterOptInChanged(_:)), for: UIControl.Event.valueChanged)
             cell.iconStyle = .primaryInteractive01
             return cell
         case .deleteAccount:
@@ -134,14 +64,6 @@ extension AccountViewController: UITableViewDataSource, UITableViewDelegate {
             cell.counterView.isHidden = true
             cell.showsDisclosureIndicator = false
 
-            return cell
-        case .cancelSubscription:
-            let cell = tableView.dequeueReusableCell(withIdentifier: AccountViewController.actionCellId, for: indexPath) as! AccountActionCell
-            cell.cellLabel.text = L10n.cancelSubscription
-            cell.cellImage.image = UIImage(named: "cancelsubscription")
-            cell.iconStyle = .primaryInteractive01
-            cell.counterView.isHidden = true
-            cell.showsDisclosureIndicator = false
             return cell
         case .privacyPolicy:
             let cell = tableView.dequeueReusableCell(withIdentifier: AccountViewController.actionCellId, for: indexPath) as! AccountActionCell
@@ -162,55 +84,22 @@ extension AccountViewController: UITableViewDataSource, UITableViewDelegate {
         }
     }
 
-    func tableView(_ tableView: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
-        let row = tableData[indexPath.section][indexPath.row]
-
-        if row == .newsletter {
-            return nil
-        }
-        return indexPath
-    }
-
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         let row = tableData[indexPath.section][indexPath.row]
 
         switch row {
-        case .upgradeView:
-            break
-        case .upgradeAccount:
-                let controller = OnboardingFlow.shared.begin(flow: .patronAccountUpgrade, in: self, source: .account, traitCollection: traitCollection)
-            navigationController?.present(controller, animated: true)
-        case .supporterContributions:
-            let supporterVC = SupporterContributionsViewController()
-            navigationController?.pushViewController(supporterVC, animated: true)
         case .changeAvatar:
             guard let email = headerViewModel.profile.email,
                   let safariViewController = GravatarSafariViewController(destination: .avatarUpdate(email: email)) else { return }
             safariViewController.modalPresentationStyle = .automatic
             present(safariViewController, animated: true)
             Analytics.track(.accountDetailsChangeAvatar)
-        case .changeEmail:
-            let changeEmailVC = ChangeEmailViewController()
-            changeEmailVC.delegate = self
-            present(SJUIUtils.popupNavController(for: changeEmailVC), animated: true, completion: nil)
-        case .changePassword:
-            let changePasswordVC = ChangePasswordViewController()
-            present(SJUIUtils.popupNavController(for: changePasswordVC), animated: true, completion: nil)
         case .newsletter:
             break
         case .logout:
             showSignOutWarning()
         case .deleteAccount:
             deleteAccountTapped()
-        case .cancelSubscription:
-            let controller: UIViewController
-            if FeatureFlag.winback.enabled, SubscriptionHelper.subscriptionPlatform() == .iOS {
-                controller = CancelSubscriptionViewModel.make()
-            } else {
-                controller = CancelConfirmationViewModel.make()
-            }
-            present(controller, animated: true, completion: nil)
-            Analytics.track(.accountDetailsCancelTapped)
         case .privacyPolicy:
             NavigationManager.shared.navigateTo(NavigationManager.showPrivacyPolicyPageKey, data: nil)
             Analytics.track(.accountDetailsShowPrivacyPolicy)
@@ -222,15 +111,7 @@ extension AccountViewController: UITableViewDataSource, UITableViewDelegate {
     }
 
     private func showSignOutWarning() {
-        let numSubscriptionPodcasts = DataManager.shared.allPaidPodcasts().count
-        let message: String
-        if numSubscriptionPodcasts > 0 {
-            message = L10n.accountSignOutSupporterPrompt(numSubscriptionPodcasts.localized()) + "\n\n" + L10n.accountSignOutSupporterSubtitle
-        } else {
-            message = L10n.accountSignOutAlertMessage
-        }
-
-        let alert = UIAlertController(title: L10n.accountSignOutAlertTitle, message: message, preferredStyle: .alert)
+        let alert = UIAlertController(title: L10n.accountSignOutAlertTitle, message: L10n.accountSignOutAlertMessage, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: L10n.cancel, style: .cancel))
         alert.addAction(UIAlertAction(title: L10n.accountSignOut, style: .destructive) { [weak self] _ in
             SignOutHelper.signout()

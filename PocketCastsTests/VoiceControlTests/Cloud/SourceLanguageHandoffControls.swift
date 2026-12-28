@@ -17,6 +17,11 @@ import XCTest
 /// unknown language is OMITTED (never "en", never the locale), and a translated-only turn sends
 /// the available English text without fabricating an original.
 final class SourceLanguageHandoffControls: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        installHostAccount(for: self)
+    }
+
     // MARK: - Harness
 
     private struct HandoffCase {
@@ -64,12 +69,10 @@ final class SourceLanguageHandoffControls: XCTestCase {
     @MainActor
     private func makeService(
         classifyLabel: String,
-        generateResult: String,
         box: FrameBox
     ) -> VoiceControlService {
         let inference = FakeLfmInference()
         inference.classifyLabel = classifyLabel
-        inference.generateResult = generateResult
         let modelManager = ModelManager(
             storageDir: FileManager.default.temporaryDirectory
                 .appendingPathComponent("lfm_seed_\(UUID().uuidString)")
@@ -156,7 +159,6 @@ final class SourceLanguageHandoffControls: XCTestCase {
             let box = FrameBox()
             let service = makeService(
                 classifyLabel: "cloud_route:route",
-                generateResult: "<|tool_call_start|>[cloud_route(request='\(c.routerTranscript)')]<|tool_call_end|>",
                 box: box
             )
             service.startIfAllowed()
@@ -185,7 +187,6 @@ final class SourceLanguageHandoffControls: XCTestCase {
             let box = FrameBox()
             let service = makeService(
                 classifyLabel: "no_match:",
-                generateResult: "",
                 box: box
             )
             service.startIfAllowed()
@@ -231,7 +232,6 @@ final class SourceLanguageHandoffControls: XCTestCase {
         // the recorded classification input must contain the English utterance.
         let inference = RecordingLfmInference()
         inference.classifyLabel = "playback:pause"
-        inference.generateResult = "playback(action='pause')"
         let modelManager = ModelManager(
             storageDir: FileManager.default.temporaryDirectory
                 .appendingPathComponent("lfm_seed_\(UUID().uuidString)")
@@ -316,7 +316,6 @@ final class SourceLanguageHandoffControls: XCTestCase {
     final class RecordingLfmInference: LfmInference {
         private(set) var tokenizedTexts: [String] = []
         var classifyLabel: String?
-        var generateResult: String?
         var lastError: String { "" }
 
         func load(modelPath: String, classifierPath: String, labelMapPath: String, nCtx: Int) -> Bool {
@@ -329,10 +328,6 @@ final class SourceLanguageHandoffControls: XCTestCase {
         func classify(promptTokenIds: [Int], poolStart: Int, poolEnd: Int) throws -> String {
             classifyLabel ?? "no_match:"
         }
-        func generate(prefill: String, nPredict: Int) throws -> String {
-            guard let generateResult else { throw LfmInferenceError.notReady }
-            return generateResult
-        }
         func reset() {}
         func release() {}
     }
@@ -341,6 +336,7 @@ final class SourceLanguageHandoffControls: XCTestCase {
     final class RecordingPlaybackSink: VoicePlaybackSink {
         private(set) var pauseCalls = 0
         var isPlaying = false
+        var currentTime: TimeInterval = 0
         func pause() -> VoiceResponse { pauseCalls += 1; return .earcon(.success) }
         func resume() -> VoiceResponse { .silent }
         func seekRelative(deltaSeconds: Int?, direction: SeekDirection) -> VoiceResponse { .silent }

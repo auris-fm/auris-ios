@@ -29,21 +29,16 @@ public struct WhatsNewReadStateTask: @unchecked Sendable {
         isSignedIn()
     }
 
-    /// Which of the given messages the account has already read.
+    /// What's New read state is device-only in Auris (sync plan): the
+    /// `user/whats_new/*` routes have no Auris counterpart. The read state
+    /// stays on the device and these are local no-ops.
     public func readMessageIDs(among messageIDs: some Collection<String>) async throws -> Set<String> {
-        let data = try await send(messageIDs, to: "user/whats_new/read_state/list", method: "POST")
-        return try Set(Api_UuidListResponse(serializedBytes: data ?? Data()).uuids)
+        []
     }
 
-    /// Marks the messages read for the account, clearing them on the user's other devices.
-    public func markAsRead(_ messageIDs: some Collection<String>) async throws {
-        _ = try await send(messageIDs, to: "user/whats_new/read", method: "PUT")
-    }
+    public func markAsRead(_ messageIDs: some Collection<String>) async throws {}
 
-    /// Marks the messages unread for the account, bringing them back on the user's other devices.
-    public func markAsUnread(_ messageIDs: some Collection<String>) async throws {
-        _ = try await send(messageIDs, to: "user/whats_new/unread", method: "PUT")
-    }
+    public func markAsUnread(_ messageIDs: some Collection<String>) async throws {}
 
     private func send(_ messageIDs: some Collection<String>, to path: String, method: String) async throws -> Data? {
         let url = try URL(throwing: ServerConstants.Urls.api() + path)

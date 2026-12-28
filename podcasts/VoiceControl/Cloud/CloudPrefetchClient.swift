@@ -1,7 +1,7 @@
 import Foundation
 
 /// Item 5 (iOS half), slice 3 — best-effort prefetch client for
-/// `POST /api/v1/cloud/context/prefetch`.
+/// `POST /api/v1/assistant/prefetch`.
 ///
 /// Contract (`docs/specs/cloud-assistant.md` → prefetch): body
 /// `{episode_id, podcast_id?}` with verified identity; `202 {status}` where
@@ -9,7 +9,7 @@ import Foundation
 /// The endpoint never waits for retrieval, and the client fires it best effort —
 /// it must not delay playback and must not retry in a loop.
 final class CloudPrefetchClient {
-    static let prefetchPath = "/api/v1/cloud/context/prefetch"
+    static let prefetchPath = "/api/v1/assistant/prefetch"
     /// Short budget: prefetch is optional and its failure is invisible, so it
     /// must never hold a connection open the way a turn may.
     static let defaultTimeoutSeconds: TimeInterval = 5

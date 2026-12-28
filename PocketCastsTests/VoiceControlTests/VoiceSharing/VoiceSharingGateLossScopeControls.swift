@@ -41,18 +41,18 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
 
     private var root: URL!
     private var store: VoiceSharingEnrollmentStore!
-    private var previousUserId: String?
-    private var previousEmail: String?
 
     override func setUp() {
         super.setUp()
-        // SAVE the globals: this control drives the real store against a live
-        // session, so it must put the user's account back exactly as it found it, not nil it.
-        previousUserId = ServerSettings.userId
-        previousEmail = ServerSettings.syncingEmail()
+        // This control drives the real store against a live session, so the
+        // user's account is put back exactly as it was found, not nilled.
+        restoreHostSessionAfterThisTest()
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("GateLossScope-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { [root] in
+            try? FileManager.default.removeItem(at: root!)
+        }
         ServerSettings.userId = "acct-1"
         store = VoiceSharingEnrollmentStore(
             defaults: UserDefaults(suiteName: "GateLossScope-\(UUID().uuidString)")!,
@@ -61,13 +61,6 @@ final class VoiceSharingGateLossScopeControls: XCTestCase {
                 return ServerSettings.userId ?? "signed-out"
             },
             sessionIdentityProvider: { ServerSettings.userId })
-    }
-
-    override func tearDown() {
-        ServerSettings.userId = previousUserId
-        ServerSettings.setSyncingEmail(email: previousEmail)
-        try? FileManager.default.removeItem(at: root)
-        super.tearDown()
     }
 
     /// Drives the coordinator's PRODUCTION observer path by mutating the store, which is what the
@@ -824,10 +817,7 @@ private final class GateLossWire: URLProtocol {
             .replacingOccurrences(of: "Bearer ", with: "")
         var status = 200
         var body: [String: Any] = [:]
-        if path == CloudAuthTokenProvider.tokenPath {
-            body = ["access_token": "tok-\(bearer ?? "none")", "refresh_token": "chain",
-                    "expires_in": 900, "token_type": "Bearer"]
-        } else if path == VoiceSharingAttemptedIdentity.uploadPath {
+        if path == VoiceSharingAttemptedIdentity.uploadPath {
             GateLossWire.lock.lock(); GateLossWire.uploads += 1; GateLossWire.lock.unlock()
             // A refusal, so acceptance is not this control's subject: only the wire is.
             status = 503

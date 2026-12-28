@@ -290,31 +290,16 @@ class AddCustomViewController: PCViewController, UITextFieldDelegate {
         }
     }
 
-    private lazy var lockedArtworkTapGesture = UITapGestureRecognizer(target: self, action: #selector(showSubscriptionRequired))
-
     @objc private func setupUserAccess() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
 
-            if SubscriptionHelper.hasActiveSubscription() {
-                self.addCustomlock.isHidden = true
-                self.lockView.isHidden = true
-                self.addCustomImageButton.alpha = 1
-            } else {
-                self.addCustomImageButton.setTitle(L10n.fileUploadAddImage, for: .normal)
-                self.addCustomImageButton.isEnabled = true
-                self.addCustomlock.isHidden = false
-                self.lockView.isHidden = Settings.plusInfoDismissedOnFilesAdd
-
-                if self.embeddedImage == nil {
-                    self.customiseArtworkView.addGestureRecognizer(self.lockedArtworkTapGesture)
-                    self.customiseArtworkView.alpha = 0.3
-                } else {
-                    self.customiseArtworkView.removeGestureRecognizer(self.lockedArtworkTapGesture)
-                    self.customiseArtworkView.alpha = 1
-                    self.addCustomImageButton.alpha = 0.3
-                }
-            }
+            // Plus is granted to everyone, and custom artwork for a local file
+            // is an on-device feature, so the image button is offered and no
+            // lock is ever shown.
+            self.addCustomlock.isHidden = true
+            self.lockView.isHidden = true
+            self.addCustomImageButton.alpha = 1
         }
     }
 
@@ -371,10 +356,6 @@ class AddCustomViewController: PCViewController, UITextFieldDelegate {
     }
 
     @IBAction func addCustomImageClicked(_ sender: Any) {
-        guard SubscriptionHelper.hasActiveSubscription() else {
-            showSubscriptionRequired()
-            return
-        }
 
         if artwork == nil { // add image
             // Check permissions and add the actions
@@ -464,9 +445,6 @@ class AddCustomViewController: PCViewController, UITextFieldDelegate {
         }
     }
 
-    @objc func showSubscriptionRequired() {
-        NavigationManager.shared.showUpsellView(from: self, source: .files)
-    }
 }
 
 // MARK: Plus Locked Info Delegate

@@ -14,10 +14,10 @@ class ApiBaseTask: Operation, @unchecked Sendable {
     private let urlConnection: URLConnection
     private let tokenHelper: TokenHelper
 
-    init(dataManager: DataManager = .shared, urlConnection: URLConnection = URLConnection(handler: URLSession.shared)) {
+    init(dataManager: DataManager = .shared, urlConnection: URLConnection = URLConnection(handler: URLSession.shared), tokenHelper: TokenHelper? = nil) {
         self.dataManager = dataManager
         self.urlConnection = urlConnection
-        self.tokenHelper = TokenHelper(urlConnection: urlConnection)
+        self.tokenHelper = tokenHelper ?? TokenHelper(urlConnection: urlConnection)
         super.init()
     }
 
@@ -39,13 +39,11 @@ class ApiBaseTask: Operation, @unchecked Sendable {
         }
     }
 
+    /// The bearer for this task's request, from the one accessor: nothing
+    /// while the terms are held, so a held sync behaves as signed out and
+    /// sends nothing.
     func acquiredToken() -> String? {
-        if let token = ServerSettings.syncingV2Token {
-            return token
-        } else if let token = tokenHelper.acquireToken() {
-            return token
-        }
-        return nil
+        tokenHelper.requestBearer()
     }
 
     func postToServer(url: String, token: String, data: Data) -> (Data?, Int) {
@@ -153,6 +151,10 @@ class ApiBaseTask: Operation, @unchecked Sendable {
         if let token {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
+        // Every Auris request carries a logged request id. Set here, the one
+        // place the ApiBaseTask requests are built (sync, up-next and the
+        // other API tasks), so the header is on the request itself.
+        AurisRequestID.apply(to: &request, label: String(describing: type(of: self)))
         return request
     }
 

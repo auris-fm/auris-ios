@@ -45,3 +45,6 @@
    (docs/specs/cloud-assistant.md#error-codes).
    Never mentions records or storage. */
 "cloud_error_corrupt_record" = "唔好意思，我唔記得咗我哋傾到邊。唔該再問一次，咁就會開新嘅對話。";
+
+/* The question needs an account: guest users hear this instead of the error earcon. */
+"general.sign_in_required" = "想問呢個，要先登入。";

@@ -16,12 +16,10 @@ class AudioFeedbackRenderer {
         self.ducker = ducker
     }
 
-    func render(_ response: VoiceResponse, language: String? = nil) {
+    func render(_ response: VoiceResponse) {
         // Cancel any in-progress render before starting a new one
         renderTask?.cancel()
         ttsEngine.cancel()
-
-        let lang = language ?? currentLanguage
 
         renderTask = Task {
             switch response {
@@ -34,16 +32,16 @@ class AudioFeedbackRenderer {
                 // Earcon playback is synchronous and short; unduck after a brief delay
                 try? await Task.sleep(nanoseconds: 200_000_000) // 0.2s
                 ducker.unduck()
-            case .spoken(let text):
+            case .spoken(let line):
                 guard !Task.isCancelled else { return }
                 ducker.duck()
-                await ttsEngine.speak(text: text, language: lang)
+                await ttsEngine.speak(text: line.text, language: line.language)
                 ducker.unduck()
-            case .combined(let earcon, let spokenText):
+            case .combined(let earcon, let spoken):
                 guard !Task.isCancelled else { return }
                 ducker.duck()
                 earconPlayer.play(earcon)
-                await ttsEngine.speak(text: spokenText, language: lang)
+                await ttsEngine.speak(text: spoken.text, language: spoken.language)
                 ducker.unduck()
             }
         }
@@ -66,9 +64,5 @@ class AudioFeedbackRenderer {
         ttsEngine.cancel()
         ttsEngine.releaseEngine()
         earconPlayer.release()
-    }
-
-    private var currentLanguage: String {
-        Locale.current.language.languageCode?.identifier ?? "en"
     }
 }

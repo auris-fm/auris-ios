@@ -564,6 +564,11 @@ class VoiceAsrEngine {
         return max(0, nowOffset - latencySamples)
     }
     var listeningMode: ListeningMode = .wakeWord
+    /// Onboarding step 3 (voice-control-core.md: the `ModelsReady` exception): only the bundled
+    /// wake-word stage runs. A detection goes to the setup screen through `onWakeWordDetected`
+    /// and the turn ends there — nothing is passed to recognition, routing or the cloud, and
+    /// the backend is never consulted (its models may not be downloaded yet).
+    var wakeWordStageOnly = false
     /// INJECTABLE for controls: mints the utterance identity at ADMISSION. Production uses a fresh
     /// UUID; a control can supply a known sequence so it can prove the id the routing input carries
     /// is the ADMITTED one rather than a value rebuilt downstream.
@@ -1612,6 +1617,18 @@ class VoiceAsrEngine {
                     decision: detected ? "detected" : "rejected",
                     score: measuredWake?.score, threshold: measuredWake?.threshold),
                 context: utteranceContext)
+            // ONBOARDING STEP 3: the bundled wake-word stage is the whole turn. A detection is
+            // reported to the screen and the turn ends here — before the early cloud connection,
+            // the recognition slot, admission, ASR, routing or anything that needs the models.
+            if wakeWordStageOnly {
+                if detected {
+                    onWakeWordDetected?()
+                    FileLog.shared.addMessage("[VoicePipeline] wake \(wakeCmp) → setup step 3: wake-word stage only (no recognition)")
+                } else {
+                    FileLog.shared.addMessage("[VoicePipeline] wake \(wakeCmp) → drop (setup step 3: wake-word stage only)")
+                }
+                return
+            }
             // The utterance is routable, which for a notDetected result means grace is active or
             // the mode is continuous — both real turns, so opening here agrees with "addressed
             // means routable" rather than widening it.
@@ -2060,7 +2077,9 @@ class VoiceAsrEngine {
             report(.init(state: "failed", reason: "provider_error"))
             return (result, "translate=unready(\(detected))")
         }
+        let translateStart = CACurrentMediaTime()
         let translated = await translationStage.translate(text: result.text, sourceLanguage: detected)
+        let translateDurationMs = (CACurrentMediaTime() - translateStart) * 1000
         guard !translated.isEmpty else {
             report(.init(state: "failed", reason: "provider_error"))
             return (result, "translate=blank(\(detected))")
@@ -2073,7 +2092,8 @@ class VoiceAsrEngine {
         // The owning schema already carries `translated_text` and `target_language`, so a successful
         // translation now states what it actually produced instead of only that it ran.
         report(.init(state: "completed", reason: nil,
-                     translatedText: translated, targetLanguage: "en"))
+                     translatedText: translated, targetLanguage: "en",
+                     durationMs: translateDurationMs))
         return (
             AsrResult(text: translated, detectedLanguage: "en"),
             "translate=\(detected)→en '\(translated)'"

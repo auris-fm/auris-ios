@@ -24,9 +24,11 @@ extension PaidFeature {
 /// This is done to ensure future compatibility of any property changes by not allowing listeners to directly access a published properties publisher.
 ///
 class PaidFeature: ObservableObject {
-    /// Whether the feature is unlocked for the active subscription tier
+    /// Whether the feature is unlocked for the active subscription tier.
+    /// Plus is granted to everyone (Accounts task 1): these features all run
+    /// on the device, so the tier no longer decides anything.
     var isUnlocked: Bool {
-        subscriptionHelper.activeTier >= tier
+        true
     }
 
     /// The minimum subscription level required to unlock this feature

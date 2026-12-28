@@ -243,6 +243,56 @@
     <string>アーカイブ</string>
     <key>are_you_sure</key>
     <string>よろしいですか ?</string>
+    <key>auris_code_field_placeholder</key>
+    <string>6桁のコード</string>
+    <key>auris_email_code_send_failed</key>
+    <string>コードを送信できませんでした。アドレスを確認して、もう一度お試しください。</string>
+    <key>auris_email_code_subtitle</key>
+    <string>%@ に6桁のコードを送信しました。下に入力してください。</string>
+    <key>auris_email_code_title</key>
+    <string>メールを確認してください</string>
+    <key>auris_email_field_placeholder</key>
+    <string>メールアドレス</string>
+    <key>auris_email_resend_code</key>
+    <string>コードを再送信</string>
+    <key>auris_email_send_code</key>
+    <string>続ける</string>
+    <key>auris_email_sign_in_button</key>
+    <string>サインイン</string>
+    <key>auris_email_sign_in_failed</key>
+    <string>このコードは使用できませんでした。もう一度お試しください。</string>
+    <key>auris_email_sign_in_subtitle</key>
+    <string>メールアドレスを入力すると、6桁のコードをお送りします。</string>
+    <key>auris_email_sign_in_title</key>
+    <string>同期するにはサインイン</string>
+    <key>auris_signin_agreement_apple_email</key>
+    <string>サインインするには18歳以上である必要があります。初めての方は、Apple、またはメールで続けるとアカウントが作成され、[利用規約](%@)に同意したことになります。</string>
+    <key>auris_signin_agreement_apple_google_email</key>
+    <string>サインインするには18歳以上である必要があります。初めての方は、Apple、Google、またはメールで続けるとアカウントが作成され、[利用規約](%@)に同意したことになります。</string>
+    <key>auris_signin_agreement_email</key>
+    <string>サインインするには18歳以上である必要があります。初めての方は、メールで続けるとアカウントが作成され、[利用規約](%@)に同意したことになります。</string>
+    <key>auris_signin_agreement_google_email</key>
+    <string>サインインするには18歳以上である必要があります。初めての方は、Google、またはメールで続けるとアカウントが作成され、[利用規約](%@)に同意したことになります。</string>
+    <key>auris_signin_agreement_privacy</key>
+    <string>[プライバシーポリシー](%@)</string>
+    <key>auris_terms_notice_agree</key>
+    <string>更新後の利用規約に同意</string>
+    <key>auris_terms_notice_failed_message</key>
+    <string>同意を記録できませんでした。もう一度お試しください。</string>
+    <key>auris_terms_notice_failed_title</key>
+    <string>利用規約に同意できませんでした</string>
+    <key>auris_terms_notice_message</key>
+    <string>利用規約を更新しました。変更内容を確認し、Auris を引き続き使用するには同意してください。</string>
+    <key>auris_terms_notice_no_session</key>
+    <string>更新後の利用規約に同意するには、もう一度サインインしてください。</string>
+    <key>auris_terms_notice_not_now</key>
+    <string>今はしない</string>
+    <key>auris_terms_notice_outdated_again</key>
+    <string>利用規約が再び更新されました。最新版を確認するには、アプリを開き直してください。</string>
+    <key>auris_terms_notice_see_changes</key>
+    <string>変更内容を見る</string>
+    <key>auris_terms_notice_title</key>
+    <string>利用規約の更新</string>
     <key>auto_add</key>
     <string>自動追加</string>
     <key>auto_add_to_bottom</key>
@@ -1847,14 +1897,6 @@ Auris を最大限に活用しましょう。</string>
     <string>OK</string>
     <key>on</key>
     <string>ON</string>
-    <key>onboarding_quote_author</key>
-    <string>Pocket Casts ユーザー</string>
-    <key>onboarding_quote_best</key>
-    <string>これまでで最高のポッドキャストアプリ 断然</string>
-    <key>onboarding_quote_customization</key>
-    <string>カスタマイズの幅は驚くほど広い</string>
-    <key>onboarding_quote_folders</key>
-    <string>ポッドキャストをフォルダー別に整理できるのがすばらしい</string>
     <key>onboarding_recommendations_subtitle</key>
     <string>初めてのご利用にぴったりの番組を紹介します。 タップしてフォロー、検索、他のアプリからインポートします。</string>
     <key>onboarding_recommendations_title</key>
@@ -4492,5 +4534,18 @@ Pocket Casts は間違いなく、ポッドキャストを聴くための最高�
     <string>年払い</string>
     <key>you_might_like</key>
     <string>おすすめ</string>
+    <key>onboarding_getting_voice_ready</key>
+    <string>音声を準備しています · %d%%</string>
+    <key>onboarding_needs_free_space</key>
+    <string>空き容量 %@ が必要です</string>
+    <key>onboarding_needs_translation</key>
+    <string>%@ の翻訳が必要です</string>
+    <key>onboarding_download_failed</key>
+    <string>ダウンロードに失敗しました</string>
+    <key>onboarding_retry</key>
+    <string>再試行</string>
+    <key>onboarding_voice_offer_line</key>
+    <string>お使いの言語ではまだ音声を利用できません。以下の言語のいずれかで音声を使用できます：</string>
+
   </dict>
 </plist>

@@ -126,6 +126,17 @@
 
 /* Button title to prompt a user to login. */
 "account_login" = "Log in";
+"auris_email_sign_in_title" = "Sign in to sync";
+"auris_email_sign_in_subtitle" = "Enter your email and we'll send you a 6-digit code.";
+"auris_email_field_placeholder" = "Email";
+"auris_email_send_code" = "Continue";
+"auris_email_code_title" = "Check your email";
+"auris_email_code_subtitle" = "We sent a 6-digit code to %@. Enter it below.";
+"auris_code_field_placeholder" = "6-digit code";
+"auris_email_sign_in_button" = "Sign in";
+"auris_email_resend_code" = "Resend code";
+"auris_email_code_send_failed" = "Couldn't send the code. Check the address and try again.";
+"auris_email_sign_in_failed" = "That code didn't work. Please try again.";
 
 /* Informs the user that their purchase will be automatically renewed monthly */
 "account_payment_renews_monthly" = "Renews automatically monthly";
@@ -4375,7 +4386,7 @@
 "login_landing_subtitle" = "Your podcasts, always in sync. Keep your library safe, and enjoy Auris on web and desktop.";
 
 /* Label of a button on the login landing view that lets the user sign up for an account using their email address */
-"login_landing_sign_up_with_email" = "Sign up with email";
+"login_landing_continue_with_email" = "Continue with email";
 
 /* Title of the plus marketing view */
 "plus_marketing_title" = "Everything you love about Pocket Casts, plus more";
@@ -5554,19 +5565,6 @@
 
 /* Subtitle shown for the recommendations sreen during onboarding */
 "onboarding_recommendations_subtitle" = "Here are some great shows to start with. Tap to follow, search or import from other apps.";
-
-/* A user review quote shown during onboarding */
-"onboarding_quote_best" = "The best podcast app out there. By far";
-
-/* A user review quote shown during onboarding alongside an image of the playback effects */
-"onboarding_quote_customization" = "The amount of customization is insane";
-
-/* A user review quote shown during onboarding alongside an image of podcast folders */
-"onboarding_quote_folders" = "Organizing my podcasts by folders is genius";
-
-/* A generic label representing the authour of the onboarding quotes describing users of the app */
-"onboarding_quote_author" = "Pocket Casts user";
-
 /* Notification body for weekly reengagement message */
 "notifications_reengagement_weekly_body" = "It’s been awhile since you’ve listened. Jump back in and enjoy!";
 
@@ -6822,3 +6820,71 @@
 
 "voice_sharing_disclosure_title" = "Share voice recordings with auris";
 "voice_sharing_disclosure_body" = "Automatically share short recordings of your commands to Auris, with the recognized text and what Auris did, to train Auris' voice recognition. When Auris thinks it heard “Auris” through an external microphone, it may share up to 5 seconds of audio, up to 20 times a day. Mistakes can capture nearby voices or podcast audio. Before sharing, tell everyone the mic could pick up that Auris will record and upload clips to train speech recognition. Share only if everyone agrees. If anyone joins or you're unsure, keep sharing off. Recordings are kept for up to 365 days; turning sharing off deletes them.";
+"auris_terms_notice_title" = "Updated Terms of Service";
+"auris_terms_notice_message" = "We updated our Terms of Service. Please review what changed and agree to keep using Auris.";
+"auris_terms_notice_see_changes" = "See what changed";
+"auris_terms_notice_agree" = "Agree to updated Terms";
+"auris_terms_notice_not_now" = "Not now";
+"auris_terms_notice_failed_title" = "Could not agree to the Terms";
+"auris_terms_notice_failed_message" = "Could not record your agreement. Please try again.";
+"auris_terms_notice_outdated_again" = "The Terms have been updated again. Please reopen the app to review the latest version.";
+"auris_terms_notice_no_session" = "Please sign in again to accept the updated Terms.";
+
+"auris_signin_agreement_apple_google_email" = "You must be 18 or older to sign in. If you're new, continuing with Apple, Google or email creates an account and means you agree to the [Terms of Service](%@).";
+"auris_signin_agreement_apple_email" = "You must be 18 or older to sign in. If you're new, continuing with Apple or email creates an account and means you agree to the [Terms of Service](%@).";
+"auris_signin_agreement_google_email" = "You must be 18 or older to sign in. If you're new, continuing with Google or email creates an account and means you agree to the [Terms of Service](%@).";
+"auris_signin_agreement_email" = "You must be 18 or older to sign in. If you're new, continuing with email creates an account and means you agree to the [Terms of Service](%@).";
+"auris_signin_agreement_privacy" = "[Privacy Policy](%@)";
+"onboarding_setup_step_of" = "Step %1$d of %2$d";
+"onboarding_getting_voice_ready" = "Getting voice ready · %d%%";
+"onboarding_setup_account_title" = "Sign in to ask";
+"onboarding_setup_account_intro" = "Ask about what you just heard without reaching for your phone.";
+"onboarding_setup_account_no_account" = "You can still listen and use voice playback controls without an account.";
+"onboarding_setup_account_quote" = "“How long does a habit take to stick?”";
+"onboarding_setup_headset_demo_body" = "When the mic connects, you’ll see its name here.";
+"onboarding_setup_headset_no_mic_needed" = "You can still listen without a mic.";
+"onboarding_setup_heard_demo_label" = "✓ Wake word detected";
+"onboarding_setup_mic_row_external_title" = "External mic required";
+"onboarding_setup_mic_row_external_body" = "Voice control uses your connected microphone.";
+"onboarding_setup_mic_row_on_device_title" = "On-device recognition";
+"onboarding_setup_mic_row_on_device_body" = "Your phone turns speech into text.";
+"onboarding_setup_mic_row_router_title" = "When you ask a question";
+"onboarding_setup_mic_row_router_body" = "A local router on your phone checks whether it can handle your request. If it needs the cloud, Auris sends the text and what’s playing.";
+"onboarding_setup_microphone_intro" = "Auris needs microphone access for voice control.";
+"onboarding_setup_wake_demo_line" = "“Auris”";
+
+"onboarding_setup_allow_microphone" = "Allow microphone access";
+"onboarding_setup_continue" = "Continue";
+"onboarding_setup_continue_apple" = "Continue with Apple";
+"onboarding_setup_continue_email" = "Continue with email";
+"onboarding_setup_continue_google" = "Continue with Google";
+"onboarding_setup_continue_guest" = "Continue as guest";
+"onboarding_setup_headset_body" = "Connect earbuds, a headset or another external microphone.";
+"onboarding_setup_headset_connected" = "External microphone · Connected";
+"onboarding_setup_headset_connected_named" = "%@ · Connected";
+"onboarding_setup_headset_title" = "Check your headset";
+"onboarding_setup_headset_waiting" = "Waiting for an external mic";
+"onboarding_setup_heard_you" = "I heard you.";
+"onboarding_setup_heard_works" = "Your microphone and wake word work.";
+"onboarding_setup_heard_continue_body" = "You can go on; voice finishes getting ready in the background.";
+"onboarding_setup_listen_without_voice" = "Listen without voice";
+"onboarding_setup_listening" = "Listening…";
+"onboarding_setup_microphone_title" = "Use your voice\nwhile you listen.";
+"onboarding_setup_say_pause" = "Say “Auris, pause”";
+"onboarding_setup_say_play" = "Say “Auris, play”";
+"onboarding_setup_say_skip" = "Say “Auris, skip ahead 30 seconds”";
+"onboarding_setup_slogan" = "Listen while life happens";
+"onboarding_setup_wake_body" = "Just the name. Watch for the wave when Auris hears you.";
+"onboarding_setup_wake_hint" = "Nothing yet? Move the microphone closer and try again.";
+"onboarding_setup_wake_title" = "Say “Auris”";
+"onboarding_setup_paused" = "Paused";
+"onboarding_setup_playing" = "Playing";
+"onboarding_setup_guided_title" = "Try your first command";
+"onboarding_setup_guided_later" = "Later";
+"onboarding_voice_offer_line" = "Voice isn't supported in your language yet. You can use voice in one of these languages:";
+"onboarding_voice_ready" = "Ready";
+"onboarding_voice_not_ready" = "Not ready";
+"onboarding_needs_free_space" = "Needs %@ free space";
+"onboarding_needs_translation" = "Needs %@ translation";
+"onboarding_download_failed" = "Download failed";
+"onboarding_retry" = "Retry";

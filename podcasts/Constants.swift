@@ -30,6 +30,18 @@ struct Constants {
         /// key `playbackSeekTargetSecondsKey` carries the target as a `TimeInterval`.
         static let playbackSeekPerformed = NSNotification.Name(rawValue: "SJPlaybackSeek")
         static let playbackSeekTargetSecondsKey = "PCPlaybackSeekTargetSeconds"
+        /// A recognized voice command is about to be applied to playback (`VoiceIntentExecutor`
+        /// posts it before the sink call, so the guided first try can snapshot the player and
+        /// then read its state until it matches). Only the commands the sheet counts post it
+        /// (pause, resume, a relative seek forward); `userInfo` key `voiceCommandIntentKey`
+        /// carries the `PlaybackIntent`. Player-state events alone (a tap, a focus loss, a
+        /// manual seek) never post it.
+        static let voiceCommandWillApply = NSNotification.Name(rawValue: "SJVoiceCommandWillApply")
+        static let voiceCommandIntentKey = "PCVoiceCommandIntent"
+        /// The player snapshot taken before the sink call, carried with `voiceCommandWillApply`:
+        /// whether the player was playing (`Bool`) and the playback position (`Double`).
+        static let voiceCommandSnapshotIsPlayingKey = "PCVoiceCommandSnapshotIsPlaying"
+        static let voiceCommandSnapshotSecondsKey = "PCVoiceCommandSnapshotSeconds"
         static let viewWillTransitionToSize = NSNotification.Name(rawValue: "SJViewSizeChange")
         static let googleCastStatusChanged = NSNotification.Name(rawValue: "SJGCStatusChanged")
         static let googleCastMultiZoneStatusChanged = NSNotification.Name(rawValue: "SJGCMultiStatusChanged")

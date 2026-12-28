@@ -12,13 +12,24 @@ class LoginCoordinator: NSObject, OnboardingModel {
 
     private var socialLogin: SocialLogin?
     private var socialAuthProvider: SocialAuthProvider?
+    /// The sign-in in flight started on setup's step 5, so its success finishes setup rather than
+    /// running the ordinary post-login path. Cleared whenever that sign-in fails or is cancelled,
+    /// so a later sign-in from anywhere else cannot finish setup by accident.
+    private var signInStartedFromSetup = false
+    /// Where setup's state lives.
+    private let setupDefaults: UserDefaults
+    /// Builds the provider sign-in.
+    private let makeSocialLogin: (SocialAuthProvider, UIViewController) -> SocialLogin
 
     private var progressAlert: ShiftyLoadingAlert?
 
     /// Used to determine which screen after login to show to the user
     private var newAccountCreated = false
 
-    override init() {
+    init(setupDefaults: UserDefaults = .standard,
+         makeSocialLogin: @escaping (SocialAuthProvider, UIViewController) -> SocialLogin = { SocialLoginFactory.provider(for: $0, from: $1) }) {
+        self.setupDefaults = setupDefaults
+        self.makeSocialLogin = makeSocialLogin
         let maxCount = bundledImages.count
         let bundledImages = bundledImages
 
@@ -53,20 +64,44 @@ class LoginCoordinator: NSObject, OnboardingModel {
         OnboardingFlow.shared.track(.setupAccountDismissed)
     }
 
+    /// The single email path: email → 6-digit code → session. There is no
+    /// separate sign-up — a first sign-in creates the account (accounts.md).
     func loginTapped() {
         socialAuthProvider = nil
         OnboardingFlow.shared.track(.setupAccountButtonTapped, properties: ["button": "sign_in"])
-        let vc = OnboardingHostingViewController(rootView: SyncSigninView(coordinator: self, loginAgain: false, onCompleted: { self.navigationController?.presentingViewController?.dismiss(animated: true) }).environmentObject(Theme.shared))
+        let vc = OnboardingHostingViewController(rootView: AurisEmailSignInView(model: AurisEmailSignInModel(coordinator: self)).setupDefaultEnvironment())
         vc.viewModel = self
         navigationController?.pushViewController(vc, animated: true)
     }
 
-    func signUpTapped() {
-        socialAuthProvider = nil
-        OnboardingFlow.shared.track(.setupAccountButtonTapped, properties: ["button": "create_account"])
-        let controller = NewEmailViewController()
-        controller.delegate = self
-        navigationController?.pushViewController(controller, animated: true)
+    /// Runs the email-code sign-in through AuthenticationHelper and finishes
+    /// like the social paths do (progress alert, then the sync-listen handoff).
+    func signInWithEmail(email: String, code: String, completion: @escaping (Error?) -> Void) {
+        guard let navigationController else {
+            completion(nil)
+            return
+        }
+
+        Task {
+            progressAlert = SyncLoadingAlert()
+            await withUnsafeContinuation { continuation in
+                progressAlert?.showAlert(navigationController, hasProgress: false) {
+                    continuation.resume()
+                }
+            }
+
+            do {
+                _ = try await AuthenticationHelper.signInWithAurisEmail(email: email, code: code)
+                Analytics.track(.userSignedIn, properties: ["source": "email"])
+                completion(nil)
+                listenToSync()
+            } catch {
+                progressAlert?.hideAlert(false) {
+                    completion(error)
+                }
+                progressAlert = nil
+            }
+        }
     }
 
     func getStartedTapped() {
@@ -139,7 +174,7 @@ extension LoginCoordinator {
 
         Analytics.track(.ssoStarted, properties: ["source": provider])
 
-        socialLogin = SocialLoginFactory.provider(for: provider, from: navigationController)
+        socialLogin = makeSocialLogin(provider, navigationController)
 
         Task {
             progressAlert = SyncLoadingAlert()
@@ -167,6 +202,9 @@ extension LoginCoordinator {
 
                 listenToSync()
             } catch {
+                // Cancelled or failed: the next sign-in on this coordinator, from anywhere, must
+                // not finish setup on this one's behalf.
+                self.signInStartedFromSetup = false
                 progressAlert?.hideAlert(false) {
                     self.showError(error)
                 }
@@ -175,7 +213,7 @@ extension LoginCoordinator {
     }
 }
 
-extension LoginCoordinator: SyncSigninDelegate, CreateAccountDelegate {
+extension LoginCoordinator: SyncSigninDelegate {
     private func listenToSync() {
         NotificationCenter.default.addObserver(self, selector: #selector(syncCompleted), name: ServerNotifications.syncCompleted, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(syncCompleted), name: ServerNotifications.syncFailed, object: nil)
@@ -202,18 +240,50 @@ extension LoginCoordinator: SyncSigninDelegate, CreateAccountDelegate {
             return
         }
 
-        let shouldDismiss = OnboardingFlow.shared.currentFlow.shouldDismiss || (SubscriptionHelper.hasActiveSubscription() && continuePurchasing == nil)
-
-        if shouldDismiss {
-            handleDismiss()
+        // A sign-in through setup's step 5 finishes setup; one started anywhere else in the app
+        // must leave setup's state alone and follow the normal post-login path.
+        if signInStartedFromSetup {
+            signInStartedFromSetup = false
+            finishSetupAfterSignIn()
             return
         }
 
-        goToPlus(from: .login)
+        // Plus is not offered in Auris (accounts plan): a completed sign-in
+        // simply proceeds — there is no upsell stop.
+        handleDismiss()
+    }
+
+    /// Step 5 opened a sign-in — provider or email, either outcome. Its success finishes setup,
+    /// so this is the one place the flag is raised, through the same entry the screen uses.
+    @MainActor
+    func startSignInFromSetup(_ action: SetupAccountModel.Action) {
+        switch action {
+        case .signIn(let provider):
+            signInStartedFromSetup = true
+            signIn(with: provider.socialProvider)
+        case .email:
+            signInStartedFromSetup = true
+            loginTapped()
+        }
+    }
+
+    /// Backing out of the email screen cancels that sign-in, exactly like a cancelled provider
+    /// sheet: the next sign-in from anywhere must not finish setup on its behalf. The email
+    /// screen itself reports its exit through the model (NewEmailViewController is gone —
+    /// `AurisEmailSignInView.onDisappear` is the one exit every leave passes).
+    func emailFlowCancelled() {
+        signInStartedFromSetup = false
     }
 
     func handleAccountCreated() {
-        var properties: [String: Any] = ["source": socialAuthProvider ?? "password", "flow": OnboardingFlow.shared.currentFlow]
+        // An account created on step 5 is a successful sign-in through setup the same way.
+        if signInStartedFromSetup {
+            signInStartedFromSetup = false
+            finishSetupAfterSignIn()
+            return
+        }
+
+        var properties: [String: Any] = ["source": socialAuthProvider ?? "email", "flow": OnboardingFlow.shared.currentFlow]
         if let originSource = OnboardingFlow.shared.originSource {
             properties["flow_source"] = originSource.rawValue
         }
@@ -225,18 +295,39 @@ extension LoginCoordinator: SyncSigninDelegate, CreateAccountDelegate {
             return
         }
 
-        goToPlus(from: .accountCreated)
+        handleDismiss()
+    }
+
+    /// Setup reached the player: leave onboarding the same way a finished login flow does.
+    func finishSetup() {
+        OnboardingFlow.shared.reset()
+        navigationController?.dismiss(animated: true)
+    }
+
+    /// Step 5's sign-in succeeded. Setup is finished through the same model the screen uses, then
+    /// onboarding is left. Reached from the real sign-in success callback, and only for a sign-in
+    /// that started on step 5.
+    func finishSetupAfterSignIn() {
+        SetupAccountModel.markSetupDone(defaults: setupDefaults)
+        finishSetup()
     }
 
     private func handleDismiss() {
+        let afterDismiss: () -> Void = {
+            DispatchQueue.main.async {
+                OnboardingFlow.shared.reset()
+            }
+            // accounts.md "Terms acceptance": signing in to an existing
+            // account on older terms shows the notice right after.
+            DispatchQueue.main.async {
+                TermsNoticePresenter.presentFromKeyWindow()
+            }
+        }
         if OnboardingFlow.shared.currentFlow == .promoCode {
             navigationController?.popToRootViewController(animated: true)
+            afterDismiss()
         } else {
-            navigationController?.dismiss(animated: true) {
-                DispatchQueue.main.async {
-                    OnboardingFlow.shared.reset()
-                }
-            }
+            navigationController?.dismiss(animated: true, completion: afterDismiss)
         }
     }
 
@@ -249,18 +340,6 @@ extension LoginCoordinator: SyncSigninDelegate, CreateAccountDelegate {
         SJUIUtils.showAlert(title: L10n.accountSsoFailed, message: nil, from: navigationController)
     }
 
-    private func goToPlus(from source: PlusLandingViewModel.Source) {
-        // Update the flow to make sure the correct analytics source is passed on
-        OnboardingFlow.shared.updateAnalyticsSource(source == .login ? .login: .accountCreated)
-        let controller = UpgradeAccountViewModel.make(in: navigationController,
-                                                      flowSource: source,
-                                                      viewSource: .onboarding,
-                                                      plan: .plus,
-                                                      frequency: .yearly,
-                                                      )
-        controller.modalPresentationStyle = .fullScreen
-        navigationController?.setViewControllers([controller], animated: true)
-    }
 }
 
 // MARK: - Helpers
@@ -274,10 +353,17 @@ extension LoginCoordinator {
         let controller: UIViewController
 
         if isOnboarding {
-            let view = IntroCarouselView(coordinator: coordinator)
-                .setupDefaultEnvironment()
-            let hostingController = IntroCarouselHostingController(rootView: view)
-            controller = hostingController
+            // First run is the four-step setup; reaching the player dismisses onboarding.
+            let view = SetupRootView(
+                externalMicrophoneConnected: ExternalMicrophoneProbe.isConnected,
+                onSignIn: { [weak coordinator] action in
+                    coordinator?.startSignInFromSetup(action)
+                }
+            ) {
+                coordinator.finishSetup()
+            }
+            .setupDefaultEnvironment()
+            controller = OnboardingHostingViewController(rootView: view)
         } else {
             let view = LoginLandingView(coordinator: coordinator, fullScreenMode: true)
             let hostingController = LoginLandingHostingController(rootView: view.setupDefaultEnvironment())

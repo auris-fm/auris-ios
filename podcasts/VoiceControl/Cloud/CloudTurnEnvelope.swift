@@ -1,6 +1,6 @@
 import Foundation
 
-/// Item 5 (iOS half) — the per-logical-turn envelope for `POST /api/v1/cloud/route`.
+/// Item 5 (iOS half) — the per-logical-turn envelope for `GET /api/v1/assistant/turn`.
 ///
 /// Contract (`docs/specs/cloud-assistant.md` → "Turn control fields"):
 /// - `request_id`: client-assigned UUID, stable for the logical turn, reused
@@ -21,9 +21,6 @@ struct CloudTurnEnvelope: Equatable {
     /// frame the server must refuse rather than a silently stateless turn.
     let conversation: CloudPreparedConversation?
 
-    /// Builds an envelope for one logical turn: a fresh `request_id` (reuse the
-    /// returned envelope for transport retries of the same turn) and a bounded
-    /// recent-conversation context.
     /// Builds the envelope for one logical turn. The prepared conversation is REQUIRED: the
     /// envelope's single identity IS the admitted utterance's `requestId` — the id the ASR
     /// pipeline minted at admission and the manager prepared. There is no fallback mint here:

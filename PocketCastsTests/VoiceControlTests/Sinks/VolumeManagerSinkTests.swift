@@ -60,8 +60,8 @@ final class VolumeManagerSinkTests: XCTestCase {
     /// success-shaped silence.
     func test_setVolume_speaksWhenTheSliderIsUnreachable() {
         let sink = VolumeManagerSink(resolveSlider: { nil })
-        if case .spoken(let text) = sink.setVolume(50) {
-            XCTAssertFalse(text.isEmpty, "the failure must resolve to a real spoken answer")
+        if case .spoken(let line) = sink.setVolume(50) {
+            XCTAssertFalse(line.text.isEmpty, "the failure must resolve to a real spoken answer")
         } else {
             XCTFail("an unreachable slider must not answer with a success-shaped \(VoiceResponse.silent)")
         }
@@ -109,8 +109,8 @@ final class VolumeManagerSinkTests: XCTestCase {
     func test_queryVolume_returnsSpoken() {
         let sink = VolumeManagerSink()
         let response = sink.queryVolume()
-        if case .spoken(let text) = response {
-            XCTAssertTrue(text.contains("Volume"))
+        if case .spoken(let line) = response {
+            XCTAssertTrue(line.text.contains("Volume"))
         } else {
             XCTFail("Expected spoken response")
         }

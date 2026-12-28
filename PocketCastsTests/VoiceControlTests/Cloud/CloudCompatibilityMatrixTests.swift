@@ -60,8 +60,8 @@ final class CloudCompatibilityMatrixTests: XCTestCase {
         // feedback is chosen here, the remote prose must NOT be spoken. This implementation
         // emits the local error earcon; assert that and assert the prose is absent.
         XCTAssertEqual(response.response, .earcon(.error))
-        if case .spoken(let text) = response.response {
-            XCTAssertFalse(text.contains("token expired"), "the server's message is never spoken verbatim")
+        if case .spoken(let line) = response.response {
+            XCTAssertFalse(line.text.contains("token expired"), "the server's message is never spoken verbatim")
         } else {
             XCTAssertTrue(true, "the remote prose is not surfaced as speech")
         }
@@ -123,7 +123,7 @@ final class CloudCompatibilityMatrixTests: XCTestCase {
         // Asserting those two exact values (never `.silent`) keeps this pin able to
         // fail if the turn ever regressed to silence (PR #19 review).
         XCTAssertTrue(
-            response.response == .spoken("Connection lost. Please try again.") || response.response == .earcon(.error),
+            response.response == .spoken(SpokenLine(text: "Connection lost. Please try again.", language: "en")) || response.response == .earcon(.error),
             "expected a locale-appropriate failure signal, got \(response)"
         )
     }
@@ -271,6 +271,7 @@ private final class MatrixPlaybackSink: VoicePlaybackSink {
     /// Host playing at the moment the turn reads it. Tests set this to
     /// false to model a user who paused before speaking.
     var isPlaying = true
+    var currentTime: TimeInterval = 0
     enum Call: Equatable { case pause, resume, seekRelative(Int?, SeekDirection), seekTo(Int), nextEpisode }
 
 

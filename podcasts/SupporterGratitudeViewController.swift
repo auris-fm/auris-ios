@@ -54,10 +54,18 @@ class SupporterGratitudeViewController: PCViewController, SyncSigninDelegate {
     }
 
     @IBAction func signInTapped() {
-        let signinPage = SyncSigninViewController()
-        signinPage.delegate = self
-
-        navigationController?.pushViewController(signinPage, animated: true)
+        // Supporter unlock needs a signed-in account; route through the single
+        // sign-in screen. The completion path (signingProcessCompleted) is
+        // unchanged. Built in this screen's navigation controller: `make` hands
+        // back a bare controller when given one (a new UINavigationController
+        // cannot be pushed).
+        guard let navigationController else {
+            let controller = LoginCoordinator.make(continuePurchasing: nil, isOnboarding: false, traitCollection: traitCollection)
+            present(controller, animated: true)
+            return
+        }
+        let controller = LoginCoordinator.make(in: navigationController, continuePurchasing: nil, isOnboarding: false, traitCollection: traitCollection)
+        navigationController.pushViewController(controller, animated: true)
     }
 
     @IBAction func closeTapped(_ sender: Any) {

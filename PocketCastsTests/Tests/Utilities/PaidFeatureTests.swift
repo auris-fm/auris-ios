@@ -38,12 +38,14 @@ final class PaidFeatureTests: XCTestCase {
 
     // MARK: - Plus Features
 
-    func testPlusFeatureIsLockedForNoActiveSubscription() {
+    func testPlusFeatureIsUnlockedForNoActiveSubscription() {
         let feature = plusFeature()
 
         subscriptionHelper.userHasNoSubscription()
 
-        XCTAssertFalse(feature.isUnlocked)
+        // Plus is granted to everyone (Accounts task 1): these features run
+        // on the device, so the tier no longer locks anything.
+        XCTAssertTrue(feature.isUnlocked)
     }
 
     func testPlusFeatureIsUnlockedForPlusSubscription() {
@@ -64,20 +66,20 @@ final class PaidFeatureTests: XCTestCase {
 
     // MARK: - Patron Features
 
-    func testPatronFeatureIsLockedForNoActiveSubscription() {
+    func testPatronFeatureIsUnlockedForNoActiveSubscription() {
         let feature = patronFeature()
 
         subscriptionHelper.userHasNoSubscription()
 
-        XCTAssertFalse(feature.isUnlocked)
+        XCTAssertTrue(feature.isUnlocked)
     }
 
-    func testPatronFeatureIsLockedForPlusSubscription() {
+    func testPatronFeatureIsUnlockedForPlusSubscription() {
         let feature = patronFeature()
 
         subscriptionHelper.userHasPlusSubscription()
 
-        XCTAssertFalse(feature.isUnlocked)
+        XCTAssertTrue(feature.isUnlocked)
     }
 
     func testPatronFeatureIsUnlockedForPatronSubscription() {
@@ -101,7 +103,7 @@ final class PaidFeatureTests: XCTestCase {
         XCTAssertTrue(feature.isUnlocked)
     }
 
-    func testPatronFeatureWithBetaPlusIsLockedForAppStore() {
+    func testPatronFeatureWithBetaPlusIsUnlockedForAppStore() {
         let feature = PaidFeature(tier: .patron,
                                   betaTier: .plus,
                                   subscriptionHelper: subscriptionHelper,
@@ -109,7 +111,7 @@ final class PaidFeatureTests: XCTestCase {
 
         subscriptionHelper.userHasPlusSubscription()
 
-        XCTAssertFalse(feature.isUnlocked)
+        XCTAssertTrue(feature.isUnlocked)
     }
 
     // MARK: - Private

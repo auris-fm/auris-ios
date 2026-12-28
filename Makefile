@@ -3,9 +3,6 @@
 # per recipe rather than via .SHELLFLAGS because macOS ships GNU Make 3.81, which ignores it.
 SHELL := /bin/bash
 
-BUNDLE=rbenv exec bundle
-LANG_VAR=LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
-FASTLANE=$(LANG_VAR) $(BUNDLE) exec fastlane
 # SwiftLint is pinned by BuildTools/Package.resolved, which takes its version
 # from `swiftlint_version` in .swiftlint.yml. Run the resolved binary directly:
 # `swift package plugin` adds ~0.4s of startup to every invocation.

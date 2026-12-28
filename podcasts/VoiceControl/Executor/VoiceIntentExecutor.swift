@@ -256,12 +256,6 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
         (cloudRouteSink as? CloudRouteSink)?.takeReleasedInterruptionFollowUp()
     }
 
-    /// The pending interruption report for the next turn's authentication frame. Taken once.
-    @MainActor
-    func takePendingInterruptionReport() -> CloudInterruptionState.PendingReport? {
-        (cloudRouteSink as? CloudRouteSink)?.takePendingInterruptionReport()
-    }
-
     @MainActor
     func retireRetainedDispatchesIfWindowChanged(to origin: Int?) {
         (cloudRouteSink as? CloudRouteSink)?.retireRetainedDispatchesIfWindowChanged(to: origin)
@@ -489,11 +483,6 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
                 : fact.state == "failed" ? "failed" : "refused"))
     }
 
-    private func executeWithVerdictViaBridge(_ intent: any VoiceIntent) async -> (response: VoiceResponse, verdict: ExecutionVerdict) {
-        let response = await execute(intent)
-        return (response, Self.presentationBridgeVerdict(response))
-    }
-
     /// TEMPORARY bridge: the error earcon and
     /// confirm-required earcon are PRESENTATION classifications, kept only because they are the
     /// conclusions the executor itself currently acts on (it logs "Command failed" and withholds
@@ -519,17 +508,40 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
     }
 
     private func executePlayback(_ intent: PlaybackIntent) -> (response: VoiceResponse, fact: SinkActionFact?) {
+        // One of the guided first try's three commands ran by voice (onboarding.md: a line is
+        // ticked only when a recognized voice command runs and the player's real state confirms
+        // it).
+        let counts: Bool
+        switch intent {
+        case .pause, .resume, .seekRelative(_, .forward): counts = true
+        default: counts = false
+        }
+        // The guided first try confirms its lines by reading the player's CURRENT state, not
+        // events (the sinks post state events both synchronously inside the call and
+        // asynchronously after it, so events are not the truth). The snapshot is taken HERE,
+        // before the sink call — after the call it would be the after-state, and pause would
+        // never tick — and it is carried in the notification, because the confirmer only
+        // polls, on the main thread; the turn itself can run on any thread.
+        if counts {
+            NotificationCenter.default.post(name: Constants.Notifications.voiceCommandWillApply,
+                                            object: nil,
+                                            userInfo: [Constants.Notifications.voiceCommandIntentKey: intent,
+                                                       Constants.Notifications.voiceCommandSnapshotIsPlayingKey: playbackSink.isPlaying,
+                                                       Constants.Notifications.voiceCommandSnapshotSecondsKey: playbackSink.currentTime])
+        }
+        let applied: (response: VoiceResponse, fact: SinkActionFact?)
         switch intent {
         case .pause:
-            return playbackSink.pauseWithFact()
+            applied = playbackSink.pauseWithFact()
         case .nextEpisode:
-            return playbackSink.nextEpisodeWithFact()
+            applied = playbackSink.nextEpisodeWithFact()
         case .resume:
-            return (playbackSink.resume(), nil)
+            applied = (playbackSink.resume(), nil)
         case .seekRelative(let delta, let direction):
-            return (playbackSink.seekRelative(deltaSeconds: delta, direction: direction), nil)
-        case .seekTo(let pos): return (playbackSink.seekTo(positionSeconds: pos), nil)
+            applied = (playbackSink.seekRelative(deltaSeconds: delta, direction: direction), nil)
+        case .seekTo(let pos): applied = (playbackSink.seekTo(positionSeconds: pos), nil)
         }
+        return applied
     }
 
     private func executeEffects(_ intent: EffectsIntent) -> VoiceResponse {

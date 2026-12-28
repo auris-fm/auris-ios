@@ -86,6 +86,11 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        // The signed-out predicate is read LIVE at route time, so the account is
+        // installed for the whole test and removed in tearDown — an install around
+        // a single call ends before the turn's async hop and the route reads a
+        // signed-out host.
+        installHostAccount(for: self)
         VoiceControlTestObservers.dispatchOwnership = { [dispatches] value in dispatches.record(value, .routed) }
         VoiceControlTestObservers.followUpTaken = { [bridgeTakes] value in bridgeTakes.record(value, .routed) }
         firstTurnLatch = HoldLatch()
@@ -166,6 +171,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     /// own paths.
     private struct UnusedPlaybackSink: VoicePlaybackSink {
         var isPlaying: Bool { false }
+        var currentTime: TimeInterval = 0
         func pause() -> VoiceResponse { .silent }
         func resume() -> VoiceResponse { .silent }
         func seekRelative(deltaSeconds: Int?, direction: SeekDirection) -> VoiceResponse { .silent }
@@ -188,8 +194,6 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         let inference = FakeLfmInference()
         bridgeInference = inference
         inference.classifyLabel = "cloud_route:"
-        inference.generateResult =
-            "<|tool_call_start|>[cloud_route(request='play the next one')]<|tool_call_end|>"
         let modelManager = ModelManager(
             storageDir: FileManager.default.temporaryDirectory
                 .appendingPathComponent("lfm_bridge_\(UUID().uuidString)")
@@ -365,15 +369,15 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
 
     private final class RecordingFeedbackRenderer: AudioFeedbackRenderer {
         let requested: OSAllocatedUnfairLock<[String]> = .init(initialState: [])
-        override func render(_ response: VoiceResponse, language: String? = nil) {
+        override func render(_ response: VoiceResponse) {
             switch response {
             case .silent: break
             case .earcon(let id): requested.withLock { $0.append("earcon:\(id)") }
-            case .spoken(let text): requested.withLock { $0.append("spoken:\(text)") }
-            case .combined(let id, let text):
-                requested.withLock { $0.append("earcon:\(id)"); $0.append("spoken:\(text)") }
+            case .spoken(let line): requested.withLock { $0.append("spoken:\(line.text)") }
+            case .combined(let id, let line):
+                requested.withLock { $0.append("earcon:\(id)"); $0.append("spoken:\(line.text)") }
             }
-            super.render(response, language: language)
+            super.render(response)
         }
     }
 
@@ -1738,8 +1742,6 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         // directly in the .intent case, where the pre-dial release lives.
         await MainActor.run {
             self.bridgeInference?.classifyLabel = "cloud_route:route"
-            self.bridgeInference?.generateResult =
-                "<|tool_call_start|>[cloud_route(action='route', request='play the next one')]<|tool_call_end|>"
         }
 
         // 1. The cloud route through the ENGINE's real recognition path; its dial parks.

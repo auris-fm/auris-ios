@@ -62,7 +62,7 @@ final class VoiceSharingProviderSelectionTests: XCTestCase {
         XCTAssertEqual(config(origin: nil).configuredOrigin, "", "no configured origin")
     }
 
-    /// REVIEWER on f37893cd0: the first fix built a SECOND CloudAuthTokenProvider for sharing. Its
+    /// REVIEWER on f37893cd0: the first fix built a SECOND Auris token provider for sharing. Its
     /// cache, refresh chain and single-flight handle are instance state, so two instances fork the chain
     /// and revoke each other — the exact `refresh_reused` defect the sharing rule exists to prevent.
     /// Identity is the property: there must be exactly one Auris provider in the process.

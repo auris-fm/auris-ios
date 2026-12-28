@@ -367,7 +367,7 @@ class GeneratedTranscriptsPremiumOverlay: UIViewController, AnalyticsSourceProvi
 
     @objc private func subscriptionStatusDidChange() {
         DispatchQueue.main.async { [weak self] in
-            if SubscriptionHelper.hasActiveSubscription(), SyncManager.isUserLoggedIn() {
+            if SubscriptionHelper.pocketCastsServerPathEnabled(.generatedTranscripts), SyncManager.isUserLoggedIn() {
                 self?.purchaseSuccessfull?()
             }
         }

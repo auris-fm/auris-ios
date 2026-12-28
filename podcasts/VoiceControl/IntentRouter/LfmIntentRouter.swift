@@ -5,7 +5,6 @@ import PocketCastsUtils
 /// Result of classifying a user transcript.
 enum ClassificationResult {
     case intent(any VoiceIntent)
-    case dialogControl(DialogControlAction)
     case none
 }
 
@@ -14,8 +13,8 @@ enum ClassificationResult {
 /// branch composition, only to exercise the model.
 protocol IntentClassifying: AnyObject {
     var isReady: Bool { get }
-    func classify(input: IntentRoutingInput, pendingDialog: PendingVoiceDialog?) -> ClassificationResult
-    func classify(input: IntentRoutingInput, pendingDialog: PendingVoiceDialog?,
+    func classify(input: IntentRoutingInput) -> ClassificationResult
+    func classify(input: IntentRoutingInput,
                   modelUsed: (VoiceSharingContributionEncoder.ModelRef?) -> Void) -> ClassificationResult
     var onMetrics: ((RouterStageDiagnostic) -> Void)? { get set }
     func ensureReady() async -> Result<Void, Error>
@@ -23,14 +22,15 @@ protocol IntentClassifying: AnyObject {
 
 extension IntentClassifying {
     var isReady: Bool { false }
-    func classify(input: IntentRoutingInput, pendingDialog: PendingVoiceDialog?,
+    func classify(input: IntentRoutingInput,
                   modelUsed: (VoiceSharingContributionEncoder.ModelRef?) -> Void) -> ClassificationResult {
         modelUsed(nil)
-        return classify(input: input, pendingDialog: pendingDialog)
+        return classify(input: input)
     }
 }
 
-/// Classify-then-generate intent router backed by CPU llama.cpp + LFMC head.
+/// Classify-then-extract intent router backed by CPU llama.cpp + LFMC head.
+/// No token is ever sampled: slots come from the transcript alone.
 final class LfmIntentRouter: IntentClassifying {
     private let modelManager: ModelManager
     private let inference: LfmInference
@@ -41,7 +41,6 @@ final class LfmIntentRouter: IntentClassifying {
     private var loadedQuant: String?
     /// Nil until a release is successfully loaded — never invent `english_v1`.
     private var loadedInputFormat: RouterInputFormat?
-    private var promptHistory: [DialogPromptTurn] = []
 
     /// Exactly-once local diagnostic sink. Must not throw; failures are isolated.
     var onMetrics: ((RouterStageDiagnostic) -> Void)?
@@ -130,15 +129,15 @@ final class LfmIntentRouter: IntentClassifying {
     }
 
     /// Compatibility adapter: English-only envelope with `translationKind = none`.
-    func classify(transcript: String, utteranceId: String, pendingDialog: PendingVoiceDialog? = nil) -> ClassificationResult {
-        classify(input: .english(transcript: transcript, utteranceId: utteranceId), pendingDialog: pendingDialog)
+    func classify(transcript: String, utteranceId: String) -> ClassificationResult {
+        classify(input: .english(transcript: transcript, utteranceId: utteranceId))
     }
 
-    func classify(input: IntentRoutingInput, pendingDialog: PendingVoiceDialog? = nil) -> ClassificationResult {
-        classify(input: input, pendingDialog: pendingDialog, modelUsed: { _ in })
+    func classify(input: IntentRoutingInput) -> ClassificationResult {
+        classify(input: input, modelUsed: { _ in })
     }
 
-    func classify(input: IntentRoutingInput, pendingDialog: PendingVoiceDialog?,
+    func classify(input: IntentRoutingInput,
                   modelUsed: (VoiceSharingContributionEncoder.ModelRef?) -> Void) -> ClassificationResult {
         let start = now()
         var stages = RouterStageLatencies()
@@ -165,11 +164,6 @@ final class LfmIntentRouter: IntentClassifying {
         lock.lock()
         release = loadedRelease
         inputFormat = loadedInputFormat
-        let history = pendingDialog == nil ? [] : promptHistory
-        if pendingDialog == nil {
-            promptHistory = []
-        }
-
         guard let release, let inputFormat else {
             modelUsed(nil)
             lock.unlock()
@@ -243,7 +237,7 @@ final class LfmIntentRouter: IntentClassifying {
                     utteranceId: input.utteranceId
                 )
             )
-            let prompt = LfmPrompt.render(transcript: routingInput, history: history)
+            let prompt = LfmPrompt.render(transcript: routingInput)
 
 
             let modelID = "lfm-intent-router" + (loadedQuant.map { "-\($0)" } ?? "")
@@ -358,35 +352,14 @@ final class LfmIntentRouter: IntentClassifying {
                 return .none
             }
 
-            let generateStart = now()
-            let generated: String
-            do {
-                let prefill = LfmCallPrefill.render(tool: tool, action: action)
-                generated = try inference.generate(prefill: prefill, nPredict: 64)
-            } catch {
-                stages.generateMs = elapsedMs(since: generateStart)
-                FileLog.shared.addMessage("[VoicePipeline] LFM generate failed")
-                report(
-                    start: start,
-                    base: base,
-                    stages: stages,
-                    modelRelease: release,
-                    inputFormat: inputFormat.wireName,
-                    classifierLabel: label,
-                    finalOutcome: RouterStageDiagnostic.outcomeNoIntent,
-                    failedStage: RouterStageDiagnostic.stageGenerate,
-                    reason: RouterStageDiagnostic.reasonGenerateFailed
-                )
-                return .none
-            }
-            stages.generateMs = elapsedMs(since: generateStart)
-
+            // No sampling: slots are extracted from the transcript alone.
+            // A nil extract is a slot failure — the request defers to the
+            // cloud, never no_match.
             let parseStart = now()
-            guard let repaired = SlotRepair.repair(
-                raw: generated,
-                utterance: trimmed,
+            guard let extracted = SlotExtractor.extract(
                 tool: tool,
-                action: action
+                action: action,
+                transcript: trimmed
             ) else {
                 stages.parseRepairMs = elapsedMs(since: parseStart)
                 report(
@@ -398,53 +371,16 @@ final class LfmIntentRouter: IntentClassifying {
                     classifierLabel: label,
                     finalOutcome: RouterStageDiagnostic.outcomeNoIntent,
                     failedStage: RouterStageDiagnostic.stageParseRepair,
-                    reason: RouterStageDiagnostic.reasonParseOrRepairFailed
+                    reason: RouterStageDiagnostic.reasonSlotExtractionFailed
                 )
                 return .none
             }
             stages.parseRepairMs = elapsedMs(since: parseStart)
 
-            recordHistoryIfNeeded(
-                pendingDialog: pendingDialog,
-                toolName: repaired.name,
-                arguments: repaired.arguments,
-                transcript: trimmed,
-                generated: generated
-            )
-
-            FileLog.shared.addMessage("[VoicePipeline] Classified: \(repaired.name)(\(repaired.arguments))")
+            FileLog.shared.addMessage("[VoicePipeline] Classified: \(extracted.name)(\(extracted.arguments))")
 
             let mapStart = now()
-            if repaired.name == "dialog_control" {
-                if let dialogAction = mapDialogControl(repaired.arguments) {
-                    stages.mapperDialogMs = elapsedMs(since: mapStart)
-                    report(
-                        start: start,
-                        base: base,
-                        stages: stages,
-                        modelRelease: release,
-                        inputFormat: inputFormat.wireName,
-                        classifierLabel: label,
-                        finalOutcome: RouterStageDiagnostic.outcomeDialogControl
-                    )
-                    return .dialogControl(dialogAction)
-                }
-                stages.mapperDialogMs = elapsedMs(since: mapStart)
-                report(
-                    start: start,
-                    base: base,
-                    stages: stages,
-                    modelRelease: release,
-                    inputFormat: inputFormat.wireName,
-                    classifierLabel: label,
-                    finalOutcome: RouterStageDiagnostic.outcomeNoIntent,
-                    failedStage: RouterStageDiagnostic.stageMapperDialog,
-                    reason: RouterStageDiagnostic.reasonMapperOrDialogFailed
-                )
-                return .none
-            }
-
-            if let intent = mapper.map(repaired) {
+            if let intent = mapper.map(extracted) {
                 stages.mapperDialogMs = elapsedMs(since: mapStart)
                 report(
                     start: start,
@@ -491,37 +427,8 @@ final class LfmIntentRouter: IntentClassifying {
         loadedRelease = nil
         loadedQuant = nil
         loadedInputFormat = nil
-        promptHistory = []
         lock.unlock()
         inference.release()
-    }
-
-    private func recordHistoryIfNeeded(
-        pendingDialog: PendingVoiceDialog?,
-        toolName: String,
-        arguments: [String: Any],
-        transcript: String,
-        generated: String
-    ) {
-        let shouldRecord = pendingDialog != nil || toolName == "dialog_control"
-        guard shouldRecord else {
-            lock.lock()
-            promptHistory = []
-            lock.unlock()
-            return
-        }
-        lock.lock()
-        defer { lock.unlock() }
-        if toolName == "dialog_control",
-           pendingDialog != nil,
-           (arguments["action"] as? String) == "begin" {
-            promptHistory = []
-        }
-        promptHistory.append(DialogPromptTurn(role: "user", content: transcript))
-        promptHistory.append(DialogPromptTurn(role: "assistant", content: generated))
-        if promptHistory.count > 4 {
-            promptHistory = Array(promptHistory.suffix(4))
-        }
     }
 
     private struct DiagnosticBase {
@@ -572,29 +479,6 @@ final class LfmIntentRouter: IntentClassifying {
         FileLog.shared.addMessage(
             "[LfmRouter] routingDone stage=\(failedStage ?? "ok") outcome=\(finalOutcome) reason=\(reason ?? "-") label=\(classifierLabel ?? "-") format=\(format ?? "-") lang=\(base.sourceLanguage ?? "-") kind=\(base.translationKind) release=\(release ?? "-") quant=\(cachedQuant ?? "-") \(Int(totalMs))ms"
         )
-    }
-
-    private func mapDialogControl(_ args: [String: Any]) -> DialogControlAction? {
-        guard let action = args["action"] as? String else { return nil }
-        switch action {
-        case "begin":
-            guard let tool = args["target_tool"] as? String,
-                  let actionName = args["target_action"] as? String else { return nil }
-            return .begin(targetTool: tool, targetAction: actionName)
-        case "provide_slot":
-            guard let tool = args["target_tool"] as? String,
-                  let actionName = args["target_action"] as? String,
-                  let slot = args["slot"] as? String,
-                  let value = args["value"] as? String else { return nil }
-            return .provideSlot(targetTool: tool, targetAction: actionName, slot: slot, value: value)
-        case "confirm": return .confirm
-        case "deny": return .deny
-        case "cancel": return .cancel
-        case "new_command":
-            guard let value = args["value"] as? String else { return nil }
-            return .newCommand(value: value)
-        default: return nil
-        }
     }
 
     enum RouterError: Error, LocalizedError {

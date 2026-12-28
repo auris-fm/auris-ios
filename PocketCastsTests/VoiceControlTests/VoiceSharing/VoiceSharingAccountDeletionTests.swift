@@ -333,7 +333,7 @@ final class VoiceSharingSignOutNotificationTests: XCTestCase {
         defer { _ = subscription }
 
         let center = RecordingNotificationCenter()
-        _ = coordinator.installIdentityInvalidation(onNotificationCenter: center)
+        _ = coordinator.installIdentityInvalidation(onNotificationCenter: center, startupAuthReadable: { false }, loginStateReadable: { false })
         XCTAssertTrue(center.registeredNames.contains(.serverUserWillBeSignedOut),
                       "the sign-out observer must be registered on the center the app observes")
 
@@ -354,9 +354,9 @@ final class VoiceSharingSignOutNotificationTests: XCTestCase {
         let store = VoiceSharingEnrollmentStore(defaults: defaults, accountScopeProvider: { "account-a" })
         let coordinator = VoiceSharingCoordinator(enrollmentStore: store)
         let center = RecordingNotificationCenter()
-        _ = coordinator.installIdentityInvalidation(onNotificationCenter: center)
+        _ = coordinator.installIdentityInvalidation(onNotificationCenter: center, startupAuthReadable: { false }, loginStateReadable: { false })
         let afterFirst = center.liveCount
-        _ = coordinator.installIdentityInvalidation(onNotificationCenter: center)
+        _ = coordinator.installIdentityInvalidation(onNotificationCenter: center, startupAuthReadable: { false }, loginStateReadable: { false })
         XCTAssertEqual(center.liveCount, afterFirst,
                        "reinstalling must not accumulate live observers")
         XCTAssertEqual(center.post(name: .serverUserWillBeSignedOut), 1,
@@ -371,9 +371,9 @@ final class VoiceSharingSignOutNotificationTests: XCTestCase {
         let first = RecordingNotificationCenter()
         let second = RecordingNotificationCenter()
         // The installer RETURNS the removal block; retaining it would keep the old registration alive.
-        let removeFirst = coordinator.installIdentityInvalidation(onNotificationCenter: first)
+        let removeFirst = coordinator.installIdentityInvalidation(onNotificationCenter: first, startupAuthReadable: { false }, loginStateReadable: { false })
         withExtendedLifetime(removeFirst) {}
-        _ = coordinator.installIdentityInvalidation(onNotificationCenter: second)
+        _ = coordinator.installIdentityInvalidation(onNotificationCenter: second, startupAuthReadable: { false }, loginStateReadable: { false })
         XCTAssertEqual(first.post(name: .serverUserWillBeSignedOut), 0,
                        "the abandoned center must have no live observer left")
         XCTAssertEqual(second.post(name: .serverUserWillBeSignedOut), 1,
@@ -401,7 +401,7 @@ final class VoiceSharingSignOutNotificationTests: XCTestCase {
             }
         defer { _ = subscription }
         let center = RecordingNotificationCenter()
-        _ = coordinator.installIdentityInvalidation(onNotificationCenter: center)
+        _ = coordinator.installIdentityInvalidation(onNotificationCenter: center, startupAuthReadable: { false }, loginStateReadable: { false })
         // NO post: the callback never ran.
         let countAfterNoPost = await queue.count()
         XCTAssertEqual(countAfterNoPost, 1, "nothing was revoked, because nothing was told")
@@ -429,10 +429,10 @@ final class VoiceSharingRealSignOutCompositionTests: XCTestCase {
     @MainActor
     func testRealSyncManagerSignoutPurgesRetainedAudioAndFencesTheOldLease() async throws {
         try skipWithoutKeychainEntitlement()
+        restoreHostSessionAfterThisTest()
         let keys = [ServerConstants.Values.syncingEmailKey, ServerConstants.Values.syncingPasswordKey,
                     ServerConstants.Values.syncingV2TokenKey, ServerConstants.Values.refreshTokenKey,
                     ServerConstants.Values.appleAuthUserIDKey]
-        let previousCredentials = try keys.map { try KeychainHelper.string(for: $0) }
         let domain = try XCTUnwrap(Bundle.main.bundleIdentifier)
         let previousDefaults = UserDefaults.standard.persistentDomain(forName: domain)
         let previousDelegate = ServerConfig.shared.syncDelegate
@@ -440,15 +440,6 @@ final class VoiceSharingRealSignOutCompositionTests: XCTestCase {
         ServerConfig.shared.syncDelegate = nil
         defer {
             ServerConfig.shared.syncDelegate = previousDelegate
-            for (key, value) in zip(keys, previousCredentials) {
-                if let value {
-                    XCTAssertTrue(KeychainHelper.save(string: value, key: key, accessibility: kSecAttrAccessibleAfterFirstUnlock))
-                } else {
-                    // Deleting an already-absent key returns false; verify the restored state instead.
-                    KeychainHelper.removeKey(key)
-                }
-                XCTAssertEqual(try KeychainHelper.string(for: key), value)
-            }
             if let previousDefaults { UserDefaults.standard.setPersistentDomain(previousDefaults, forName: domain) }
             else { UserDefaults.standard.removePersistentDomain(forName: domain) }
         }
@@ -479,7 +470,10 @@ final class VoiceSharingRealSignOutCompositionTests: XCTestCase {
                 Task { await queue.deleteAll(reason: "consent-gone") }
             }
         defer { subscription.unregisterNow() }
-        let removeIdentityObservers = coordinator.installIdentityInvalidation() // SyncManager posts to this default center.
+        // Sign-out is driven by the real SyncManager below; the launch refresh is not part of
+        // this control, so it is switched off rather than read from whatever the host signed in as.
+        let removeIdentityObservers = coordinator.installIdentityInvalidation(startupAuthReadable: { false },
+                                                                            loginStateReadable: { false }) // SyncManager posts to this default center.
         defer { removeIdentityObservers() }
         XCTAssertTrue(store.consentAllowsCollection, "premise: this enrolled account consents to collection")
         // The surface flag is a compile-time constant, not something a test can switch: this control
@@ -538,24 +532,16 @@ final class VoiceSharingDeletionCallbackCompositionTests: XCTestCase {
             XCTFail("the separate test host must have no paid podcasts or uploaded cloud episodes")
             return
         }
+        restoreHostSessionAfterThisTest()
         let keys = [ServerConstants.Values.syncingEmailKey, ServerConstants.Values.syncingPasswordKey,
                     ServerConstants.Values.syncingV2TokenKey, ServerConstants.Values.refreshTokenKey,
                     ServerConstants.Values.appleAuthUserIDKey]
-        let savedCredentials = try keys.map { try KeychainHelper.string(for: $0) }
         let domain = try XCTUnwrap(Bundle.main.bundleIdentifier)
         let savedDefaults = UserDefaults.standard.persistentDomain(forName: domain)
         let savedDelegate = ServerConfig.shared.syncDelegate
         ServerConfig.shared.syncDelegate = nil // No unrelated cloud-file delegate work in the test host.
         defer {
             ServerConfig.shared.syncDelegate = savedDelegate
-            for (key, value) in zip(keys, savedCredentials) {
-                if let value {
-                    XCTAssertTrue(KeychainHelper.save(string: value, key: key, accessibility: kSecAttrAccessibleAfterFirstUnlock))
-                } else {
-                    KeychainHelper.removeKey(key)
-                }
-                XCTAssertEqual(try KeychainHelper.string(for: key), value)
-            }
             if let savedDefaults { UserDefaults.standard.setPersistentDomain(savedDefaults, forName: domain) }
             else { UserDefaults.standard.removePersistentDomain(forName: domain) }
         }
@@ -597,7 +583,8 @@ final class VoiceSharingDeletionCallbackCompositionTests: XCTestCase {
             Task { await queue.deleteAll(reason: "consent-gone") }
         }
         defer { subscription.unregisterNow() }
-        let removeObservers = coordinator.installIdentityInvalidation()
+        let removeObservers = coordinator.installIdentityInvalidation(startupAuthReadable: { false },
+                                                                      loginStateReadable: { false })
         defer { removeObservers() }
 
         var controller: AccountViewController? = AccountViewController()
@@ -625,21 +612,12 @@ final class VoiceSharingDeletionCallbackCompositionTests: XCTestCase {
             })
         controller = nil
         XCTAssertNil(weakController, "the callback must not retain its presenting controller")
-        var reply = Api_UserChangeResponse()
-        reply.success.value = success
-        reply.message = "deletion-control-message"
-        let transport = DeletionResponseTransport(data: try reply.serializedData())
-        let task = DeleteAccountTask(urlConnection: URLConnection(handler: transport))
-        task.completion = dropCompletion ? nil : callback
-        let parsed = expectation(description: "actual deletion task parsed the stubbed response")
-        DispatchQueue.global().async {
-            task.apiTokenAcquired(token: "deletion-control-token")
-            parsed.fulfill()
+        // Deletion now goes through DELETE /api/v1/account (AccountApiClientTests
+        // pins the request shape); the completion semantics are what this control
+        // drives.
+        if !dropCompletion {
+            await callback(success, "deletion-control-message")
         }
-        await fulfillment(of: [parsed], timeout: 2)
-        XCTAssertEqual(transport.requests.count, 1)
-        XCTAssertEqual(transport.requests.first?.url?.path, "/user/delete_account")
-        XCTAssertEqual(transport.requests.first?.httpMethod, "POST")
         // Drain the existing main-queue success dispatch, without delaying or suppressing transport.
         let drained = expectation(description: "deletion callback main effects drained")
         DispatchQueue.main.async { drained.fulfill() }
@@ -666,18 +644,6 @@ final class VoiceSharingDeletionCallbackCompositionTests: XCTestCase {
             XCTAssertEqual(try keys.map { try KeychainHelper.string(for: $0) }, credentialsBefore)
             XCTAssertEqual(ServerSettings.userId, "account-a")
         }
-    }
-}
-
-private final class DeletionResponseTransport: RequestHandler {
-    let data: Data
-    private(set) var requests: [URLRequest] = []
-
-    init(data: Data) { self.data = data }
-
-    func send(request: URLRequest, completion: @escaping (Data?, URLResponse?, Error?) -> Void) {
-        requests.append(request)
-        completion(data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil), nil)
     }
 }
 

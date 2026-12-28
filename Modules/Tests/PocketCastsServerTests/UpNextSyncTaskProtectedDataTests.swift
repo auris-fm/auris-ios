@@ -18,7 +18,9 @@ final class UpNextSyncTaskProtectedDataTests: XCTestCase {
     }
 
     func testSyncProceedsWhenLockedAfterStoredValuesWereReadable() {
-        defaults.set("1791558699655", forKey: ServerConstants.UserDefaults.upNextServerLastModified)
+        ServerSettings.userId = "test-user"
+        defer { ServerSettings.userId = nil }
+        SyncAccountState.setUpNextServerModified("1791558699655", defaults: defaults)
 
         XCTAssertFalse(UpNextSyncTask.shouldSkipSync(isProtectedDataAvailable: false, defaults: defaults))
     }

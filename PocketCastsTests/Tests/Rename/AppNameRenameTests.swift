@@ -106,7 +106,7 @@ final class AppNameRenameTests: XCTestCase {
         "account_welcome_plus", "cancel_subscription_survey_title",
         "cancel_subscription_winback_view_description_montly",
         "cancel_subscription_winback_view_description_yearly",
-        "create_account_find_out_more_plus", "onboarding_quote_author",
+        "create_account_find_out_more_plus",
         "patron_description", "paywall_dynamic_headline_banner_ad",
         "paywall_dynamic_headline_files", "paywall_dynamic_headline_folder",
         "paywall_dynamic_headline_icons", "paywall_dynamic_headline_themes",

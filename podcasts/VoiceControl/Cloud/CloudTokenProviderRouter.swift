@@ -23,10 +23,9 @@ enum CloudTokenProviderRouter {
     // two differ only when the assistant's direct-upstream kill switch is set, and in that state the
     // assistant's own selection gate picks the static provider anyway — so this changes no assistant
     // behaviour while making the origin consistent for sharing.
-    private static let sharedAurisProvider = CloudAuthTokenProvider(
-        authBaseURLProvider: { CloudConfig.shared.configuredOrigin },
-        credentialProvider: { CloudAccountSessionCredentialProvider().credential() }
-    )
+    /// The one session, one token: the sync session's access token serves the
+    /// assistant, voice sharing and the fingerprint fetch alike (accounts.md).
+    private static let sharedAurisProvider = CloudSyncSessionTokenProvider()
     private static let sharedStaticProvider = CloudStaticIdentityTokenProvider()
 
     /// - Parameters:

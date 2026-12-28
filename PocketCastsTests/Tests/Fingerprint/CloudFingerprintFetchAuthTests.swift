@@ -93,10 +93,10 @@ final class CloudFingerprintFetchAuthTests: XCTestCase {
     /// that the verified route rejects.
     func testDefaultProviderIsTheSharedAurisProvider() {
         let auris = CloudTokenProviderRouter.fingerprintReferenceProvider()
-        XCTAssertTrue(auris is CloudAuthTokenProvider)
+        XCTAssertTrue(auris is CloudSyncSessionTokenProvider)
         let sharing = CloudTokenProviderRouter.voiceSharingProvider(aurisBaseURL: "https://gateway.test")
         XCTAssertTrue((auris as AnyObject) === (sharing as AnyObject),
-                      "one shared Auris provider: a second instance would rotate the same refresh chain")
+                      "one shared session provider")
         let fetcher = CloudFingerprintReferenceFetcher(session: makeSession())
         XCTAssertTrue((fetcher.tokenProviderForTesting as AnyObject) === (auris as AnyObject),
                       "the fetcher must present the shared Auris provider, not the routing choice")
