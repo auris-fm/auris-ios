@@ -576,7 +576,7 @@ final class NoQueueAsrTests: XCTestCase {
     /// still marks segment+wake on the SHARED timer (6 marks by the time the
     /// first reaches its build), so on main the first emits NOTHING. With the
     /// fix the first's timer holds only its own four marks and its timing
-    /// comes out exactly right.
+    /// comes out from its own four marks.
     func test_stageTiming_survivesADropThatMarkedTheSharedTimer() async throws {
         let backend = GatedAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"))
         defer { backend.releaseAll() }
@@ -607,7 +607,7 @@ final class NoQueueAsrTests: XCTestCase {
 }
 
 /// Thread-safe collector for stage timings in engine tests.
-final class LockedStageTimings: @unchecked Sendable {
+private final class LockedStageTimings: @unchecked Sendable {
     private let lock = NSLock()
     private var timings: [PipelineStageTiming] = []
     func append(_ timing: PipelineStageTiming) {
@@ -617,7 +617,6 @@ final class LockedStageTimings: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         return timings
     }
-
 }
 
 private final class DetectingWakeStub: WakeWordDetectorProtocol {
