@@ -554,12 +554,26 @@ final class NoQueueAsrTests: XCTestCase {
         engine.onStageTiming = { box.append($0) }
         let log = LoggedLines()
         log.attach()
+        // Routing consumes the input and returns the slot, as the service's chain
+        // does; wait on the route so utterance 2 is never a busy drop.
+        let lock = NSLock()
+        var routed: [String] = []
+        engine.onRoutingInput = { [weak engine] input in
+            engine?.recognitionRoutingReturned(utteranceId: input.utteranceId)
+            lock.lock(); routed.append(input.routerTranscript); lock.unlock()
+            return true
+        }
 
         emit([Float](repeating: 0.01, count: 1600))
         backend.releaseAll()
         XCTAssertTrue(
             waitUntil(Date().addingTimeInterval(5)) { box.snapshot().count == 1 },
             "the first utterance must emit its own stage timing; log tail: \(log.tail())")
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(5)) {
+                lock.lock(); defer { lock.unlock() }; return routed == ["pause"]
+            },
+            "the first utterance must finish routing and release the recognition slot before the second is emitted")
         emit([Float](repeating: 0.02, count: 1600))
         XCTAssertTrue(
             waitUntil(Date().addingTimeInterval(5)) { box.snapshot().count == 2 },
@@ -585,7 +599,11 @@ final class NoQueueAsrTests: XCTestCase {
         let emit = installProductionEmitter(engine: engine, segmenter: segmenter)
         let box = LockedStageTimings()
         engine.onStageTiming = { box.append($0) }
-        engine.onUnroutable = {}
+        let dropLock = NSLock()
+        var dropped = 0
+        engine.onUnroutable = {
+            dropLock.lock(); dropped += 1; dropLock.unlock()
+        }
 
         emit([Float](repeating: 0.01, count: 1600))
         XCTAssertTrue(
@@ -593,8 +611,11 @@ final class NoQueueAsrTests: XCTestCase {
             "the first utterance must be parked inside ASR")
         emit([Float](repeating: 0.02, count: 1600))
         XCTAssertTrue(
-            waitUntil(Date().addingTimeInterval(5)) { backend.transcribeCalls == 1 && box.snapshot().isEmpty },
-            "the second utterance must be dropped while the first is in ASR, with no timing emitted yet")
+            waitUntil(Date().addingTimeInterval(5)) {
+                dropLock.lock(); defer { dropLock.unlock() }
+                return dropped == 1 && backend.transcribeCalls == 1 && box.snapshot().isEmpty
+            },
+            "the second utterance must be dropped (busy slot) while the first is in ASR, with no timing emitted yet")
         backend.releaseAll()
         XCTAssertTrue(
             waitUntil(Date().addingTimeInterval(5)) { box.snapshot().count == 1 },
