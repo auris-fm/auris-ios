@@ -19,7 +19,6 @@ extension AppDelegate {
         if !Settings.analyticsOptOut() {
             adapters = [
                 AnalyticsLoggingAdapter(),
-                TracksAdapter(userDefaults: SharedConstants.GroupUserDefaults.defaults),
                 CrashLoggingAdapter()
             ]
 #if DEBUG

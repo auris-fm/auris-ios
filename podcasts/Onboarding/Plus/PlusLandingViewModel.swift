@@ -149,26 +149,7 @@ extension PlusLandingViewModel {
 
     @ViewBuilder
     private static func view(with viewModel: PlusLandingViewModel, viewSource: PlusUpgradeViewSource) -> some View {
-        if FeatureFlag.upgradeExperiment.enabled, !SubscriptionHelper.hasActiveSubscription(), viewSource.isEligibleForExperiment() {
-            let variant = ABTestProvider.shared.variation(for: .pocketcastsPaywallUpgradeIOSABTest)
-            let customTreatment = variant.getCustomTreatment()
-
-            switch customTreatment {
-            case .featuresTreatment:
-                PlusPaywallContainer(viewModel: viewModel, type: .features)
-            case .reviewsTreatment:
-                PlusPaywallContainer(viewModel: viewModel, type: .reviews)
-            default:
-                defaultPaywall(with: viewModel)
-            }
-        } else {
-            defaultPaywall(with: viewModel, headline: viewSource.paywallHeadline())
-        }
-    }
-
-    @ViewBuilder
-    private static func defaultPaywall(with viewModel: PlusLandingViewModel, headline: String? = nil) -> some View {
-            UpgradeLandingView(viewModel: viewModel)
-                .setupDefaultEnvironment(theme: Theme(previewTheme: .light))
+        UpgradeLandingView(viewModel: viewModel)
+            .setupDefaultEnvironment(theme: Theme(previewTheme: .light))
     }
 }

@@ -1,6 +1,5 @@
 import SwiftUI
 import PocketCastsServer
-import AutomatticTracks
 
 @main
 struct Pocket_Casts_App_ClipApp: App {
@@ -15,8 +14,7 @@ struct Pocket_Casts_App_ClipApp: App {
         ServerSettings.setSkipForwardTime(45, syncChange: false)
 
         Analytics.register(adapters: [
-            AnalyticsLoggingAdapter(),
-            TracksAdapter(userDefaults: SharedConstants.GroupUserDefaults.defaults)
+            AnalyticsLoggingAdapter()
         ])
     }
 

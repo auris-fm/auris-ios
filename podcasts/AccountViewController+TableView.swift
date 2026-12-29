@@ -33,14 +33,6 @@ extension AccountViewController: UITableViewDataSource, UITableViewDelegate {
         let row = tableData[indexPath.section][indexPath.row]
 
         switch row {
-        case .changeAvatar:
-            let cell = tableView.dequeueReusableCell(withIdentifier: AccountViewController.actionCellId, for: indexPath) as! AccountActionCell
-            cell.cellLabel.text = L10n.settingsChangeAvatar
-            cell.cellImage.image = UIImage(named: "settings-avatar")?.withRenderingMode(.alwaysTemplate)
-            cell.iconStyle = .primaryInteractive01
-            cell.counterView.isHidden = true
-            cell.showsDisclosureIndicator = false
-            return cell
         case .newsletter:
             let cell = tableView.dequeueReusableCell(withIdentifier: AccountViewController.newsletterCellId, for: indexPath) as! NewsletterCell
             cell.cellSwitch.setOn(ServerSettings.marketingOptIn(), animated: false)
@@ -88,12 +80,6 @@ extension AccountViewController: UITableViewDataSource, UITableViewDelegate {
         let row = tableData[indexPath.section][indexPath.row]
 
         switch row {
-        case .changeAvatar:
-            guard let email = headerViewModel.profile.email,
-                  let safariViewController = GravatarSafariViewController(destination: .avatarUpdate(email: email)) else { return }
-            safariViewController.modalPresentationStyle = .automatic
-            present(safariViewController, animated: true)
-            Analytics.track(.accountDetailsChangeAvatar)
         case .newsletter:
             break
         case .logout:

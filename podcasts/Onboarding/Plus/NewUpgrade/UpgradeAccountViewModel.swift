@@ -50,13 +50,6 @@ class UpgradeAccountViewModel: PlusPurchaseModel {
         }
     }
 
-    var shouldShowVariation: Bool {
-        guard FeatureFlag.newOnboardingVariant.enabled, isFreeTrialAvailable, FeatureFlag.newOnboardingUpgradeTrialTimeline.enabled else {
-            return false
-        }
-        return ABTestProvider.shared.variation(for: .pocketcastsNewOnboardingIOSABTest) == .treatment
-    }
-
     /// The offer for the currently selected product, if there is one
     var selectedOffer: PlusPricingInfoModel.ProductOfferInfo? {
         guard pricingInfo.hasOffer else {
@@ -87,30 +80,6 @@ class UpgradeAccountViewModel: PlusPurchaseModel {
         }
 
         return AttributedString(selectedOffer.terms + ".\n") + L10n.termsAndConditions
-    }
-
-    var timelineEvents: [TimelineEvent] {
-        guard let offer = selectedOffer, offer.type == .freeTrial,
-              let offerEndDate = offer.offerEndDate,
-              let oneWeekBeforeDate = offerEndDate.sevenDaysAgo()
-        else {
-            return []
-        }
-        var events = [TimelineEvent]()
-
-
-        let todayEvent = TimelineEvent(iconName: "unlocked-large", title: L10n.today, detail: L10n.upgradeAccountTimelineDay1)
-        events.append(todayEvent)
-
-        let oneWeekBeforeDateLocalized = oneWeekBeforeDate.formatted(date: .abbreviated, time: .omitted)
-        let oneWeekBeforeEvent = TimelineEvent(iconName: "mail", title: oneWeekBeforeDateLocalized, detail: L10n.upgradeAccountTimelineWeekBefore)
-        events.append(oneWeekBeforeEvent)
-
-        let chargingEvent = TimelineEvent(iconName: "star_empty", title: offer.offerEndDateLocalized, detail: L10n.upgradeAccountTimelineChargingDay(offer.offerEndDateLocalized))
-
-        events.append(chargingEvent)
-
-        return events
     }
 
     func selectProduct(_ product: IAPProductID) {
@@ -201,7 +170,6 @@ class UpgradeAccountViewModel: PlusPurchaseModel {
         var baseProperties: [String: Any] = [:]
 
         baseProperties["version"] = "1"
-        baseProperties["variant"] = style == .generic && shouldShowVariation ? "B" : "A"
 
         let mergedProperties = baseProperties.merging(properties ?? [:]) { current, _ in current }
         OnboardingFlow.shared.track(event, properties: mergedProperties)

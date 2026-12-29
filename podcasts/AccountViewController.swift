@@ -6,7 +6,7 @@ class AccountViewController: UIViewController {
     // Auris: no Plus/purchases (upgrade/upgrade view/cancel subscription),
     // no supporter contributions, no change email/password — sessions have no
     // password and email is not changeable (accounts plan).
-    enum TableRow { case changeAvatar, newsletter, logout, deleteAccount, privacyPolicy, termsOfUse }
+    enum TableRow { case newsletter, logout, deleteAccount, privacyPolicy, termsOfUse }
     var tableData: [[TableRow]] = [[.newsletter], [.privacyPolicy, .termsOfUse], [.logout], [.deleteAccount]]
 
     static let newsletterCellId = "NewsletterCellId"
@@ -94,10 +94,7 @@ class AccountViewController: UIViewController {
     private func updateDisplayedData() {
         headerViewModel.update()
 
-        var accountOptions: [TableRow] = [.newsletter]
-        if headerViewModel.profile.isLoggedIn {
-            accountOptions.insert(.changeAvatar, safelyAt: 0)
-        }
+        let accountOptions: [TableRow] = [.newsletter]
         updateTableRows(newRows: [accountOptions, [.privacyPolicy, .termsOfUse], [.logout], [.deleteAccount]])
     }
 
