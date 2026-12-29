@@ -142,16 +142,18 @@ final class LfmIntentRouterTests: XCTestCase {
 
     func test_parseRepairFailure_emitsParseRepairStage() async {
         let inference = FakeLfmInference()
-        // Empty tool → SlotExtractor returns nil (only early-exit nil path).
-        inference.classifyLabel = ":"
+        // `sleep:set` with no stated minutes is an ON-policy label whose slot
+        // extraction fails (the extractor refuses to invent a duration) — the
+        // request defers before the mapper runs.
+        inference.classifyLabel = "sleep:set"
         let router = createRouter(inference: inference)
         _ = await router.ensureReady()
         var metrics: RouterStageDiagnostic?
         router.onMetrics = { metrics = $0 }
-        _ = router.classify(transcript: "pause", utteranceId: "u-400")
+        _ = router.classify(transcript: "take a nap", utteranceId: "u-400")
         XCTAssertEqual(metrics?.failedStage, RouterStageDiagnostic.stageParseRepair)
         XCTAssertEqual(metrics?.reason, RouterStageDiagnostic.reasonSlotExtractionFailed)
-        XCTAssertEqual(metrics?.classifierLabel, ":")
+        XCTAssertEqual(metrics?.classifierLabel, "sleep:set")
         XCTAssertNotNil(metrics?.stageLatencies.tokenizeMs)
         XCTAssertNotNil(metrics?.stageLatencies.classifyMs)
         XCTAssertNotNil(metrics?.stageLatencies.parseRepairMs)
@@ -375,11 +377,65 @@ final class LfmIntentRouterTests: XCTestCase {
     }
 #endif
 
-    func test_mapperRejectedCall_reportsMapperDialogStage() async {
-        // An action the extractor accepts but the mapper has no case for
-        // (e.g. a label the schema no longer carries) reaches the mapper and
-        // is rejected there: the diagnostic must name the mapper/dialog
-        // stage, not parse_repair.
+    // `test_mapperRejectedCall_reportsMapperDialogStage` was removed: the
+    // allowlist policy now routes every label the mapper would reject to the
+    // cloud before slot extraction, so the mapper/dialog failure stage is
+    // unreachable through classify with an on-policy label. The mapper's own
+    // rejection cases stay covered in ToolCallMapperTests.
+
+    // MARK: Local allowlist policy (voice-intents.md `lfm + cloud` routing marks)
+
+    func test_offListLabel_sleepAddTime_routesToCloudWithSourceTranscript() async {
+        let inference = FakeLfmInference()
+        inference.classifyLabel = "sleep:add_time"
+        let router = createRouter(inference: inference)
+        _ = await router.ensureReady()
+        var metrics: RouterStageDiagnostic?
+        router.onMetrics = { metrics = $0 }
+
+        let input = IntentRoutingInput(
+            sourceTranscript: "再五分钟。",
+            sourceLanguage: "zh",
+            routerTranscript: "five more minutes",
+            translationKind: .platform,
+            selection: nil,
+            utteranceId: "u-800")
+        let result = router.classify(input: input)
+
+        guard case .intent(let intent) = result, let route = intent as? CloudRouteIntent else {
+            XCTFail("expected CloudRouteIntent, got \(result)")
+            return
+        }
+        // The cloud gets the preserved SOURCE text — never the English routing
+        // translation and never model-authored parameters.
+        XCTAssertEqual(route.request, "再五分钟。")
+        XCTAssertEqual(route.utteranceId, "u-800")
+        // The label is kept for diagnostics.
+        XCTAssertEqual(metrics?.classifierLabel, "sleep:add_time")
+        XCTAssertEqual(metrics?.finalOutcome, RouterStageDiagnostic.outcomeIntent)
+        // And slot extraction never ran: nothing local was mapped.
+        if case .intent(let checked) = result, checked is SleepIntent {
+            XCTFail("off-list label must not reach the local mapper")
+        }
+    }
+
+    func test_offListLabel_playbackQueryPublishDate_routesToCloud() async {
+        let inference = FakeLfmInference()
+        inference.classifyLabel = "playback_query:publish_date"
+        let router = createRouter(inference: inference)
+        _ = await router.ensureReady()
+
+        let result = router.classify(transcript: "when did this publish", utteranceId: "u-801")
+        guard case .intent(let intent) = result, intent is CloudRouteIntent else {
+            XCTFail("expected CloudRouteIntent, got \(result)")
+            return
+        }
+        XCTAssertEqual((intent as! CloudRouteIntent).request, "when did this publish")
+    }
+
+    func test_unknownSchemaLabel_routesToCloudInsteadOfDyingAtTheMapper() async {
+        // A label the schema no longer carries is off-policy, so it defers to
+        // the cloud (label kept for diagnostics) instead of reaching the mapper.
         let inference = FakeLfmInference()
         inference.classifyLabel = "chapter:jump"
         let router = createRouter(inference: inference)
@@ -388,10 +444,51 @@ final class LfmIntentRouterTests: XCTestCase {
         router.onMetrics = { metrics = $0 }
         let result = router.classify(transcript: "next chapter", utteranceId: "u-900")
 
-        if case .none = result {} else { XCTFail("expected .none") }
-        XCTAssertEqual(metrics?.finalOutcome, RouterStageDiagnostic.outcomeNoIntent)
-        XCTAssertEqual(metrics?.failedStage, RouterStageDiagnostic.stageMapperDialog)
-        XCTAssertEqual(metrics?.reason, RouterStageDiagnostic.reasonMapperOrDialogFailed)
+        guard case .intent(let intent) = result, intent is CloudRouteIntent else {
+            XCTFail("expected CloudRouteIntent, got \(result)")
+            return
+        }
+        XCTAssertEqual(metrics?.classifierLabel, "chapter:jump")
+        XCTAssertEqual(metrics?.finalOutcome, RouterStageDiagnostic.outcomeIntent)
+    }
+
+    func test_onListLabel_sleepSet_stillMapsLocally() async {
+        let inference = FakeLfmInference()
+        inference.classifyLabel = "sleep:set"
+        let router = createRouter(inference: inference)
+        _ = await router.ensureReady()
+
+        let result = router.classify(transcript: "sleep for 30 minutes", utteranceId: "u-802")
+        guard case .intent(let intent) = result else {
+            XCTFail("expected a local intent, got \(result)")
+            return
+        }
+        XCTAssertFalse(intent is CloudRouteIntent, "a spec `lfm + cloud` action must stay local")
+    }
+
+    func test_allowlistIsExactlyTheSpecLfmPlusCloudMarks() {
+        // voice-intents.md marks exactly these `lfm + cloud`, plus `cloud_route.route`.
+        let spec = [
+            ("playback", "pause"), ("playback", "resume"),
+            ("playback", "seek_relative"), ("playback", "seek_to"),
+            ("playback", "next_episode"),
+            ("effects", "set_speed"), ("effects", "adjust_speed"),
+            ("volume", "set_volume"), ("volume", "adjust_volume"),
+            ("sleep", "set"), ("sleep", "cancel"),
+            ("bookmark", "add"),
+            ("cloud_route", "route"),
+        ]
+        XCTAssertEqual(LfmRoutingPolicy.locallySelectable.count, spec.count)
+        for (tool, action) in spec {
+            XCTAssertTrue(
+                LfmRoutingPolicy.isLocallySelectable(tool: tool, action: action),
+                "\(tool):\(action) is marked `lfm + cloud` in the spec"
+            )
+        }
+        // Off-list samples: cloud-marked, unlisted, and the internal tool.
+        XCTAssertFalse(LfmRoutingPolicy.isLocallySelectable(tool: "sleep", action: "add_time"))
+        XCTAssertFalse(LfmRoutingPolicy.isLocallySelectable(tool: "playback_query", action: "publish_date"))
+        XCTAssertFalse(LfmRoutingPolicy.isLocallySelectable(tool: "dialog_control", action: "anything"))
     }
 
     func test_lastUserTokenSpan_pointsAtTheLastRun() {

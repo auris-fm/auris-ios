@@ -352,6 +352,39 @@ final class LfmIntentRouter: IntentClassifying {
                 return .none
             }
 
+            // Local allowlist policy (voice-intents.md `lfm + cloud` marks):
+            // an off-list label NEVER executes locally just because the installed
+            // model emitted it. Defer to the cloud with the preserved SOURCE
+            // text — routerTranscript may be the English routing translation,
+            // so the request uses input.sourceTranscript and adopts no
+            // model-authored parameters. The label is kept for diagnostics.
+            if !LfmRoutingPolicy.isLocallySelectable(tool: tool, action: action) {
+                // Preserve the SOURCE words, not the routing translation; fall
+                // back to the router text only when no source exists (English
+                // envelope), which is the same text there anyway.
+                let source = (input.sourceTranscript ?? trimmed)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let route = CloudRouteIntent(
+                    request: source,
+                    tier: .unknown,
+                    sourceTranscript: input.sourceTranscript,
+                    sourceLanguage: input.sourceLanguage,
+                    utteranceId: input.utteranceId,
+                    selection: input.selection,
+                    latency: LatencyHandle()
+                )
+                report(
+                    start: start,
+                    base: base,
+                    stages: stages,
+                    modelRelease: release,
+                    inputFormat: inputFormat.wireName,
+                    classifierLabel: label,
+                    finalOutcome: RouterStageDiagnostic.outcomeIntent
+                )
+                return .intent(route)
+            }
+
             // No sampling: slots are extracted from the transcript alone.
             // A nil extract is a slot failure — the request defers to the
             // cloud, never no_match.
