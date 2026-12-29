@@ -399,11 +399,6 @@ final class LfmIntentRouterTests: XCTestCase {
         XCTAssertEqual(metrics?.reason, RouterStageDiagnostic.reasonMapperOrDialogFailed)
     }
 
-    // `test_mapperRejectedCall_reportsMapperDialogStage` used to drive the
-    // stage through an off-list label (`chapter:jump`); the allowlist policy
-    // now routes those to the cloud before slot extraction, so the stage is
-    // only reachable via the injected-mapper case above.
-
     // MARK: Local allowlist policy (voice-intents.md `lfm + cloud` routing marks)
 
     func test_offListLabel_sleepAddTime_routesToCloudWithSourceTranscript() async {
