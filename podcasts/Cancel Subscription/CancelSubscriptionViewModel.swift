@@ -204,14 +204,16 @@ extension CancelSubscriptionViewModel {
         navigationController?.pushViewController(viewController, animated: true)
     }
 
+    @MainActor
     func showHelp() {
         trackRow(option: .help)
 
         let presentingController = navigationController?.presentingViewController
         presentingController?.dismiss(animated: true)
 
-        let navController = SJUIUtils.navController(for: OnlineSupportController(source: .winback), themeOverride: .light)
-        presentingController?.present(navController, animated: true)
+        if let presentingController {
+            FeedbackFormView.present(from: presentingController)
+        }
     }
 
     func showClaimOfferSuccess() {

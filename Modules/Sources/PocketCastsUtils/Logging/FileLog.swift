@@ -2,10 +2,6 @@ import Foundation
 import os
 
 public final class FileLog {
-    public enum LogError: Error {
-        case logGenerationFailed
-    }
-
     /// The destinations a log message can be written to.
     public struct LogDestination: OptionSet, Sendable {
         public let rawValue: Int
@@ -14,7 +10,7 @@ public final class FileLog {
             self.rawValue = rawValue
         }
 
-        /// The rotating log file, which is what gets uploaded with support requests.
+        /// The rotating log file, which is what a feedback report attaches.
         public static let file = LogDestination(rawValue: 1 << 0)
 
         /// The unified logging system, visible in Console and Xcode.
@@ -50,8 +46,9 @@ public final class FileLog {
     private let logBuffer: LogBuffer
     private let logger: Logger?
 
-    /// Receivers attached by the platform, such as a staging build's uploader. They are told the
-    /// line and nothing else, and they must not block: they run on whatever thread logged it.
+    /// Receivers attached by tests and diagnostics, which observe the lines the app logs. They
+    /// are told the line and nothing else, and they must not block: they run on whatever thread
+    /// logged it.
     private let receivers: Mutex<[(String, String, String) -> Void]>
 
     init(
@@ -66,7 +63,7 @@ public final class FileLog {
         self.logBuffer = LogBuffer(logPersistence: logPersistence, logRotator: logRotator, bufferThreshold: bufferThreshold, loggingTo: logger)
     }
 
-    /// Attaches a receiver for the lines the app logs, such as a staging build's uploader. It is
+    /// Attaches a receiver for the lines the app logs, such as a test's log capture. It is
     /// called on the logging thread, so it may only append to its own queue; everything else
     /// belongs on the receiver's own thread.
     public func attach(_ receiver: @escaping (_ level: String, _ tag: String, _ message: String) -> Void) {
@@ -110,19 +107,12 @@ public final class FileLog {
         return await logBuffer.loadLogFileAsString()
     }
 
-    /// Creates a merged file from `mainLogFilePath` and `backupLogFilePath` to be used for enquing the file upload,
-    /// returning the path it was written to.
-    public func logFileForUpload() async throws -> String {
-        let file = LogFilePaths.debugUploadLog
-        let contents = await logBuffer.loadLogFileAsString()
-
-        do {
-            try contents.write(toFile: file, atomically: true, encoding: .utf8)
-        } catch {
-            throw LogError.logGenerationFailed
-        }
-
-        return file
+    /// The main log file's text alone — the rotating file every `FileLog` line reaches — with
+    /// the buffer flushed first. Empty when the file does not exist yet. This is what a feedback
+    /// report attaches; the backup file and the "Main log is empty" placeholder of
+    /// `loadLogFileAsString` are not part of it.
+    public func mainLogFileAsString() async -> String {
+        return await logBuffer.loadMainLogFileAsString()
     }
 }
 
@@ -185,6 +175,19 @@ final class LogBuffer: @unchecked Sendable {
                 continuation.resume(returning: readLogFiles())
             }
         }
+    }
+
+    func loadMainLogFileAsString() async -> String {
+        await withCheckedContinuation { continuation in
+            flushQueue.async(qos: .userInitiated) { [self] in
+                writeBufferedEntriesToDisk(isForced: true)
+                continuation.resume(returning: readMainLogFile())
+            }
+        }
+    }
+
+    private func readMainLogFile() -> String {
+        (try? String(contentsOfFile: LogFilePaths.mainLogFilePath)) ?? ""
     }
 
     /// Drains the buffer and appends its contents to the log file. Always called on `flushQueue`.

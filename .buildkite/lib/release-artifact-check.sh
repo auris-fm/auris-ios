@@ -1,6 +1,5 @@
 #!/bin/bash
-# Release artifact identity and exclusion check (arch/ios.md build variants,
-# debug-log-upload.md).
+# Release artifact identity and exclusion check (arch/ios.md build variants).
 #
 # Reads the ARCHIVED Release app — the built artifact, not the source tree —
 # and asserts exactly what the release variant must be and must not carry:
@@ -9,7 +8,6 @@
 #   - display name exactly `Auris`;
 #   - app group exactly `group.fm.auris`, read from the signature's entitlements;
 #   - App Clip bundle id exactly `fm.auris.Clip`, with a parent naming exactly fm.auris;
-#   - no debug-log route path in the binary;
 #   - no staging host in the binary.
 #
 # Usage: release-artifact-check.sh <path.xcarchive>   (exit 0 clean, 1 failed)
@@ -56,27 +54,8 @@ fi
 groups="$(echo "$entitlements" | python3 -c 'import plistlib,sys,json; print(json.dumps(plistlib.loads(sys.stdin.buffer.read()).get("com.apple.security.application-groups")))' 2>/dev/null || true)"
 [ "$groups" == '["group.fm.auris"]' ] || fail "app groups are $groups, expected exactly group.fm.auris"
 
-if strings "$binary" | grep -q "/api/v1/debug/logs"; then
-	fail "the release binary contains the debug-log route"
-fi
 if strings "$binary" | grep -q "api-staging.auris.fm"; then
 	fail "the release binary contains the staging host"
-fi
-
-# The staging log sink and its redactor must not merely be dead-stripped into absence:
-# they are compiled out (`#if STAGING`), and the binary is checked for their symbols so
-# the guarantee is verified, not assumed. The route-string check above only guards the
-# string that happens to live in the gated uploader.
-if ! nm "$binary" >/dev/null 2>&1; then
-	fail "nm cannot read the release binary"
-fi
-# A stripped binary may not list these as symbols at all while the mangled Swift type
-# names still sit in the metadata strings, so both surfaces are checked.
-if nm "$binary" 2>/dev/null | grep -q "DebugLogSink\|DebugLogRedactor"; then
-	fail "the release binary carries staging log-sink symbols"
-fi
-if strings "$binary" | grep -q "DebugLogSink\|DebugLogRedactor"; then
-	fail "the release binary carries staging log-sink names"
 fi
 
 # Every embedded bundle that links SharedConstants (each extension and the App
@@ -120,4 +99,4 @@ if ! echo "$parents" | grep -q '"[^"]*\.fm\.auris"\]'; then
 fi
 
 
-echo "release artifact check passed: fm.auris / Auris, group.fm.auris, App Clip fm.auris.Clip, no debug-log route"
+echo "release artifact check passed: fm.auris / Auris, group.fm.auris, App Clip fm.auris.Clip"

@@ -211,7 +211,6 @@ enum XcodeSupport {
                     .product(name: "DifferenceKit", package: "DifferenceKit"),
                     .product(name: "Fuse", package: "fuse-swift"),
                     .product(name: "SwipeCellKit", package: "SwipeCellKit"),
-                    .product(name: "AutomatticEncryptedLogs", package: "Automattic-Tracks-iOS"),
                     .product(name: "AutomatticTracks", package: "Automattic-Tracks-iOS"),
                     .product(name: "FirebaseAnalyticsWithoutAdIdSupport", package: "firebase-ios-sdk"),
                     .product(name: "FirebaseRemoteConfig", package: "firebase-ios-sdk"),

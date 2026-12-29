@@ -4547,5 +4547,15 @@ Auris на полную мощность.</string>
     <key>onboarding_voice_offer_line</key>
     <string>Голосовое управление пока не поддерживается для вашего языка. Можно использовать голос на одном из этих языков:</string>
 
+    <key>feedback_form_title</key>
+    <string>Отправить отзыв</string>
+    <key>feedback_form_message_placeholder</key>
+    <string>Ваше сообщение, диагностический журнал приложения, ваш ID аккаунта Auris (если вы вошли), версия приложения и сведения об устройстве отправляются команде Auris и читаются с помощью ИИ. Мы читаем каждое сообщение, но не можем обещать ответ.</string>
+    <key>feedback_form_send</key>
+    <string>Отправить</string>
+    <key>feedback_form_sent</key>
+    <string>Спасибо, ваш отзыв будет отправлен</string>
+    <key>feedback_form_send_failed</key>
+    <string>Не удалось отправить отзыв. Попробуйте ещё раз.</string>
   </dict>
 </plist>

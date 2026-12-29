@@ -15,7 +15,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 # Each control is a real archive layout: <archive>/Products/<name>.app, the
 # same shape the check is pointed at in the beta step.
-make_app() { # make_app <archive_dir> <app_name> <bundle_id> <display_name> <app_group> [route_string] [symbol_name] [rodata_string]
+make_app() { # make_app <archive_dir> <app_name> <bundle_id> <display_name> <app_group> [route_string]
 	local archive="$1" appname="$2" id="$3" name="$4" group="$5" route="${6:-}"
 	mkdir -p "$archive/Products/$appname.app"
 	local dir="$archive/Products/$appname.app"
@@ -31,18 +31,8 @@ make_app() { # make_app <archive_dir> <app_name> <bundle_id> <display_name> <app
 PLIST
 	# A real Mach-O: the signature must land on it, and a poison string must be
 	# part of the code so `strings` sees it the way it would in a real binary.
-		symbol_src=""
-	if [ -n "${7:-}" ]; then
-		symbol_src="int $7(void) { return 0; }"
-	fi
-	rodata_src=""
-	if [ -n "${8:-}" ]; then
-		rodata_src="const char *meta = \"$8\";"
-	fi
 	cc -o "$dir/auris" -x c - <<CC
 const char *route = "${route}";
-$symbol_src
-$rodata_src
 int main(void) { return route[0] == 'x' ? 1 : 0; }
 CC
 	cat > "$dir/entitlements.plist" <<ENT
@@ -139,46 +129,32 @@ expect_fail "$WORK/staging.xcarchive" "staging bundle id and name are rejected"
 make_app "$WORK/group.xcarchive" group fm.auris Auris group.fm.auris.prototype
 expect_fail "$WORK/group.xcarchive" "a wrong app group is rejected"
 
-# Control 3: the debug-log route in the binary.
-make_app "$WORK/route.xcarchive" route fm.auris Auris group.fm.auris "/api/v1/debug/logs"
-expect_fail "$WORK/route.xcarchive" "a binary carrying the debug-log route is rejected"
-
-# Control 4: the staging host in the binary.
+# Control 3: the staging host in the binary.
 make_app "$WORK/host.xcarchive" host fm.auris Auris group.fm.auris "https://api-staging.auris.fm"
 expect_fail "$WORK/host.xcarchive" "a binary carrying the staging host is rejected"
 
-# Control 5: an embedded bundle without the AurisAppGroup key is rejected — it
+# Control 4: an embedded bundle without the AurisAppGroup key is rejected — it
 # would fall out of the app group silently.
 make_app "$WORK/nokey.xcarchive" nokey fm.auris Auris group.fm.auris
 strip_embedded_key "$WORK/nokey.xcarchive" Share.appex
 expect_fail "$WORK/nokey.xcarchive" "an embedded bundle missing the app-group key is rejected"
 
-# Control 6: an embedded bundle with a WRONG app group is rejected too.
+# Control 5: an embedded bundle with a WRONG app group is rejected too.
 make_app "$WORK/wrongkey.xcarchive" wrongkey fm.auris Auris group.fm.auris
 wrongkey_app="$(find "$WORK/wrongkey.xcarchive/Products" -maxdepth 2 -name '*.app' -print -quit)"
 plutil -replace AurisAppGroup -string group.fm.auris.prototype "$wrongkey_app/PlugIns/Share.appex/Info.plist" >/dev/null
 expect_fail "$WORK/wrongkey.xcarchive" "an embedded bundle with a wrong app group is rejected"
 
-# Control 7: an unsigned bundle cannot vouch for its entitlements.
+# Control 6: an unsigned bundle cannot vouch for its entitlements.
 make_app "$WORK/unsigned.xcarchive" unsigned fm.auris Auris group.fm.auris
 codesign --remove-signature "$WORK/unsigned.xcarchive/Products/unsigned.app/auris"
 expect_fail "$WORK/unsigned.xcarchive" "an unsigned bundle is rejected"
 
-# Control 5b: a staging log-sink symbol in the release binary. The sink and redactor are
-# compiled out (`#if STAGING`), so the check greps nm, not just the route string.
-make_app "$WORK/symbol.xcarchive" symbol fm.auris Auris group.fm.auris "" "DebugLogSink_unused"
-expect_fail "$WORK/symbol.xcarchive" "a binary carrying a staging log-sink symbol is rejected"
-
-# Control 5c: only the mangled Swift type name in the metadata strings — what a stripped
-# release binary shows when the type survived. No symbol carries the name.
-make_app "$WORK/rodata.xcarchive" rodata fm.auris Auris group.fm.auris "" "" '_$s8podcasts12DebugLogSinkC'
-expect_fail "$WORK/rodata.xcarchive" "a binary carrying the mangled log-sink name is rejected"
-
-# Control 6: a faithful release bundle passes.
+# Control 7: a faithful release bundle passes.
 make_app "$WORK/clean.xcarchive" clean fm.auris Auris group.fm.auris
 expect_pass "$WORK/clean.xcarchive" "a faithful release bundle passes"
 
-# Control 7: no archive at all.
+# Control 8: no archive at all.
 expect_fail "$WORK/does-not-exist.xcarchive" "a missing archive is rejected"
 
 echo "release-artifact-check self-test passed"

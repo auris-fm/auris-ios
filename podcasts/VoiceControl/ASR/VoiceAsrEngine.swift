@@ -1824,7 +1824,7 @@ class VoiceAsrEngine {
         )
         let trimNote: String? = {
             guard isWakePositive, asrResult.text != trimmedText else { return nil }
-            return "trim[ut=\(utteranceId)] '\(asrResult.text)' → '\(trimmedText)'"
+            return "trim[ut=\(utteranceId)] chars \(asrResult.text.count)→\(trimmedText.count)"
         }()
 
         // ENGINE-PRODUCED observation: the ASR stage states the RECOGNISER'S OWN result,
@@ -1872,7 +1872,7 @@ class VoiceAsrEngine {
         if trimmedText.isEmpty {
             let reason = isWakePositive ? "wake-only" : "empty"
             FileLog.shared.addMessage(
-                "[VoicePipeline] asr \(backend.requiredModel.id) \(asrMs)ms ut=\(utteranceId) lang=\(asrResult.detectedLanguage ?? "?") '\(asrResult.text)'\(trimNote.map { " \($0)" } ?? "") → drop (\(reason))"
+                "[VoicePipeline] asr \(backend.requiredModel.id) \(asrMs)ms ut=\(utteranceId) lang=\(asrResult.detectedLanguage ?? "?") chars=\(asrResult.text.count)\(trimNote.map { " \($0)" } ?? "") → drop (\(reason))"
             )
             if isWakePositive {
                 onWakeOnly?()
@@ -1890,7 +1890,7 @@ class VoiceAsrEngine {
         // act on, so it must not consume a dialog, speak an error, or extend grace.
         if Self.isNonContent(trimmedText) {
             FileLog.shared.addMessage(
-                "[VoicePipeline] asr \(backend.requiredModel.id) \(asrMs)ms ut=\(utteranceId) lang=\(asrResult.detectedLanguage ?? "?") '\(trimmedText)'\(trimNote.map { " \($0)" } ?? "") → drop (non-content)"
+                "[VoicePipeline] asr \(backend.requiredModel.id) \(asrMs)ms ut=\(utteranceId) lang=\(asrResult.detectedLanguage ?? "?") chars=\(trimmedText.count)\(trimNote.map { " \($0)" } ?? "") → drop (non-content)"
             )
             return
         }
@@ -1901,9 +1901,10 @@ class VoiceAsrEngine {
         let trimmedResult = AsrResult(text: trimmedText, detectedLanguage: asrResult.detectedLanguage)
         let (finalized, translateNote) = await maybeTranslate(
             trimmedResult, backend: backend, context: utteranceContext)
-        // Source-first: lang + first quote are ASR; translate note carries the English result.
+        // The routing line names the recogniser, its timing, the utterance, the language and
+        // what was decided — never the transcript (voice-control-core.md, Logging).
         FileLog.shared.addMessage(
-            "[VoicePipeline] asr \(backend.requiredModel.id) \(asrMs)ms ut=\(utteranceId) lang=\(trimmedResult.detectedLanguage ?? "?") '\(trimmedResult.text)'\(trimNote.map { " \($0)" } ?? "")\(translateNote.map { " \($0)" } ?? "")"
+            "[VoicePipeline] asr \(backend.requiredModel.id) \(asrMs)ms ut=\(utteranceId) lang=\(trimmedResult.detectedLanguage ?? "?") chars=\(trimmedResult.text.count)\(trimNote.map { " \($0)" } ?? "")\(translateNote.map { " \($0)" } ?? "")"
         )
         if Self.isNonEnglishTranslateFailure(translateNote) {
             // Don't feed untranslated CJK into the English-only intent model.
@@ -2102,7 +2103,7 @@ class VoiceAsrEngine {
                      durationMs: translateDurationMs))
         return (
             AsrResult(text: translated, detectedLanguage: "en"),
-            "translate=\(detected)→en '\(translated)'"
+            "translate=\(detected)→en"
         )
     }
 

@@ -4547,5 +4547,15 @@ Ciò significa che puoi stare più tranquillo sapendo che il duro lavoro che hai
     <key>onboarding_voice_offer_line</key>
     <string>La voce non è ancora disponibile nella tua lingua. Puoi usare la voce in una di queste lingue:</string>
 
+    <key>feedback_form_title</key>
+    <string>Invia feedback</string>
+    <key>feedback_form_message_placeholder</key>
+    <string>Il tuo messaggio, il registro di diagnostica dell'app, il tuo ID account Auris se hai effettuato l'accesso, la versione dell'app e i dettagli del dispositivo vengono inviati al team Auris e letti con l'aiuto dell'IA. Leggiamo ogni messaggio, ma non possiamo promettere una risposta.</string>
+    <key>feedback_form_send</key>
+    <string>Invia</string>
+    <key>feedback_form_sent</key>
+    <string>Grazie, il tuo feedback verrà inviato</string>
+    <key>feedback_form_send_failed</key>
+    <string>Non è stato possibile inviare il tuo feedback. Riprova.</string>
   </dict>
 </plist>

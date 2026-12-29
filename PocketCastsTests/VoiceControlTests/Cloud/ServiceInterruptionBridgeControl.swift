@@ -1715,7 +1715,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         // escalated — the full transcribe→route arc ran. (Its socket lifecycle beyond the
         // dispatch is the combined barge-in test's subject, not this one's.)
         let escalated = await waitUntil(timeout: 15) {
-            dropLog.contains("cloud escalation ← 'pause'")
+            dropLog.contains("cloud escalation (reason=")
         }
         XCTAssertTrue(escalated, "the admitted barge-in routes once the chain unblocks")
         let firstSettled = await waitForTerminal("u-cloud1")

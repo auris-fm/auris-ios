@@ -14,7 +14,6 @@ class OnlineSupportController: PCViewController, WKNavigationDelegate, UIAdaptiv
 
     private let loadingIndicator = AngularActivityIndicator(size: CGSize(width: 40, height: 40), lineWidth: 2.0, duration: 1.0)
 
-    private var emailHelper = EmailHelper()
     private var supportWebView = WKWebView()
     private var databaseExport: DatabaseExport? = nil
     private var loadingAlert: ShiftyLoadingAlert?
@@ -125,10 +124,6 @@ class OnlineSupportController: PCViewController, WKNavigationDelegate, UIAdaptiv
                 guard let self, let sender = customRightBtn else { return }
                 export(sender)
             },
-            UIAction(title: L10n.logs) { [weak self] _ in
-                guard let self, let sender = customRightBtn else { return }
-                viewLogs(sender)
-            },
         ].compactMap { $0 })
     }
 
@@ -153,14 +148,7 @@ class OnlineSupportController: PCViewController, WKNavigationDelegate, UIAdaptiv
     // MARK: - WKNavigationDelegate
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        if let urlStr = navigationAction.request.url?.absoluteString, urlStr.contains("mailto") {
-            let feedback = urlStr.contains("Feedback")
-            AnalyticsHelper.userGuideEmail(feedback: feedback)
-            let type: SupportRequestType = feedback ? .feedback : .support
-            emailHelper.presentSupportDialog(self, type: type)
-            decisionHandler(.cancel)
-            return
-        } else if let urlStr = navigationAction.request.url?.absoluteString, !urlStr.contains("device=ios"), urlStr.contains("auris.fm/support") {
+        if let urlStr = navigationAction.request.url?.absoluteString, !urlStr.contains("device=ios"), urlStr.contains("auris.fm/support") {
             let newUrlStr = "\(urlStr)\(urlStr.contains("?") ? "&" : "?")device=ios"
             if let newUrl = URL(string: newUrlStr) {
                 let newRequest = URLRequest(url: newUrl)
@@ -231,14 +219,5 @@ private extension OnlineSupportController {
         shareSheet.popoverPresentationController?.barButtonItem = sender
 
         present(shareSheet, animated: true, completion: nil)
-    }
-}
-
-// MARK: - Logs
-
-private extension OnlineSupportController {
-    func viewLogs(_ sender: UIBarButtonItem) {
-        let vc = LogsViewController(source: source)
-        self.navigationController?.pushViewController(vc, animated: true)
     }
 }
