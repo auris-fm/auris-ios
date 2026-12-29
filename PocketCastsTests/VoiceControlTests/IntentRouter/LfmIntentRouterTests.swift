@@ -472,7 +472,7 @@ final class LfmIntentRouterTests: XCTestCase {
         } else {
             XCTFail("expected .none (existing path), got \(result)")
         }
-        XCTAssertNil(metrics?.reason == RouterStageDiagnostic.reasonOutsideLocalPolicy ? "policy" : nil)
+        XCTAssertNotEqual(metrics?.reason, RouterStageDiagnostic.reasonOutsideLocalPolicy)
     }
 
     func test_unknownSchemaLabel_routesToCloudInsteadOfDyingAtTheMapper() async {
