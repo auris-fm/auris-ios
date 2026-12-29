@@ -377,11 +377,32 @@ final class LfmIntentRouterTests: XCTestCase {
     }
 #endif
 
-    // `test_mapperRejectedCall_reportsMapperDialogStage` was removed: the
-    // allowlist policy now routes every label the mapper would reject to the
-    // cloud before slot extraction, so the mapper/dialog failure stage is
-    // unreachable through classify with an on-policy label. The mapper's own
-    // rejection cases stay covered in ToolCallMapperTests.
+    // The mapper/dialog failure stage fires for an on-list label whose
+    // extracted arguments the mapper rejects — rare (a type mismatch between
+    // SlotExtractor and a map case), but it's exactly the stage a field
+    // diagnosis would need, so it stays covered. Injected stub mapper.
+    func test_mapperRejectedCall_reportsMapperDialogStage() async {
+        final class RejectedMapper: ToolCallMapper {
+            override func map(_ call: ToolCall) -> (any VoiceIntent)? { nil }
+        }
+        let inference = FakeLfmInference()
+        inference.classifyLabel = "playback:pause"
+        let router = createRouter(inference: inference, mapper: RejectedMapper())
+        _ = await router.ensureReady()
+        var metrics: RouterStageDiagnostic?
+        router.onMetrics = { metrics = $0 }
+        let result = router.classify(transcript: "pause", utteranceId: "u-900")
+
+        if case .none = result {} else { XCTFail("expected .none") }
+        XCTAssertEqual(metrics?.finalOutcome, RouterStageDiagnostic.outcomeNoIntent)
+        XCTAssertEqual(metrics?.failedStage, RouterStageDiagnostic.stageMapperDialog)
+        XCTAssertEqual(metrics?.reason, RouterStageDiagnostic.reasonMapperOrDialogFailed)
+    }
+
+    // `test_mapperRejectedCall_reportsMapperDialogStage` used to drive the
+    // stage through an off-list label (`chapter:jump`); the allowlist policy
+    // now routes those to the cloud before slot extraction, so the stage is
+    // only reachable via the injected-mapper case above.
 
     // MARK: Local allowlist policy (voice-intents.md `lfm + cloud` routing marks)
 
@@ -410,9 +431,11 @@ final class LfmIntentRouterTests: XCTestCase {
         // translation and never model-authored parameters.
         XCTAssertEqual(route.request, "再五分钟。")
         XCTAssertEqual(route.utteranceId, "u-800")
-        // The label is kept for diagnostics.
+        // The label is kept for diagnostics, and the reason says the policy
+        // deferred the request — not a model-chosen cloud_route.
         XCTAssertEqual(metrics?.classifierLabel, "sleep:add_time")
         XCTAssertEqual(metrics?.finalOutcome, RouterStageDiagnostic.outcomeIntent)
+        XCTAssertEqual(metrics?.reason, RouterStageDiagnostic.reasonOutsideLocalPolicy)
         // And slot extraction never ran: nothing local was mapped.
         if case .intent(let checked) = result, checked is SleepIntent {
             XCTFail("off-list label must not reach the local mapper")
@@ -508,11 +531,12 @@ final class LfmIntentRouterTests: XCTestCase {
 
     private func createRouter(
         inference: FakeLfmInference,
+        mapper: ToolCallMapper = ToolCallMapper(),
         now: @escaping () -> CFTimeInterval = { CACurrentMediaTime() }
     ) -> LfmIntentRouter {
         let manager = ModelManager(storageDir: tempDir)
         seedLfmAssets(manager: manager)
-        return LfmIntentRouter(modelManager: manager, inference: inference, now: now)
+        return LfmIntentRouter(modelManager: manager, inference: inference, mapper: mapper, now: now)
     }
 
     private func seedLfmAssets(manager: ModelManager, format: String? = nil, labelMap: String? = nil) {

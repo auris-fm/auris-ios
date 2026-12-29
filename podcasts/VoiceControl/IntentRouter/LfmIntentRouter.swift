@@ -34,7 +34,7 @@ extension IntentClassifying {
 final class LfmIntentRouter: IntentClassifying {
     private let modelManager: ModelManager
     private let inference: LfmInference
-    private let mapper = ToolCallMapper()
+    private let mapper: ToolCallMapper
     private let lock = NSRecursiveLock()
     private let now: () -> CFTimeInterval
     private var loadedRelease: String?
@@ -57,10 +57,12 @@ final class LfmIntentRouter: IntentClassifying {
     init(
         modelManager: ModelManager = ModelManager(),
         inference: LfmInference = LfmNativeInference(),
+        mapper: ToolCallMapper = ToolCallMapper(),
         now: @escaping () -> CFTimeInterval = { CACurrentMediaTime() }
     ) {
         self.modelManager = modelManager
         self.inference = inference
+        self.mapper = mapper
         self.now = now
     }
 
@@ -380,7 +382,8 @@ final class LfmIntentRouter: IntentClassifying {
                     modelRelease: release,
                     inputFormat: inputFormat.wireName,
                     classifierLabel: label,
-                    finalOutcome: RouterStageDiagnostic.outcomeIntent
+                    finalOutcome: RouterStageDiagnostic.outcomeIntent,
+                    reason: RouterStageDiagnostic.reasonOutsideLocalPolicy
                 )
                 return .intent(route)
             }
