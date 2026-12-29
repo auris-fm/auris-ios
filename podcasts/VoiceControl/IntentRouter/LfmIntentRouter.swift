@@ -34,7 +34,7 @@ extension IntentClassifying {
 final class LfmIntentRouter: IntentClassifying {
     private let modelManager: ModelManager
     private let inference: LfmInference
-    private let mapper = ToolCallMapper()
+    private let mapper: ToolCallMapper
     private let lock = NSRecursiveLock()
     private let now: () -> CFTimeInterval
     private var loadedRelease: String?
@@ -57,10 +57,12 @@ final class LfmIntentRouter: IntentClassifying {
     init(
         modelManager: ModelManager = ModelManager(),
         inference: LfmInference = LfmNativeInference(),
+        mapper: ToolCallMapper = ToolCallMapper(),
         now: @escaping () -> CFTimeInterval = { CACurrentMediaTime() }
     ) {
         self.modelManager = modelManager
         self.inference = inference
+        self.mapper = mapper
         self.now = now
     }
 
@@ -350,6 +352,46 @@ final class LfmIntentRouter: IntentClassifying {
                     reason: RouterStageDiagnostic.reasonNoMatch
                 )
                 return .none
+            }
+
+            // Local allowlist policy (voice-intents.md `lfm + cloud` marks):
+            // an off-list label NEVER executes locally just because the installed
+            // model emitted it. Defer to the cloud with the preserved SOURCE
+            // text — routerTranscript may be the English routing translation,
+            // so the request uses input.sourceTranscript and adopts no
+            // model-authored parameters. The label is kept for diagnostics.
+            //
+            // `cloud_route:*` is exempt: it is the model's own route request
+            // and keeps its existing path (extraction + mapper → the mapped
+            // CloudRouteIntent), so its origin/generation semantics elsewhere
+            // (a bare `cloud_route:` escalates through the routing-failure
+            // route rather than dispatching as a model call) do not change.
+            if tool != "cloud_route", !LfmRoutingPolicy.isLocallySelectable(tool: tool, action: action) {
+                // Preserve the SOURCE words, not the routing translation; fall
+                // back to the router text only when no source exists (English
+                // envelope), which is the same text there anyway.
+                let source = (input.sourceTranscript ?? trimmed)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let route = CloudRouteIntent(
+                    request: source,
+                    tier: .unknown,
+                    sourceTranscript: input.sourceTranscript,
+                    sourceLanguage: input.sourceLanguage,
+                    utteranceId: input.utteranceId,
+                    selection: input.selection,
+                    latency: LatencyHandle()
+                )
+                report(
+                    start: start,
+                    base: base,
+                    stages: stages,
+                    modelRelease: release,
+                    inputFormat: inputFormat.wireName,
+                    classifierLabel: label,
+                    finalOutcome: RouterStageDiagnostic.outcomeIntent,
+                    reason: RouterStageDiagnostic.reasonOutsideLocalPolicy
+                )
+                return .intent(route)
             }
 
             // No sampling: slots are extracted from the transcript alone.

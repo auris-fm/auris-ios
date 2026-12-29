@@ -48,6 +48,10 @@ struct RouterStageDiagnostic: Equatable {
     static let reasonNoMatch = "no_match"
     static let reasonSlotExtractionFailed = "slot_extraction_failed"
     static let reasonMapperOrDialogFailed = "mapper_or_dialog_failed"
+    /// A classifier label the spec's `lfm + cloud` marks don't allow executed
+    /// locally — the request was deferred to the cloud by the allowlist
+    /// policy, not chosen as `cloud_route` by the model.
+    static let reasonOutsideLocalPolicy = "outside_local_policy"
     static let reasonInferenceException = "inference_exception"
     static let reasonUnsupportedInputFormat = "unsupported_input_format"
 }
