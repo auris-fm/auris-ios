@@ -451,6 +451,30 @@ final class LfmIntentRouterTests: XCTestCase {
         XCTAssertEqual((intent as! CloudRouteIntent).request, "when did this publish")
     }
 
+    func test_bareCloudRouteLabel_keepsItsExistingPath_neverThePolicyBranch() async {
+        // `cloud_route:*` is the model's own route request: it is exempt from
+        // the allowlist policy so its established origin/generation path
+        // (extraction + mapper; a bare `cloud_route:` escalates through the
+        // routing-failure route) is unchanged.
+        let inference = FakeLfmInference()
+        inference.classifyLabel = "cloud_route:"
+        let router = createRouter(inference: inference)
+        _ = await router.ensureReady()
+        var metrics: RouterStageDiagnostic?
+        router.onMetrics = { metrics = $0 }
+        let result = router.classify(transcript: "hello", utteranceId: "u-803")
+
+        // A bare `cloud_route:` never mapped before (no allowed params for the
+        // empty action → nil extract → .none), and it still doesn't: the
+        // policy branch must not intercept it.
+        if case .none = result {
+            // expected
+        } else {
+            XCTFail("expected .none (existing path), got \(result)")
+        }
+        XCTAssertNil(metrics?.reason == RouterStageDiagnostic.reasonOutsideLocalPolicy ? "policy" : nil)
+    }
+
     func test_unknownSchemaLabel_routesToCloudInsteadOfDyingAtTheMapper() async {
         // A label the schema no longer carries is off-policy, so it defers to
         // the cloud (label kept for diagnostics) instead of reaching the mapper.

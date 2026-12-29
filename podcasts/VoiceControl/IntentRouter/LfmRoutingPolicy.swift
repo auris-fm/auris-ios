@@ -13,7 +13,13 @@
 /// Android's `LfmRoutingPolicy`; parity is a consequence, not the source.)
 ///
 /// `no_match` is handled before this policy (it is a decision, not an
-/// escalation).
+/// escalation). `cloud_route` labels are the model's own route request and
+/// bypass this policy in the router (the set lists `cloud_route.route` for
+/// documentation of the spec marks; the router exempts the whole tool).
+///
+/// `cloud_route` carries the one exception: its existing extraction/mapper
+/// path stays, so a bare `cloud_route:` keeps its routing-failure escalation
+/// instead of dispatching as a model call.
 enum LfmRoutingPolicy {
     /// Exactly the spec's `lfm + cloud` actions plus `cloud_route.route`.
     static let locallySelectable: Set<ToolAction> = [

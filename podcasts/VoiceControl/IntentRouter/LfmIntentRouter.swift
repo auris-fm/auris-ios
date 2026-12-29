@@ -360,7 +360,13 @@ final class LfmIntentRouter: IntentClassifying {
             // text — routerTranscript may be the English routing translation,
             // so the request uses input.sourceTranscript and adopts no
             // model-authored parameters. The label is kept for diagnostics.
-            if !LfmRoutingPolicy.isLocallySelectable(tool: tool, action: action) {
+            //
+            // `cloud_route:*` is exempt: it is the model's own route request
+            // and keeps its existing path (extraction + mapper → the mapped
+            // CloudRouteIntent), so its origin/generation semantics elsewhere
+            // (a bare `cloud_route:` escalates through the routing-failure
+            // route rather than dispatching as a model call) do not change.
+            if tool != "cloud_route", !LfmRoutingPolicy.isLocallySelectable(tool: tool, action: action) {
                 // Preserve the SOURCE words, not the routing translation; fall
                 // back to the router text only when no source exists (English
                 // envelope), which is the same text there anyway.
