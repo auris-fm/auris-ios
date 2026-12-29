@@ -112,8 +112,8 @@ class TokenHelper {
             return
         }
 
-        if let privateUserAgent = ServerConfig.shared.syncDelegate?.privateUserAgent() {
-            mutableRequest.setValue(privateUserAgent, forHTTPHeaderField: ServerConstants.HttpHeaders.userAgent)
+        if let header = ServerConfig.shared.syncDelegate?.userAgent() {
+            mutableRequest.setValue(header, forHTTPHeaderField: ServerConstants.HttpHeaders.userAgent)
         }
 
         if !Self.hostMayReceiveCredential(request.url) {

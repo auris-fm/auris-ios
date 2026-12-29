@@ -1722,7 +1722,7 @@
 "plus_expiration_format" = "Expires %1$@";
 
 /* A common string used throughout the app. often used as a section header to divide settings related to Pocket Casts Plus vs free features. 'PLUS' refers to Pocket Casts Plus. */
-"plus_features" = "PLUS FEATURES";
+"plus_features" = "UP NEXT";
 
 /* Account detail message informing the user that they have been granted a limited free membership. '%1$@' is a placeholder for a localized string for the free time period. */
 "plus_free_membership_format" = "%1$@ Free Trial";

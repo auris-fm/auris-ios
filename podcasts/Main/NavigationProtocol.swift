@@ -34,7 +34,6 @@ protocol NavigationProtocol: AnyObject {
     func showSettingsAppearance(showThemeSelection: Bool)
     func showHeadphoneSettings()
     func showGeneralSettings(row: GeneralSettingsViewController.TableRow?)
-    func showRedeemGuestPass(url: URL)
 
     func showSignUp()
     func showSupporterSignIn(podcastInfo: PodcastInfo)

@@ -177,7 +177,11 @@ class ServerSyncManager: ServerSyncDelegate {
     }
 
     func privateUserAgent() -> String {
-        "Pocket Casts/iOS/" + Settings.appVersion()
+        "Auris/iOS/" + Settings.appVersion()
+    }
+
+    func userAgent() -> String {
+        ServerConstants.Values.userAgent(platform: "iOS", version: Settings.appVersion())
     }
 
     func autoDownloadLatestEpisodes(uuids: [String]) {

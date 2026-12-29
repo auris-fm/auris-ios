@@ -180,8 +180,6 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
         addCustomObserver(.serverUserWillBeSignedOut, selector: #selector(handleDataChangedNotification))
         addCustomObserver(.whatsNewDismissed, selector: #selector(whatsNewDismissed))
         addCustomObserver(EndOfYear.eoyEligibilityDidChange, selector: #selector(handleDataChangedNotification))
-        addCustomObserver(ServerNotifications.iapProductsUpdated, selector: #selector(refreshReferrals))
-        addCustomObserver(.referralURLChanged, selector: #selector(refreshReferrals))
 
         addCustomObserver(Constants.Notifications.tappedOnSelectedTab, selector: #selector(checkForScrollTap(_:)))
 
@@ -273,12 +271,6 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
     }
 
     private func updateLastRefreshDetails() {
-        if ReferralsCoordinator.shared.areReferralsAvailableToSend {
-            navigationItem.leftBarButtonItem = referralsButton
-        } else {
-            navigationItem.leftBarButtonItem = nil
-        }
-
         if !ServerSettings.lastRefreshSucceeded() || !ServerSettings.lastSyncSucceeded() {
             lastRefreshTime.text = !ServerSettings.lastRefreshSucceeded() ? L10n.refreshFailed : L10n.syncFailed
             refreshButtonTitle = L10n.tryAgain
@@ -520,33 +512,6 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
         AnnouncementFlow.current = .none
     }
 
-    // MARK: - Referrals
-    @objc func refreshReferrals() {
-        updateDisplayedData()
-    }
-
-    private lazy var referralsButton: UIBarButtonItem = {
-        let button = UIBarButtonItem(image: UIImage(named: ReferralsConstants.giftIcon), style: .plain, target: self, action: #selector(referralsTapped))
-        return button
-    }()
-
-    @objc private func referralsTapped() {
-        guard let referralsOfferInfo = ReferralsCoordinator.shared.referralsOfferInfo else {
-            return
-        }
-        let viewModel = ReferralSendPassModel(offerInfo: referralsOfferInfo,
-                                              onShareGuestPassTap: { [weak self] in
-            self?.dismiss(animated: true)
-        }, onCloseTap: { [weak self] in
-            self?.dismiss(animated: true)
-        })
-        let vc = ReferralSendPassVC(viewModel: viewModel)
-        present(vc, animated: true)
-    }
-
-    private enum ReferralsConstants {
-        static let giftIcon = "gift"
-    }
 }
 
 // MARK: - PlusLockedInfoDelegate

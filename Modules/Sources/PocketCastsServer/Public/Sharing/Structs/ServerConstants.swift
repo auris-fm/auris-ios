@@ -137,7 +137,14 @@ public enum ServerConstants {
         static let syncingV2TokenKey = "SJSyncV2Token"
         static let refreshTokenKey = "SJRefreshToken"
         static let appleAuthUserIDKey = "SJAppleAuthUserID"
-        public static let appUserAgent = "Pocket Casts"
+        /// Third parties (podcast hosts, exporters) see the app name only.
+        public static let appUserAgent = "Auris"
+
+        /// The app's header for every request: our server reads the platform
+        /// from it, and no request names the upstream app.
+        public static func userAgent(platform: String, version: String) -> String {
+            "Auris/\(platform)/\(version)"
+        }
         static let customStorageUsed = "SJCustomStorageUsed"
         static let customStorageNumFiles = "SJCustomStorageNumFiles"
         static let customStorageUserLimit = "SJCustomStorageUserLimit"

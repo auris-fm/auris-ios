@@ -64,8 +64,6 @@ class NavigationManager {
     static let profileRowHelpKey = "help"
     static let profileRowEndOfYearKey = "playback"
     static let settingsHeadphoneKey = "headphoneSettings"
-    static let settingsRedeemGuestPassKey = "redeemGuestPassPage"
-    static let redeemGuestPassURLKey = "redeemGuestPassURLKey"
 
     static let deviceApprovePageKey = "deviceApprovePageKey"
     static let deviceApproveCodeKey = "deviceApproveCodeKey"
@@ -191,12 +189,6 @@ class NavigationManager {
         }
         else if place == NavigationManager.settingsHeadphoneKey {
             mainController?.showHeadphoneSettings()
-        }
-        else if place == NavigationManager.settingsRedeemGuestPassKey {
-            guard let data, let url = data[NavigationManager.redeemGuestPassURLKey] as? URL else {
-                return
-            }
-            mainController?.showRedeemGuestPass(url: url)
         }
         else if place == NavigationManager.supporterSignInKey {
             if let data {
