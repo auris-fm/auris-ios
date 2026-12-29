@@ -67,7 +67,8 @@ final class NoQueueAsrTests: XCTestCase {
         }
     }
 
-    private func makeEngine(backend: AsrBackend, wake: WakeWordDetectorProtocol, segmenter: NativeVadSegmenter) -> VoiceAsrEngine {
+    private func makeEngine(backend: AsrBackend, wake: WakeWordDetectorProtocol, segmenter: NativeVadSegmenter,
+                            clock: MonotonicClock = SystemMonotonicClock()) -> VoiceAsrEngine {
         let grace = GracePeriodSignal()
         grace.onCommandRecognized()
         let engine = VoiceAsrEngine(
@@ -77,6 +78,7 @@ final class NoQueueAsrTests: XCTestCase {
             signalFilter: SignalFilter(),
             wakeWordDetector: wake,
             gracePeriodSignal: grace,
+            clock: clock,
             translationStage: nil
         )
         engine.listeningMode = .continuous
@@ -117,6 +119,10 @@ final class NoQueueAsrTests: XCTestCase {
         }
         private func record(_ message: String) {
             lock.lock(); lines.append(message); lock.unlock()
+        }
+        func tail(_ n: Int = 40) -> String {
+            lock.lock(); defer { lock.unlock() }
+            return lines.suffix(n).joined(separator: " | ")
         }
         func contains(_ needle: String) -> Bool {
             lock.lock(); defer { lock.unlock() }
@@ -520,6 +526,117 @@ final class NoQueueAsrTests: XCTestCase {
         )
         lock.lock(); defer { lock.unlock() }
         XCTAssertEqual(backend.transcribeCalls, 2)
+    }
+    /// A clock whose readings strictly advance: durations stay positive, and
+    /// each utterance's timing carries its own marks' values.
+    private final class AdvancingClock: MonotonicClock, @unchecked Sendable {
+        private let lock = NSLock()
+        private var t: CFTimeInterval = 0
+        func now() -> CFTimeInterval {
+            lock.lock(); defer { lock.unlock() }
+            t += 0.001
+            return t
+        }
+    }
+
+    /// ORDER-DRIVEN, red on main every run: on main the engine's ONE
+    /// `RecognitionStageTimer` is never reset and `build` needs exactly 4
+    /// marks, so stage timing emitted at most once per engine lifetime — the
+    /// first utterance emitted, every later one built nil. With the fix each
+    /// utterance owns its timer, so BOTH sequential utterances emit a timing.
+    func test_twoSequentialUtterances_eachEmitsItsOwnStageTiming() async throws {
+        let backend = GatedAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"))
+        defer { backend.releaseAll() }
+        let segmenter = NativeVadSegmenter()
+        let engine = makeEngine(backend: backend, wake: DetectingWakeStub(), segmenter: segmenter, clock: AdvancingClock())
+        let emit = installProductionEmitter(engine: engine, segmenter: segmenter)
+        let box = LockedStageTimings()
+        engine.onStageTiming = { box.append($0) }
+        let log = LoggedLines()
+        log.attach()
+        // Routing consumes the input and returns the slot, as the service's chain
+        // does; wait on the route so utterance 2 is never a busy drop.
+        let lock = NSLock()
+        var routed: [String] = []
+        engine.onRoutingInput = { [weak engine] input in
+            engine?.recognitionRoutingReturned(utteranceId: input.utteranceId)
+            lock.lock(); routed.append(input.routerTranscript); lock.unlock()
+            return true
+        }
+
+        emit([Float](repeating: 0.01, count: 1600))
+        backend.releaseAll()
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(5)) { box.snapshot().count == 1 },
+            "the first utterance must emit its own stage timing; log tail: \(log.tail())")
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(5)) {
+                lock.lock(); defer { lock.unlock() }; return routed == ["pause"]
+            },
+            "the first utterance must finish routing and release the recognition slot before the second is emitted")
+        emit([Float](repeating: 0.02, count: 1600))
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(5)) { box.snapshot().count == 2 },
+            "the SECOND utterance must emit its own timing too — on main the shared timer never resets, so only the first ever emits")
+        let timings = box.snapshot()
+        XCTAssertEqual(timings[0].wakeResult, "detected")
+        XCTAssertEqual(timings[1].wakeResult, "detected")
+        XCTAssertGreaterThan(timings[1].segmentToAsrResultMs, 0, "the second timing carries the second utterance's own marks")
+        engine.stop(keepSession: false)
+    }
+
+    /// ORDER-DRIVEN, red on main every run: the first utterance is held in
+    /// ASR while a second is admitted and dropped for a busy slot. The drop
+    /// still marks segment+wake on the SHARED timer (6 marks by the time the
+    /// first reaches its build), so on main the first emits NOTHING. With the
+    /// fix the first's timer holds only its own four marks and its timing
+    /// comes out from its own four marks.
+    func test_stageTiming_survivesADropThatMarkedTheSharedTimer() async throws {
+        let backend = GatedAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"))
+        defer { backend.releaseAll() }
+        let segmenter = NativeVadSegmenter()
+        let engine = makeEngine(backend: backend, wake: DetectingWakeStub(), segmenter: segmenter, clock: AdvancingClock())
+        let emit = installProductionEmitter(engine: engine, segmenter: segmenter)
+        let box = LockedStageTimings()
+        engine.onStageTiming = { box.append($0) }
+        let dropLock = NSLock()
+        var dropped = 0
+        engine.onUnroutable = {
+            dropLock.lock(); dropped += 1; dropLock.unlock()
+        }
+
+        emit([Float](repeating: 0.01, count: 1600))
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(5)) { backend.transcribeCalls == 1 },
+            "the first utterance must be parked inside ASR")
+        emit([Float](repeating: 0.02, count: 1600))
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(5)) {
+                dropLock.lock(); defer { dropLock.unlock() }
+                return dropped == 1 && backend.transcribeCalls == 1 && box.snapshot().isEmpty
+            },
+            "the second utterance must be dropped (busy slot) while the first is in ASR, with no timing emitted yet")
+        backend.releaseAll()
+        XCTAssertTrue(
+            waitUntil(Date().addingTimeInterval(5)) { box.snapshot().count == 1 },
+            "the FIRST utterance's timing must survive the second's drop — on main the dropped marks poisoned the shared array (6 marks → nil)")
+        let timing = box.snapshot().first
+        XCTAssertEqual(timing?.wakeResult, "detected", "the timing is the first utterance's, not a blend")
+        XCTAssertGreaterThan(timing?.segmentToAsrResultMs ?? -1, 0)
+        engine.stop(keepSession: false)
+    }
+}
+
+/// Thread-safe collector for stage timings in engine tests.
+private final class LockedStageTimings: @unchecked Sendable {
+    private let lock = NSLock()
+    private var timings: [PipelineStageTiming] = []
+    func append(_ timing: PipelineStageTiming) {
+        lock.lock(); timings.append(timing); lock.unlock()
+    }
+    func snapshot() -> [PipelineStageTiming] {
+        lock.lock(); defer { lock.unlock() }
+        return timings
     }
 }
 
