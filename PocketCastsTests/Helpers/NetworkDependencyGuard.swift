@@ -88,6 +88,22 @@ enum NetworkDependencyGuard {
         configuration.protocolClasses = classes
     }
 
+    /// Host suffixes the guard deliberately lets through to the real network.
+    /// Crash logging (Sentry) stays per the analytics inventory (#core:#238):
+    /// `CrashLogging.start()` ships a pending envelope to its ingest host as
+    /// soon as it runs, which is production behavior, not an accidental test
+    /// dependency. Everything else — including `public-api.wordpress.com` and
+    /// `gravatar.com` — is claimed. Add nothing here without an inventory
+    /// line that says the traffic is deliberate.
+    private static let exemptHostSuffixes = [".sentry.io"]
+
+    /// True for hosts the guard deliberately lets through (see the exemption
+    /// list above); the request falls through to the real loader unrecorded.
+    static func isExempt(_ host: String?) -> Bool {
+        guard let host = host?.lowercased(), !host.isEmpty else { return false }
+        return exemptHostSuffixes.contains { host.hasSuffix($0) }
+    }
+
     /// True for hosts whose traffic never leaves the machine.
     static func isLoopback(_ host: String?) -> Bool {
         guard let host = host?.lowercased(), !host.isEmpty else { return true }
@@ -324,6 +340,7 @@ struct HostSessionState: Equatable {
 final class GuardURLProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool {
         !NetworkDependencyGuard.isLoopback(request.url?.host)
+            && !NetworkDependencyGuard.isExempt(request.url?.host)
     }
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }

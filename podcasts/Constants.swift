@@ -118,9 +118,6 @@ struct Constants {
         // End of Year
         static let profileSeen = NSNotification.Name(rawValue: "profileSeen")
 
-        // Gravatar
-        static let avatarNeedsRefreshing = NSNotification.Name(rawValue: "avatarNeedsRefreshing")
-
         static let discoverNavigateToCategory = Notification.Name(rawValue: "DiscoverNavigateToCategory")
     }
 
@@ -470,15 +467,6 @@ enum PlusUpgradeViewSource: String {
     /// Purchase completed with no record of its originating source (e.g. StoreKit re-delivering a
     /// deferred/pending transaction). Keeps `source` defined and distinct from a real `unknown`.
     case unattributed
-
-    func isEligibleForExperiment() -> Bool {
-        switch self {
-        case .profile, .onboarding:
-            return true
-        default:
-            return false
-        }
-    }
 
     func paywallHeadline() -> String {
         switch self {

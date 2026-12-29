@@ -131,8 +131,8 @@ struct MainTabView: View {
             showProfileMenu = true
         } label: {
             Group {
-                if let email = coordinator.userState.usernameEmail {
-                    ProfileImage(email: email)
+                if coordinator.userState.usernameEmail != nil {
+                    ProfileImage()
                 } else {
                     Image(ImageResource.profileTab)
                         .resizable()

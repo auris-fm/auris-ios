@@ -111,13 +111,9 @@ struct UpgradeAccountView: View {
                 case .generic:
                     VStack(alignment: .leading) {
                         Spacer().frame(height: 24)
-                        if model.shouldShowVariation {
-                            UpgradeTimelineView(events: model.timelineEvents)
-                        } else {
-                            UpgradeFeaturesView(features: model.features)
-                        }
-                        if model.isFreeTrialAvailable, FeatureFlag.newOnboardingUpgradeTrialTimeline.enabled {
-                            detailsButton(text: model.shouldShowVariation ? L10n.subscriptionPlanFeaturesInfoLink : L10n.subscriptionPlanFreeTrialInfoLink, proxy: proxy)
+                        UpgradeFeaturesView(features: model.features)
+                        if model.isFreeTrialAvailable {
+                            detailsButton(text: L10n.subscriptionPlanFreeTrialInfoLink, proxy: proxy)
                             .padding(.bottom, 32)
                             .padding(.top, 16)
                         }
@@ -151,11 +147,7 @@ struct UpgradeAccountView: View {
     var pageTwo: some View {
         switch model.style {
             case .generic:
-                if model.shouldShowVariation {
-                    UpgradeFeaturesView(features: model.features)
-                } else {
-                    UpgradeTimelineView(events: model.timelineEvents)
-                }
+                UpgradeFeaturesView(features: model.features)
             case .contextual:
                 UpgradeFeaturesView(features: model.features)
         }
