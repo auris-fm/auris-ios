@@ -48,6 +48,8 @@ enum NetworkDependencyGuard {
     private static let lock = NSLock()
     /// Recorded violations, one line per request: "<test name> <URL>".
     private static var violations: [String] = []
+    /// Requests to exempt hosts, answered locally and never sent.
+    private static var exemptions: [String] = []
     private static var swizzled = false
 
     /// Swizzles URLSession's two session factories. Idempotent.
@@ -88,17 +90,22 @@ enum NetworkDependencyGuard {
         configuration.protocolClasses = classes
     }
 
-    /// Host suffixes the guard deliberately lets through to the real network.
-    /// Crash logging (Sentry) stays per the analytics inventory (#core:#238):
-    /// `CrashLogging.start()` ships a pending envelope to its ingest host as
-    /// soon as it runs, which is production behavior, not an accidental test
-    /// dependency. Everything else — including `public-api.wordpress.com` and
-    /// `gravatar.com` — is claimed. Add nothing here without an inventory
-    /// line that says the traffic is deliberate.
+    /// Host suffixes the guard answers itself without letting the request
+    /// leave the machine. The crash reporter (Sentry, kept per the analytics
+    /// inventory) ships a pending envelope to its ingest host as soon as
+    /// `CrashLogging.start()` runs — production behavior, not an accidental
+    /// test dependency — so a full `setupAnalytics()` in a test would otherwise
+    /// send real data to the production Sentry project from CI. Instead the
+    /// guard claims these hosts too, records the request in the exemption
+    /// ledger (`drainExemptions()`), and answers with a canned 200: the test
+    /// can still observe and assert on the traffic, but nothing is sent.
+    /// Everything else — including `public-api.wordpress.com` and
+    /// `gravatar.com` — is claimed and failed as a violation. Add nothing here
+    /// without an inventory line that says the traffic is deliberate.
     private static let exemptHostSuffixes = [".sentry.io"]
 
-    /// True for hosts the guard deliberately lets through (see the exemption
-    /// list above); the request falls through to the real loader unrecorded.
+    /// True for hosts the guard answers itself without sending (see the
+    /// exemption list above).
     static func isExempt(_ host: String?) -> Bool {
         guard let host = host?.lowercased(), !host.isEmpty else { return false }
         return exemptHostSuffixes.contains { host.hasSuffix($0) }
@@ -122,6 +129,13 @@ enum NetworkDependencyGuard {
         // test's name and another test's case.
         let who = RunningTestObservation.snapshot()
         let line = "\(who.name ?? "<no test running>") \(request.url?.absoluteString ?? "<no url>")"
+        if isExempt(request.url?.host) {
+            // Answered locally with a canned 200, never sent: ledger only.
+            lock.lock()
+            exemptions.append(line)
+            lock.unlock()
+            return nil
+        }
         lock.lock()
         violations.append(line)
         lock.unlock()
@@ -143,6 +157,16 @@ enum NetworkDependencyGuard {
             RunningTestObservation.holdUnattributed(issue)
         }
         return line
+    }
+
+    /// Snapshot of the exemption ledger (requests answered locally, never
+    /// sent), and clears it.
+    static func drainExemptions() -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        let all = exemptions
+        exemptions = []
+        return all
     }
 
     /// Snapshot of everything recorded so far, and clears it.
@@ -340,7 +364,6 @@ struct HostSessionState: Equatable {
 final class GuardURLProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool {
         !NetworkDependencyGuard.isLoopback(request.url?.host)
-            && !NetworkDependencyGuard.isExempt(request.url?.host)
     }
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -352,6 +375,15 @@ final class GuardURLProtocol: URLProtocol {
                                           "NetworkDependencyGuard: test reached a real host"])
         if NetworkDependencyGuard.record(request) != nil {
             client?.urlProtocol(self, didFailWithError: refused)
+        } else if NetworkDependencyGuard.isExempt(request.url?.host) {
+            // Exempt host: record (done above) and answer with a canned 200,
+            // so the caller sees a completed request while nothing leaves the
+            // machine.
+            let response = HTTPURLResponse(url: request.url ?? URL(fileURLWithPath: "/"),
+                                           statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data())
+            client?.urlProtocolDidFinishLoading(self)
         } else {
             client?.urlProtocol(self, didFailWithError: NSError(domain: NSURLErrorDomain,
                                                                 code: NSURLErrorCancelled))

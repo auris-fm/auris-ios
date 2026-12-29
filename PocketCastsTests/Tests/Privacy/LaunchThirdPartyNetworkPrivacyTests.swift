@@ -14,9 +14,11 @@ import PocketCastsUtils
 /// `Analytics.track` pipeline inside the shared network guard
 /// (`NetworkDependencyGuard`), which claims every `URLSession` created via the
 /// session factories after bundle load. Only the crash reporter's Sentry
-/// ingest host is exempt (crash logging stays per the analytics inventory —
-/// see the guard's exemption list). `URLSession.shared` predates the test
-/// bundle and is not covered — a listed gap of the guard, not of this test.
+/// ingest host is exempt: the guard answers it with a canned 200 and records
+/// the request in the exemption ledger, so the test still observes the traffic
+/// while nothing leaves the machine (see the guard's exemption list).
+/// `URLSession.shared` predates the test bundle and is not covered — a listed
+/// gap of the guard, not of this test.
 final class LaunchThirdPartyNetworkPrivacyTests: XCTestCase {
     /// Hosts the app must never touch from a fresh install.
     private static let forbiddenHosts = ["public-api.wordpress.com", "gravatar.com"]
@@ -31,6 +33,7 @@ final class LaunchThirdPartyNetworkPrivacyTests: XCTestCase {
     override func tearDown() {
         Analytics.unregister()
         _ = NetworkDependencyGuard.drainViolations()
+        _ = NetworkDependencyGuard.drainExemptions()
         super.tearDown()
     }
 
@@ -50,11 +53,21 @@ final class LaunchThirdPartyNetworkPrivacyTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(16.5))
 
         let violations = NetworkDependencyGuard.drainViolations()
-        let forbidden = violations.filter { line in
+        XCTAssertTrue(violations.isEmpty,
+                      "a fresh install must not reach the real network; saw: \(violations)")
+
+        // Sentry crash logging is answered locally by the guard; assert it is
+        // the only third-party traffic the launch pipeline produced.
+        let exemptions = NetworkDependencyGuard.drainExemptions()
+        let forbidden = (violations + exemptions).filter { line in
             Self.forbiddenHosts.contains { line.contains($0) }
         }
         XCTAssertTrue(forbidden.isEmpty,
                       "a fresh install must not contact \(Self.forbiddenHosts.joined(separator: " or ")); saw: \(forbidden)")
+        for line in exemptions {
+            XCTAssertTrue(line.lowercased().contains(".sentry.io"),
+                          "unexpected exempt third-party request from the launch pipeline: \(line)")
+        }
     }
 }
 
