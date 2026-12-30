@@ -113,6 +113,46 @@ final class NoPocketCastsTextCleanupTests: XCTestCase {
                      "CreatorPickModalView still links the Pocket Casts podroll page")
     }
 
+    /// About → Rate Us still opened the Pocket Casts App Store listing. No
+    /// screen a user can reach may send them to the upstream app's page:
+    /// the Rate Us row leaves About, and the lifetime "Plus Champion" sheet's
+    /// rate button (the same listing) leaves with it.
+    func test_noReachableScreen_opensPocketCastsAppStoreListing() throws {
+        let about = try read("podcasts/AboutView.swift")
+        XCTAssertNil(about.range(of: "aboutRateUs"), "AboutView still shows the Rate Us row")
+        XCTAssertNil(about.range(of: "appStoreReview"), "AboutView still opens the review page")
+        XCTAssertNil(about.range(of: "414834813"), "AboutView still points at the Pocket Casts listing")
+
+        // No shipping source may name the Pocket Casts App Store id.
+        let enumerator = FileManager.default.enumerator(at: repoRoot.appendingPathComponent("podcasts"),
+                                                        includingPropertiesForKeys: nil)
+        while let file = enumerator?.nextObject() as? URL {
+            guard file.pathExtension == "swift" else { continue }
+            let text = try String(contentsOf: file, encoding: .utf8)
+            XCTAssertNil(text.range(of: "414834813"),
+                         "\(file.lastPathComponent) still names the Pocket Casts App Store listing")
+        }
+        let constants = try read("Modules/Sources/PocketCastsServer/Public/Sharing/Structs/ServerConstants.swift")
+        XCTAssertNil(constants.range(of: "414834813"),
+                     "ServerConstants still carries the Pocket Casts App Store URL")
+    }
+
+    /// The leftover `.listRowBackground(Color.clear)` from the deleted logo
+    /// section had attached itself to the Legal section.
+    func test_aboutView_hasNoStrayListRowBackground() throws {
+        let text = try read("podcasts/AboutView.swift")
+        XCTAssertNil(text.range(of: "\n.listRowBackground(Color.clear)"),
+                     "AboutView still carries the stray top-level listRowBackground")
+    }
+
+    /// The header is the phone app's, every request it makes; the watch app
+    /// is out of scope and keeps its own.
+    func test_userAgentDoc_saysPhoneAppRequests() throws {
+        let text = try read("Modules/Sources/PocketCastsServer/Public/Sharing/Structs/ServerConstants.swift")
+        XCTAssertTrue(text.contains("every phone-app request"),
+                      "the userAgent comment must say the phone app's requests")
+    }
+
     // MARK: - Help
 
     private func plistValue(in text: String, key: String) throws -> String {

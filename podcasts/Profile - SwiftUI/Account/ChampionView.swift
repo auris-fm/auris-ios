@@ -16,13 +16,6 @@ struct ChampionView: View {
                 .font(style: .callout)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(theme.primaryUi05Selected)
-            Button(action: {
-                Analytics.track(.pocketCastsChampionDialogRateButtonTapped)
-                openURL(URL(string: ServerConstants.Urls.appStoreReview)!)
-            }, label: {
-                Text(L10n.ratePocketCasts)
-            })
-            .buttonStyle(BasicButtonStyle(textColor: theme.primaryInteractive02, backgroundColor: theme.primaryInteractive01))
         }
         .padding()
         .applyDefaultThemeOptions()

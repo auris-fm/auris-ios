@@ -75,10 +75,6 @@ struct AboutView: View {
         }
 
         Section {
-            AboutRow(mainText: L10n.aboutRateUs) {
-                model.track(action: .rateUs)
-                openUrl(ServerConstants.Urls.appStoreReview)
-            }
             AboutRow(mainText: L10n.aboutShareFriends) {
                 model.track(action: .shareWithFriends)
                 openShareApp()
@@ -98,7 +94,6 @@ struct AboutView: View {
             }
         }
 
-.listRowBackground(Color.clear)
     }
 
 

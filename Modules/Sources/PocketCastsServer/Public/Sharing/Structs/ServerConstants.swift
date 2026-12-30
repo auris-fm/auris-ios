@@ -78,8 +78,6 @@ public enum ServerConstants {
         public static let pocketcastsDotCom = "https://pocketcasts.com/"
         public static let automatticDotCom = "https://automattic.com/"
         public static let automatticWorkWithUs = "https://automattic.com/work-with-us/"
-        public static let appStore = "https://apps.apple.com/app/id414834813"
-        public static let appStoreReview = "https://apps.apple.com/app/id414834813?action=write-review"
         public static let podrollLearnMore = "https://support.pocketcasts.com/knowledge-base/podroll/"
         /// Playback-error help links all point at Auris support; users never
         /// land on Pocket Casts' knowledge base.
@@ -140,8 +138,8 @@ public enum ServerConstants {
         /// Third parties (podcast hosts, exporters) see the app name only.
         public static let appUserAgent = "Auris"
 
-        /// The app's header for every request: our server reads the platform
-        /// from it, and no request names the upstream app.
+        /// The app's header for every phone-app request: our server reads the
+        /// platform from it, and no request names the upstream app.
         public static func userAgent(platform: String, version: String) -> String {
             "Auris/\(platform)/\(version)"
         }
