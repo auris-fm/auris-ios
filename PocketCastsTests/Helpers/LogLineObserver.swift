@@ -1,5 +1,5 @@
 import Foundation
-@testable import PocketCastsUtils
+import PocketCastsUtils
 import XCTest
 
 /// Reads the app's log lines for one test, without any hook on the logger.
@@ -10,9 +10,6 @@ import XCTest
 /// rotation mid-test does not lose the marker: it moves to the backup file and
 /// the merged view still has it. If the marker cannot be found in that view the
 /// test fails rather than inspecting unrelated text.
-///
-/// `@testable` only for the logger's completion API, which is public; kept for
-/// symmetry with other test helpers that reach internals.
 final class LogLineObserver {
     private let marker: String
 
