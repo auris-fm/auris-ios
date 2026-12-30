@@ -38,7 +38,7 @@ struct ProfilePhotoMenu: View {
                             .frame(width: 134, height: 134)
                             .clipShape(Circle())
                     } else {
-                        ProfileImage(email: viewModel.email)
+                        ProfileImage()
                             .frame(width: 134, height: 134)
                             .clipShape(Circle())
                     }

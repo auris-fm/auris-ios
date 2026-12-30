@@ -193,7 +193,7 @@ struct ShareProfileView: View {
                     .frame(width: 134, height: 134)
                     .clipShape(Circle())
             } else {
-                ProfileImage(email: viewModel.email)
+                ProfileImage()
                     .frame(width: 134, height: 134)
                     .clipShape(Circle())
             }
@@ -537,7 +537,7 @@ struct ShareProfileView: View {
                     .frame(width: 134, height: 134)
                     .clipShape(Circle())
             } else {
-                ProfileImage(email: viewModel.email)
+                ProfileImage()
                     .frame(width: 134, height: 134)
                     .clipShape(Circle())
             }

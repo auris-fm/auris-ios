@@ -112,7 +112,6 @@ let package = Package(
                 "PocketCastsServer",
                 "PocketCastsUtils",
                 "EventHorizonSDK",
-                .product(name: "AutomatticTracks", package: "Automattic-Tracks-iOS"),
             ],
             path: "Sources/PocketCastsAnalytics",
             swiftSettings: [

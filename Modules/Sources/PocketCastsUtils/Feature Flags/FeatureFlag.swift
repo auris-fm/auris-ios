@@ -26,9 +26,6 @@ public enum FeatureFlag: String, CaseIterable {
     /// Enables the Kids banner
     case kidsProfile
 
-    /// Enable the new Upgrade Experiments
-    case upgradeExperiment
-
     /// Run a vacuum process on the database in order to optimize data fetch
     case runVacuumOnVersionUpdate
 
@@ -113,9 +110,6 @@ public enum FeatureFlag: String, CaseIterable {
     /// Enabled the attributed text view in the Data Usage warning Sheet
     case useDescriptiveActionAttributedTextView
 
-    /// Use the new upgrade screens with Variant B timeline before features
-    case newOnboardingVariant
-
     /// Retry failed downloads and stream without the user agent
     case retryWithoutUserAgent
 
@@ -130,9 +124,6 @@ public enum FeatureFlag: String, CaseIterable {
 
     /// Skips switching player to downloaded file if already playing from the same cached streamed file
     case doNotSwitchToDownloadedFile
-
-    /// Do not show the free trial timeline on the upgrade screens on all variants
-    case newOnboardingUpgradeTrialTimeline
 
     /// Use the new predictive endpoint and show predictions
     case searchPredictive
@@ -343,8 +334,6 @@ public enum FeatureFlag: String, CaseIterable {
             true
         case .kidsProfile:
             false
-        case .upgradeExperiment:
-            false
         case .runVacuumOnVersionUpdate:
             false
         case .endOfYear2024:
@@ -408,8 +397,6 @@ public enum FeatureFlag: String, CaseIterable {
             true
         case .useDescriptiveActionAttributedTextView:
             true
-        case .newOnboardingVariant:
-            true
         case .retryWithoutUserAgent:
             true
         case .userSatisfactionSurvey:
@@ -419,8 +406,6 @@ public enum FeatureFlag: String, CaseIterable {
         case .shareTranscripts:
             true
         case .doNotSwitchToDownloadedFile:
-            true
-        case .newOnboardingUpgradeTrialTimeline:
             true
         case .searchPredictive:
             true
