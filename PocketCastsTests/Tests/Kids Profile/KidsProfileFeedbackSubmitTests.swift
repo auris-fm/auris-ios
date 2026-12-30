@@ -8,7 +8,7 @@ import XCTest
 final class KidsProfileFeedbackSubmitTests: XCTestCase {
 
     @MainActor
-    func test_submit_handsMessageToTheSink_andDismisses() {
+    func test_submit_handsMessageToTheSink_andLeavesTheExitToIt() {
         let viewModel = KidsProfileSheetViewModel()
         var received: [String] = []
         var dismissed = 0
@@ -20,7 +20,8 @@ final class KidsProfileFeedbackSubmitTests: XCTestCase {
 
         XCTAssertEqual(received, ["  the kids section is great  "],
                        "the sheet's message must reach the feedback form")
-        XCTAssertEqual(dismissed, 1, "the sheet closes after submitting")
+        XCTAssertEqual(dismissed, 0,
+                       "the sink dismisses the sheet itself; submit must not issue a second dismiss")
     }
 
     /// Without a sink the submit is unavailable (the button is disabled and

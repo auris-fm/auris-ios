@@ -33,11 +33,14 @@ class KidsProfileSheetViewModel: ObservableObject {
         currentScreen = .submit
     }
 
+    /// Hands the text to the feedback form. The sink owns the exit — it
+    /// dismisses the sheet and presents the form — so submit does not also
+    /// call `onDismissScreenTap` (a second dismiss on the same host mid-flight
+    /// can land after the form is up).
     func submitFeedback() {
         guard let onFeedbackSubmit, canSendFeedback else { return }
         Analytics.track(.kidsProfileFeedbackSent)
         onFeedbackSubmit(textToSend)
-        onDismissScreenTap?()
     }
 
     enum SheetScreen {

@@ -208,11 +208,12 @@ extension CancelSubscriptionViewModel {
     func showHelp() {
         trackRow(option: .help)
 
-        let presentingController = navigationController?.presentingViewController
-        presentingController?.dismiss(animated: true)
-
-        if let presentingController {
-            FeedbackFormView.present(from: presentingController)
+        // Dismiss the cancel flow first and open the feedback form from
+        // whichever controller is top-most once the dismissal has finished.
+        guard let presentingController = navigationController?.presentingViewController else { return }
+        presentingController.dismiss(animated: true) { [weak presentingController] in
+            guard let presentingController else { return }
+            FeedbackFormView.present(from: presentingController.topMostPresentedViewController ?? presentingController)
         }
     }
 
