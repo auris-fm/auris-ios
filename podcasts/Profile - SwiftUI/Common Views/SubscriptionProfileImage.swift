@@ -14,7 +14,7 @@ struct SubscriptionProfileImage: View {
                     .resizable()
                     .aspectRatio(contentMode: .fill)
             } else {
-                ProfileImage(email: viewModel.profile.email)
+                ProfileImage()
             }
         }
         .clipShape(Circle())

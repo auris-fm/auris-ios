@@ -124,7 +124,6 @@ public enum AnalyticsEvent: String {
     case accountDetailsCancelTapped
     case accountDetailsShowTOS
     case accountDetailsShowPrivacyPolicy
-    case accountDetailsChangeAvatar
     case accountDetailsSubscription
 
     // MARK: - Upgrade banner

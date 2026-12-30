@@ -73,7 +73,7 @@ struct ProfileMenuView: View {
     private var signedInMenu: some View {
         VStack(spacing: 24) {
             if let email = coordinator.userState.usernameEmail {
-                ProfileImage(email: email)
+                ProfileImage()
                     .frame(width: 160, height: 160)
                     .clipShape(Circle())
                     .accessibilityHidden(true)
