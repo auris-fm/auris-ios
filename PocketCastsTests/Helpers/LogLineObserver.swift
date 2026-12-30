@@ -1,57 +1,70 @@
 import Foundation
 @testable import PocketCastsUtils
+import XCTest
 
 /// Reads the app's log lines for one test, without any hook on the logger.
 ///
-/// `start(marker:)` logs a unique marker line and remembers it; `lines()`
-/// returns the text the log file holds from that marker on. The marker makes
-/// the read independent of anything earlier tests left in the buffer and of
-/// the file having rotated since the test began — the marker is written into
-/// whichever file is current, and is found by searching the current file.
+/// `init(marker:)` logs a unique marker line and remembers it; `text()` returns
+/// the log from that marker on, taken from the logger's own merged view of the
+/// backup and main files (`loadLogFileAsString`, which flushes first). So a
+/// rotation mid-test does not lose the marker: it moves to the backup file and
+/// the merged view still has it. If the marker cannot be found in that view the
+/// test fails rather than inspecting unrelated text.
 ///
-/// `@testable` for `LogFilePaths`: the log file's path is internal to the
-/// utils module.
+/// `@testable` only for the logger's completion API, which is public; kept for
+/// symmetry with other test helpers that reach internals.
 final class LogLineObserver {
     private let marker: String
 
     /// Logs a unique marker and starts observing from it.
-    init(marker: String, file: StaticString = #filePath, line: UInt = #line) {
-        // Make the marker unmistakable and unique across tests and runs.
+    init(marker: String) {
+        // The UUID makes the marker unmistakable across tests and across runs.
         self.marker = "LOG-OBSERVER-MARKER \(UUID().uuidString) \(marker)"
         FileLog.shared.addMessage(self.marker)
     }
 
-    /// The log text from the marker on, after forcing the buffer to disk.
-    func text() -> String {
-        Self.flush()
-        guard let data = FileManager.default.contents(atPath: LogFilePaths.mainLogFilePath) else { return "" }
-        let text = String(decoding: data, as: UTF8.self)
-        guard let range = text.range(of: marker, options: .backwards) else { return text }
-        return String(text[range.upperBound...])
+    /// The log text from the marker on. Fails the test when the marker isn't
+    /// found or the logger doesn't answer in time.
+    func text(file: StaticString = #filePath, line: UInt = #line) -> String {
+        let merged = Self.mergedLogText()
+        guard let merged else {
+            XCTFail("the logger did not flush within 5 seconds", file: file, line: line)
+            return ""
+        }
+        guard let range = merged.range(of: marker, options: .backwards) else {
+            XCTFail("log marker not found in the merged log", file: file, line: line)
+            return ""
+        }
+        return String(merged[range.upperBound...])
     }
 
     /// Lines logged after the marker, split on newlines.
-    func lines() -> [String] {
-        text().split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+    func lines(file: StaticString = #filePath, line: UInt = #line) -> [String] {
+        text(file: file, line: line)
+            .split(separator: "\n", omittingEmptySubsequences: true)
+            .map(String.init)
     }
 
-    func contains(_ needle: String) -> Bool {
-        text().contains(needle)
+    func contains(_ needle: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        text(file: file, line: line).contains(needle)
     }
 
-    func tail(_ n: Int = 40) -> String {
-        lines().suffix(n).joined(separator: " | ")
+    func tail(_ n: Int = 40, file: StaticString = #filePath, line: UInt = #line) -> String {
+        lines(file: file, line: line).suffix(n).joined(separator: " | ")
     }
 
-    /// Blocking flush through the completion API (the async variant needs an
-    /// async context, which these assertions don't have).
-    private static func flush() {
-        let done = LockedBox<Bool>(false)
-        FileLog.shared.loadLogFileAsString { _ in done.set(true) }
+    /// The logger's merged backup-plus-main text, after its buffer is flushed.
+    /// Blocking, through the completion API (the async variant needs an async
+    /// context, which these assertions don't have). Nil when it doesn't answer
+    /// within 5 seconds.
+    private static func mergedLogText() -> String? {
+        let box = LockedBox<String?>(nil)
+        FileLog.shared.loadLogFileAsString { box.set($0) }
         let deadline = Date().addingTimeInterval(5)
-        while Date() < deadline, !done.value {
+        while Date() < deadline, box.value == nil {
             usleep(20_000)
         }
+        return box.value
     }
 
     private final class LockedBox<Value>: @unchecked Sendable {
