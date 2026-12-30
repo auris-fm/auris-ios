@@ -38,7 +38,7 @@ final class NoPocketCastsTextCleanupTests: XCTestCase {
     /// Auris form, and the shared helper has no host branch left to give a
     /// destination the upstream name.
     func test_userAgent_isAurisForEveryHost() throws {
-        let agent = ServerSyncManager().userAgent()
+        let agent = ServerSyncManager().privateUserAgent()
         let pattern = "^Auris/iOS/[0-9]+(\\.[0-9]+)*$"
         XCTAssertNotNil(agent.range(of: pattern, options: .regularExpression),
                         "the agent must match \(pattern), got \(agent)")
@@ -56,6 +56,8 @@ final class NoPocketCastsTextCleanupTests: XCTestCase {
             let text = try read(path)
             XCTAssertNil(text.range(of: "userAgent(forHost"),
                          "\(path) still chooses a user agent by host")
+            XCTAssertNil(text.range(of: "userAgent()"),
+                         "\(path) still asks for a second header beyond privateUserAgent()")
         }
     }
 
@@ -63,9 +65,15 @@ final class NoPocketCastsTextCleanupTests: XCTestCase {
     /// so it may not carry the Plus product name.
     func test_watchSettingsPlusHeader_noPlusName() throws {
         let dict = try XCTUnwrap(NSDictionary(contentsOfFile: repoRoot.appendingPathComponent("podcasts/en.lproj/Localizable.strings").path) as? [String: String])
-        let value = try XCTUnwrap(dict["plus_features"], "the plus_features key went missing from en.lproj")
+        let value = try XCTUnwrap(dict["watch_settings_up_next"], "the watch_settings_up_next key went missing from en.lproj")
         XCTAssertNil(value.range(of: "plus", options: .caseInsensitive),
                      "the Watch settings header still names Plus: \(value)")
+        XCTAssertNil(dict["plus_features"], "the old plus_features key is still in en.lproj")
+
+        let generated = try read("podcasts/Strings+Generated.swift")
+        XCTAssertNil(generated.range(of: "\"plus_features\""), "the generated accessor still looks up plus_features")
+        let settings = try read("podcasts/WatchSettingsViewController.swift")
+        XCTAssertNotNil(settings.range(of: "L10n.watchSettingsUpNext"), "the Watch settings header no longer uses the renamed accessor")
     }
 
     // MARK: - Referral entry points (no Plus to give)

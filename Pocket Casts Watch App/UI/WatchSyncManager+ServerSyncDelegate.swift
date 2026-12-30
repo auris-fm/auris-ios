@@ -102,12 +102,6 @@ extension WatchSyncManager: ServerSyncDelegate {
         "Pocket Casts/watchOS/" + Settings.appVersion()
     }
 
-    /// The protocol's unchanging header for the delegate: the watch target
-    /// isn't built, so it only has to conform.
-    func userAgent() -> String {
-        ServerConstants.Values.userAgent(platform: "watchOS", version: Settings.appVersion())
-    }
-
     func autoDownloadLatestEpisodes(uuids: [String]) {}
 
     func minTimeBetweenProgressSaves() -> Double {

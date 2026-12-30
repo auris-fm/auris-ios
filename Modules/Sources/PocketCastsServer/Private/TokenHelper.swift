@@ -112,7 +112,7 @@ class TokenHelper {
             return
         }
 
-        if let header = ServerConfig.shared.syncDelegate?.userAgent() {
+        if let header = ServerConfig.shared.syncDelegate?.privateUserAgent() {
             mutableRequest.setValue(header, forHTTPHeaderField: ServerConstants.HttpHeaders.userAgent)
         }
 

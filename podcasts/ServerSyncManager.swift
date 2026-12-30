@@ -177,10 +177,6 @@ class ServerSyncManager: ServerSyncDelegate {
     }
 
     func privateUserAgent() -> String {
-        "Auris/iOS/" + Settings.appVersion()
-    }
-
-    func userAgent() -> String {
         ServerConstants.Values.userAgent(platform: "iOS", version: Settings.appVersion())
     }
 

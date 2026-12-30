@@ -146,7 +146,7 @@ class ApiBaseTask: Operation, @unchecked Sendable {
         request.addValue("application/octet-stream", forHTTPHeaderField: ServerConstants.HttpHeaders.accept)
         request.setValue("application/octet-stream", forHTTPHeaderField: ServerConstants.HttpHeaders.contentType)
         request.addLocalizationHeaders()
-        let header = ServerConfig.shared.syncDelegate?.userAgent() ?? ""
+        let header = ServerConfig.shared.syncDelegate?.privateUserAgent() ?? ""
         request.setValue(header, forHTTPHeaderField: ServerConstants.HttpHeaders.userAgent)
         if let token {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
