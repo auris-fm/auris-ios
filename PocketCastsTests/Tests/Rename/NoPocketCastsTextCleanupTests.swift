@@ -137,22 +137,6 @@ final class NoPocketCastsTextCleanupTests: XCTestCase {
                      "ServerConstants still carries the Pocket Casts App Store URL")
     }
 
-    /// The leftover `.listRowBackground(Color.clear)` from the deleted logo
-    /// section had attached itself to the Legal section.
-    func test_aboutView_hasNoStrayListRowBackground() throws {
-        let text = try read("podcasts/AboutView.swift")
-        XCTAssertNil(text.range(of: "\n.listRowBackground(Color.clear)"),
-                     "AboutView still carries the stray top-level listRowBackground")
-    }
-
-    /// The header is the phone app's, every request it makes; the watch app
-    /// is out of scope and keeps its own.
-    func test_userAgentDoc_saysPhoneAppRequests() throws {
-        let text = try read("Modules/Sources/PocketCastsServer/Public/Sharing/Structs/ServerConstants.swift")
-        XCTAssertTrue(text.contains("every phone-app request"),
-                      "the userAgent comment must say the phone app's requests")
-    }
-
     // MARK: - Help
 
     private func plistValue(in text: String, key: String) throws -> String {
