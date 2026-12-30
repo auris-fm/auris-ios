@@ -29,54 +29,6 @@ final class VoiceLoggingRuleTests: XCTestCase {
         func release() {}
     }
 
-    /// Observes the lines this test logs, by reading the rotating log file from the
-    /// offset the test started at: the file is what every `FileLog` line reaches, and
-    /// the offset isolates the test from lines earlier runs left there. Each read
-    /// forces the logger's buffer to flush first.
-    private final class CapturedLines {
-        private let startOffset: Int
-
-        init() {
-            startOffset = Self.currentSize()
-        }
-
-        private static func currentSize() -> Int {
-            (try? FileManager.default.attributesOfItem(atPath: LogFilePaths.mainLogFilePath)[.size] as? Int) ?? 0
-        }
-
-        /// Blocking flush through the completion API (the async variant needs an
-        /// async context, which these assertions lack).
-        private static func flush() {
-            let done = LockedBox<Bool>(false)
-            FileLog.shared.loadLogFileAsString { _ in done.set(true) }
-            let deadline = Date().addingTimeInterval(5)
-            while Date() < deadline, !done.value {
-                usleep(20_000)
-            }
-        }
-
-        private func newLines() -> String {
-            Self.flush()
-            guard let data = FileManager.default.contents(atPath: LogFilePaths.mainLogFilePath) else { return "" }
-            let start = min(startOffset, data.count)
-            return String(decoding: data.dropFirst(start), as: UTF8.self)
-        }
-
-        var all: [String] {
-            newLines().split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        }
-        func contains(_ needle: String) -> Bool {
-            newLines().contains(needle)
-        }
-
-        private final class LockedBox<Value>: @unchecked Sendable {
-            private let lock = NSLock()
-            private var stored: Value
-            init(_ initial: Value) { stored = initial }
-            var value: Value { lock.lock(); defer { lock.unlock() }; return stored }
-            func set(_ v: Value) { lock.lock(); stored = v; lock.unlock() }
-        }
-    }
     /// Waits for a condition with a bounded poll, so an unmet premise FAILS rather than hangs.
     @MainActor
     private func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) async -> Bool {
@@ -90,7 +42,7 @@ final class VoiceLoggingRuleTests: XCTestCase {
 
     @MainActor
     func test_aLocalVoiceTurn_logsItsRoutingLines_andNoneOfTheSpokenText() async throws {
-        let log = CapturedLines()
+        let log = LogLineObserver(marker: #function)
 
         let inference = FakeLfmInference()
         inference.classifyLabel = "no_match:" // classified, and nothing to run: the "intent none" route
@@ -143,9 +95,9 @@ final class VoiceLoggingRuleTests: XCTestCase {
         let routed = await waitUntil(timeout: 15) {
             log.contains("[VoicePipeline] cloud escalation (reason=")
         }
-        XCTAssertTrue(routed, "the turn never reached a routing outcome; lines=\(log.all)")
+        XCTAssertTrue(routed, "the turn never reached a routing outcome; lines=\(log.lines())")
 
-        let lines = log.all
+        let lines = log.lines()
         XCTAssertTrue(lines.contains { $0.contains("[VoicePipeline] asr ") && $0.contains("ut=") },
                       "the ASR routing line must still be written; lines=\(lines)")
         XCTAssertTrue(lines.contains { $0.contains("[VoicePipeline] cloud escalation (reason=no_match)") },

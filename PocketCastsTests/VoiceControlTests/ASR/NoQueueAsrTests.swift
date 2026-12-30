@@ -109,55 +109,6 @@ final class NoQueueAsrTests: XCTestCase {
         var snapshot: [String] { lock.lock(); defer { lock.unlock() }; return events }
     }
 
-    /// Observes the lines this test logs, by reading the rotating log file from the
-    /// offset the test started at: the file is what every `FileLog` line reaches, and
-    /// the offset isolates the test from lines earlier runs left there. Each read
-    /// forces the logger's buffer to flush first.
-    private final class LoggedLines {
-        private let startOffset: Int
-
-        init() {
-            startOffset = Self.currentSize()
-        }
-
-        private static func currentSize() -> Int {
-            (try? FileManager.default.attributesOfItem(atPath: LogFilePaths.mainLogFilePath)[.size] as? Int) ?? 0
-        }
-
-        /// Blocking flush through the completion API (the async variant needs an
-        /// async context, which these assertions lack).
-        private static func flush() {
-            let done = LockedBox<Bool>(false)
-            FileLog.shared.loadLogFileAsString { _ in done.set(true) }
-            let deadline = Date().addingTimeInterval(5)
-            while Date() < deadline, !done.value {
-                usleep(20_000)
-            }
-        }
-
-        private func newLines() -> String {
-            Self.flush()
-            guard let data = FileManager.default.contents(atPath: LogFilePaths.mainLogFilePath) else { return "" }
-            let start = min(startOffset, data.count)
-            return String(decoding: data.dropFirst(start), as: UTF8.self)
-        }
-
-        func tail(_ n: Int = 40) -> String {
-            let lines = newLines().split(separator: "\n", omittingEmptySubsequences: false)
-            return lines.suffix(n).joined(separator: " | ")
-        }
-        func contains(_ needle: String) -> Bool {
-            newLines().contains(needle)
-        }
-
-        private final class LockedBox<Value>: @unchecked Sendable {
-            private let lock = NSLock()
-            private var stored: Value
-            init(_ initial: Value) { stored = initial }
-            var value: Value { lock.lock(); defer { lock.unlock() }; return stored }
-            func set(_ v: Value) { lock.lock(); stored = v; lock.unlock() }
-        }
-    }
     /// BOUNDARY BUSY-DROP: the second utterance ends while the first is still in
     /// recognition. It is dropped — never transcribed, never routed — and because
     /// it is wake-positive it renders exactly one ERROR, AFTER the WAKE_WORD cue
@@ -165,7 +116,7 @@ final class NoQueueAsrTests: XCTestCase {
     /// a THIRD utterance is processed normally and carries none of the second's
     /// audio.
     func test_secondUtterance_whileRecognitionInFlight_droppedWithError() async throws {
-        let log = LoggedLines()
+        let log = LogLineObserver(marker: #function)
         let backend = GatedAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"))
         defer { backend.releaseAll() }
         let segmenter = NativeVadSegmenter()
@@ -237,7 +188,7 @@ final class NoQueueAsrTests: XCTestCase {
     /// while recognition is in flight is dropped SILENTLY — nothing was asked,
     /// so no ERROR.
     func test_wakeNegativeUtterance_whileRecognitionInFlight_droppedSilently() async throws {
-        let log = LoggedLines()
+        let log = LogLineObserver(marker: #function)
         let backend = GatedAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"))
         defer { backend.releaseAll() }
         let segmenter = NativeVadSegmenter()
@@ -578,7 +529,7 @@ final class NoQueueAsrTests: XCTestCase {
         let emit = installProductionEmitter(engine: engine, segmenter: segmenter)
         let box = LockedStageTimings()
         engine.onStageTiming = { box.append($0) }
-        let log = LoggedLines()
+        let log = LogLineObserver(marker: #function)
         // Routing consumes the input and returns the slot, as the service's chain
         // does; wait on the route so utterance 2 is never a busy drop.
         let lock = NSLock()

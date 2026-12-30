@@ -279,61 +279,6 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         func unduck() {}
     }
 
-    /// A renderer that RECORDS every feedback REQUEST synchronously, at the boundary —
-    /// before any task is spawned. A silent disposition can only sound through a request,
-    /// so the drop control asserts on the recorded requests (no timing dependence): empty
-    /// requests mean nothing could sound, whatever the render tasks do.
-    /// An engine backend that recognizes a local pause command, so a turn driven through the
-    /// ENGINE's production recognition path (not the harness's `speak` routing shortcut)
-    /// classifies locally and renders a spoken response.
-    /// Observes the lines this test logs, by reading the rotating log file from the
-    /// offset the test started at: the file is what every `FileLog` line reaches, and
-    /// the offset isolates the test from lines earlier runs left there. Each read
-    /// forces the logger's buffer to flush first.
-    private final class BusyDropLog {
-        private let startOffset: Int
-
-        init() {
-            startOffset = Self.currentSize()
-        }
-
-        private static func currentSize() -> Int {
-            (try? FileManager.default.attributesOfItem(atPath: LogFilePaths.mainLogFilePath)[.size] as? Int) ?? 0
-        }
-
-        /// Blocking flush through the completion API (the async variant needs an
-        /// async context, which these assertions lack).
-        private static func flush() {
-            let done = LockedBox<Bool>(false)
-            FileLog.shared.loadLogFileAsString { _ in done.set(true) }
-            let deadline = Date().addingTimeInterval(5)
-            while Date() < deadline, !done.value {
-                usleep(20_000)
-            }
-        }
-
-        private func newLines() -> String {
-            Self.flush()
-            guard let data = FileManager.default.contents(atPath: LogFilePaths.mainLogFilePath) else { return "" }
-            let start = min(startOffset, data.count)
-            return String(decoding: data.dropFirst(start), as: UTF8.self)
-        }
-
-        var containsBusyDrop: Bool {
-            newLines().contains("drop (recognition busy")
-        }
-        func contains(_ needle: String) -> Bool {
-            newLines().contains(needle)
-        }
-
-        private final class LockedBox<Value>: @unchecked Sendable {
-            private let lock = NSLock()
-            private var stored: Value
-            init(_ initial: Value) { stored = initial }
-            var value: Value { lock.lock(); defer { lock.unlock() }; return stored }
-            func set(_ v: Value) { lock.lock(); stored = v; lock.unlock() }
-        }
-    }
     /// Wraps the REAL executor and parks inside `executeWithVerdict` for intents whose type
     /// name the test named — modelling slow execution (a cloud dial, a long local action) at
     /// the exact site whose position vs the busy-window release matters.
@@ -1684,7 +1629,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     /// the engine's real recognition path so the busy window is the production one.
     func testSpeechWhileACloudTurnIsInFlight_reachesAsrInsteadOfBusyDrop() async throws {
         let gateBox = OSAllocatedUnfairLock<GatedExecutor?>(initialState: nil)
-        let dropLog = BusyDropLog()
+        let dropLog = LogLineObserver(marker: #function)
         let service = try await readyService(
             fixture: {
                 """
@@ -1727,7 +1672,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         // The DECISION evidence is the engine's own busy check: admitted (no busy-drop for
         // u-during) — the interrupt frame cannot be the evidence because the serial chain
         // queues u-during behind the parked link and it dispatches only after the gate opens.
-        XCTAssertFalse(dropLog.containsBusyDrop, "u-during must be admitted during the parked execution, not busy-dropped; frames=\(self.allFrames())")
+        XCTAssertFalse(dropLog.contains("drop (recognition busy"), "u-during must be admitted during the parked execution, not busy-dropped; frames=\(self.allFrames())")
 
         // 3. The execution completes; the queued barge-in dispatches and both turns settle.
         gateBox.withLock { $0 }?.openGate()
@@ -1748,7 +1693,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     /// the parked dial must reach ASR. Red-proven by removing the pre-dial release.
     func testSpeechWhileAMappedCloudRouteIsDialed_releasesBeforeTheDial() async throws {
         let gateBox = OSAllocatedUnfairLock<GatedExecutor?>(initialState: nil)
-        let dropLog = BusyDropLog()
+        let dropLog = LogLineObserver(marker: #function)
         let service = try await readyService(
             fixture: { self.doneFixture },
             asrBackend: PauseRecognizingBackend(),
@@ -1782,7 +1727,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         }
         try? await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertFalse(
-            dropLog.containsBusyDrop,
+            dropLog.contains("drop (recognition busy"),
             "the successor during a parked dial must be admitted — the release fired before the dial; frames=\(self.allFrames())")
 
         // 3. Positive evidence the successor REACHED ASR (its engine log lines), which is the

@@ -47,7 +47,7 @@ public final class FileLog {
         logPersistence: PersistentTextWriting,
         logRotator: FileRotating,
         bufferThreshold: UInt = 100,
-        loggingTo logger: Logger? = nil,
+        loggingTo logger: Logger? = nil
     ) {
         self.logger = logger
         self.logBuffer = LogBuffer(logPersistence: logPersistence, logRotator: logRotator, bufferThreshold: bufferThreshold, loggingTo: logger)
