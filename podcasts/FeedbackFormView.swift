@@ -84,8 +84,10 @@ extension FeedbackFormView {
     /// the feedback report is the only way app logs leave the device
     /// (feedback-and-error-triage.md).
     @MainActor
-    static func present(from presenter: UIViewController) {
-        let navController = SJUIUtils.navController(for: ThemedHostingController(rootView: FeedbackFormView()), themeOverride: .light)
+    static func present(from presenter: UIViewController, message: String = "") {
+        let model = FeedbackFormModel()
+        model.message = message
+        let navController = SJUIUtils.navController(for: ThemedHostingController(rootView: FeedbackFormView(model: model)), themeOverride: .light)
         presenter.present(navController, animated: true)
     }
 }

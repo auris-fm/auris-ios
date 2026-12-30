@@ -9,9 +9,13 @@ class KidsProfileSheetViewModel: ObservableObject {
 
     var onDismissScreenTap: (() -> Void)? = nil
     var onSendFeedbackTap: (() -> Void)? = nil
+    /// Delivers the message to the app's feedback form. Set by whoever hosts
+    /// the sheet; without one the text has nowhere to go, so the submit
+    /// button is never offered.
+    var onFeedbackSubmit: ((String) -> Void)? = nil
 
     var canSendFeedback: Bool {
-        !textToSend.trimmingCharacters(in: .whitespaces).isEmpty
+        onFeedbackSubmit != nil && !textToSend.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var buttonOpacity: Double {
@@ -30,8 +34,9 @@ class KidsProfileSheetViewModel: ObservableObject {
     }
 
     func submitFeedback() {
+        guard let onFeedbackSubmit, canSendFeedback else { return }
         Analytics.track(.kidsProfileFeedbackSent)
-
+        onFeedbackSubmit(textToSend)
         onDismissScreenTap?()
     }
 

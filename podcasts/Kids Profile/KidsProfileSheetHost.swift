@@ -44,6 +44,17 @@ class KidsProfileSheetHost: ThemedHostingController<KidsProfileSheet> {
         viewModel.onSendFeedbackTap = { [weak self] in
             self?.expandViewController()
         }
+
+        // The sheet's message goes into the app's own feedback form, opened
+        // once the sheet has dismissed, from the controller underneath it.
+        viewModel.onFeedbackSubmit = { [weak self] message in
+            guard let self else { return }
+            let presenter = self.presentingViewController
+            self.dismiss(animated: true) {
+                guard let presenter else { return }
+                FeedbackFormView.present(from: presenter.topMostPresentedViewController ?? presenter, message: message)
+            }
+        }
     }
 
     private func expandViewController() {

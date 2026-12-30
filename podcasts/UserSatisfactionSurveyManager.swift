@@ -93,7 +93,18 @@ public class UserSatisfactionSurveyManager: NSObject {
                     "user_type": SubscriptionHelper.hasActiveSubscription() ? "plus" : "free"
                 ])
                 Settings.setSurveyNotReallyResponse()
-                FeedbackFormView.present(from: source)
+                // The survey sheet is still up here: present the form once it
+                // has finished dismissing (a controller that is presenting
+                // refuses to present again), and from whichever controller is
+                // top-most at that point.
+                if let sheet = source.presentedViewController {
+                    sheet.dismiss(animated: true) { [weak source] in
+                        guard let source else { return }
+                        FeedbackFormView.present(from: source.topMostPresentedViewController ?? source)
+                    }
+                } else {
+                    FeedbackFormView.present(from: source)
+                }
                 self?.currentEvent = nil
             }
         }
