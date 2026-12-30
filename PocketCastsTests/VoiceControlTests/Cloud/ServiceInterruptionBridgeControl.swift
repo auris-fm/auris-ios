@@ -1,7 +1,7 @@
 import AVFoundation
 import os
 import XCTest
-import PocketCastsUtils
+@testable import PocketCastsUtils
 @testable import podcasts
 
 /// SERVICE-LEVEL INTERRUPTION BRIDGE CONTROL
@@ -286,33 +286,54 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     /// An engine backend that recognizes a local pause command, so a turn driven through the
     /// ENGINE's production recognition path (not the harness's `speak` routing shortcut)
     /// classifies locally and renders a spoken response.
-    /// A FileLog receiver, so a control can assert on the ENGINE's own drop decisions
-    /// ("→ drop (recognition busy…)") rather than on downstream frames that a queued turn
-    /// only produces after the serial chain frees up.
-    private final class BusyDropLog: @unchecked Sendable {
-        private let lock = NSLock()
-        private var lines: [String] = []
-        private(set) var receiver: ((String) -> Void)?
+    /// Observes the lines this test logs, by reading the rotating log file from the
+    /// offset the test started at: the file is what every `FileLog` line reaches, and
+    /// the offset isolates the test from lines earlier runs left there. Each read
+    /// forces the logger's buffer to flush first.
+    private final class BusyDropLog {
+        private let startOffset: Int
+
         init() {
-            receiver = { [weak self] message in
-                guard let self else { return }
-                lock.lock(); lines.append(message); lock.unlock()
+            startOffset = Self.currentSize()
+        }
+
+        private static func currentSize() -> Int {
+            (try? FileManager.default.attributesOfItem(atPath: LogFilePaths.mainLogFilePath)[.size] as? Int) ?? 0
+        }
+
+        /// Blocking flush through the completion API (the async variant needs an
+        /// async context, which these assertions lack).
+        private static func flush() {
+            let done = LockedBox<Bool>(false)
+            FileLog.shared.loadLogFileAsString { _ in done.set(true) }
+            let deadline = Date().addingTimeInterval(5)
+            while Date() < deadline, !done.value {
+                usleep(20_000)
             }
         }
+
+        private func newLines() -> String {
+            Self.flush()
+            guard let data = FileManager.default.contents(atPath: LogFilePaths.mainLogFilePath) else { return "" }
+            let start = min(startOffset, data.count)
+            return String(decoding: data.dropFirst(start), as: UTF8.self)
+        }
+
         var containsBusyDrop: Bool {
-            lock.lock(); defer { lock.unlock() }
-            return lines.contains { $0.contains("drop (recognition busy") }
+            newLines().contains("drop (recognition busy")
         }
         func contains(_ needle: String) -> Bool {
-            lock.lock(); defer { lock.unlock() }
-            return lines.contains { $0.contains(needle) }
+            newLines().contains(needle)
         }
-        func attach() {
-            guard let receiver else { return }
-            FileLog.shared.attach { _, _, message in receiver(message) }
+
+        private final class LockedBox<Value>: @unchecked Sendable {
+            private let lock = NSLock()
+            private var stored: Value
+            init(_ initial: Value) { stored = initial }
+            var value: Value { lock.lock(); defer { lock.unlock() }; return stored }
+            func set(_ v: Value) { lock.lock(); stored = v; lock.unlock() }
         }
     }
-
     /// Wraps the REAL executor and parks inside `executeWithVerdict` for intents whose type
     /// name the test named — modelling slow execution (a cloud dial, a long local action) at
     /// the exact site whose position vs the busy-window release matters.
@@ -1664,7 +1685,6 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     func testSpeechWhileACloudTurnIsInFlight_reachesAsrInsteadOfBusyDrop() async throws {
         let gateBox = OSAllocatedUnfairLock<GatedExecutor?>(initialState: nil)
         let dropLog = BusyDropLog()
-        dropLog.attach()
         let service = try await readyService(
             fixture: {
                 """
@@ -1729,7 +1749,6 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     func testSpeechWhileAMappedCloudRouteIsDialed_releasesBeforeTheDial() async throws {
         let gateBox = OSAllocatedUnfairLock<GatedExecutor?>(initialState: nil)
         let dropLog = BusyDropLog()
-        dropLog.attach()
         let service = try await readyService(
             fixture: { self.doneFixture },
             asrBackend: PauseRecognizingBackend(),

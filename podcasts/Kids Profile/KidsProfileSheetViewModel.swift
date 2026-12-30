@@ -30,16 +30,6 @@ class KidsProfileSheetViewModel: ObservableObject {
     }
 
     func submitFeedback() {
-        //Optimistic feedback sent
-        Task { @MainActor in
-            let success = await ApiServerHandler.shared.sendFeedback(message: textToSend)
-            if success {
-                Toast.show(L10n.kidsProfileSubmitSuccess)
-            } else {
-                Toast.show(L10n.kidsProfileSubmitError)
-            }
-        }
-
         Analytics.track(.kidsProfileFeedbackSent)
 
         onDismissScreenTap?()
