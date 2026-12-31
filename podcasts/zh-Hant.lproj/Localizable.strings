@@ -5,12 +5,8 @@
   <dict>
     <key>Settings_files_add_up_next_subtitle</key>
     <string>自動將檔案新增到「接下來播放」</string>
-    <key>about_a8c_family</key>
-    <string>Automattic 品牌系列</string>
     <key>about_acknowledgements</key>
     <string>合作廠商</string>
-    <key>about_join_from_anywhere</key>
-    <string>在任何地方都能遠端工作</string>
     <key>about_legal_and_more</key>
     <string>法律與其他</string>
     <key>about_privacy_policy</key>
@@ -23,8 +19,6 @@
     <string>服務條款</string>
     <key>about_website</key>
     <string>網站</string>
-    <key>about_work_with_us</key>
-    <string>加入我們</string>
     <key>accessibility_cancel_multiselect</key>
     <string>取消多選</string>
     <key>accessibility_close_dialog</key>
@@ -2455,8 +2449,6 @@ Pocket Casts Plus</string>
     <string>「Slumber Studios 伴你進入夢鄉」內容</string>
     <key>plus_feature_themes_icons</key>
     <string>其他佈景主題和圖示</string>
-    <key>plus_features</key>
-    <string>Plus 功能</string>
     <key>plus_free_membership_format</key>
     <string>%1$@免費試用</string>
     <key>plus_marketing_bookmarks_title</key>

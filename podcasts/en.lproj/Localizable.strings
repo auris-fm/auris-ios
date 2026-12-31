@@ -1721,8 +1721,8 @@
 /* Account detail message informing the user when their Plus account will expire. '%1$@' is a placeholder for when the account will expire. */
 "plus_expiration_format" = "Expires %1$@";
 
-/* A common string used throughout the app. often used as a section header to divide settings related to Pocket Casts Plus vs free features. 'PLUS' refers to Pocket Casts Plus. */
-"plus_features" = "PLUS FEATURES";
+/* Watch settings screen section header above the list of episodes playing next. */
+"watch_settings_up_next" = "UP NEXT";
 
 /* Account detail message informing the user that they have been granted a limited free membership. '%1$@' is a placeholder for a localized string for the free time period. */
 "plus_free_membership_format" = "%1$@ Free Trial";
@@ -3811,13 +3811,10 @@
 "about_website" = "Website";
 
 /* Button that takes you to other Automattic apps, eg: our Automattic family of apps */
-"about_a8c_family" = "Automattic Family";
 
 /* Main callout to come get a job with Automattic */
-"about_work_with_us" = "Work With Us";
 
 /* Secondary text on our come with with us call out */
-"about_join_from_anywhere" = "Join From Anywhere";
 
 /* Button that takes the user to legal and more screen */
 "about_legal_and_more" = "Legal and More";

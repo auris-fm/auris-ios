@@ -497,7 +497,6 @@
 		BD674B0B1F68F2BD00AC1B2B /* PlaylistManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD674B0A1F68F2BD00AC1B2B /* PlaylistManager.swift */; };
 		BD69EBBC1CD1D383007F273B /* SocialsHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD69EBBB1CD1D383007F273B /* SocialsHelper.swift */; };
 		BD6B1F011CE05159003CE958 /* AnalyticsHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD6B1F001CE05159003CE958 /* AnalyticsHelper.swift */; };
-		BD6B432A2755F516005E4017 /* AboutViewLogos.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD6B43292755F516005E4017 /* AboutViewLogos.swift */; };
 		BD6B432C27561EA8005E4017 /* PCHostingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD6B432B27561EA8005E4017 /* PCHostingController.swift */; };
 		BD6C3EFF2378EC5900C01403 /* NowPlayingPlayerItemViewController+Shelf.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD6C3EFE2378EC5900C01403 /* NowPlayingPlayerItemViewController+Shelf.swift */; };
 		BD6C3F02237916A200C01403 /* ShelfActionsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD6C3F00237916A200C01403 /* ShelfActionsViewController.swift */; };
@@ -1782,7 +1781,6 @@
 		BD674B0A1F68F2BD00AC1B2B /* PlaylistManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistManager.swift; sourceTree = "<group>"; };
 		BD69EBBB1CD1D383007F273B /* SocialsHelper.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SocialsHelper.swift; sourceTree = "<group>"; };
 		BD6B1F001CE05159003CE958 /* AnalyticsHelper.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = AnalyticsHelper.swift; sourceTree = "<group>"; xcLanguageSpecificationIdentifier = xcode.lang.swift; };
-		BD6B43292755F516005E4017 /* AboutViewLogos.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutViewLogos.swift; sourceTree = "<group>"; };
 		BD6B432B27561EA8005E4017 /* PCHostingController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCHostingController.swift; sourceTree = "<group>"; };
 		BD6C3EFE2378EC5900C01403 /* NowPlayingPlayerItemViewController+Shelf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NowPlayingPlayerItemViewController+Shelf.swift"; sourceTree = "<group>"; };
 		BD6C3F00237916A200C01403 /* ShelfActionsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfActionsViewController.swift; sourceTree = "<group>"; };
@@ -4903,7 +4901,6 @@
 			children = (
 				BD9CF8C1281FC6970000F29A /* AboutViewModel.swift */,
 				BD9F2FD527549BA300070958 /* AboutView.swift */,
-				BD6B43292755F516005E4017 /* AboutViewLogos.swift */,
 				BD27B8C82756FA20007A0EA7 /* ModalCloseButton.swift */,
 				4007B04A230E1FB4008DDCF5 /* WhatsNewViewController.swift */,
 				4007B04B230E1FB4008DDCF5 /* WhatsNewViewController.xib */,
@@ -6449,7 +6446,6 @@
 				FF5381A62C90A06400829525 /* ReferralsClaimBannerTableCell.swift in Sources */,
 				FF5381AE2C90FF1500829525 /* ReferralCardMiniView.swift in Sources */,
 				BD86D94F217EB81C0010FA1B /* FilterDownloadCell.swift in Sources */,
-				BD6B432A2755F516005E4017 /* AboutViewLogos.swift in Sources */,
 				9AA3B6312D27F0B600A0E30E /* CancelSubscriptionPlansViewModel.swift in Sources */,
 				403B5B0621812E6000821A54 /* AppDelegate+SiriShortcuts.swift in Sources */,
 				1035FFED2CEE5F4E00C1E80D /* CancelSubscriptionOption.swift in Sources */,

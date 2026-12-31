@@ -6,8 +6,6 @@ struct PodrollInformationModalView: View {
     @EnvironmentObject var theme: Theme
     var onDismiss: () -> Void
 
-    let learnMoreURL: String = ServerConstants.Urls.podrollLearnMore
-
     var body: some View {
         VStack(spacing: 0) {
             ModalTopPill(fillColor: theme.activeTheme.isDark ? .white : .gray)
@@ -26,7 +24,7 @@ struct PodrollInformationModalView: View {
                     .multilineTextAlignment(.center)
                     .foregroundColor(theme.primaryText01)
                     .padding(.top, 8)
-                Text(.init("\(L10n.creatorPickModalDescription) [\(L10n.creatorPickModalLearnMore)](\(learnMoreURL))"))
+                Text(L10n.creatorPickModalDescription)
                     .font(.system(size: 14, weight: .regular))
                     .multilineTextAlignment(.center)
                     .foregroundColor(theme.primaryText02)

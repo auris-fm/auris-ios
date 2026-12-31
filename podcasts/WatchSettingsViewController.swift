@@ -161,7 +161,7 @@ class WatchSettingsViewController: PCViewController, UITableViewDelegate, UITabl
         let section = tableSections()[section]
         switch section {
         case .upNext:
-            title = L10n.plusFeatures
+            title = L10n.watchSettingsUpNext
         default:
             return nil
         }

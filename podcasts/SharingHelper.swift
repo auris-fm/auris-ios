@@ -20,7 +20,7 @@ class SharingHelper: NSObject {
     }
 
     func shareLinkToApp(fromController: UIViewController) {
-        guard let sharingUrl = URL(string: ServerConstants.Urls.pocketcastsDotCom) else { return }
+        guard let sharingUrl = URL(string: "https://auris.fm") else { return }
 
         activityController = UIActivityViewController(activityItems: [L10n.appShareText, sharingUrl], applicationActivities: nil)
         guard let activityController else { return }

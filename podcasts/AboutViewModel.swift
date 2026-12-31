@@ -39,10 +39,6 @@ class AboutViewModel: ObservableObject {
             Analytics.track(.settingsAboutTwitterTapped)
         case .bluesky:
             Analytics.track(.settingsAboutBlueskyTapped)
-        case .automatticFamily:
-            Analytics.track(.settingsAboutAutomatticFamilyTapped)
-        case .workWithUs:
-            Analytics.track(.settingsAboutWorkWithUsTapped)
         }
     }
 
@@ -53,8 +49,6 @@ class AboutViewModel: ObservableObject {
         case instagram
         case twitter
         case bluesky
-        case automatticFamily
-        case workWithUs
     }
 }
 

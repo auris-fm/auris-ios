@@ -35,11 +35,6 @@ extension AppDelegate {
                 return
             }
 
-            if path.startsWith(string: "/redeem") {
-                handleReferralsDeepLink(url: incomingURL)
-                return
-            }
-
             if path == "/discover" || path.startsWith(string: "/discover/") {
                 if let url = URL(string: "pktc:/\(path)") {
                     NavigationManager.shared.dismissPresentedViewController()
@@ -230,9 +225,5 @@ extension AppDelegate {
 
             NavigationManager.shared.navigateTo(NavigationManager.filterPageKey, data: [NavigationManager.filterUuidKey: filter.uuid])
         }
-    }
-
-    func handleReferralsDeepLink(url: URL) {
-        NavigationManager.shared.navigateTo(NavigationManager.settingsRedeemGuestPassKey, data: [NavigationManager.redeemGuestPassURLKey: url])
     }
 }

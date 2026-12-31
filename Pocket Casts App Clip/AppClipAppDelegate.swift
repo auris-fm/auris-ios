@@ -8,7 +8,7 @@ import PocketCastsServer
 enum AppClipNotification {
     static let appStoreNotificationID = "fm.auris.prototype.Clip.reminder"
 
-    static let appAppStoreURL = "itms-apps://itunes.apple.com/app/apple-store/id414834813?mt=8"
+    static let appAppStoreURL = ServerConstants.Urls.aurisAppStore
 }
 
 class AppClipAppDelegate: NSObject, UIApplicationDelegate, ObservableObject {

@@ -18,7 +18,7 @@ struct ChampionView: View {
                 .foregroundStyle(theme.primaryUi05Selected)
             Button(action: {
                 Analytics.track(.pocketCastsChampionDialogRateButtonTapped)
-                openURL(URL(string: ServerConstants.Urls.appStoreReview)!)
+                openURL(URL(string: ServerConstants.Urls.aurisAppStore)!)
             }, label: {
                 Text(L10n.ratePocketCasts)
             })

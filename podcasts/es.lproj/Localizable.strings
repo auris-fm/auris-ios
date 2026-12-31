@@ -5,12 +5,8 @@
   <dict>
     <key>Settings_files_add_up_next_subtitle</key>
     <string>Añadir automáticamente nuevos archivos a la lista de A continuación</string>
-    <key>about_a8c_family</key>
-    <string>Familia Automattic</string>
     <key>about_acknowledgements</key>
     <string>Agradecimientos</string>
-    <key>about_join_from_anywhere</key>
-    <string>Únete desde cualquier lugar</string>
     <key>about_legal_and_more</key>
     <string>Legal y otros</string>
     <key>about_privacy_policy</key>
@@ -23,8 +19,6 @@
     <string>Condiciones del servicio</string>
     <key>about_website</key>
     <string>Web</string>
-    <key>about_work_with_us</key>
-    <string>Trabaja con nosotros</string>
     <key>accessibility_cancel_multiselect</key>
     <string>Cancelar selección múltiple</string>
     <key>accessibility_close_dialog</key>
@@ -2455,8 +2449,6 @@ Intenta ajustar las reglas, o guarda esta playlist para futuros episodios que pu
     <string>Contenido de Sueña con Slumber Studios</string>
     <key>plus_feature_themes_icons</key>
     <string>Temas e iconos adicionales</string>
-    <key>plus_features</key>
-    <string>FUNCIONES PLUS</string>
     <key>plus_free_membership_format</key>
     <string>Prueba gratuita de %1$@</string>
     <key>plus_marketing_bookmarks_title</key>
