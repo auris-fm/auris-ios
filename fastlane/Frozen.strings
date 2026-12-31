@@ -3822,15 +3822,6 @@
 /* Button that takes people to our website */
 "about_website" = "Website";
 
-/* Button that takes you to other Automattic apps, eg: our Automattic family of apps */
-"about_a8c_family" = "Automattic Family";
-
-/* Main callout to come get a job with Automattic */
-"about_work_with_us" = "Work With Us";
-
-/* Secondary text on our come with with us call out */
-"about_join_from_anywhere" = "Join From Anywhere";
-
 /* Button that takes the user to legal and more screen */
 "about_legal_and_more" = "Legal and More";
 

@@ -746,9 +746,7 @@ public enum AnalyticsEvent: String {
     case settingsAboutInstagramTapped
     case settingsAboutTwitterTapped
     case settingsAboutBlueskyTapped
-    case settingsAboutAutomatticFamilyTapped
     case settingsAboutLegalAndMoreTapped
-    case settingsAboutWorkWithUsTapped
 
     // MARK: - OPML Import
 

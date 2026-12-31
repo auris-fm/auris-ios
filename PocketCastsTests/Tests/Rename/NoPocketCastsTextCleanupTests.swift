@@ -128,6 +128,19 @@ final class NoPocketCastsTextCleanupTests: XCTestCase {
         XCTAssertNil(generated.range(of: "aboutA8cFamily"), "Strings+Generated still exposes aboutA8cFamily")
         XCTAssertNil(generated.range(of: "aboutWorkWithUs"), "Strings+Generated still exposes aboutWorkWithUs")
         XCTAssertNil(generated.range(of: "aboutJoinFromAnywhere"), "Strings+Generated still exposes aboutJoinFromAnywhere")
+
+        let frozen = try read("fastlane/Frozen.strings")
+        for key in ["about_a8c_family", "about_work_with_us", "about_join_from_anywhere"] {
+            XCTAssertNil(frozen.range(of: key), "fastlane/Frozen.strings still carries \(key)")
+        }
+
+        let viewModel = try read("podcasts/AboutViewModel.swift")
+        XCTAssertNil(viewModel.range(of: "automatticFamily"), "AboutViewModel still has the Automattic Family action")
+        XCTAssertNil(viewModel.range(of: "workWithUs"), "AboutViewModel still has the Work With Us action")
+
+        let events = try read("Modules/Sources/PocketCastsAnalytics/AnalyticsEvent.swift")
+        XCTAssertNil(events.range(of: "settingsAboutAutomatticFamilyTapped"), "AnalyticsEvent still declares the Automattic Family tap")
+        XCTAssertNil(events.range(of: "settingsAboutWorkWithUsTapped"), "AnalyticsEvent still declares the Work With Us tap")
     }
 
     /// Rate Us and the App Clip's full-app link all open the Auris listing
