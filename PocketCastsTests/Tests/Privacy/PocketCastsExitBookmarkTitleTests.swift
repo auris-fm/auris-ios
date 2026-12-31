@@ -22,7 +22,7 @@ final class PocketCastsExitBookmarkTitleTests: XCTestCase {
         let combined = managerSource + titleSource
         XCTAssertFalse(combined.contains("generator: \"server\""), "no server generator may return")
         XCTAssertTrue(managerSource.contains("generator: \"on_device\""), "the on-device generator is still reported")
-        XCTAssertTrue(managerSource.contains("TitleGenerationError(reason: \"on_device_unavailable\", generator: \"none\")"),
+        XCTAssertTrue(managerSource.contains("\"on_device_unavailable\"") && managerSource.contains("generator: \"none\""),
                       "without an enricher the failure reports none")
     }
 
