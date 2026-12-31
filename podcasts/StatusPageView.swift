@@ -81,22 +81,6 @@ struct StatusPageView: View {
         .padding(.horizontal, 16)
         .navigationTitle(L10n.settingsConnectionStatus)
         .applyDefaultThemeOptions()
-        .onAppear {
-            switch source {
-            case .winback:
-                Analytics.track(.winbackScreenShown, properties: ["screen": "connection_status"])
-            default:
-                break
-            }
-        }
-        .onDisappear {
-            switch source {
-            case .winback:
-                Analytics.track(.winbackScreenDismissed, properties: ["screen": "connection_status"])
-            default:
-                break
-            }
-        }
     }
 }
 
