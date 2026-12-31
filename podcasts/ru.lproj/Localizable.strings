@@ -4599,7 +4599,7 @@ Auris на полную мощность.</string>
     <key>voice_sharing_delete_summary_reconciled_plural</key>
     <string>Удалено записей с этого устройства: %1$d.</string>
     <key>voice_sharing_delete_summary_remaining_singular</key>
-    <string>Не удалось удалить записей: %1$d; они всё ещё в очереди на этом устройстве.</string>
+    <string>Не удалось удалить записей: %1$d; она всё ещё в очереди на этом устройстве.</string>
     <key>voice_sharing_delete_summary_remaining_plural</key>
     <string>Не удалось удалить записей: %1$d; они всё ещё в очереди на этом устройстве.</string>
     <key>voice_sharing_delete_summary_incomplete</key>
