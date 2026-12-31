@@ -11,20 +11,36 @@ struct BookmarkTitleAttempt {
     var title: String { generation.title }
 }
 
+/// Whether the on-device title model can run on this device. Kept as its own type so
+/// `BookmarkManager.isTitleSuggestionEnabled` can be checked and tested without an
+/// `@available(iOS 26.0, *)` guard; tests swap `availability` to force "unavailable".
+enum BookmarkTitleModel {
+    /// Calls the system check on iOS 26+, and is always false below it.
+    static var availability: () -> Bool = systemAvailability
+
+    private static let systemAvailability: () -> Bool = {
+#if os(iOS)
+        if #available(iOS 26.0, *) {
+            return BookmarkFoundationModelEnricher.isAvailable
+        }
+#endif
+        return false
+    }
+
+    static var isAvailable: Bool { availability() }
+
+    /// Restores the system check after a test swapped `availability`.
+    static func resetAvailabilityForTesting() {
+        availability = Self.systemAvailability
+    }
+}
+
 extension BookmarkManager {
 
     /// Smart bookmark titles need the on-device model as well as the flag: without it there is
     /// no enricher, so the sheet would sit in "generating" and fail on every bookmark.
     static var isTitleSuggestionEnabled: Bool {
-        guard FeatureFlag.smartBookmarks.enabled else { return false }
-#if os(iOS)
-        if #available(iOS 26.0, *) {
-            return BookmarkFoundationModelEnricher.isAvailable
-        }
-        return false
-#else
-        return false
-#endif
+        FeatureFlag.smartBookmarks.enabled && BookmarkTitleModel.isAvailable
     }
 
     /// The transcript passage the bookmark's title is generated from: the one it was created

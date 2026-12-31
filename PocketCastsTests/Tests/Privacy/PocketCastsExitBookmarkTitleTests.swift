@@ -5,8 +5,14 @@ import PocketCastsUtils
 /// Smart bookmark titles are on-device only now that the Pocket Casts cache-server
 /// enrich fallback is gone (docs/plans/pocket-casts-exit.md). On a device without
 /// the on-device model there is no enricher, so the suggestion has to be gated off
-/// rather than left generating and failing on every bookmark.
+/// rather than left generating and failing on every bookmark. The model's
+/// availability is swapped in these tests so they run on every machine.
 final class PocketCastsExitBookmarkTitleTests: XCTestCase {
+    override func tearDown() {
+        BookmarkTitleModel.resetAvailabilityForTesting()
+        super.tearDown()
+    }
+
     /// Every failure the on-device-only path can produce names `on_device` (or `none` when no
     /// enricher exists) — never the removed `server` generator.
     func test_generateTitleOnlyReportsOnDeviceGenerators() async {
@@ -25,12 +31,8 @@ final class PocketCastsExitBookmarkTitleTests: XCTestCase {
 
     /// Without a usable enricher (no Apple Intelligence / below iOS 26) the title request has no
     /// generator at all, so it fails as unavailable and reports `none`.
-    func test_generateTitleWithoutEnricherIsUnavailable() async throws {
-        // On a simulator or a device without the on-device model this mirrors the unavailable path.
-        #if os(iOS)
-        if #available(iOS 26.0, *), BookmarkFoundationModelEnricher.isAvailable {
-            throw XCTSkip("on-device model available here — covered by the on-device path test")
-        }
+    func test_generateTitleWithoutEnricherIsUnavailable() async {
+        BookmarkTitleModel.availability = { false }
         let manager = BookmarkManager()
         do {
             _ = try await manager.generateTitle(transcriptSnippet: "a passage from the transcript")
@@ -41,18 +43,16 @@ final class PocketCastsExitBookmarkTitleTests: XCTestCase {
         } catch {
             XCTFail("unexpected error: \(error)")
         }
-        #endif
     }
 
     func test_titleSuggestionGateRequiresTheOnDeviceModel() {
-        #if os(iOS)
-        if #available(iOS 26.0, *) {
-            XCTAssertEqual(BookmarkManager.isTitleSuggestionEnabled,
-                           FeatureFlag.smartBookmarks.enabled && BookmarkFoundationModelEnricher.isAvailable,
-                           "the title suggestion gate must include model availability")
-        } else {
-            XCTAssertFalse(BookmarkManager.isTitleSuggestionEnabled, "no on-device model below iOS 26")
-        }
-        #endif
+        let flagEnabled = FeatureFlag.smartBookmarks.enabled
+
+        BookmarkTitleModel.availability = { false }
+        XCTAssertFalse(BookmarkManager.isTitleSuggestionEnabled, "no model means no suggestion, whatever the flag says")
+
+        BookmarkTitleModel.availability = { true }
+        XCTAssertEqual(BookmarkManager.isTitleSuggestionEnabled, flagEnabled,
+                       "the title suggestion gate must include model availability as well as the flag")
     }
 }

@@ -183,7 +183,7 @@ class BookmarkManager {
 
     func generateTitle(transcriptSnippet: String, podcastTitle: String? = nil, episodeTitle: String? = nil) async throws -> TitleGeneration {
 #if os(iOS)
-        if #available(iOS 26.0, *), BookmarkFoundationModelEnricher.isAvailable,
+        if #available(iOS 26.0, *), BookmarkTitleModel.isAvailable,
            let enricher = foundationModelEnricher as? BookmarkFoundationModelEnricher {
             do {
                 let title = try await enricher.generateTitle(transcriptSnippet: transcriptSnippet, podcastTitle: podcastTitle, episodeTitle: episodeTitle)
