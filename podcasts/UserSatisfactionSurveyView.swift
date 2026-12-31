@@ -2,6 +2,7 @@ import SwiftUI
 import Lottie
 
 struct UserSatisfactionSurveyView: View {
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var theme: Theme
 
     enum Response {
@@ -38,6 +39,7 @@ struct UserSatisfactionSurveyView: View {
                 VStack(spacing: 12) {
                     surveyResponseButton(emoji: "heart-eyes", text: L10n.userSatisfactionSurveyYesResponse, haptic: provideHappyHaptic) {
                         handleResponse(.yes)
+                        dismiss()
                     }
                 }
             }

@@ -5,8 +5,6 @@ struct StatusPageView: View {
 
     @ObservedObject var viewModel = StatusPageViewModel()
 
-    let source: OnlineSupportController.Source
-
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
@@ -86,7 +84,7 @@ struct StatusPageView: View {
 
 struct StatusPageView_Previews: PreviewProvider {
     static var previews: some View {
-        StatusPageView(source: .settings)
+        StatusPageView()
             .setupDefaultEnvironment()
     }
 }

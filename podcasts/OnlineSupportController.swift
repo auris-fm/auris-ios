@@ -65,10 +65,6 @@ class OnlineSupportController: PCViewController, WKNavigationDelegate, UIAdaptiv
         Analytics.track(.settingsHelpShown)
     }
 
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-    }
-
     private func setupLoadingIndicator() {
         loadingIndicator.color = AppTheme.loadingActivityColor
         loadingIndicator.translatesAutoresizingMaskIntoConstraints = false
@@ -115,7 +111,7 @@ class OnlineSupportController: PCViewController, WKNavigationDelegate, UIAdaptiv
     }
 
     private func showStatusPage() {
-        let hostingController = ThemedHostingController(rootView: StatusPageView(source: source))
+        let hostingController = ThemedHostingController(rootView: StatusPageView())
         navigationController?.pushViewController(hostingController, animated: true)
     }
 
