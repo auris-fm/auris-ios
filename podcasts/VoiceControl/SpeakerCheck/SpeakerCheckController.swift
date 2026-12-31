@@ -322,8 +322,8 @@ final class Answer: @unchecked Sendable {
         return nil
     }
 
-    /// The similarity score of a score decision, or nil: no answer, a
-    /// non-score decision, or a discarded check.
+    /// The similarity score of a different-speaker decision, or nil: no
+    /// answer, a same-speaker decision, or a discarded check.
     func readScore() -> Float? {
         lock.lock()
         defer { lock.unlock() }
