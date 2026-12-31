@@ -2,7 +2,7 @@ import XCTest
 import PocketCastsServer
 @testable import podcasts
 
-/// Guard for the "no Pocket Casts name in app text" cleanup (#core:#234).
+/// Guard for the "no Pocket Casts name in app text" cleanup.
 /// Most checks read the checkout's source files directly, the same way
 /// AppNameRenameTests sweeps xibs and plists: the items here live outside
 /// every strings table (Info.plist entries, the Siri intent definition,
