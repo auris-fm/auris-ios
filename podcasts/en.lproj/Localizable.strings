@@ -1721,7 +1721,7 @@
 /* Account detail message informing the user when their Plus account will expire. '%1$@' is a placeholder for when the account will expire. */
 "plus_expiration_format" = "Expires %1$@";
 
-/* A common string used throughout the app. often used as a section header to divide settings related to Pocket Casts Plus vs free features. 'PLUS' refers to Pocket Casts Plus. */
+/* Watch settings screen section header above the list of episodes playing next. */
 "watch_settings_up_next" = "UP NEXT";
 
 /* Account detail message informing the user that they have been granted a limited free membership. '%1$@' is a placeholder for a localized string for the free time period. */

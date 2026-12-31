@@ -123,7 +123,8 @@ final class NoPocketCastsTextCleanupTests: XCTestCase {
         XCTAssertNil(about.range(of: "appStoreReview"), "AboutView still opens the review page")
         XCTAssertNil(about.range(of: "414834813"), "AboutView still points at the Pocket Casts listing")
 
-        // No shipping source may name the Pocket Casts App Store id.
+        // No shipping phone-app source may name the Pocket Casts App Store id.
+        // (The App Clip's itms-apps link is a recorded exception: unreachable until Auris has its own listing.)
         let enumerator = FileManager.default.enumerator(at: repoRoot.appendingPathComponent("podcasts"),
                                                         includingPropertiesForKeys: nil)
         while let file = enumerator?.nextObject() as? URL {
@@ -139,20 +140,4 @@ final class NoPocketCastsTextCleanupTests: XCTestCase {
 
     // MARK: - Help
 
-    private func plistValue(in text: String, key: String) throws -> String {
-        let lines = text.split(separator: "\n").map(String.init)
-        guard let index = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "<key>\(key)</key>" }),
-              index + 1 < lines.count else {
-            throw NSError(domain: "NoPocketCastsTextCleanup", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "key \(key) not found"])
-        }
-        var value = lines[index + 1].trimmingCharacters(in: .whitespaces)
-        guard value.hasPrefix("<string>"), value.hasSuffix("</string>") else {
-            throw NSError(domain: "NoPocketCastsTextCleanup", code: 2,
-                          userInfo: [NSLocalizedDescriptionKey: "key \(key) is not a <string>"])
-        }
-        value.removeFirst("<string>".count)
-        value.removeLast("</string>".count)
-        return value
-    }
 }
