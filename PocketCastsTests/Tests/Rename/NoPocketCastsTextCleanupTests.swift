@@ -113,6 +113,23 @@ final class NoPocketCastsTextCleanupTests: XCTestCase {
                      "CreatorPickModalView still links the Pocket Casts podroll page")
     }
 
+    /// The About screen's Automattic-family strings (the "Automattic Family",
+    /// "Work With Us", "Join From Anywhere" block) are gone from every locale
+    /// and from the generated accessors.
+    func test_aboutScreen_noAutomatticFamilyStrings() throws {
+        for lproj in try FileManager.default.subpathsOfDirectory(atPath: repoRoot.appendingPathComponent("podcasts").path)
+            where lproj.hasSuffix("Localizable.strings") {
+            let text = try String(contentsOf: repoRoot.appendingPathComponent("podcasts").appendingPathComponent(lproj), encoding: .utf8)
+            XCTAssertNil(text.range(of: "about_a8c_family"), "\(lproj) still carries about_a8c_family")
+            XCTAssertNil(text.range(of: "about_work_with_us"), "\(lproj) still carries about_work_with_us")
+            XCTAssertNil(text.range(of: "about_join_from_anywhere"), "\(lproj) still carries about_join_from_anywhere")
+        }
+        let generated = try read("podcasts/Strings+Generated.swift")
+        XCTAssertNil(generated.range(of: "aboutA8cFamily"), "Strings+Generated still exposes aboutA8cFamily")
+        XCTAssertNil(generated.range(of: "aboutWorkWithUs"), "Strings+Generated still exposes aboutWorkWithUs")
+        XCTAssertNil(generated.range(of: "aboutJoinFromAnywhere"), "Strings+Generated still exposes aboutJoinFromAnywhere")
+    }
+
     /// Rate Us and the App Clip's full-app link all open the Auris listing
     /// (`id6837015061` via the shared `ServerConstants.Urls.aurisAppStore`), never
     /// the upstream app's page.

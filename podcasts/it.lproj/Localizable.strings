@@ -5,12 +5,8 @@
   <dict>
     <key>Settings_files_add_up_next_subtitle</key>
     <string>Aggiungi automaticamente nuovi file a Successivo</string>
-    <key>about_a8c_family</key>
-    <string>Famiglia Automattic</string>
     <key>about_acknowledgements</key>
     <string>Ringraziamenti</string>
-    <key>about_join_from_anywhere</key>
-    <string>Abbonati ovunque tu sia</string>
     <key>about_legal_and_more</key>
     <string>Sezione legale e altro</string>
     <key>about_privacy_policy</key>
@@ -23,8 +19,6 @@
     <string>Termini di servizio</string>
     <key>about_website</key>
     <string>Sito web</string>
-    <key>about_work_with_us</key>
-    <string>Lavora con noi</string>
     <key>accessibility_cancel_multiselect</key>
     <string>Annulla la seleziona multipla</string>
     <key>accessibility_close_dialog</key>

@@ -5,12 +5,8 @@
   <dict>
     <key>Settings_files_add_up_next_subtitle</key>
     <string>Afegeix automàticament els nous arxius a la llista «Tot seguit»</string>
-    <key>about_a8c_family</key>
-    <string>Família d'Automattic</string>
     <key>about_acknowledgements</key>
     <string>Agraïments</string>
-    <key>about_join_from_anywhere</key>
-    <string>Uneix-te des de qualsevol lloc</string>
     <key>about_legal_and_more</key>
     <string>Legal i altres</string>
     <key>about_privacy_policy</key>
@@ -23,8 +19,6 @@
     <string>Condicions del servei</string>
     <key>about_website</key>
     <string>Pàgina web</string>
-    <key>about_work_with_us</key>
-    <string>Treballa amb nosaltres</string>
     <key>accessibility_cancel_multiselect</key>
     <string>Cancel·la la selecció múltiple</string>
     <key>accessibility_close_dialog</key>

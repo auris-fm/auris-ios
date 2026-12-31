@@ -5,12 +5,8 @@
   <dict>
     <key>Settings_files_add_up_next_subtitle</key>
     <string>Автоматически добавлять новые файлы в очередь «Следующие»</string>
-    <key>about_a8c_family</key>
-    <string>Семейство Automattic</string>
     <key>about_acknowledgements</key>
     <string>Сведения об авторе и авторских правах</string>
-    <key>about_join_from_anywhere</key>
-    <string>Присоединяйтесь</string>
     <key>about_legal_and_more</key>
     <string>Юридическая информация и прочее</string>
     <key>about_privacy_policy</key>
@@ -23,8 +19,6 @@
     <string>Условия предоставления услуг</string>
     <key>about_website</key>
     <string>Сайт</string>
-    <key>about_work_with_us</key>
-    <string>Вакансии</string>
     <key>accessibility_cancel_multiselect</key>
     <string>Отменить множественный выбор</string>
     <key>accessibility_close_dialog</key>

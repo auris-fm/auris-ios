@@ -5,12 +5,8 @@
   <dict>
     <key>Settings_files_add_up_next_subtitle</key>
     <string>Lägg automatiskt till nya filer i Nästa</string>
-    <key>about_a8c_family</key>
-    <string>Automattic-familjen</string>
     <key>about_acknowledgements</key>
     <string>Erkännanden</string>
-    <key>about_join_from_anywhere</key>
-    <string>Anslut var du än är</string>
     <key>about_legal_and_more</key>
     <string>Juridisk information med mera</string>
     <key>about_privacy_policy</key>
@@ -23,8 +19,6 @@
     <string>Användarvillkor</string>
     <key>about_website</key>
     <string>Webbplats</string>
-    <key>about_work_with_us</key>
-    <string>Jobba med oss</string>
     <key>accessibility_cancel_multiselect</key>
     <string>Avbryt flerval</string>
     <key>accessibility_close_dialog</key>

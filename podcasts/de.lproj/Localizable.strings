@@ -5,12 +5,8 @@
   <dict>
     <key>Settings_files_add_up_next_subtitle</key>
     <string>Neue Dateien automatisch zur Warteschlange hinzufügen</string>
-    <key>about_a8c_family</key>
-    <string>Automattic-Familie</string>
     <key>about_acknowledgements</key>
     <string>Danksagungen</string>
-    <key>about_join_from_anywhere</key>
-    <string>Arbeite mit, egal wo du bist!</string>
     <key>about_legal_and_more</key>
     <string>Rechtliches und mehr</string>
     <key>about_privacy_policy</key>
@@ -23,8 +19,6 @@
     <string>Geschäftsbedingungen</string>
     <key>about_website</key>
     <string>Website</string>
-    <key>about_work_with_us</key>
-    <string>Werde Teil unseres Teams</string>
     <key>accessibility_cancel_multiselect</key>
     <string>Mehrfachauswahl abbrechen</string>
     <key>accessibility_close_dialog</key>
