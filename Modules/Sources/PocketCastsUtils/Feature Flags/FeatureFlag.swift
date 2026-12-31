@@ -95,12 +95,6 @@ public enum FeatureFlag: String, CaseIterable {
     /// Shows transcript excerpt in episode detail
     case episodeDetailTranscript
 
-    /// Include banner ad atop the podcasts list. This is fetched from ths server so can be disabled from there as well.
-    case bannerAdPodcasts
-
-    /// Include the banner ad atop the player screen. This is fetched from ths server so can be disabled from there as well.
-    case bannerAdPlayer
-
     /// Improves configuration for the streaming requet download session
     case streamingCustomSessionConfiguration
 
@@ -253,12 +247,6 @@ public enum FeatureFlag: String, CaseIterable {
     /// notification group is off, instead of relying on the named settings sync
     case newEpisodeNotificationsPushOptOut
 
-    /// Enable the What's New feed
-    case whatsNewFeed
-
-    /// Show the What's New feed's research messages, which ask the user to answer a poll
-    case whatsNewPolls
-
     /// Don't pause on a route change while a play request is activating the audio session
     case ignoreRouteChangeWhilePlayRequestPending
 
@@ -387,10 +375,6 @@ public enum FeatureFlag: String, CaseIterable {
             true
         case .episodeDetailTranscript:
             true
-        case .bannerAdPodcasts:
-            false
-        case .bannerAdPlayer:
-            false
         case .streamingCustomSessionConfiguration:
             true
         case .smartCategories:
@@ -489,10 +473,6 @@ public enum FeatureFlag: String, CaseIterable {
             true
         case .newEpisodeNotificationsPushOptOut:
             true
-        case .whatsNewFeed:
-            true
-        case .whatsNewPolls:
-            false
         case .ignoreRouteChangeWhilePlayRequestPending:
             true
         case .ignoreUnsuccessfulBackgroundUpNextSync:

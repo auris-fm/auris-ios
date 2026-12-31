@@ -28,7 +28,6 @@ class BookmarkManager {
     let dataManager: BookmarkDataManager
     private let generalManager: DataManager
     private let playbackManager: PlaybackManager
-    private let cacheServerHandler: CacheServerHandler
 
     /// Called when a bookmark is created
     let onBookmarkCreated = PassthroughSubject<Event.Created, Never>()
@@ -41,12 +40,10 @@ class BookmarkManager {
 
     init(dataManager: BookmarkDataManager = DataManager.shared.bookmarks,
          generalManager: DataManager = .shared,
-         playbackManager: PlaybackManager = .shared,
-         cacheServerHandler: CacheServerHandler = .shared) {
+         playbackManager: PlaybackManager = .shared) {
         self.dataManager = dataManager
         self.generalManager = generalManager
         self.playbackManager = playbackManager
-        self.cacheServerHandler = cacheServerHandler
     }
 
     /// Plays the "bookmark created" tone
@@ -194,25 +191,13 @@ class BookmarkManager {
             } catch is CancellationError {
                 throw TitleGenerationError(reason: "cancelled", generator: "on_device")
             } catch {
-                FileLog.shared.addMessage("[Bookmarks] On-device title generation failed, falling back to the server: \(error)")
+                FileLog.shared.addMessage("[Bookmarks] On-device title generation failed: \(error)")
+                throw TitleGenerationError(reason: "on_device_error", generator: "on_device")
             }
         }
 #endif
 
-        let response: CacheServerHandler.BookmarkEnrichResponse
-        do {
-            response = try await cacheServerHandler.enrichBookmark(transcriptSnippet: transcriptSnippet)
-        } catch is CancellationError {
-            throw TitleGenerationError(reason: "cancelled", generator: "server")
-        } catch {
-            throw TitleGenerationError(reason: "server_error", generator: "server")
-        }
-
-        guard let title = response.title, !title.isEmpty else {
-            FileLog.shared.addMessage("[Bookmarks] Server title generation returned no title\(response.error.map { ": \($0)" } ?? "")")
-            throw TitleGenerationError(reason: "server_empty_title", generator: "server")
-        }
-        return TitleGeneration(title: title, generator: "server")
+        throw TitleGenerationError(reason: "on_device_unavailable", generator: "none")
     }
 
     /// A generated title, and which model wrote it.

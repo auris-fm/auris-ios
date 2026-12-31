@@ -16,8 +16,6 @@ class NowPlayingPlayerItemViewController: PlayerItemViewController {
     /// screen player.
     var placeholderArtwork: UIImage?
 
-    private var bannerTask: Task<Void, Never>? = nil
-
     // Detect Display Zoom (zoomed display makes UI elements appear larger).
     // Scale controls down slightly when zoomed to avoid oversized buttons.
     private var isZoomed: Bool {
@@ -262,31 +260,17 @@ class NowPlayingPlayerItemViewController: PlayerItemViewController {
     weak var smartBookmarksTipAnchor: UIView?
     var smartBookmarksTip: UIViewController?
 
-    private var bannerAdHostingController: PCHostingController<AnyView>?
-    private var bannerAdHeightConstraint: NSLayoutConstraint?
-    #if !APPCLIP
-    private var bannerAdModel: BannerAdModel?
-    #endif
-
     private let analyticsPlaybackHelper = AnalyticsPlaybackHelper.shared
 
     override func viewDidLoad() {
         super.viewDidLoad()
 
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (controller: NowPlayingPlayerItemViewController, _) in
-            #if !APPCLIP
-            if FeatureFlag.bannerAdPlayer.enabled {
-                controller.updateBannerAdHeight()
-            }
-            #endif
             controller.updateSize()
         }
 
         registerForTraitChanges([UITraitDisplayScale.self]) { (controller: NowPlayingPlayerItemViewController, _) in
             controller.resizeControls()
-            #if !APPCLIP
-            controller.updateBannerAdDisplayZoom()
-            #endif
         }
 
         setUpArtworkImageView()
@@ -314,33 +298,23 @@ class NowPlayingPlayerItemViewController: PlayerItemViewController {
         super.viewDidAppear(animated)
 
         #if !APPCLIP
-        // Show the overflow menu
-        if AnnouncementFlow.current == .bookmarksPlayer {
-            overflowTapped()
-        } else {
-            showSmartBookmarksTipIfNeeded()
-        }
+        showSmartBookmarksTipIfNeeded()
         #endif
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        loadBannerAd()
     }
 
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
 
-        // Layout and the banner can run before the view has a window to read Display Zoom from.
+        // Layout can run before the view has a window to read Display Zoom from.
         resizeControls()
-        #if !APPCLIP
-        updateBannerAdDisplayZoom()
-        #endif
     }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        bannerTask?.cancel()
         #if !APPCLIP
         dismissSmartBookmarksTip()
         #endif
@@ -367,27 +341,6 @@ class NowPlayingPlayerItemViewController: PlayerItemViewController {
             return
         }
         displayTranscript = true
-    }
-
-    private func loadBannerAd() {
-#if !APPCLIP
-        if SubscriptionHelper.shouldDisplayPlayerBannerAd {
-            DiscoverServerHandler.shared.blazePromotion(for: .player) { [weak self] promotion, shouldAnimate in
-                guard let self else { return }
-
-                if shouldAnimate {
-                    self.bannerTask = Task { [weak self] in
-                        try? await Task.sleep(for: .seconds(2))
-                        await MainActor.run {
-                            self?.addAdBanner(promotion: promotion, animated: true)
-                        }
-                    }
-                } else {
-                    self.addAdBanner(promotion: promotion, animated: false)
-                }
-            }
-        }
-#endif
     }
 
     /// The parent, or, in the large screen layout, the parent of the pane it's shown in.
@@ -419,11 +372,6 @@ class NowPlayingPlayerItemViewController: PlayerItemViewController {
 
         resizeControls()
 
-        #if !APPCLIP
-        if FeatureFlag.bannerAdPlayer.enabled {
-            updateBannerAdHeight()
-        }
-        #endif
     }
 
     private func resizeControls() {
@@ -557,9 +505,6 @@ class NowPlayingPlayerItemViewController: PlayerItemViewController {
         removeAllCustomObservers()
 
         #if !APPCLIP
-        if FeatureFlag.bannerAdPlayer.enabled {
-            removeBannerAd()
-        }
         // Drop any in-flight generated-chapter resolve so a dismissed player can't
         // seek later (matching ChaptersViewController), and clear a skip spinner
         // left mid-resolve so a reused player doesn't reappear with a dimmed button.
@@ -865,97 +810,6 @@ class NowPlayingPlayerItemViewController: PlayerItemViewController {
             skipBackBtn.finishedTransition()
             skipFwdBtn.finishedTransition()
         })
-    }
-
-    // MARK: Banner Ad
-
-    func addAdBanner(promotion: BlazePromotion, animated: Bool = true) {
-        removeBannerAd()
-
-        guard let stackView = episodeImage.superview as? UIStackView else { return }
-
-        let model = BannerAdModel(promotion: promotion) {
-            UIApplication.shared.openSafariVCIfPossible(promotion.urlApple)
-        }
-
-        let hostingController = PCHostingController(rootView: bannerAdView(model: model))
-
-        hostingController.view.translatesAutoresizingMaskIntoConstraints = false
-        hostingController.view.backgroundColor = .clear
-
-        let targetSize = CGSize(width: stackView.bounds.width, height: UIView.layoutFittingCompressedSize.height)
-        let size = hostingController.sizeThatFits(in: targetSize)
-
-        addChild(hostingController)
-        let adUiView = hostingController.view!
-
-        stackView.insertArrangedSubview(adUiView, at: 0)
-
-        adUiView.alpha = 0
-        let topConstraint = adUiView.topAnchor.constraint(equalTo: view.topAnchor, constant: -120)
-
-        let heightConstraint = hostingController.view.heightAnchor.constraint(equalToConstant: size.height)
-        NSLayoutConstraint.activate([
-            heightConstraint,
-            topConstraint,
-        ])
-
-        hostingController.didMove(toParent: self)
-        bannerAdHostingController = hostingController
-        bannerAdHeightConstraint = heightConstraint
-        bannerAdModel = model
-
-        view.layoutIfNeeded()
-
-        if animated {
-            // Animate move first
-            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut]) {
-                topConstraint.constant = 0
-                self.view.layoutIfNeeded()
-            }
-
-            // Animate opacity second so it's more noticeable
-            UIView.animate(withDuration: 0.2, delay: 0.05) {
-                adUiView.alpha = 1
-            }
-        } else {
-            topConstraint.constant = 0
-            adUiView.alpha = 1
-        }
-    }
-
-    private func removeBannerAd() {
-        guard let hostingController = bannerAdHostingController else { return }
-
-        hostingController.willMove(toParent: nil)
-        hostingController.view.removeFromSuperview()
-        hostingController.removeFromParent()
-        bannerAdHostingController = nil
-        bannerAdHeightConstraint = nil
-        bannerAdModel = nil
-    }
-
-    private func bannerAdView(model: BannerAdModel) -> AnyView {
-        AnyView(BannerAdView(model: model, colors: .playerColors(Theme.shared), isDisplayZoomed: isZoomed).padding(16))
-    }
-
-    private func updateBannerAdDisplayZoom() {
-        guard let hostingController = bannerAdHostingController, let bannerAdModel else { return }
-
-        hostingController.rootView = .init(content: bannerAdView(model: bannerAdModel), modifier: hostingController.rootView.modifier)
-        updateBannerAdHeight()
-    }
-
-    private func updateBannerAdHeight() {
-        guard let hostingController = bannerAdHostingController,
-              let heightConstraint = bannerAdHeightConstraint,
-              let stackView = episodeImage.superview as? UIStackView else { return }
-
-        let targetSize = CGSize(width: stackView.bounds.width, height: UIView.layoutFittingCompressedSize.height)
-        let size = hostingController.sizeThatFits(in: targetSize)
-
-        heightConstraint.constant = size.height
-        view.layoutIfNeeded()
     }
 
     #endif

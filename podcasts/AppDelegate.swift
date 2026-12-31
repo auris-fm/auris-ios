@@ -27,8 +27,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     private var backgroundSignOutListener: BackgroundSignOutListener?
     private(set) var appInstallState: AppLifecycleAnalytics.AppInstallState?
 
-    lazy var whatsNew = WhatsNew()
-
     private var voiceControlService: VoiceControlService?
 
     // MARK: - App Lifecycle
@@ -97,7 +95,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 // Anchor the EAC cadence on fresh install so the modal waits a full interval before
                 // its first show (existing users updating leave it nil and see it immediately).
                 Settings.encourageAccountCreationReferenceDate = Date()
-                WhatsNewManager.shared.startFeed()
             case .sameVersion:
                 break
             }
@@ -208,10 +205,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     func handleBecomeActive() {
         setupSignOutListener()
         appLifecycleAnalytics.didBecomeActive()
-
-        if FeatureFlag.whatsNewFeed.enabled {
-            WhatsNewManager.shared.refreshIfNeeded()
-        }
 
         // give the network a few seconds to come up before refreshing, also only refresh if the last refresh was more than 5 minutes ago
         let lastUpdateTime = ServerSettings.lastRefreshEndTime()

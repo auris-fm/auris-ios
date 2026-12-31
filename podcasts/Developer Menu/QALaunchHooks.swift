@@ -214,11 +214,6 @@ enum QALaunchHooks {
     private static func quiet() {
         Settings.shouldShowInitialOnboardingFlow = false
         Settings.encourageAccountCreationReferenceDate = Date()
-        Settings.lastWhatsNewShown = Settings.appVersion().split(separator: ".").prefix(2).joined(separator: ".")
-        if let versionCode = WhatsNewHelper.extractWhatsNewInfo()?.versionCode {
-            Settings.whatsNewLastAcknowledged = versionCode
-        }
-        Settings.showWhatsNewDot = false
         for year in EndOfYear.Year.allCases.compactMap(\.year) {
             Settings.setHasShownModalForEndOfYear(true, year: year)
             Settings.setShowBadgeForEndOfYear(false, year: year)

@@ -42,7 +42,6 @@ protocol NavigationProtocol: AnyObject {
     func showTermsOfUse()
     func showPrivacyPolicy()
 
-    func showWhatsNew(whatsNewInfo: WhatsNewInfo)
 
     func showApproveDevice(code: String?)
 

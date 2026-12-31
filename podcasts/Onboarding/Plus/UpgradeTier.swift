@@ -40,7 +40,6 @@ extension UpgradeTier {
 
     static var plusMonthlyFeatures: [UpgradeTier.TierFeature] {
         return [
-            bannerAdsFeature,
             generatedTranscriptsFeature,
             foldersFeature,
             upNextShuffleFeature,
@@ -55,7 +54,6 @@ extension UpgradeTier {
 
     static var plusYearlyFeatures: [UpgradeTier.TierFeature] {
         return [
-            bannerAdsFeature,
             generatedTranscriptsFeature,
             foldersFeature,
             upNextShuffleFeature,
@@ -78,10 +76,6 @@ extension UpgradeTier {
             TierFeature(iconName: "patron-icons", title: L10n.patronFeatureProfileIcons),
             TierFeature(iconName: "plus-feature-love", title: L10n.plusFeatureGratitude)
         ].compactMap { $0 }
-    }
-
-    static var bannerAdsFeature: UpgradeTier.TierFeature? {
-        (FeatureFlag.bannerAdPodcasts.enabled || FeatureFlag.bannerAdPlayer.enabled) ? .init(iconName: "unsubscribe", title: L10n.plusMarketingNoBannerAds) : nil
     }
 
     static var generatedTranscriptsFeature: UpgradeTier.TierFeature? {

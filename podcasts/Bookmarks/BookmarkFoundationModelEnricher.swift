@@ -7,7 +7,6 @@ import NaturalLanguage
 /// Generates a title for a bookmark on-device using Apple's Foundation Models,
 /// from the transcript text surrounding the bookmark's position.
 ///
-/// On-device alternative to `CacheServerHandler.enrichBookmark(transcriptSnippet:)`.
 @available(iOS 26.0, *)
 final class BookmarkFoundationModelEnricher {
     enum EnrichmentError: Error {

@@ -445,7 +445,6 @@ enum PlusUpgradeViewSource: String {
     case onboardingRecommendations = "onboarding_recommendations"
     case encourageAccountCreation = "encourage_account_creation"
     case suggestedFolders = "suggested_folders"
-    case bannerAd = "banner_ad"
     case login
     case accountCreated = "account_created"
     case account
@@ -459,7 +458,6 @@ enum PlusUpgradeViewSource: String {
     case deselectChapters = "deselect_chapters"
     case headphoneSettings =  "headphone_settings"
     case bookmarksShelfAction = "bookmarks_shelf_action"
-    case whatsNew = "whats_new"
     case sonosLink = "sonos_link"
     case deepLink
     case deviceApproval = "device_approval"
@@ -480,8 +478,6 @@ enum PlusUpgradeViewSource: String {
             return L10n.paywallDynamicHeadlineWatch
         case .files:
             return L10n.paywallDynamicHeadlineFiles
-        case .bannerAd:
-            return L10n.paywallDynamicHeadlineBannerAd
         default:
             return L10n.plusMarketingTitle
         }

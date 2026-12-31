@@ -119,23 +119,12 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
 
     private var cancellables = Set<AnyCancellable>()
 
-    private lazy var whatsNewButton: UIBarButtonItem = {
-        let button = UIBarButtonItem(image: UIImage(named: "whatsnew_inbox"), style: .plain, target: self, action: #selector(whatsNewTapped))
-        button.accessibilityLabel = L10n.whatsNew
-        button.accessibilityIdentifier = "What's New"
-        return button
-    }()
-
     // MARK: - View Events
 
     override func viewDidLoad() {
         customRightBtn = UIBarButtonItem(image: UIImage(named: "profile-settings"), style: .plain, target: self, action: #selector(settingsTapped))
         customRightBtn?.accessibilityLabel = L10n.accessibilityProfileSettings
         customRightBtn?.accessibilityIdentifier = "Settings"
-        if FeatureFlag.whatsNewFeed.enabled {
-            extraRightButtons = [whatsNewButton]
-            updateWhatsNewButton()
-        }
 
         super.viewDidLoad()
 
@@ -153,14 +142,12 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
         updateFooterFrame()
         setupRefreshControl()
         insetAdjuster.setupInsetAdjustmentsForMiniPlayer(scrollView: profileTable)
-        observeWhatsNewFeed()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
 
         updateDisplayedData()
-        updateWhatsNewButton()
 
         Analytics.track(.profileShown)
     }
@@ -178,7 +165,6 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
         addCustomObserver(ServerNotifications.subscriptionStatusChanged, selector: #selector(handleDataChangedNotification))
         addCustomObserver(.userLoginDidChange, selector: #selector(handleDataChangedNotification))
         addCustomObserver(.serverUserWillBeSignedOut, selector: #selector(handleDataChangedNotification))
-        addCustomObserver(.whatsNewDismissed, selector: #selector(whatsNewDismissed))
         addCustomObserver(EndOfYear.eoyEligibilityDidChange, selector: #selector(handleDataChangedNotification))
 
         addCustomObserver(Constants.Notifications.tappedOnSelectedTab, selector: #selector(checkForScrollTap(_:)))
@@ -186,9 +172,6 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
         if EndOfYear.isEligible {
             NotificationCenter.postOnMainThread(notification: Constants.Notifications.profileSeen)
         }
-
-        whatsNewDismissed()
-        markWhatsNewFeedAsSeenIfOnScreen()
 
         if FeatureFlag.cancelSubscriptionSurvey.enabled,
            SyncManager.isUserLoggedIn(),
@@ -206,7 +189,6 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
 
     override func handleThemeChanged() {
         updateRefreshFooterColors()
-        updateWhatsNewButton()
     }
 
     private func updateRefreshFooterColors() {
@@ -226,11 +208,6 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
 
         let settingsController = SettingsViewController()
         navigationController?.pushViewController(settingsController, animated: true)
-    }
-
-    @objc private func whatsNewTapped() {
-        let feedViewController = WhatsNewFeedViewController(viewModel: WhatsNewFeedViewModel())
-        navigationController?.pushViewController(feedViewController, animated: true)
     }
 
     private func refreshTapped() {
@@ -492,29 +469,6 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
         profileTable.tableFooterView = footerView
     }
 
-    // MARK: - What's New Autoplay flow
-
-    @objc private func whatsNewDismissed() {
-        showGeneralSettingsIfNeeded()
-        showHeadphoneControlsFromWhatsNew()
-    }
-
-    private func showGeneralSettingsIfNeeded() {
-        if AnnouncementFlow.current == .autoPlay {
-            let generalSettingsViewController = GeneralSettingsViewController()
-            navigationController?.pushViewController(generalSettingsViewController, animated: true)
-        }
-    }
-
-    // Pushes to the headphone controls if shown from the what's new
-    private func showHeadphoneControlsFromWhatsNew() {
-        guard AnnouncementFlow.current == .bookmarksProfile else { return }
-
-        let controller = HeadphoneSettingsViewController()
-        navigationController?.pushViewController(controller, animated: true)
-        AnnouncementFlow.current = .none
-    }
-
 }
 
 // MARK: - PlusLockedInfoDelegate
@@ -540,47 +494,6 @@ extension ProfileViewController: PlusLockedInfoDelegate {
 private extension ProfileViewController {
     /// Keeps the dot on the What's New button in step with the feed, and the dot on the tab off, while
     /// Profile is on screen.
-    func observeWhatsNewFeed() {
-        guard FeatureFlag.whatsNewFeed.enabled else { return }
-
-        let manager = WhatsNewManager.shared
-        Publishers.Merge3(
-            manager.$catalog.dropFirst().map { _ in },
-            manager.$readState.dropFirst().map { _ in },
-            NotificationCenter.default.publisher(for: ServerNotifications.showWhatsNewDotChanged).map { _ in }
-        )
-        .receive(on: DispatchQueue.main)
-        .sink { [weak self] _ in
-            self?.updateWhatsNewButton()
-            self?.markWhatsNewFeedAsSeenIfOnScreen()
-        }
-        .store(in: &cancellables)
-    }
-
-    func markWhatsNewFeedAsSeenIfOnScreen() {
-        guard FeatureFlag.whatsNewFeed.enabled, view.window != nil else { return }
-        WhatsNewManager.shared.markFeedAsSeen()
-    }
-
-    func updateWhatsNewButton() {
-        guard FeatureFlag.whatsNewFeed.enabled else { return }
-
-        let showsDot = WhatsNewManager.shared.showsDotOnWhatsNewButton()
-        let tintColor: UIColor? = LiquidGlass.isEnabled ? .label : nil
-        let inbox = UIImage(named: "whatsnew_inbox")
-        if showsDot {
-            // The dot image bakes the colour in, so resolve `.label` against the active theme rather than
-            // the system appearance: the window's interface style follows the theme, and may not have
-            // changed yet when a theme change lands here.
-            let traits = UITraitCollection(userInterfaceStyle: Theme.isDarkTheme ? .dark : .light)
-            let iconColor = (tintColor ?? AppTheme.navBarIconsColor()).resolvedColor(with: traits)
-            whatsNewButton.image = inbox?.withUnreadDot(color: ThemeColor.support05(), iconColor: iconColor)
-        } else {
-            whatsNewButton.image = inbox
-        }
-        whatsNewButton.tintColor = tintColor
-        whatsNewButton.accessibilityValue = showsDot ? L10n.badgeNew : nil
-    }
 }
 
 private extension UIImage {
