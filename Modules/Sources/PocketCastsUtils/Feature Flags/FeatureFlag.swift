@@ -74,7 +74,7 @@ public enum FeatureFlag: String, CaseIterable {
     /// Enable Libro.fm icons in Paywall
     case libroFm
 
-    /// Any time watch data is sent, we refresh the watch logs and save them to a file for sending to Zendesk or exporting
+    /// Any time watch data is sent, we refresh the watch logs and save them to a file for exporting
     case refreshAndSaveWatchLogsOnSend
 
     /// Avoid replace actions for Up Next episode queue when swapping the currently playing episode

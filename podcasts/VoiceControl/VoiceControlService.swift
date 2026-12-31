@@ -1009,9 +1009,6 @@ class VoiceControlService: ObservableObject {
                     } else {
                         self?.gracePeriodSignal.releaseInFlightTurn(utteranceId: input.utteranceId)
                     }
-                    #if STAGING
-                    DebugLogUpload.clearActiveRequestId(if: input.utteranceId)
-                    #endif
                     if let notifyTerminal { Task { @MainActor in notifyTerminal(input, terminal) } }
                     if terminal == .routed, let notifyFinished {
                         Task { @MainActor in notifyFinished(input) }
@@ -1254,9 +1251,6 @@ class VoiceControlService: ObservableObject {
         // its terminal outcome below, so eligibility lasts exactly as long as the work is live.
         asrEngine.onTurnAdmitted = { [weak self] utteranceId, origin, earlyConnectionTag, speechEndedAt, endpointDecisionAt in
             guard let self else { return }
-            #if STAGING
-            DebugLogUpload.setActiveRequestId(utteranceId)
-            #endif
             self.gracePeriodSignal.admitInFlightTurn(utteranceId: utteranceId, origin: origin)
             // Pin the connection to this utterance at the first instant its identity exists, so
             // this turn's cloud route may take it and any other utterance is refused it. A real
@@ -1271,9 +1265,6 @@ class VoiceControlService: ObservableObject {
         // reservation here, so it cannot leak for the life of the process.
         asrEngine.onTurnReleased = { [weak self] utteranceId, earlyConnectionTag in
             guard let self else { return }
-            #if STAGING
-            DebugLogUpload.clearActiveRequestId(if: utteranceId)
-            #endif
             self.gracePeriodSignal.releaseInFlightTurn(utteranceId: utteranceId)
             guard let tag = earlyConnectionTag else { return }
             // The turn left the engine without reaching routing, so the connection it opened will
@@ -1563,9 +1554,6 @@ class VoiceControlService: ObservableObject {
         // submission settles — success, silent stale drop, or any other terminal. The
         // suppression/failed-send discards release through the interruption state's hook.
         gracePeriodSignal.releaseInFlightTurn(utteranceId: released.utteranceId)
-        #if STAGING
-        DebugLogUpload.clearActiveRequestId(if: released.utteranceId)
-        #endif
     }
 
     /// Returns the actual routing disposition, distinguishing capture loss from interruption suppression.
@@ -1721,7 +1709,7 @@ class VoiceControlService: ObservableObject {
             // turn and eventually play the error earcon — the outcome the silent
             // rule forbids.
             FileLog.shared.addMessage(
-                "[VoicePipeline] session-start capture ← '\(transcript)' — not routed, silent"
+                "[VoicePipeline] session-start capture — not routed, silent"
             )
             // The record still closes honestly: routing and execution did not run, and the
             // app owns that decision. A wake-only capture states the enumerated `wake_only`
@@ -1814,14 +1802,14 @@ class VoiceControlService: ObservableObject {
                 return .routed
             }
 
-            FileLog.shared.addMessage("[VoicePipeline] intent \(intent) ← '\(transcript)'")
+            FileLog.shared.addMessage("[VoicePipeline] intent \(VoiceAnalytics.logName(of: intent))")
             guard isListening else { return .dropped }
             // A turn whose admission was RETIRED (privacy/route) must not execute, even when the
             // router chose an intent locally: retirement means the user's speech may no longer be
             // safe to act on, and the model-chosen path would otherwise run it directly without
             // ever consulting the reservation.
             guard !gracePeriodSignal.isRetiredTurn(input.utteranceId) else {
-                FileLog.shared.addMessage("[VoicePipeline] intent refused (admission retired) ← '\(transcript)'")
+                FileLog.shared.addMessage("[VoicePipeline] intent refused (admission retired)")
                 return .routed
             }
             // RE-CHECK suppression immediately before dispatch: a refusal that landed while this
@@ -1924,7 +1912,7 @@ class VoiceControlService: ObservableObject {
                 // error chime and no allowance accounting.
                 if gracePeriodSignal.lastRefusalWasSupersededTurn(utteranceId: input.utteranceId) {
                     FileLog.shared.addMessage(
-                        "[VoicePipeline] cloud escalation dropped (origin superseded by a newer wake) ← '\(transcript)'"
+                        "[VoicePipeline] cloud escalation dropped (origin superseded by a newer wake)"
                     )
                     settleOwnedCapture(captureContext, cancelled: true, reason: "stale_origin_superseded")
                     return .dropped
@@ -1941,7 +1929,7 @@ class VoiceControlService: ObservableObject {
                     ? "allowance already spent this window"
                     : "no open session window"
                 FileLog.shared.addMessage(
-                    "[VoicePipeline] cloud escalation refused (\(cause)) ← '\(transcript)' (reason=\(reason ?? "?"))"
+                    "[VoicePipeline] cloud escalation refused (\(cause)) (reason=\(reason ?? "?"))"
                 )
                 if gracePeriodSignal.claimRefusalTone() {
                     await audioRenderer.playEarcon(.error)
@@ -1950,7 +1938,7 @@ class VoiceControlService: ObservableObject {
             }
             if let dispatchGeneration {
                 let reasonText = reason ?? "?"
-                FileLog.shared.addMessage("[VoicePipeline] cloud escalation ← '\(transcript)' (reason=\(reasonText))")
+                FileLog.shared.addMessage("[VoicePipeline] cloud escalation (reason=\(reasonText))")
                 // No error earcon here: the user is getting an answer. A dispatch
                 // that itself fails carries its own earcon from the sink.
                 // Marked as a fallback so the executor extends the window without
@@ -1989,7 +1977,7 @@ class VoiceControlService: ObservableObject {
             }
 
             FileLog.shared.addMessage(
-                "[VoicePipeline] intent none ← '\(transcript)' stage=\(stage) reason=\(reason ?? "?")"
+                "[VoicePipeline] intent none stage=\(stage) reason=\(reason ?? "?")"
             )
             // Every turn reaching here is `.stayLocal`: escalation was refused
             // and already handled above (tone on the window's first refusal),

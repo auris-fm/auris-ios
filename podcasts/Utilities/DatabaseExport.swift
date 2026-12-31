@@ -62,16 +62,8 @@ class DatabaseExport {
 
             try fileManager.createDirectory(at: exportDirectory, withIntermediateDirectories: true)
 
-            let phoneLogFile = try await FileLog.shared.logFileForUpload()
-            try moveFile(phoneLogFile, exportDirectory: exportDirectory, exportFileName: "ios-logs.txt")
-
             let debugInfoFile = exportDirectory.appendingPathComponent("info.txt")
             fileManager.createFile(atPath: debugInfoFile.path, contents: DebugInfo.string(optOut: UserDefaults.standard.debugOptedOut).data(using: .utf8))
-
-            let watchLogFile = try await FileLog.shared.watchLogFileForUpload()
-            if let watchLogFile {
-                try moveFile(watchLogFile, exportDirectory: exportDirectory, exportFileName: "watchos-logs.txt")
-            }
 
             // Write the bundle document
             let exportFile = exportDirectory.appendingPathComponent("export", conformingTo: .pcasts)
@@ -83,10 +75,5 @@ class DatabaseExport {
             FileLog.shared.addMessage("[Export] Prepare failed with error: \(error)")
             return nil
         }
-    }
-
-    private func moveFile(_ logFilePath: String, exportDirectory: URL, exportFileName: String) throws {
-        let exportFilePath = exportDirectory.appendingPathComponent(exportFileName, isDirectory: false)
-        try fileManager.copyItem(at: URL(fileURLWithPath: logFilePath), to: exportFilePath)
     }
 }

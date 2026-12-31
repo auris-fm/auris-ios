@@ -4611,5 +4611,15 @@ Auris。</string>
     <key>voice_sharing_bounds</key>
     <string>每段录音最多 5 秒，最多保留 %1$d 天。</string>
 
+    <key>feedback_form_title</key>
+    <string>发送反馈</string>
+    <key>feedback_form_message_placeholder</key>
+    <string>您的消息、应用的诊断日志、您登录后的 Auris 账号 ID、应用版本和设备详细信息会发送给 Auris 团队，并在 AI 的帮助下阅读。我们会阅读每条消息，但不能承诺回复。</string>
+    <key>feedback_form_send</key>
+    <string>发送</string>
+    <key>feedback_form_sent</key>
+    <string>谢谢，您的反馈将会发送</string>
+    <key>feedback_form_send_failed</key>
+    <string>您的反馈无法发送。请重试。</string>
   </dict>
 </plist>

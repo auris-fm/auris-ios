@@ -4611,5 +4611,15 @@ Auris на полную мощность.</string>
     <key>voice_sharing_bounds</key>
     <string>Не более 5 секунд на запись, срок хранения — не более %1$d дн.</string>
 
+    <key>feedback_form_title</key>
+    <string>Отправить отзыв</string>
+    <key>feedback_form_message_placeholder</key>
+    <string>Ваше сообщение, диагностический журнал приложения, ваш ID аккаунта Auris (если вы вошли), версия приложения и сведения об устройстве отправляются команде Auris и читаются с помощью ИИ. Мы читаем каждое сообщение, но не можем обещать ответ.</string>
+    <key>feedback_form_send</key>
+    <string>Отправить</string>
+    <key>feedback_form_sent</key>
+    <string>Спасибо, ваш отзыв будет отправлен</string>
+    <key>feedback_form_send_failed</key>
+    <string>Не удалось отправить отзыв. Попробуйте ещё раз.</string>
   </dict>
 </plist>

@@ -169,7 +169,7 @@ final class LfmIntentRouter: IntentClassifying {
         guard let release, let inputFormat else {
             modelUsed(nil)
             lock.unlock()
-            FileLog.shared.addMessage("[VoicePipeline] LFM router not ready for: \"\(trimmed)\"")
+            FileLog.shared.addMessage("[VoicePipeline] LFM router not ready")
             let cachedFormat = modelManager.lfmRouterInputFormat()
             if let cachedFormat, !cachedFormat.isReadyForInference {
                 report(
@@ -419,7 +419,7 @@ final class LfmIntentRouter: IntentClassifying {
             }
             stages.parseRepairMs = elapsedMs(since: parseStart)
 
-            FileLog.shared.addMessage("[VoicePipeline] Classified: \(extracted.name)(\(extracted.arguments))")
+            FileLog.shared.addMessage("[VoicePipeline] Classified: \(extracted.name)")
 
             let mapStart = now()
             if let intent = mapper.map(extracted) {

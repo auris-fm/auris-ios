@@ -4603,5 +4603,15 @@ Je kan nu dus met een gerust hart de lay-out van de pagina podcasts gaan aanpass
     <key>voice_sharing_bounds</key>
     <string>Maximaal 5 seconden per opname, hooguit %1$d dagen bewaard.</string>
 
+    <key>feedback_form_title</key>
+    <string>Feedback versturen</string>
+    <key>feedback_form_message_placeholder</key>
+    <string>Je bericht, het diagnostische logboek van de app, je Auris-account-ID als je bent ingelogd, de app-versie en apparaatgegevens worden naar het Auris-team gestuurd en met hulp van AI gelezen. We lezen elk bericht, maar kunnen geen antwoord beloven.</string>
+    <key>feedback_form_send</key>
+    <string>Versturen</string>
+    <key>feedback_form_sent</key>
+    <string>Bedankt, je feedback wordt verstuurd</string>
+    <key>feedback_form_send_failed</key>
+    <string>Je feedback kon niet worden verstuurd. Probeer het opnieuw.</string>
   </dict>
 </plist>

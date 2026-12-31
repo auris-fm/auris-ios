@@ -4611,5 +4611,15 @@ Pocket Casts は間違いなく、ポッドキャストを聴くための最高�
     <key>voice_sharing_bounds</key>
     <string>録音は1件あたり最大5秒、保持期間は最大%1$d日です。</string>
 
+    <key>feedback_form_title</key>
+    <string>フィードバックを送信</string>
+    <key>feedback_form_message_placeholder</key>
+    <string>メッセージ、アプリの診断ログ、ログインしている場合はAurisアカウントID、アプリのバージョン、端末の詳細がAurisチームに送信され、AIの支援を受けて読まれます。すべてのメッセージを読みますが、返信をお約束することはできません。</string>
+    <key>feedback_form_send</key>
+    <string>送信</string>
+    <key>feedback_form_sent</key>
+    <string>ありがとうございます。フィードバックは送信されます</string>
+    <key>feedback_form_send_failed</key>
+    <string>フィードバックを送信できませんでした。もう一度お試しください。</string>
   </dict>
 </plist>

@@ -4611,5 +4611,15 @@ Detta innebär att du kan koppla av med vetskapen om att allt det hårda arbete 
     <key>voice_sharing_bounds</key>
     <string>Högst 5 sekunder per inspelning, sparas högst %1$d dagar.</string>
 
+    <key>feedback_form_title</key>
+    <string>Skicka feedback</string>
+    <key>feedback_form_message_placeholder</key>
+    <string>Ditt meddelande, appens diagnostiska logg, ditt Auris-konto-ID om du är inloggad, appversion och enhetsinformation skickas till Auris-teamet och läses med hjälp av AI. Vi läser varje meddelande, men kan inte lova ett svar.</string>
+    <key>feedback_form_send</key>
+    <string>Skicka</string>
+    <key>feedback_form_sent</key>
+    <string>Tack, din feedback kommer att skickas</string>
+    <key>feedback_form_send_failed</key>
+    <string>Din feedback kunde inte skickas. Försök igen.</string>
   </dict>
 </plist>

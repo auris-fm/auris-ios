@@ -189,7 +189,7 @@ class AVSpeechTtsEngine: NSObject, TtsEngineProtocol {
     }
 
     func speak(text: String, language: String) async {
-        FileLog.shared.addMessage("[VoicePipeline] Speaking: \"\(text)\" (\(language))")
+        FileLog.shared.addMessage("[VoicePipeline] Speaking (\(language)) chars=\(text.count)")
         startGeneration &+= 1
         let generation = startGeneration
         await synthesizer.engineWillPrepareUtterance(text: text)
