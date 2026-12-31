@@ -154,9 +154,14 @@ final class PocketCastsExitScanTests: XCTestCase {
         }
 
         var applied: [Bool] = []
-        FirebaseAnalyticsCollection.apply(optedOut: true) { applied.append($0) }
-        FirebaseAnalyticsCollection.apply(optedOut: false) { applied.append($0) }
+        FirebaseAnalyticsCollection.apply(optedOut: true, isConfigured: { true }) { applied.append($0) }
+        FirebaseAnalyticsCollection.apply(optedOut: false, isConfigured: { true }) { applied.append($0) }
         XCTAssertEqual(applied, [false, true], "Firebase Analytics collection must follow the app's analytics opt-out state")
+
+        // Stub-plist launches never configure Firebase, so the switch must not be touched there.
+        var touched = false
+        FirebaseAnalyticsCollection.apply(optedOut: false, isConfigured: { false }) { _ in touched = true }
+        XCTAssertFalse(touched, "no Firebase call when Firebase was never configured")
 
         // The app wires it at launch and in both opt-in and opt-out paths
         let appDelegate = try String(contentsOfFile: root + "/podcasts/AppDelegate.swift", encoding: .utf8)
