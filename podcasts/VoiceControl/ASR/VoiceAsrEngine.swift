@@ -719,6 +719,14 @@ class VoiceAsrEngine {
     /// the model's hash. Read only where the check is enabled (debug builds).
     static let speakerCheckThreshold: Float = 0.3
 
+    /// The drop log line for a different-speaker verdict. Carries the similarity
+    /// score the check used when there is one (`score=…`, Android parity) so the
+    /// check's accuracy can be assessed; the score stays in the app log.
+    static func speakerCheckDropLogMessage(score: Float?) -> String {
+        let note = score.map { String(format: ", score=%.3f", $0) } ?? ""
+        return "[VoicePipeline] speaker check → drop (different speaker\(note))"
+    }
+
     /// Called once when trailing silence begins on an utterance whose early wake score is already
     /// positive — that is, an addressed utterance the user appears to have finished speaking.
     ///
@@ -1808,7 +1816,7 @@ class VoiceAsrEngine {
                 // PRIVACY: the utterance dies here — nothing routes, and the
                 // sharing path consumes its capture instead of finalizing it, so
                 // a stranger's audio never leaves the device.
-                FileLog.shared.addMessage("[VoicePipeline] speaker check → drop (different speaker)")
+                FileLog.shared.addMessage(VoiceAsrEngine.speakerCheckDropLogMessage(score: speakerDecisionSource?.dropScore))
                 contributionCollector?.speechCancelled(context: utteranceContext)
                 return
             }
