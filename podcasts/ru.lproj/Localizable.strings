@@ -165,34 +165,6 @@
     <string>После прослушивания</string>
     <key>all_results</key>
     <string>Лучшие результаты</string>
-    <key>announcement_autoplay_description</key>
-    <string>Если в очереди «Следующие» ничего нет, после выпуска, который вы слушаете, автоматически запустится другой из этого шоу или списка.</string>
-    <key>announcement_autoplay_title</key>
-    <string>А вот и автовоспроизведение!</string>
-    <key>announcement_bookmarks_description</key>
-    <string>Теперь вы можете сохранять отметки времени выпусков, используя меню действий проигрывателя или настроив действие с наушниками.</string>
-    <key>announcement_bookmarks_title</key>
-    <string>Закладки уже готовы!</string>
-    <key>announcement_bookmarks_title_beta</key>
-    <string>Примите участие в бета-тестировании закладок!</string>
-    <key>announcement_deselect_chapters_free</key>
-    <string>Подпишитесь на Plus, и вы сможете предварительно выбирать и автоматически пропускать главы во всех выпусках, поддерживающих эту функцию.</string>
-    <key>announcement_deselect_chapters_patron</key>
-    <string>В рамках подписки на Patron вы теперь можете предварительно выбирать и автоматически пропускать главы во всех выпусках, поддерживающих эту функцию.</string>
-    <key>announcement_deselect_chapters_plus</key>
-    <string>В рамках подписки на Plus вы теперь можете предварительно выбирать и автоматически пропускать главы во всех выпусках, поддерживающих эту функцию.</string>
-    <key>announcement_slumber_code_copied</key>
-    <string>Код скопирован в буфер обмена</string>
-    <key>announcement_slumber_non_plus_description</key>
-    <string>Подпишитесь на Plus Yearly и получите в качестве бонуса годовую подписку на контент Slumber Studios — подкасты, которые подарят вам самые сладкие сны. Подробнее.</string>
-    <key>announcement_slumber_plus_description</key>
-    <string>Примените код %1$@ и получайте удовольствие, пользуясь годовой подпиской на контент Slumber Studios в качестве бонуса за подписку на Yearly Plus. Подробнее.</string>
-    <key>announcement_slumber_plus_description_learn_more</key>
-    <string>Подробнее</string>
-    <key>announcement_slumber_redeem</key>
-    <string>Использовать код</string>
-    <key>announcement_slumber_title</key>
-    <string>Мечтайте о большем</string>
     <key>app_badge</key>
     <string>Значок приложения</string>
     <key>app_clip_placholder_message</key>
@@ -329,24 +301,6 @@
     <string>Назад</string>
     <key>badge_new</key>
     <string>Создать</string>
-    <key>banner_ads_info_label</key>
-    <string>Реклама</string>
-    <key>banner_ads_remove_ads</key>
-    <string>Отключить рекламу</string>
-    <key>banner_ads_report_ad</key>
-    <string>Пожаловаться на рекламу</string>
-    <key>banner_ads_report_ad_title</key>
-    <string>Почему вы хотите пожаловаться на эту рекламу?</string>
-    <key>banner_ads_report_broken</key>
-    <string>Похоже, эта реклама работает некорректно</string>
-    <key>banner_ads_report_confirmation</key>
-    <string>Вы пожаловались на эту рекламу.</string>
-    <key>banner_ads_report_malicious</key>
-    <string>Это вредоносная реклама</string>
-    <key>banner_ads_report_other</key>
-    <string>Другое</string>
-    <key>banner_ads_report_too_often</key>
-    <string>Я вижу эту рекламу слишком часто</string>
     <key>beta_purchase_disabled</key>
     <string>Загрузите Pocket Casts из App Store, чтобы приобрести %1$@.</string>
     <key>beta_thank_you</key>
@@ -591,12 +545,6 @@ Pocket Casts Plus</string>
     <string>%1$@ формат, %2$@ из %3$@</string>
     <key>clips_start_time_accessibility_label</key>
     <string>Начало клипа</string>
-    <key>clips_whats_new_button_title</key>
-    <string>Понятно</string>
-    <key>clips_whats_new_message</key>
-    <string>Теперь вы можете публиковать клипы из ваших любимых фрагментов любого выпуска. Мы также упростили публикацию контента во всех социальных сетях.</string>
-    <key>clips_whats_new_title</key>
-    <string>Теперь можно делиться клипами!</string>
     <key>close</key>
     <string>Закрыть</string>
     <key>color</key>
@@ -1964,8 +1912,6 @@ Auris на полную мощность.</string>
     <string>Подписаться на Patron</string>
     <key>pause</key>
     <string>Пауза</string>
-    <key>paywall_dynamic_headline_banner_ad</key>
-    <string>Забудьте о рекламных баннерах и не только благодаря Pocket Casts Plus</string>
     <key>paywall_dynamic_headline_files</key>
     <string>Загружайте свои файлы при помощи Pocket Casts Plus и многое другое</string>
     <key>paywall_dynamic_headline_folder</key>
@@ -2471,8 +2417,6 @@ Auris на полную мощность.</string>
     <string>Подробнее о Pocket Casts Plus</string>
     <key>plus_marketing_main_description</key>
     <string>Личное пространство в открытом мире. Загрузите свои личные аудиофайлы на наши облачные серверы, зайдите в свою учетную запись через веб-плеер и пользуйтесь приложением.</string>
-    <key>plus_marketing_no_banner_ads</key>
-    <string>Никаких рекламных баннеров</string>
     <key>plus_marketing_subtitle</key>
     <string>Получите доступ к эксклюзивным функциям и опциям настройки</string>
     <key>plus_marketing_themes_icons_title</key>
@@ -2862,12 +2806,6 @@ Auris на полную мощность.</string>
     <string>Благодарим за оценку!</string>
     <key>rating_title</key>
     <string>Оценить %1$@</string>
-    <key>rating_whats_new_button_title</key>
-    <string>Понятно</string>
-    <key>rating_whats_new_message</key>
-    <string>Оцените лучшие подкасты, чтобы авторы знали, как вам важна их работа. Кроме того, ваши оценки помогут остальным найти новые интересные материалы!</string>
-    <key>rating_whats_new_title</key>
-    <string>Уже доступно: оценки подкастов 🎉</string>
     <key>referrals_claim_guest_pass_action</key>
     <string>Активировать пропуск</string>
     <key>referrals_claim_guest_pass_banner_detail</key>
@@ -3327,10 +3265,6 @@ Auris на полную мощность.</string>
     <string>VoiceBoostN</string>
     <key>settings_general_voice_boost_n_subtitle</key>
     <string>Пользуйтесь обновлённой функцией усиления громкости с более стабильными уровнями громкости голоса.</string>
-    <key>settings_general_whats_new_unread_dot</key>
-    <string>Показывать индикатор непрочитанного</string>
-    <key>settings_general_whats_new_unread_dot_subtitle</key>
-    <string>Показывать индикатор непрочитанного в профиле при появлении новых сообщений в разделе «Что нового».</string>
     <key>settings_global_settings</key>
     <string>Глобальные настройки</string>
     <key>settings_headphone_controls</key>
@@ -3429,32 +3363,18 @@ Auris на полную мощность.</string>
     <string>Этот сервис используется для хранения информации о состоянии прослушивания выпусков, подписках, фильтрах и т. д.</string>
     <key>settings_status_description</key>
     <string>Проверьте подключение к важным службам. Это помогает диагностировать проблемы с сетью, прокси-серверами, VPN, приложениями для блокировки рекламы и безопасности.</string>
-    <key>settings_status_discover</key>
-    <string>Поиск</string>
-    <key>settings_status_discover_description</key>
-    <string>Поисковый раздел приложения, включая поиск подкастов.</string>
     <key>settings_status_expensive_network</key>
     <string>Безлимитный Wi-Fi</string>
     <key>settings_status_expensive_network_description</key>
     <string>В случае успеха эта сеть будет использоваться для загрузок по безлимитному Wi-Fi.</string>
     <key>settings_status_expensive_network_failure_message</key>
     <string>Ваше текущее подключение помечено как дорогое. Попробуйте переключиться на Wi-Fi или отключить режим экономии трафика.</string>
-    <key>settings_status_host</key>
-    <string>Распространённые хостинги подкастов</string>
-    <key>settings_status_host_description</key>
-    <string>Авторы подкастов размещают файлы выпусков у различных хостинг-провайдеров, которые не контролируются Auris.</string>
-    <key>settings_status_host_failure_message_device</key>
-    <string>Чаще всего это связано с тем, что на вашем устройстве или в сети настроен блокировщик рекламы. Для скачивания подкастов вам потребуется разблокировать этот домен. Обратите внимание, что Auris не размещает подкасты на своих серверах и не выбирает место их размещения. Этим занимаются авторы программ, и мы не можем это контролировать.</string>
     <key>settings_status_internet</key>
     <string>Интернет</string>
     <key>settings_status_internet_description</key>
     <string>Проверьте статус своей сети.</string>
     <key>settings_status_internet_failure_message</key>
     <string>Не удаётся подключиться к Интернету. Попробуйте подключиться через другую сеть (например, мобильную).</string>
-    <key>settings_status_refresh_service</key>
-    <string>Сервис обновления</string>
-    <key>settings_status_refresh_service_description</key>
-    <string>Этот сервис используется для поиска новых выпусков.</string>
     <key>settings_status_run</key>
     <string>Запустить сейчас</string>
     <key>settings_status_service_ad_blocker_help_singular_device</key>
@@ -3929,12 +3849,6 @@ Auris на полную мощность.</string>
     <string>К сожалению, в этом выпуске нет расшифровки</string>
     <key>transcript_error_not_supported</key>
     <string>К сожалению, этот формат расшифровки не поддерживается: %1$@</string>
-    <key>transcript_highlight_announcement_footnote</key>
-    <string>Синхронизированные расшифровки доступны только в последних выпусках.</string>
-    <key>transcript_highlight_announcement_message</key>
-    <string>Читайте, чтобы ничего не упустить. Имя, которое вы не расслышали, книга, на которую ссылаются, нужная для статистики цифра — просто нажмите на слово и прослушайте заново.</string>
-    <key>transcript_highlight_announcement_title</key>
-    <string>Слушайте и читайте. Даже в ускоренном режиме.</string>
     <key>transcript_tap_to_seek_streaming_unavailable</key>
     <string>Скачать выпуск, чтобы искать нажатием</string>
     <key>trial_finished</key>
@@ -4304,12 +4218,6 @@ Auris на полную мощность.</string>
     <string>История Up Next</string>
     <key>up_next_history_explanation</key>
     <string>Список последних обновлений Up Next, вызванных изменениями на других устройствах. Нажмите любую запись, чтобы просмотреть и при желании восстановить выпуски.</string>
-    <key>up_next_shuffle_announcement_button</key>
-    <string>Понятно</string>
-    <key>up_next_shuffle_announcement_text</key>
-    <string>Воспроизводите любой выпуск, не меняя очередности в списке.</string>
-    <key>up_next_shuffle_announcement_title</key>
-    <string>Представляем режим случайного воспроизведения</string>
     <key>up_next_shuffle_button</key>
     <string>В случайном порядке</string>
     <key>up_next_shuffle_toast_message</key>
@@ -4466,44 +4374,6 @@ Auris на полную мощность.</string>
     <string>неделя</string>
     <key>welcome_import_button</key>
     <string>Импортировать подкасты</string>
-    <key>whats_new</key>
-    <string>Что нового</string>
-    <key>whats_new_blog_more_link_text</key>
-    <string>Узнайте больше об этом обновлении в нашем блоге</string>
-    <key>whats_new_category_announcement</key>
-    <string>Объявление</string>
-    <key>whats_new_category_known_issue</key>
-    <string>Известная проблема</string>
-    <key>whats_new_category_new_feature</key>
-    <string>Новая функция</string>
-    <key>whats_new_category_research</key>
-    <string>Исследования пользователей</string>
-    <key>whats_new_category_tip</key>
-    <string>Советы и хитрости</string>
-    <key>whats_new_feed_empty_description</key>
-    <string>Здесь будут появляться описания новых функций, советы и объявления.</string>
-    <key>whats_new_feed_empty_title</key>
-    <string>Сообщений пока нет</string>
-    <key>whats_new_feed_read_all</key>
-    <string>Отметить все как прочитанные</string>
-    <key>whats_new_feed_unable_to_load</key>
-    <string>Не удалось загрузить раздел «Что нового»</string>
-    <key>whats_new_in_version</key>
-    <string>Новые возможности %1$@</string>
-    <key>whats_new_page_one_7_20</key>
-    <string>Если вы любите подкасты так же, как мы, то у вас их должно быть много. Теперь подписчики Pocket Casts Plus могут сортировать их по папкам и делить на удобные группы.
-
-Благодаря вашей поддержке ваш главный экран выглядит существенно лучше!</string>
-    <key>whats_new_page_one_title_7_20</key>
-    <string>Папки</string>
-    <key>whats_new_page_two_7_20</key>
-    <string>Теперь ваш главный экран (включая опции сортировки) синхронизирован на всех устройствах! Кроме того, теперь вы можете перетаскивать компоненты в веб-плеер.
-
-Это означает, что все ваши усилия по упорядочению страницы с подкастами не прошли зря и соответствующие данные синхронизированы с учётной записью.</string>
-    <key>whats_new_page_two_title_7_20</key>
-    <string>Синхронизация структуры домашней страницы</string>
-    <key>whats_new_poll_answered</key>
-    <string>Спасибо за ответ!</string>
     <key>widgets_app_icon_description</key>
     <string>Быстрый запуск Auris</string>
     <key>widgets_app_icon_name</key>

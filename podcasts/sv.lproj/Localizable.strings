@@ -165,34 +165,6 @@ Tryck på knappen nedan för att logga in på ditt Auris-konto igen.</string>
     <string>Efter uppspelning</string>
     <key>all_results</key>
     <string>Populäraste resultat</string>
-    <key>announcement_autoplay_description</key>
-    <string>Om din Nästa-kö är tom och du börjar lyssna på ett avsnitt kommer Spela upp automatiskt att fortsätta spela upp avsnitt från den aktuella showen eller listan.</string>
-    <key>announcement_autoplay_title</key>
-    <string>Spela upp automatiskt är här.</string>
-    <key>announcement_bookmarks_description</key>
-    <string>Du kan spara tidsstämplar för avsnitt från åtgärdsmenyn i spelaren eller med en hörlursåtgärd.</string>
-    <key>announcement_bookmarks_title</key>
-    <string>Bokmärkena är här!</string>
-    <key>announcement_bookmarks_title_beta</key>
-    <string>Var med och betatesta bokmärken!</string>
-    <key>announcement_deselect_chapters_free</key>
-    <string>Prenumerera på Plus nu så att du kan välja och hoppa över kapitel automatiskt i avsnitt som stöder detta.</string>
-    <key>announcement_deselect_chapters_patron</key>
-    <string>Som en del av din Patron-prenumeration kan du nu välja och hoppa över kapitel automatiskt i avsnitt som stöder detta.</string>
-    <key>announcement_deselect_chapters_plus</key>
-    <string>Som en del av din Plus-prenumeration kan du nu välja och hoppa över kapitel automatiskt i avsnitt som stöder detta.</string>
-    <key>announcement_slumber_code_copied</key>
-    <string>Kod kopierad till urklipp</string>
-    <key>announcement_slumber_non_plus_description</key>
-    <string>Prenumerera på Plus Yearly och få en 1-årig prenumeration på innehåll från Slumber Studios, podcasts utformade för ljuva drömmar. Läs mer.</string>
-    <key>announcement_slumber_plus_description</key>
-    <string>Som en del av din Plus Yearly-prenumeration får du en 1-årig prenumeration på innehåll från Slumber Studios med koden %1$@. Läs mer.</string>
-    <key>announcement_slumber_plus_description_learn_more</key>
-    <string>Lär dig mer</string>
-    <key>announcement_slumber_redeem</key>
-    <string>Lös in din kod</string>
-    <key>announcement_slumber_title</key>
-    <string>Dröm stort</string>
     <key>app_badge</key>
     <string>Appmärke</string>
     <key>app_clip_placholder_message</key>
@@ -329,24 +301,6 @@ Ladda ner appen för att få den fullständiga upplevelsen.</string>
     <string>Tillbaka</string>
     <key>badge_new</key>
     <string>Ny</string>
-    <key>banner_ads_info_label</key>
-    <string>Annons</string>
-    <key>banner_ads_remove_ads</key>
-    <string>Ta bort annonser</string>
-    <key>banner_ads_report_ad</key>
-    <string>Rapportera annonsen</string>
-    <key>banner_ads_report_ad_title</key>
-    <string>Varför rapporterar du annonsen?</string>
-    <key>banner_ads_report_broken</key>
-    <string>Annonsen verkar trasig</string>
-    <key>banner_ads_report_confirmation</key>
-    <string>Du rapporterade denna annons.</string>
-    <key>banner_ads_report_malicious</key>
-    <string>Det här är en skadlig annons</string>
-    <key>banner_ads_report_other</key>
-    <string>Övrigt</string>
-    <key>banner_ads_report_too_often</key>
-    <string>Får upp denna annons för ofta</string>
     <key>beta_purchase_disabled</key>
     <string>Ladda ner Pocket Casts från App Store för att köpa %1$@.</string>
     <key>beta_thank_you</key>
@@ -591,12 +545,6 @@ Låt oss hjälpa dig först</string>
     <string>%1$@ format %2$@ av %3$@</string>
     <key>clips_start_time_accessibility_label</key>
     <string>Klippets början</string>
-    <key>clips_whats_new_button_title</key>
-    <string>Uppfattat</string>
-    <key>clips_whats_new_message</key>
-    <string>Nu kan du dela med dig av dina favoritsekvenser från vilket avsnitt som helst. Vi har även gjort det enklare att dela innehåll till alla appar för sociala medier.</string>
-    <key>clips_whats_new_title</key>
-    <string>Delning av klipp tillgängligt nu!</string>
     <key>close</key>
     <string>Stäng</string>
     <key>color</key>
@@ -1964,8 +1912,6 @@ UPPDATERINGAR</string>
     <string>Prenumerera på Patron</string>
     <key>pause</key>
     <string>Pause</string>
-    <key>paywall_dynamic_headline_banner_ad</key>
-    <string>Säg adjö till bannerannonser och mer med Pocket Casts Plus</string>
     <key>paywall_dynamic_headline_files</key>
     <string>Ladda upp dina filer och mer därtill med Pocket Casts Plus</string>
     <key>paywall_dynamic_headline_folder</key>
@@ -2471,8 +2417,6 @@ Prova att justera reglerna, eller spara denna spellista för framtida avsnitt so
     <string>Läs mer om Pocket Casts Plus</string>
     <key>plus_marketing_main_description</key>
     <string>Gör appen din egen och bli distribuerad på en och samma gång. Ladda upp dina egna ljudfiler till vår molnserver och få tillgång till ditt konto via vår webbspelare.</string>
-    <key>plus_marketing_no_banner_ads</key>
-    <string>Inga bannerannonser</string>
     <key>plus_marketing_subtitle</key>
     <string>Få tillgång till exklusiva funktioner och anpassningsalternativ</string>
     <key>plus_marketing_themes_icons_title</key>
@@ -2862,12 +2806,6 @@ Om du behöver inspiration så kan du Upptäcka nya podcasts nedan.</string>
     <string>Tack för betyget!</string>
     <key>rating_title</key>
     <string>Betygsätt %1$@</string>
-    <key>rating_whats_new_button_title</key>
-    <string>Uppfattat</string>
-    <key>rating_whats_new_message</key>
-    <string>Betygsätt dina favoritpodcasts och låt kreatörerna få veta hur mycket du uppskattar deras arbete. Dina betyg hjälper dessutom andra att hitta nya favoritshower.</string>
-    <key>rating_whats_new_title</key>
-    <string>Nu tillgängligt: Podcastbetyg 🎉</string>
     <key>referrals_claim_guest_pass_action</key>
     <string>Aktivera mitt pass</string>
     <key>referrals_claim_guest_pass_banner_detail</key>
@@ -3327,10 +3265,6 @@ Här är ett %1$@ gästpass för Pocket Casts Plus – min favoritpodcastspelare
     <string>VoiceBoostN</string>
     <key>settings_general_voice_boost_n_subtitle</key>
     <string>Använd uppdaterad Volume Boost med mer konsekventa röstnivåer.</string>
-    <key>settings_general_whats_new_unread_dot</key>
-    <string>Visa oläst punkt</string>
-    <key>settings_general_whats_new_unread_dot_subtitle</key>
-    <string>Visa en oläst punkt på Profil när det finns nya ”Vad är nytt”-meddelanden.</string>
     <key>settings_global_settings</key>
     <string>Globala inställningar</string>
     <key>settings_headphone_controls</key>
@@ -3429,32 +3363,18 @@ Här är ett %1$@ gästpass för Pocket Casts Plus – min favoritpodcastspelare
     <string>Tjänsten som används för att lagra avsnittsförlopp, prenumerationer, filter, osv.</string>
     <key>settings_status_description</key>
     <string>Kontrollera din anslutning med viktiga tjänster Det hjälper till att diagnostisera problem med ditt nätverk, proxyservrar, VPN samt annonsblockerings- och säkerhetsappar.</string>
-    <key>settings_status_discover</key>
-    <string>Upptäck och sök</string>
-    <key>settings_status_discover_description</key>
-    <string>Upptäck-sektionen i appen, med podcastsökning.</string>
     <key>settings_status_expensive_network</key>
     <string>WiFi utan datapriser</string>
     <key>settings_status_expensive_network_description</key>
     <string>Om detta lyckas kommer det här nätverket att användas för nedladdningar på WiFi utan datapriser.</string>
     <key>settings_status_expensive_network_failure_message</key>
     <string>Ditt nuvarande nätverk är markerat som dyrt. Prova att byta till Wi-Fi eller att inaktivera lågdataläge.</string>
-    <key>settings_status_host</key>
-    <string>Vanliga podcastvärdar</string>
-    <key>settings_status_host_description</key>
-    <string>Podcastskapare använder olika värdtjänster för sina avsnittsfiler. Dessa hanteras inte av Auris.</string>
-    <key>settings_status_host_failure_message_device</key>
-    <string>Den vanligaste orsaken är att du har en annonsblockerare konfigurerad på din enhet eller i ditt nätverk. Du måste avblockera den här domänen för att ladda ner podcasts. Observera att Auris inte är värd för dina podcasts eller väljer vilken värdtjänst som används för dem. Det är upp till showens skapare och ligger utanför vår kontroll.</string>
     <key>settings_status_internet</key>
     <string>Internet</string>
     <key>settings_status_internet_description</key>
     <string>Kontrollera ditt nätverks status.</string>
     <key>settings_status_internet_failure_message</key>
     <string>Det gick inte att ansluta till internet. Prova att ansluta till ett annat nätverk (t.ex. mobildata).</string>
-    <key>settings_status_refresh_service</key>
-    <string>Tjänsten Uppdatera</string>
-    <key>settings_status_refresh_service_description</key>
-    <string>Tjänsten som används för att hitta nya avsnitt.</string>
     <key>settings_status_run</key>
     <string>Kör nu</string>
     <key>settings_status_service_ad_blocker_help_singular_device</key>
@@ -3929,12 +3849,6 @@ Din e-postadress, ditt lösenord eller annan känslig information delas aldrig.<
     <string>Det finns ingen transkription tillgänglig för det här avsnittet</string>
     <key>transcript_error_not_supported</key>
     <string>Formatet på den här transkriptionen stöds inte: %1$@</string>
-    <key>transcript_highlight_announcement_footnote</key>
-    <string>Synkroniserade transkriptioner är bara tillgängliga för de senaste avsnitten.</string>
-    <key>transcript_highlight_announcement_message</key>
-    <string>Läs snabbt, missa ingenting. Namnet du svepte förbi, boken de rekommenderade, statistiken du ville ha — tryck på ordet och hoppa tillbaka.</string>
-    <key>transcript_highlight_announcement_title</key>
-    <string>Läs med. Även vid 2x.</string>
     <key>transcript_tap_to_seek_streaming_unavailable</key>
     <string>Ladda ner avsnittet och tryck för att söka</string>
     <key>trial_finished</key>
@@ -4304,12 +4218,6 @@ Tryck på knappen nedan för att logga in på ditt Auris-konto igen.</string>
     <string>Up Next-historik</string>
     <key>up_next_history_explanation</key>
     <string>En lista över de senaste uppdateringarna av Up Next som gjorts på grund av ändringar på andra enheter. Tryck på valfritt inlägg för att titta på avsnitten och få möjlighet att återställa dem.</string>
-    <key>up_next_shuffle_announcement_button</key>
-    <string>Uppfattat</string>
-    <key>up_next_shuffle_announcement_text</key>
-    <string>Spela enkelt upp ett slumpmässigt avsnitt utan att ändra ordningen på din kö.</string>
-    <key>up_next_shuffle_announcement_title</key>
-    <string>Vi introducerar slumpmässig uppspelning</string>
     <key>up_next_shuffle_button</key>
     <string>Blanda</string>
     <key>up_next_shuffle_toast_message</key>
@@ -4466,44 +4374,6 @@ Båda alternativen är ärligt talat riktigt bra. 🙂</string>
     <string>vecka</string>
     <key>welcome_import_button</key>
     <string>Importera podcasts</string>
-    <key>whats_new</key>
-    <string>Nyheter</string>
-    <key>whats_new_blog_more_link_text</key>
-    <string>Läs mer om denna uppdatering på vår blogg</string>
-    <key>whats_new_category_announcement</key>
-    <string>Tillkännagivande</string>
-    <key>whats_new_category_known_issue</key>
-    <string>Känt fel</string>
-    <key>whats_new_category_new_feature</key>
-    <string>Ny funktion</string>
-    <key>whats_new_category_research</key>
-    <string>Användarundersökning</string>
-    <key>whats_new_category_tip</key>
-    <string>Tips och råd</string>
-    <key>whats_new_feed_empty_description</key>
-    <string>Nya funktioner, tips och tillkännagivanden visas här.</string>
-    <key>whats_new_feed_empty_title</key>
-    <string>Inga meddelanden ännu</string>
-    <key>whats_new_feed_read_all</key>
-    <string>Läs alla</string>
-    <key>whats_new_feed_unable_to_load</key>
-    <string>Det gick inte att hämta "Vad är nytt"</string>
-    <key>whats_new_in_version</key>
-    <string>Vad som är nytt i %1$@</string>
-    <key>whats_new_page_one_7_20</key>
-    <string>Om du älskar podcasts hälften så mycket vi gör har du antagligen en hel del. Om du Pocket Casts Plus-prenumerant kan du nu sortera dem i mappar och dela in dem i grupper.
-
-Tack för ditt stöd. Din startskärm har aldrig sett bättre ut.</string>
-    <key>whats_new_page_one_title_7_20</key>
-    <string>Mappar</string>
-    <key>whats_new_page_two_7_20</key>
-    <string>Vi synkroniserar nu din startskärm (inklusive dina sorteringsalternativ) på alla enheter. Du kan även dra och släppa objekt i webbspelaren.
-
-Detta innebär att du kan koppla av med vetskapen om att allt det hårda arbete du har lagt ner på att arrangera din podcastsida synkroniseras till ditt konto.</string>
-    <key>whats_new_page_two_title_7_20</key>
-    <string>Synkronisering av startsidesrutnät</string>
-    <key>whats_new_poll_answered</key>
-    <string>Tack för att du svarade.</string>
     <key>widgets_app_icon_description</key>
     <string>Starta Auris snabbt</string>
     <key>widgets_app_icon_name</key>

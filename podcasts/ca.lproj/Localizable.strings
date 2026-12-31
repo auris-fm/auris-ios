@@ -165,34 +165,6 @@
     <string>Després de reproduir-lo</string>
     <key>all_results</key>
     <string>Millors resultats</string>
-    <key>announcement_autoplay_description</key>
-    <string>Si comences a escoltar un episodi i no en tens més a la cua, la reproducció automàtica continuarà reproduint episodis d'aquest programa o llista.</string>
-    <key>announcement_autoplay_title</key>
-    <string>Ja pots gaudir de la reproducció automàtica!</string>
-    <key>announcement_bookmarks_description</key>
-    <string>Ara pots guardar els marcadors dels episodis des del menú d'accions del reproductor o amb una acció dels auriculars.</string>
-    <key>announcement_bookmarks_title</key>
-    <string>Els marcadors són aquí!</string>
-    <key>announcement_bookmarks_title_beta</key>
-    <string>Uneix-te a nosaltres a la prova beta dels marcadors!</string>
-    <key>announcement_deselect_chapters_free</key>
-    <string>Subscriu-te a Plus ara perquè puguis triar i saltar capítols en qualsevol episodi que els suporti.</string>
-    <key>announcement_deselect_chapters_patron</key>
-    <string>Com a part de la teva subscripció de Patron, ara pots triar i saltar capítols en qualsevol episodi que els suporti.</string>
-    <key>announcement_deselect_chapters_plus</key>
-    <string>Com a part de la teva subscripció Plus, ara pots triar i saltar capítols en qualsevol episodi que els suporti.</string>
-    <key>announcement_slumber_code_copied</key>
-    <string>Codi copiat al porta-retalls</string>
-    <key>announcement_slumber_non_plus_description</key>
-    <string>Subscriu-te a Plus i gaudeix d'una subscripció d'un any del contingut de Slumber Studios, pòdcasts dissenyats per als somnis més dolços. Més informació.</string>
-    <key>announcement_slumber_plus_description</key>
-    <string>Com a part de la teva subscripció anual Plus, gaudeix d'una subscripció d'un any al contingut de Slumber Studios emprant el codi %1$@. Més informació.</string>
-    <key>announcement_slumber_plus_description_learn_more</key>
-    <string>Més informació</string>
-    <key>announcement_slumber_redeem</key>
-    <string>Bescanvia el teu codi</string>
-    <key>announcement_slumber_title</key>
-    <string>Gran somni</string>
     <key>app_badge</key>
     <string>Insígnia de l'aplicació</string>
     <key>app_clip_placholder_message</key>
@@ -329,24 +301,6 @@ Descarrega l'app per a una experiència completa!</string>
     <string>Enrere</string>
     <key>badge_new</key>
     <string>Nou</string>
-    <key>banner_ads_info_label</key>
-    <string>Anunci</string>
-    <key>banner_ads_remove_ads</key>
-    <string>Esborra els anuncis</string>
-    <key>banner_ads_report_ad</key>
-    <string>Denuncia l'anunci</string>
-    <key>banner_ads_report_ad_title</key>
-    <string>Per què estàs denunciant aquest anunci?</string>
-    <key>banner_ads_report_broken</key>
-    <string>Aquest anunci sembla que no funciona bé</string>
-    <key>banner_ads_report_confirmation</key>
-    <string>Has denunciat aquest anunci.</string>
-    <key>banner_ads_report_malicious</key>
-    <string>Aquest és un anunci maliciós</string>
-    <key>banner_ads_report_other</key>
-    <string>Altres</string>
-    <key>banner_ads_report_too_often</key>
-    <string>Veig aquest anunci massa sovint</string>
     <key>beta_purchase_disabled</key>
     <string>Per favor, descarrega Pocket Casts des de l'App Store per a comprar  %1$@.</string>
     <key>beta_thank_you</key>
@@ -591,12 +545,6 @@ Deixa'ns ajudar-te primer</string>
     <string>%1$@ format %2$@ de %3$@</string>
     <key>clips_start_time_accessibility_label</key>
     <string>Inici del clip</string>
-    <key>clips_whats_new_button_title</key>
-    <string>Som-hi</string>
-    <key>clips_whats_new_message</key>
-    <string>Ja pots compartir clips dels teus moments preferits de qualsevol episodi. També hem facilitat compartir qualsevol contingut a totes les aplicacions de xarxes socials.</string>
-    <key>clips_whats_new_title</key>
-    <string>Ja pots compartir clips!</string>
     <key>close</key>
     <string>Tanca</string>
     <key>color</key>
@@ -1958,8 +1906,6 @@ ACTUALITZACIONS</string>
     <string>Subscriu-te a Patron</string>
     <key>pause</key>
     <string>Pausa</string>
-    <key>paywall_dynamic_headline_banner_ad</key>
-    <string>Digues adeu als anuncis publicitaris i més amb Pocket Casts Plus</string>
     <key>paywall_dynamic_headline_files</key>
     <string>Carrega els teus arxius amb Pocket Casts Plus, i més</string>
     <key>paywall_dynamic_headline_folder</key>
@@ -2465,8 +2411,6 @@ Prova d'ajustar les regles, o desa aquesta llista de reproducció per a futurs e
     <string>Més informació sobre Pocket Casts Plus</string>
     <key>plus_marketing_main_description</key>
     <string>Personal i organitzat, tot a la vegada. Puja els teus arxius d'àudio personals als nostres servidors al núvol, accedeix al teu compte a través del nostre reproductor web i personalitza l'aplicació.</string>
-    <key>plus_marketing_no_banner_ads</key>
-    <string>Sense anuncis publicitaris</string>
     <key>plus_marketing_subtitle</key>
     <string>Accedeix a funcions i opcions de personalització exclusives</string>
     <key>plus_marketing_themes_icons_title</key>
@@ -2855,12 +2799,6 @@ Si vols noves idees, ves a la pestanya Descobreix.</string>
     <string>Gràcies per la valoració!</string>
     <key>rating_title</key>
     <string>Valora  %1$@</string>
-    <key>rating_whats_new_button_title</key>
-    <string>Entesos</string>
-    <key>rating_whats_new_message</key>
-    <string>Valora els teus pòdcasts preferits i fes saber als creadors com valores la seva feina. A més, les teves valoracions ajuden altres a trobar nous programes favorits!</string>
-    <key>rating_whats_new_title</key>
-    <string>Ja està disponible: Valoracions dels pòdcasts 🎉</string>
     <key>referrals_claim_guest_pass_action</key>
     <string>Activa la meva invitació</string>
     <key>referrals_claim_guest_pass_banner_detail</key>
@@ -3320,10 +3258,6 @@ Aquí tens una invitació de  %1$@ per a Pocket Casts Plus, el meu reproductor d
     <string>VoiceBoostN</string>
     <key>settings_general_voice_boost_n_subtitle</key>
     <string>Utilitza l'eina d'apujar el volum actualitzat amb nivells de veu més consistents.</string>
-    <key>settings_general_whats_new_unread_dot</key>
-    <string>Marca els missatges nous amb un punt</string>
-    <key>settings_general_whats_new_unread_dot_subtitle</key>
-    <string>Mostra un punt a Perfil quan hi hagi missatges nous a «Novetats».</string>
     <key>settings_global_settings</key>
     <string>Configuració general</string>
     <key>settings_headphone_controls</key>
@@ -3422,32 +3356,18 @@ Aquí tens una invitació de  %1$@ per a Pocket Casts Plus, el meu reproductor d
     <string>El servei es fa servir per a emmagatzemar el progrés dels episodis, les subscripcions, els filtres, etc.</string>
     <key>settings_status_description</key>
     <string>Comprova la teva connexió amb serveis importants. T'ajudem a diagnosticar problemes de xarxes, proxies, VPN, bloquejadors de publicitat i aplicacions de seguretat.</string>
-    <key>settings_status_discover</key>
-    <string>Descobreix i cerca</string>
-    <key>settings_status_discover_description</key>
-    <string>La secció Descobreix: l'aplicació i la cerca de pòdcast.</string>
     <key>settings_status_expensive_network</key>
     <string>Wi-Fi sense límit de dades</string>
     <key>settings_status_expensive_network_description</key>
     <string>Si té èxit, aquesta xarxa s’utilitzarà per a les descàrregues en Wi-Fi sense límit de dades.</string>
     <key>settings_status_expensive_network_failure_message</key>
     <string>La teva xarxa actual està marcada com a cara. Prova de canviar a Wi-Fi o de desactivar el mode de baix consum de dades.</string>
-    <key>settings_status_host</key>
-    <string>Proveïdors d'allotjament més comuns de pòdcasts</string>
-    <key>settings_status_host_description</key>
-    <string>Els autors de pòdcast allotgen fitxers d'episodi en diversos proveïdors d'allotjament no gestionats per Auris.</string>
-    <key>settings_status_host_failure_message_device</key>
-    <string>La causa més comuna és que tens un bloquejador d'anuncis configurat al dispositiu o a la xarxa. Has de desbloquejar aquest domini per a baixar pòdcasts. Tingues en compte que Auris no allotja ni tria on s'allotgen els pòdcasts, això depèn de l'autor del programa i està fora del nostre control.</string>
     <key>settings_status_internet</key>
     <string>Internet</string>
     <key>settings_status_internet_description</key>
     <string>Comprova l'estat de la xarxa.</string>
     <key>settings_status_internet_failure_message</key>
     <string>No és possible connectar-se a Internet. Prova de connectar a una xarxa diferent, per exemple a les dades mòbils.</string>
-    <key>settings_status_refresh_service</key>
-    <string>Servei d'actualització</string>
-    <key>settings_status_refresh_service_description</key>
-    <string>Aquest servei s'empra per a cercar episodis nous.</string>
     <key>settings_status_run</key>
     <string>Executa ara</string>
     <key>settings_status_service_ad_blocker_help_singular_device</key>
@@ -3921,12 +3841,6 @@ Mai es compartirà la teva adreça de correu electrònic, ni la contrasenya ni c
     <string>Aquest episodi no té transcripció disponible</string>
     <key>transcript_error_not_supported</key>
     <string>Aquest format de transcripció no és compatible: %1$@</string>
-    <key>transcript_highlight_announcement_footnote</key>
-    <string>Les transcripcions sincronitzades només estan disponibles per als episodis recents.</string>
-    <key>transcript_highlight_announcement_message</key>
-    <string>Llegeix ràpid, no et perdis res. El nom que vas passar per alt, el llibre que van recomanar, la dada que volies: toca la paraula i torna enrere.</string>
-    <key>transcript_highlight_announcement_title</key>
-    <string>Llegeix mentre escoltes. Fins i tot a 2x.</string>
     <key>transcript_tap_to_seek_streaming_unavailable</key>
     <string>Descarrega l'episodi per a moure't per la transcripció</string>
     <key>trial_finished</key>
@@ -4296,12 +4210,6 @@ Prem el botó de sota per a tornar a iniciar sessió al teu compte de Auris.</st
     <string>Historial de «Tot seguit»</string>
     <key>up_next_history_explanation</key>
     <string>Una llista d'actualitzacions recents a la cua per canvis a altres dispositius. Per a veure els episodis i tenir l'opció de restaurar-los, toca qualsevol entrada.</string>
-    <key>up_next_shuffle_announcement_button</key>
-    <string>Som-hi</string>
-    <key>up_next_shuffle_announcement_text</key>
-    <string>Reprodueix fàcilment un episodi aleatori sense canviar l'ordre de la cua.</string>
-    <key>up_next_shuffle_announcement_title</key>
-    <string>Presentem la reproducció aleatòria</string>
     <key>up_next_shuffle_button</key>
     <string>Reprodueix aleatòriament</string>
     <key>up_next_shuffle_toast_message</key>
@@ -4458,44 +4366,6 @@ Sincerament, totes dues són bones decisions. 🙂</string>
     <string>setmana</string>
     <key>welcome_import_button</key>
     <string>Importa pòdcasts</string>
-    <key>whats_new</key>
-    <string>Novetats</string>
-    <key>whats_new_blog_more_link_text</key>
-    <string>Per a tenir més informació sobre aquesta actualització, consulta el nostre blog</string>
-    <key>whats_new_category_announcement</key>
-    <string>Anunci</string>
-    <key>whats_new_category_known_issue</key>
-    <string>Problema conegut</string>
-    <key>whats_new_category_new_feature</key>
-    <string>Funció nova</string>
-    <key>whats_new_category_research</key>
-    <string>Recerca d'usuaris</string>
-    <key>whats_new_category_tip</key>
-    <string>Consells i trucs</string>
-    <key>whats_new_feed_empty_description</key>
-    <string>Aquí apareixeran les funcions noves, els consells i els anuncis.</string>
-    <key>whats_new_feed_empty_title</key>
-    <string>Encara no hi ha missatges</string>
-    <key>whats_new_feed_read_all</key>
-    <string>Marca-ho tot com a llegit</string>
-    <key>whats_new_feed_unable_to_load</key>
-    <string>No s'ha pogut carregar «Novetats»</string>
-    <key>whats_new_in_version</key>
-    <string>Què hi ha de nou a %1$@</string>
-    <key>whats_new_page_one_7_20</key>
-    <string>Si t'agraden els pòdcasts la meitat del que ens agraden a nosaltres, probablement en segueixes molts. Ara, amb la subscripció a Pocket Casts Plus, pots classificar-los en carpetes i arxivar-los en grups ordenats. 
-
-Gràcies al teu suport, la teva pantalla d'inici té un aspecte fantàstic!</string>
-    <key>whats_new_page_one_title_7_20</key>
-    <string>Carpetes</string>
-    <key>whats_new_page_two_7_20</key>
-    <string>Ara, sincronitzem la teva pantalla inicial (i les opcions d'ordenació) a tots els dispositius. A més, també pots arrossegar i deixar anar al reproductor web. 
-
-Amb aquesta funció, la feina que has fet per a organitzar la teva pàgina de pòdcasts se sincronitza amb el teu compte, així que et pots relaxar.</string>
-    <key>whats_new_page_two_title_7_20</key>
-    <string>Sincronització de la pantalla d'inici</string>
-    <key>whats_new_poll_answered</key>
-    <string>Gràcies per respondre.</string>
     <key>widgets_app_icon_description</key>
     <string>Inicia ràpidament Auris</string>
     <key>widgets_app_icon_name</key>

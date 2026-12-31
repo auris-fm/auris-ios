@@ -54,10 +54,6 @@ public enum ServerConstants {
             production() ? "https://lists.pocketcasts.com/" : "https://lists.pocketcasts.net/"
         }
 
-        public static func whatsNew() -> String {
-            production() ? "https://static.pocketcasts.com/whats-new/v1/ios/" : "https://static.pocketcasts.net/whats-new/v1/ios/"
-        }
-
         public static var search: String {
             production() ? "https://search.pocketcasts.com/" : "https://search.pocketcasts.net/"
         }
@@ -181,14 +177,12 @@ public enum ServerConstants {
         static let audioOnlyNeedsSyncKey = "SJAudioOnlyNeedsSync"
         public static let disableAiChaptersKey = "SJDisableAiChapters"
         static let disableAiChaptersNeedsSyncKey = "SJDisableAiChaptersNeedsSync"
-        static let showWhatsNewDotKey = "SJShowWhatsNewDot"
         /// Whether the signed-in session accepted the current terms
         /// (`ServerSettings.accountTermsCurrent`).
         public static let accountTermsCurrent = "AurisAccountTermsCurrent"
         /// Wall-clock expiry (epoch seconds) of the stored Auris access token,
         /// written at commit from `expires_in` (`TokenHelper.freshAccessToken`).
         public static let accessTokenExpiresAt = "AurisAccessTokenExpiresAt"
-        static let showWhatsNewDotNeedsSyncKey = "SJShowWhatsNewDotNeedsSync"
         static let subscriptionGiftAcknowledgementNeedsSyncKey = "SJGiftAcknowledgementNeedsSync"
         static let filesLastModifiedKey = "UserFilesLastModified"
         static let statsStartDate = "StatsStartDate"
@@ -205,7 +199,6 @@ public enum ServerConstants {
         static let statsAutoSkipServer = "StatsIntroSkipServer"
         static let statsStartedDateServer = "StatsStartedDateServer"
         static let userId = "UserId"
-        static let removeBannerAds = "SJSubscriptionRemoveBannerAds"
         static let removeDiscoverAds = "SJSubscriptionRemoveDiscoverAds"
         static let subscriptionCreateDate = "SJSubscriptionCreateDate"
     }

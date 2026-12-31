@@ -14,7 +14,7 @@ enum SmartBookmarksPromo {
     static let forceLaunchArgument = "-PCSmartBookmarksPromo"
 
     static var isActive: Bool {
-        guard FeatureFlag.smartBookmarks.enabled, FeatureFlag.smartBookmarksPromo.enabled else { return false }
+        guard BookmarkManager.isTitleSuggestionEnabled, FeatureFlag.smartBookmarksPromo.enabled else { return false }
 
         return isForced || versions.contains(runningVersion)
     }

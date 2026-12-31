@@ -70,7 +70,7 @@ class DiscoverNetworksListModel: ObservableObject {
     }
 
     /// Loads the networks and opens every one of them, as "Show all" does, for when they're asked
-    /// for from outside the row, such as by a What's New message.
+    /// for from outside the row.
     func showAll(item: DiscoverItem) {
         populateFrom(item: item, region: nil, category: nil) {
             self.showGrid()

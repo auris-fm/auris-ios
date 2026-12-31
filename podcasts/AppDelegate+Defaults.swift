@@ -35,7 +35,6 @@ extension AppDelegate {
             // Disable dark up next theme for new users
             Settings.darkUpNextTheme = false
             Settings.setAutoDownloadOnFollow(true)
-            setWhatsNewAcknowledgeToLatest()
         }
 
         performUpdateIfRequired(updateKey: "v6Run") {
@@ -152,11 +151,5 @@ extension AppDelegate {
 
         update()
         UserDefaults.standard.set(true, forKey: updateKey)
-    }
-
-    private func setWhatsNewAcknowledgeToLatest() {
-        if let whatsNewInfo = WhatsNewHelper.extractWhatsNewInfo() {
-            Settings.whatsNewLastAcknowledged = whatsNewInfo.versionCode
-        }
     }
 }

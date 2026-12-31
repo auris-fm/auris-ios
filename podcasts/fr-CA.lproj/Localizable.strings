@@ -163,34 +163,6 @@ Tap the button below to sign into your Auris account again.</string>
     <string>Après la lecture</string>
     <key>all_results</key>
     <string>Meilleurs résultats</string>
-    <key>announcement_autoplay_description</key>
-    <string>Si votre file d’attente À écouter ensuite est vide et que vous commencez à écouter un épisode, l’option Lecture automatique continuera à lire les épisodes de cette émission ou de cette liste.</string>
-    <key>announcement_autoplay_title</key>
-    <string>La lecture automatique est disponible !</string>
-    <key>announcement_bookmarks_description</key>
-    <string>Vous pouvez enregistrer les horodatages des épisodes à partir du menu Actions du lecteur ou en configurant une action avec vos écouteurs.</string>
-    <key>announcement_bookmarks_title</key>
-    <string>Les favoris sont là !</string>
-    <key>announcement_bookmarks_title_beta</key>
-    <string>Rejoignez-nous pour le bêta-test des favoris !</string>
-    <key>announcement_deselect_chapters_free</key>
-    <string>Abonnez-vous à Plus dès maintenant pour pouvoir présélectionner et passer automatiquement des chapitres dans n’importe quel épisode qui en comporte.</string>
-    <key>announcement_deselect_chapters_patron</key>
-    <string>Dans le cadre de votre abonnement Patron, vous pouvez maintenant présélectionner et passer automatiquement des chapitres dans n’importe quel épisode qui en comporte.</string>
-    <key>announcement_deselect_chapters_plus</key>
-    <string>Dans le cadre de votre abonnement Plus, vous pouvez maintenant présélectionner et passer automatiquement des chapitres dans n’importe quel épisode qui en comporte.</string>
-    <key>announcement_slumber_code_copied</key>
-    <string>Code copié dans le presse-papiers</string>
-    <key>announcement_slumber_non_plus_description</key>
-    <string>Abonnez-vous à Plus Yearly et profitez d’un abonnement d’un an au contenu de Slumber Studios, des podcasts conçus pour vous emmener dans les bras de Morphée. Lire la suite.</string>
-    <key>announcement_slumber_plus_description</key>
-    <string>Dans le cadre votre abonnement Plus Yearly, profitez d’un abonnement d’un an au contenu de Slumber Studios grâce au code %1$@. Lire la suite.</string>
-    <key>announcement_slumber_plus_description_learn_more</key>
-    <string>Lire la suite</string>
-    <key>announcement_slumber_redeem</key>
-    <string>Échanger votre code</string>
-    <key>announcement_slumber_title</key>
-    <string>Faites de grands rêves</string>
     <key>app_badge</key>
     <string>Badge de l’application</string>
     <key>app_clip_placholder_message</key>
@@ -327,24 +299,6 @@ Téléchargez l’application pour vivre pleinement l’expérience !</string>
     <string>Revenir</string>
     <key>badge_new</key>
     <string>Nouveau</string>
-    <key>banner_ads_info_label</key>
-    <string>PUBLICITÉ</string>
-    <key>banner_ads_remove_ads</key>
-    <string>Supprimer les publicités</string>
-    <key>banner_ads_report_ad</key>
-    <string>Signaler la publicité</string>
-    <key>banner_ads_report_ad_title</key>
-    <string>Pourquoi signalez-vous cette publicité ?</string>
-    <key>banner_ads_report_broken</key>
-    <string>Il semble y avoir un problème avec cette publicité</string>
-    <key>banner_ads_report_confirmation</key>
-    <string>Vous avez signalé cette publicité.</string>
-    <key>banner_ads_report_malicious</key>
-    <string>Il s’agit d’une publicité malveillante</string>
-    <key>banner_ads_report_other</key>
-    <string>Autre</string>
-    <key>banner_ads_report_too_often</key>
-    <string>Je vois cette publicité trop souvent</string>
     <key>beta_purchase_disabled</key>
     <string>Veuillez télécharger Pocket Casts sur l’App Store pour acheter %1$@.</string>
     <key>beta_thank_you</key>
@@ -589,12 +543,6 @@ Laissez-nous d’abord vous aider</string>
     <string>%1$@ format %2$@ de %3$@</string>
     <key>clips_start_time_accessibility_label</key>
     <string>Début du clip</string>
-    <key>clips_whats_new_button_title</key>
-    <string>J’ai compris</string>
-    <key>clips_whats_new_message</key>
-    <string>Vous pouvez désormais partager des clips de vos moments préférés de n’importe quel épisode. Nous avons également simplifié le partage de contenu sur toutes les applications de réseaux sociaux.</string>
-    <key>clips_whats_new_title</key>
-    <string>Le partage de clips est disponible dès à présent !</string>
     <key>close</key>
     <string>Fermer</string>
     <key>color</key>
@@ -1962,8 +1910,6 @@ MISES À JOUR</string>
     <string>S’abonner au programme de parrainage</string>
     <key>pause</key>
     <string>Suspendre</string>
-    <key>paywall_dynamic_headline_banner_ad</key>
-    <string>Dites adieu aux bannières publicitaires et plus encore avec Pocket Casts Plus</string>
     <key>paywall_dynamic_headline_files</key>
     <string>Charger vos fichiers avec Pocket Casts Plus, et plus encore</string>
     <key>paywall_dynamic_headline_folder</key>
@@ -2469,8 +2415,6 @@ Essayez d’ajuster les règles ou enregistrez cette playlist pour les futurs é
     <string>En savoir plus sur Pocket Casts Plus</string>
     <key>plus_marketing_main_description</key>
     <string>Faites-en une affaire personnelle et écoutez votre contenu partout. Téléversez vos fichiers audio personnels dans nos serveurs infonuagiques, accédez à votre compte dans notre lecteur Web et appropriez-vous notre application.</string>
-    <key>plus_marketing_no_banner_ads</key>
-    <string>Aucune bannière publicitaire</string>
     <key>plus_marketing_subtitle</key>
     <string>Accéder à des options de personnalisation et à des fonctionnalités exclusives</string>
     <key>plus_marketing_themes_icons_title</key>
@@ -2860,12 +2804,6 @@ Si vous voulez obtenir des suggestions, essayez l’onglet Découvertes.</string
     <string>Merci pour cette évaluation !</string>
     <key>rating_title</key>
     <string>Évaluer %1$@</string>
-    <key>rating_whats_new_button_title</key>
-    <string>J’ai compris</string>
-    <key>rating_whats_new_message</key>
-    <string>Évaluez vos podcasts préférés et faites savoir aux créateurs à quel point vous appréciez leur travail. De plus, vos évaluations aident les autres utilisateurs à découvrir leurs nouvelles émissions préférées !</string>
-    <key>rating_whats_new_title</key>
-    <string>Nouveauté : évaluations de podcasts 🎉</string>
     <key>referrals_claim_guest_pass_action</key>
     <string>Activer mon passe</string>
     <key>referrals_claim_guest_pass_banner_detail</key>
@@ -3325,10 +3263,6 @@ Voici un passe invité %1$@ pour Pocket Casts Plus, mon lecteur de podcast préf
     <string>VoiceBoostN</string>
     <key>settings_general_voice_boost_n_subtitle</key>
     <string>Utilisez la fonctionnalité d’augmentation du volume mise à jour, avec des niveaux de voix plus cohérents.</string>
-    <key>settings_general_whats_new_unread_dot</key>
-    <string>Afficher le point d’état non lu</string>
-    <key>settings_general_whats_new_unread_dot_subtitle</key>
-    <string>Affichez un point d’état non lu sur le profil lorsque des messages de nouveautés sont disponibles.</string>
     <key>settings_global_settings</key>
     <string>Paramètres généraux</string>
     <key>settings_headphone_controls</key>
@@ -3427,32 +3361,18 @@ Voici un passe invité %1$@ pour Pocket Casts Plus, mon lecteur de podcast préf
     <string>Le service utilisé pour stocker la progression des épisodes, les abonnements, les filtres, etc.</string>
     <key>settings_status_description</key>
     <string>Vérifiez votre connexion avec les principaux services. Cela permet de diagnostiquer les problèmes liés à votre réseau, aux serveurs mandataires, aux RPV, au blocage des publicités et aux applications de sécurité.</string>
-    <key>settings_status_discover</key>
-    <string>Découvrir et rechercher</string>
-    <key>settings_status_discover_description</key>
-    <string>La section Découvrir de l’application, qui inclut la recherche de podcasts.</string>
     <key>settings_status_expensive_network</key>
     <string>Wi-Fi illimité</string>
     <key>settings_status_expensive_network_description</key>
     <string>Si cela fonctionne, ce réseau sera utilisé pour les téléchargements en Wi-Fi illimité.</string>
     <key>settings_status_expensive_network_failure_message</key>
     <string>Votre connexion réseau actuelle est onéreuse. Essayez de passer en Wi-Fi ou de désactiver le mode économie de données.</string>
-    <key>settings_status_host</key>
-    <string>Hébergeurs de podcasts courants</string>
-    <key>settings_status_host_description</key>
-    <string>Les auteurs de podcasts hébergent les fichiers d’épisode chez divers hébergeurs non gérés par Auris.</string>
-    <key>settings_status_host_failure_message_device</key>
-    <string>La cause la plus courante est qu’un bloqueur de publicités est configuré sur votre appareil ou votre réseau. Vous devrez débloquer ce domaine pour télécharger des podcasts. Veuillez noter que Auris n’héberge pas ou ne choisit pas où les podcasts sont hébergés. C’est une décision de l’auteur de l’épisode qui est hors de notre contrôle.</string>
     <key>settings_status_internet</key>
     <string>Internet</string>
     <key>settings_status_internet_description</key>
     <string>Vérifiez l’état de votre réseau.</string>
     <key>settings_status_internet_failure_message</key>
     <string>Impossible de se connecter à Internet. Essayez de vous connecter sur un réseau différent (par exemple, les données mobiles).</string>
-    <key>settings_status_refresh_service</key>
-    <string>Service d’actualisation</string>
-    <key>settings_status_refresh_service_description</key>
-    <string>Le service utilisé pour trouver de nouveaux épisodes.</string>
     <key>settings_status_run</key>
     <string>Exécuter</string>
     <key>settings_status_service_ad_blocker_help_singular_device</key>
@@ -3927,12 +3847,6 @@ Votre adresse courriel, votre mot de passe et d’autres éléments sensibles ne
     <string>Veuillez nous excuser, aucune transcription n’est disponible pour cet épisode</string>
     <key>transcript_error_not_supported</key>
     <string>Veuillez nous excuser. Ce format de transcription n’est pas pris en charge : %1$@</string>
-    <key>transcript_highlight_announcement_footnote</key>
-    <string>Transcriptions synchronisées disponibles uniquement pour les épisodes récents.</string>
-    <key>transcript_highlight_announcement_message</key>
-    <string>Lisez vite, ne ratez rien. Le nom que vous avez oublié, le livre qui a été recommandé, le chiffre que vous vouliez noter : appuyez simplement sur un mot pour revenir en arrière.</string>
-    <key>transcript_highlight_announcement_title</key>
-    <string>Lisez en même temps. Même en vitesse doublée.</string>
     <key>transcript_tap_to_seek_streaming_unavailable</key>
     <string>Téléchargez l’épisode afin de pouvoir appuyer pour chercher</string>
     <key>trial_finished</key>
@@ -4302,12 +4216,6 @@ Appuyez sur le bouton ci-dessous pour vous reconnecter à votre compte Auris.</s
     <string>Historique de la file d’attente</string>
     <key>up_next_history_explanation</key>
     <string>Liste des mises à jour récentes apportées à la file d’attente à la suite de modifications sur d’autres appareils. Pour afficher les épisodes et avoir la possibilité de les rétablir, appuyez sur n’importe quelle entrée.</string>
-    <key>up_next_shuffle_announcement_button</key>
-    <string>J’ai compris</string>
-    <key>up_next_shuffle_announcement_text</key>
-    <string>Écoutez facilement un épisode aléatoire sans changer l’ordre dans votre file d’attente.</string>
-    <key>up_next_shuffle_announcement_title</key>
-    <string>Présentation de la lecture aléatoire</string>
     <key>up_next_shuffle_button</key>
     <string>Aléatoire</string>
     <key>up_next_shuffle_toast_message</key>
@@ -4464,44 +4372,6 @@ Impossible de se tromper. 🙂</string>
     <string>semaine</string>
     <key>welcome_import_button</key>
     <string>Importer des podcasts</string>
-    <key>whats_new</key>
-    <string>Nouveautés</string>
-    <key>whats_new_blog_more_link_text</key>
-    <string>Lire la suite sur cette mise à jour sur notre blog</string>
-    <key>whats_new_category_announcement</key>
-    <string>Annonce</string>
-    <key>whats_new_category_known_issue</key>
-    <string>Problème connu</string>
-    <key>whats_new_category_new_feature</key>
-    <string>Nouvelle fonctionnalité</string>
-    <key>whats_new_category_research</key>
-    <string>Étude auprès des utilisateurs</string>
-    <key>whats_new_category_tip</key>
-    <string>Trucs et astuces</string>
-    <key>whats_new_feed_empty_description</key>
-    <string>Les nouvelles fonctionnalités, les conseils et les annonces apparaîtront ici.</string>
-    <key>whats_new_feed_empty_title</key>
-    <string>Aucun message pour l’instant</string>
-    <key>whats_new_feed_read_all</key>
-    <string>Tout marquer comme lu</string>
-    <key>whats_new_feed_unable_to_load</key>
-    <string>Impossible de charger les nouveautés</string>
-    <key>whats_new_in_version</key>
-    <string>Les nouveautés de la version %1$@</string>
-    <key>whats_new_page_one_7_20</key>
-    <string>Si comme nous, vous êtes passionné·e de podcasts, vous en avez probablement une belle collection. Les abonnés Pocket Casts Plus peuvent désormais organiser leurs podcasts dans des dossiers et les classer en groupes bien ordonnés.
-
-Merci de votre soutien, votre écran d’accueil n’a jamais été aussi impeccable !</string>
-    <key>whats_new_page_one_title_7_20</key>
-    <string>Dossiers</string>
-    <key>whats_new_page_two_7_20</key>
-    <string>Votre écran d’accueil (options de tri comprises) est désormais synchronisé sur vos appareils ! Et la fonction glisser-déposer est désormais aussi disponible dans le lecteur Web.
-
-Vous pouvez donc avoir l’esprit tranquille, sachant que le dur labeur consacré à l’agencement de votre page de podcasts est synchronisé sur votre compte.</string>
-    <key>whats_new_page_two_title_7_20</key>
-    <string>Synchronisation de la grille d’accueil</string>
-    <key>whats_new_poll_answered</key>
-    <string>Merci de votre retour.</string>
     <key>widgets_app_icon_description</key>
     <string>Lancement rapide de Auris</string>
     <key>widgets_app_icon_name</key>

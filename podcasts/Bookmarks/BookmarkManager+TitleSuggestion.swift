@@ -13,8 +13,16 @@ struct BookmarkTitleAttempt {
 
 extension BookmarkManager {
 
+    /// Smart bookmark titles need the on-device model as well as the flag: without it there is
+    /// no enricher, so the sheet would sit in "generating" and fail on every bookmark.
+    /// For callers that have no manager (views deciding whether to offer a title).
     static var isTitleSuggestionEnabled: Bool {
-        FeatureFlag.smartBookmarks.enabled
+        FeatureFlag.smartBookmarks.enabled && systemTitleModelAvailable()
+    }
+
+    /// The same gate for this manager, using its injected model availability.
+    var isTitleSuggestionEnabled: Bool {
+        FeatureFlag.smartBookmarks.enabled && titleModelAvailable()
     }
 
     /// The transcript passage the bookmark's title is generated from: the one it was created
@@ -22,7 +30,7 @@ extension BookmarkManager {
     ///
     /// Returns nil when suggestions are disabled or the episode has no usable transcript.
     func transcriptSnippet(for bookmark: Bookmark, episode: BaseEpisode) async -> BookmarkTranscriptSnippet? {
-        guard Self.isTitleSuggestionEnabled else {
+        guard isTitleSuggestionEnabled else {
             return nil
         }
 
@@ -46,7 +54,7 @@ extension BookmarkManager {
     }
 
     func capturedSnippet(for bookmark: Bookmark, episode: BaseEpisode) async -> BookmarkTranscriptSnippet? {
-        guard Self.isTitleSuggestionEnabled, let passage = bookmark.passage, !passage.isEmpty else {
+        guard isTitleSuggestionEnabled, let passage = bookmark.passage, !passage.isEmpty else {
             return nil
         }
 
@@ -58,7 +66,7 @@ extension BookmarkManager {
     /// Bookmarks made with a headphone button, in CarPlay, or while the app is in the background
     /// never open the edit sheet, so this is the only thing that titles them.
     func enrich(_ bookmark: Bookmark, source: BookmarkAnalyticsSource = .unknown) async {
-        guard Self.isTitleSuggestionEnabled, let episode = episode(for: bookmark),
+        guard isTitleSuggestionEnabled, let episode = episode(for: bookmark),
               let snippet = await transcriptSnippet(for: bookmark, episode: episode) else { return }
 
         let attempt = await suggestTitle(from: snippet.text, for: bookmark, episode: episode, trigger: .background, source: source)
@@ -106,7 +114,7 @@ extension BookmarkManager {
             FileLog.shared.addMessage("[Bookmarks] Title suggestion failed: \(error)")
 
             let failure = error as? TitleGenerationError
-                ?? TitleGenerationError(reason: "unknown", generator: "server")
+                ?? TitleGenerationError(reason: "unknown", generator: "none")
             BookmarkGenerationAnalytics.titleGenerationFailed(failure, bookmark: bookmark, trigger: trigger, source: source, duration: Date().timeIntervalSince(started))
             return nil
         }

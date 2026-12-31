@@ -244,7 +244,7 @@ private extension PlusUpgradeViewSource {
 
     var presentationStyle: UpgradeAccountViewModel.PresentationStyle {
         switch self {
-            case .deselectChapters, .deselectChapterWhatsNew:
+            case .deselectChapters:
                 return .contextual
             case .upNextShuffle:
                 return .contextual
@@ -259,7 +259,7 @@ private extension PlusUpgradeViewSource {
 
     var customTitle: String? {
         switch self {
-            case .deselectChapters, .deselectChapterWhatsNew:
+            case .deselectChapters:
                 return L10n.subscriptionFeatureCustomTitlePreSelectedChapters
             case .upNextShuffle:
                 return L10n.subscriptionFeatureCustomTitleShuffleUpnext
@@ -275,7 +275,7 @@ private extension PlusUpgradeViewSource {
     @ViewBuilder
     var customAnimation: some View {
         switch self {
-            case .deselectChapters, .deselectChapterWhatsNew:
+            case .deselectChapters:
                 PreSelectChaptersAnimationView()
             case .upNextShuffle:
                 UpNextShuffleAnimationView()

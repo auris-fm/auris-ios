@@ -634,31 +634,6 @@ class Settings: NSObject {
         return nil
     }
 
-    // MARK: What's new
-
-    private static let whatsNewLastAcknowledgedKey = "SJWhatsNewLastAcknowledged"
-
-    static var whatsNewLastAcknowledged: Int {
-        get {
-            UserDefaults.standard.integer(forKey: whatsNewLastAcknowledgedKey)
-        }
-        set {
-            UserDefaults.standard.set(newValue, forKey: whatsNewLastAcknowledgedKey)
-        }
-    }
-
-
-    private static let lastWhatsNewShownKey = "LastWhatsNewShown"
-    class var lastWhatsNewShown: String? {
-        set {
-            UserDefaults.standard.setValue(newValue, forKey: lastWhatsNewShownKey)
-        }
-
-        get {
-            UserDefaults.standard.string(forKey: lastWhatsNewShownKey)
-        }
-    }
-
     static var shouldFollowSystemTheme: Bool {
         get {
             UserDefaults.standard.bool(forKey: Constants.UserDefaults.shouldFollowSystemThemeKey)
@@ -1017,19 +992,6 @@ class Settings: NSObject {
         }
         get {
             ServerSettings.disableAiChapters()
-        }
-    }
-
-    // MARK: - What's New
-
-    /// Whether Profile shows a dot when What's New has unread messages. Turning it off leaves the messages
-    /// unread. Backed by `ServerSettings` so it syncs globally with the server.
-    static var showWhatsNewDot: Bool {
-        set {
-            ServerSettings.setShowWhatsNewDot(newValue)
-        }
-        get {
-            ServerSettings.showWhatsNewDot()
         }
     }
 

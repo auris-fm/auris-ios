@@ -11,7 +11,6 @@ enum BookmarkAnalyticsSource: String, AnalyticsDescribable {
     case files
     case headphones
     case voiceCommands = "voice_commands"
-    case whatsNew = "whats_new"
 
     /// Created from a passage the user selected in the transcript
     case transcript

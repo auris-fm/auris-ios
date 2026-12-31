@@ -165,34 +165,6 @@
     <string>播放后</string>
     <key>all_results</key>
     <string>热门结果</string>
-    <key>announcement_autoplay_description</key>
-    <string>如果您的“接下来播放”队列为空，在您开始听节目时，自动播放会继续播放该节目或列表中的剧集。</string>
-    <key>announcement_autoplay_title</key>
-    <string>自动播放功能现已推出！</string>
-    <key>announcement_bookmarks_description</key>
-    <string>您现在可以使用播放器的操作菜单或耳机操作程序来保存剧集的时间戳。</string>
-    <key>announcement_bookmarks_title</key>
-    <string>书签在这里！</string>
-    <key>announcement_bookmarks_title_beta</key>
-    <string>加入我们的 Beta 测试，试用书签功能！</string>
-    <key>announcement_deselect_chapters_free</key>
-    <string>立即订阅 Plus，然后您就能在任何支持相应功能的剧集中自动预选和跳过章节。</string>
-    <key>announcement_deselect_chapters_patron</key>
-    <string>订阅 Patron 后，您就能在任何支持相应功能的剧集中自动预选和跳过章节。</string>
-    <key>announcement_deselect_chapters_plus</key>
-    <string>订阅 Plus 后，您就能在任何支持相应功能的剧集中自动预选和跳过章节。</string>
-    <key>announcement_slumber_code_copied</key>
-    <string>代码已复制到剪贴板</string>
-    <key>announcement_slumber_non_plus_description</key>
-    <string>订阅年度 Plus 并享受为期一年的 Slumber Studios 内容订阅，这是为实现最甜蜜的梦想而打造的播客。 了解更多。</string>
-    <key>announcement_slumber_plus_description</key>
-    <string>订阅年度 Plus 后，使用代码 %1$@ 即可享受为期一年的 Slumber Studios 内容订阅。 了解更多。</string>
-    <key>announcement_slumber_plus_description_learn_more</key>
-    <string>了解更多</string>
-    <key>announcement_slumber_redeem</key>
-    <string>兑换您的代码</string>
-    <key>announcement_slumber_title</key>
-    <string>怀揣远大梦想</string>
     <key>app_badge</key>
     <string>应用程序徽章</string>
     <key>app_clip_placholder_message</key>
@@ -329,24 +301,6 @@
     <string>返回</string>
     <key>badge_new</key>
     <string>新建</string>
-    <key>banner_ads_info_label</key>
-    <string>广告</string>
-    <key>banner_ads_remove_ads</key>
-    <string>删除广告</string>
-    <key>banner_ads_report_ad</key>
-    <string>举报广告</string>
-    <key>banner_ads_report_ad_title</key>
-    <string>您为何要举报此广告？</string>
-    <key>banner_ads_report_broken</key>
-    <string>这则广告似乎显示异常</string>
-    <key>banner_ads_report_confirmation</key>
-    <string>您举报了这则广告。</string>
-    <key>banner_ads_report_malicious</key>
-    <string>这是一则恶意广告</string>
-    <key>banner_ads_report_other</key>
-    <string>其他</string>
-    <key>banner_ads_report_too_often</key>
-    <string>看到此广告的频率过高</string>
     <key>beta_purchase_disabled</key>
     <string>请从 App Store 中下载 Pocket Casts，以购买 %1$@。</string>
     <key>beta_thank_you</key>
@@ -591,12 +545,6 @@ Pocket Casts Plus</string>
     <string>%1$@ 格式 %2$@，共 %3$@ 个</string>
     <key>clips_start_time_accessibility_label</key>
     <string>片段开始时间</string>
-    <key>clips_whats_new_button_title</key>
-    <string>知道了</string>
-    <key>clips_whats_new_message</key>
-    <string>您现在可以共享您在任何剧集中的喜爱片段。 我们还简化了将任何内容共享到各社交媒体应用程序的操作流程。</string>
-    <key>clips_whats_new_title</key>
-    <string>片段共享功能现已推出！</string>
     <key>close</key>
     <string>关闭</string>
     <key>color</key>
@@ -1964,8 +1912,6 @@ Auris。</string>
     <string>订阅 Patron</string>
     <key>pause</key>
     <string>暂停</string>
-    <key>paywall_dynamic_headline_banner_ad</key>
-    <string>使用 Pocket Casts Plus，告别横幅广告等干扰</string>
     <key>paywall_dynamic_headline_files</key>
     <string>通过 Pocket Casts Plus 上传文件，并享用更多功能</string>
     <key>paywall_dynamic_headline_folder</key>
@@ -2471,8 +2417,6 @@ Auris。</string>
     <string>了解有关 Pocket Casts Plus 的更多信息</string>
     <key>plus_marketing_main_description</key>
     <string>同时进行个性化设计并分发。 将您的个人音频文件上传到我们的云服务器，通过我们的 Web 播放器访问您的账户，并将应用程序设置为您的应用程序。</string>
-    <key>plus_marketing_no_banner_ads</key>
-    <string>无横幅广告</string>
     <key>plus_marketing_subtitle</key>
     <string>使用专享功能和定制选项</string>
     <key>plus_marketing_themes_icons_title</key>
@@ -2862,12 +2806,6 @@ Auris。</string>
     <string>感谢您的评分！</string>
     <key>rating_title</key>
     <string>为 %1$@ 评分</string>
-    <key>rating_whats_new_button_title</key>
-    <string>知道了</string>
-    <key>rating_whats_new_message</key>
-    <string>为您喜爱的播客评分，让创作者知道您有多欣赏他们的作品。 此外，您的评分还能帮助他人找到节目新宠！</string>
-    <key>rating_whats_new_title</key>
-    <string>现已上线：播客评分功能 🎉</string>
     <key>referrals_claim_guest_pass_action</key>
     <string>激活我的通行证</string>
     <key>referrals_claim_guest_pass_banner_detail</key>
@@ -3327,10 +3265,6 @@ Auris。</string>
     <string>VoiceBoostN</string>
     <key>settings_general_voice_boost_n_subtitle</key>
     <string>使用新版音量增强功能，享受更稳定的音量水平。</string>
-    <key>settings_general_whats_new_unread_dot</key>
-    <string>显示未读标记</string>
-    <key>settings_general_whats_new_unread_dot_subtitle</key>
-    <string>当有新的“最新动态”消息时，在个人资料上显示未读标记。</string>
     <key>settings_global_settings</key>
     <string>全局设置</string>
     <key>settings_headphone_controls</key>
@@ -3429,32 +3363,18 @@ Auris。</string>
     <string>该服务用于存储剧集进度、订阅、过滤器等。</string>
     <key>settings_status_description</key>
     <string>检查您与重要服务的连接。 这有助于诊断网络、代理、VPN、广告拦截和安全应用程序的问题。</string>
-    <key>settings_status_discover</key>
-    <string>发现和搜索</string>
-    <key>settings_status_discover_description</key>
-    <string>应用程序的“发现”部分，包括播客搜索。</string>
     <key>settings_status_expensive_network</key>
     <string>不计量的 Wifi</string>
     <key>settings_status_expensive_network_description</key>
     <string>如果成功，此网络将用于通过不计量的 Wifi 进行的下载。</string>
     <key>settings_status_expensive_network_failure_message</key>
     <string>您当前使用的网络被标记为资费较高。 请尝试切换至 Wi-Fi 网络或禁用低数据模式。</string>
-    <key>settings_status_host</key>
-    <string>常见播客主机</string>
-    <key>settings_status_host_description</key>
-    <string>播客作者在不受 Auris 管理的各种托管提供商中托管剧集文件。</string>
-    <key>settings_status_host_failure_message_device</key>
-    <string>最常见的原因是您的设备或网络上配置了广告拦截器。 您需要取消屏蔽此域名才能下载播客。 请注意，Auris 既不托管播客，也不选择播客的托管位置，这由节目作者决定，不受我们的控制。</string>
     <key>settings_status_internet</key>
     <string>互联网</string>
     <key>settings_status_internet_description</key>
     <string>检查网络的状态。</string>
     <key>settings_status_internet_failure_message</key>
     <string>无法连接到互联网。 尝试在不同的网络上连接（例如移动数据）。</string>
-    <key>settings_status_refresh_service</key>
-    <string>刷新服务</string>
-    <key>settings_status_refresh_service_description</key>
-    <string>该服务用于查找新剧集。</string>
     <key>settings_status_run</key>
     <string>立即运行</string>
     <key>settings_status_service_ad_blocker_help_singular_device</key>
@@ -3929,12 +3849,6 @@ Auris。</string>
     <string>很抱歉，本剧集没有文字转录稿</string>
     <key>transcript_error_not_supported</key>
     <string>很抱歉，此文字转录稿格式不受支持：%1$@</string>
-    <key>transcript_highlight_announcement_footnote</key>
-    <string>仅提供近期剧集的同步文字转录稿。</string>
-    <key>transcript_highlight_announcement_message</key>
-    <string>快速阅读，不漏看任何内容。 您曾匆匆掠过的名字、他们推荐的书、您想要的统计信息 — 点击词条，即可跳转回原文。</string>
-    <key>transcript_highlight_announcement_title</key>
-    <string>同步阅读。 即使在 2 倍速下也是如此。</string>
     <key>transcript_tap_to_seek_streaming_unavailable</key>
     <string>下载该剧集后，即可通过点击跳转播放位置</string>
     <key>trial_finished</key>
@@ -4304,12 +4218,6 @@ Auris。</string>
     <string>“即将播出”历史</string>
     <key>up_next_history_explanation</key>
     <string>由于其他设备上的更改而处于“即将播出”状态的最新更新列表。 要查看剧集并选择恢复，请轻点任意条目。</string>
-    <key>up_next_shuffle_announcement_button</key>
-    <string>知道了</string>
-    <key>up_next_shuffle_announcement_text</key>
-    <string>无需更改队列顺序，即可轻松播放随机剧集。</string>
-    <key>up_next_shuffle_announcement_title</key>
-    <string>推出随机播放功能</string>
     <key>up_next_shuffle_button</key>
     <string>随机排列</string>
     <key>up_next_shuffle_toast_message</key>
@@ -4466,44 +4374,6 @@ Auris。</string>
     <string>星期</string>
     <key>welcome_import_button</key>
     <string>导入播客</string>
-    <key>whats_new</key>
-    <string>新内容</string>
-    <key>whats_new_blog_more_link_text</key>
-    <string>阅读我们的博客上，了解有关此更新的更多信息</string>
-    <key>whats_new_category_announcement</key>
-    <string>公告</string>
-    <key>whats_new_category_known_issue</key>
-    <string>已知问题</string>
-    <key>whats_new_category_new_feature</key>
-    <string>新功能</string>
-    <key>whats_new_category_research</key>
-    <string>用户研究</string>
-    <key>whats_new_category_tip</key>
-    <string>提示和技巧</string>
-    <key>whats_new_feed_empty_description</key>
-    <string>新功能、提示和公告将在此处发布。</string>
-    <key>whats_new_feed_empty_title</key>
-    <string>尚无消息</string>
-    <key>whats_new_feed_read_all</key>
-    <string>全部已读</string>
-    <key>whats_new_feed_unable_to_load</key>
-    <string>无法加载“最新动态”消息</string>
-    <key>whats_new_in_version</key>
-    <string>%1$@ 中的新内容</string>
-    <key>whats_new_page_one_7_20</key>
-    <string>如果您喜欢播客的程度有我们的一半，那么您可能拥有很多播客。 如果您订阅了 Pocket Casts Plus，则现在可以将它们分类到文件夹中，然后将它们归档到整齐的组中。
-
-感谢您的支持，您的主屏幕看起来如此精美！</string>
-    <key>whats_new_page_one_title_7_20</key>
-    <string>文件夹</string>
-    <key>whats_new_page_two_7_20</key>
-    <string>我们现在会在跨备同步您的主屏幕（包括您的排序选项）！ 您现在也可以拖放到 Web Player 中。
-
-如果知道自己为安排播客页面所做的努力都在同步到账户，您便可以更加放心。</string>
-    <key>whats_new_page_two_title_7_20</key>
-    <string>主网格同步</string>
-    <key>whats_new_poll_answered</key>
-    <string>感谢您的回答。</string>
     <key>widgets_app_icon_description</key>
     <string>快速启动 Auris</string>
     <key>widgets_app_icon_name</key>

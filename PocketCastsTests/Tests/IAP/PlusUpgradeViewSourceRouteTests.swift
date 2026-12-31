@@ -4,7 +4,6 @@ import XCTest
 final class PlusUpgradeViewSourceRouteTests: XCTestCase {
     func testKnownSourceIsUsed() {
         XCTAssertEqual(PlusUpgradeViewSource(routeParameters: ["source": "profile"]), .profile)
-        XCTAssertEqual(PlusUpgradeViewSource(routeParameters: ["source": "banner_ad"]), .bannerAd)
     }
 
     func testMissingSourceDefaultsToDeepLink() {

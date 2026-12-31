@@ -130,7 +130,6 @@ private final class RecordingNavigator: NavigationProtocol {
     func showSupporterBundleDetails(bundleUuid: String?) { record() }
     func showTermsOfUse() { record() }
     func showPrivacyPolicy() { record() }
-    func showWhatsNew(whatsNewInfo: WhatsNewInfo) { record() }
     func showApproveDevice(code: String?) { record() }
     func showInSafariViewController(urlString: String) { record() }
     func showEndOfYearStories() { record() }

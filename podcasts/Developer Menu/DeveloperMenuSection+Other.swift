@@ -73,38 +73,6 @@ extension DeveloperMenuSection {
         ])
     }
 
-    @MainActor
-    static var whatsNew: DeveloperMenuSection {
-        var items: [DeveloperMenuItem] = []
-        #if DEBUG
-        let manager = WhatsNewManager.shared
-        items.append(.toggle("Use Mock Catalog", isOn: {
-            manager.usesMockCatalog
-        }, set: { isOn in
-            manager.usesMockCatalog = isOn
-        }))
-        if manager.usesMockCatalog {
-            items.append(.toggle("Auto-Publish", subtitle: "A new message on each refresh", isOn: {
-                manager.publishesMockMessageOnRefresh
-            }, set: { isOn in
-                manager.publishesMockMessageOnRefresh = isOn
-            }))
-        }
-        items.append(.action("Reset", subtitle: "Mock catalog and read state") {
-            manager.resetMockCatalog()
-        }.disabled(!manager.usesMockCatalog))
-        #endif
-        items.append(.link("Actions") {
-            List(WhatsNewAction.Kind.all, id: \.type) { kind in
-                Button(kind.type) {
-                    kind.perform()
-                }
-            }
-            .listStyle(.plain)
-        })
-        return DeveloperMenuSection(title: "What's New", items: items)
-    }
-
     static var playlists: DeveloperMenuSection {
         DeveloperMenuSection(title: "Playlists", items: [
             .toggle("Debug Playlists Limit", subtitle: "Limits playlists to 6 episodes", isOn: {
@@ -114,21 +82,4 @@ extension DeveloperMenuSection {
             })
         ])
     }
-}
-
-private extension WhatsNewAction.Kind {
-    /// Every action a message can carry.
-    static let all: [Self] = [
-        .createPlaylist,
-        .openDiscover,
-        .openFiles,
-        .openNetworks,
-        .openPlaylists,
-        .openPodcasts,
-        .openProfile,
-        .openSettings,
-        .openUpNext,
-        .openUpsell,
-        .openLink(URL(string: "https://pocketcasts.com/")!)
-    ]
 }

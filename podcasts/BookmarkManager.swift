@@ -28,7 +28,6 @@ class BookmarkManager {
     let dataManager: BookmarkDataManager
     private let generalManager: DataManager
     private let playbackManager: PlaybackManager
-    private let cacheServerHandler: CacheServerHandler
 
     /// Called when a bookmark is created
     let onBookmarkCreated = PassthroughSubject<Event.Created, Never>()
@@ -39,14 +38,27 @@ class BookmarkManager {
     /// Called when a value of the bookmark changes
     let onBookmarkChanged = PassthroughSubject<Event.Changed, Never>()
 
+    /// Whether the on-device title model is usable; the system check unless a test injects one.
+    let titleModelAvailable: () -> Bool
+
+    /// The system availability check: false on platforms without the on-device model.
+    static let systemTitleModelAvailable: () -> Bool = {
+#if os(iOS)
+        if #available(iOS 26.0, *) {
+            return BookmarkFoundationModelEnricher.isAvailable
+        }
+#endif
+        return false
+    }
+
     init(dataManager: BookmarkDataManager = DataManager.shared.bookmarks,
          generalManager: DataManager = .shared,
          playbackManager: PlaybackManager = .shared,
-         cacheServerHandler: CacheServerHandler = .shared) {
+         titleModelAvailable: @escaping () -> Bool = BookmarkManager.systemTitleModelAvailable) {
         self.dataManager = dataManager
         self.generalManager = generalManager
         self.playbackManager = playbackManager
-        self.cacheServerHandler = cacheServerHandler
+        self.titleModelAvailable = titleModelAvailable
     }
 
     /// Plays the "bookmark created" tone
@@ -186,7 +198,7 @@ class BookmarkManager {
 
     func generateTitle(transcriptSnippet: String, podcastTitle: String? = nil, episodeTitle: String? = nil) async throws -> TitleGeneration {
 #if os(iOS)
-        if #available(iOS 26.0, *), BookmarkFoundationModelEnricher.isAvailable,
+        if #available(iOS 26.0, *), titleModelAvailable(),
            let enricher = foundationModelEnricher as? BookmarkFoundationModelEnricher {
             do {
                 let title = try await enricher.generateTitle(transcriptSnippet: transcriptSnippet, podcastTitle: podcastTitle, episodeTitle: episodeTitle)
@@ -194,32 +206,20 @@ class BookmarkManager {
             } catch is CancellationError {
                 throw TitleGenerationError(reason: "cancelled", generator: "on_device")
             } catch {
-                FileLog.shared.addMessage("[Bookmarks] On-device title generation failed, falling back to the server: \(error)")
+                FileLog.shared.addMessage("[Bookmarks] On-device title generation failed: \(error)")
+                throw TitleGenerationError(reason: "on_device_error", generator: "on_device")
             }
         }
 #endif
 
-        let response: CacheServerHandler.BookmarkEnrichResponse
-        do {
-            response = try await cacheServerHandler.enrichBookmark(transcriptSnippet: transcriptSnippet)
-        } catch is CancellationError {
-            throw TitleGenerationError(reason: "cancelled", generator: "server")
-        } catch {
-            throw TitleGenerationError(reason: "server_error", generator: "server")
-        }
-
-        guard let title = response.title, !title.isEmpty else {
-            FileLog.shared.addMessage("[Bookmarks] Server title generation returned no title\(response.error.map { ": \($0)" } ?? "")")
-            throw TitleGenerationError(reason: "server_empty_title", generator: "server")
-        }
-        return TitleGeneration(title: title, generator: "server")
+        throw TitleGenerationError(reason: "on_device_unavailable", generator: "none")
     }
 
     /// A generated title, and which model wrote it.
     struct TitleGeneration {
         let title: String
 
-        /// `on_device` or `server`, as reported to analytics
+        /// `on_device`, or `none` when no enricher was available, as reported to analytics
         let generator: String
     }
 

@@ -1736,8 +1736,6 @@
 /* Pocket Casts Plus marketing page, description of generated transcriptsg */
 "plus_marketing_generated_transcripts" = "Generated Transcripts";
 
-/* Pocket Casts Plus marketing page, description of removing banner ads */
-"plus_marketing_no_banner_ads" = "No Banner Ads";
 
 /* Pocket Casts Plus marketing page, description of the Cloud Storage feature */
 "plus_marketing_updated_cloud_storage_description" = "Upload your files to cloud storage and have it available everywhere";
@@ -2726,11 +2724,7 @@
 /* Subtitle explaining the toggle to show automatically generated chapters. */
 "settings_general_generated_chapters_subtitle" = "Show automatically generated chapters when available.";
 
-/* Setting toggle to show a dot on Profile when there are unread What's New messages. */
-"settings_general_whats_new_unread_dot" = "Show unread dot";
 
-/* Subtitle explaining the toggle to show a dot on Profile when there are unread What's New messages. */
-"settings_general_whats_new_unread_dot_subtitle" = "Show an unread dot on Profile when there are new What's New messages.";
 
 /* Setting toggle to change the behavior of the skip button on external devices. */
 "settings_general_remote_skips_chapters" = "Remote Skips Chapters";
@@ -3017,11 +3011,7 @@
 /* Failure message for the expensive network check. */
 "settings_status_expensive_network_failure_message" = "Your current network is marked as expensive. Try switching to Wi-Fi or disabling Low Data Mode.";
 
-/* Title for the service being checked, in this case, the Pocket Cast's Refresh Service. */
-"settings_status_refresh_service" = "Refresh Service";
 
-/* Description for the Refresh Service check. */
-"settings_status_refresh_service_description" = "The service used to find new episodes.";
 
 /* Failure message for a service check. */
 "settings_status_service_ad_blocker_help_singular_device" = "The most common cause is that you have an ad-blocker configured on your device or network. You’ll need to unblock the domain %1$@";
@@ -3032,20 +3022,10 @@
 /* Description for the Account Service check. */
 "settings_status_account_service_description" = "The service used to store episode progress, subscriptions, filters, etc.";
 
-/* Title for the service being checked, in this case, the Pocket Cast's Discover & Search. */
-"settings_status_discover" = "Discover & Search";
 
-/* Description for the Discover & Search check. */
-"settings_status_discover_description" = "The discover section of the app, including podcast search.";
 
-/* Title for the service being checked, in this case, a podcast host URL. */
-"settings_status_host" = "Common Podcast Hosts";
 
-/* Description for the podcast host check. */
-"settings_status_host_description" = "Podcast authors host episode files in various hosting providers not managed by Auris.";
 
-/* Failure message for the podcast host check. */
-"settings_status_host_failure_message_device" = "The most common cause is that you have an ad-blocker configured on your device or network. You’ll need to unblock this domain to download podcasts. Please note Auris doesn’t host or choose where podcasts are hosted, that’s up to the author of the show and is out of our control.";
 
 /* Title of the Troubleshooting screen, reachable from the Help & Feedback "more" menu. */
 "troubleshooting_title" = "Troubleshooting";
@@ -3659,41 +3639,17 @@
 /* Subtitle for the up next screen when a user has no episode queued up to play. */
 "watch_up_next_no_items_subtitle" = "You can queue episodes to play next from the episode details screen, or adding them on your phone.";
 
-/* Text on the about page button to tell people's what's new in this version. %1$@ is placeholder for the version number, for example 7.1. */
-"whats_new_in_version" = "What's New In %1$@";
 
-/* Title for the announcement screen that calls out new features. */
-"whats_new" = "What's New";
 
-/* Category label shown on a What's New feed item announcing something new about Pocket Casts. */
-"whats_new_category_announcement" = "Announcement";
 
-/* Category label shown on a What's New feed item about a problem the team is working on. */
-"whats_new_category_known_issue" = "Known Issue";
 
-/* Category label shown on a What's New feed item announcing a new feature. */
-"whats_new_category_new_feature" = "New Feature";
 
-/* Category label shown on a What's New feed item asking the reader to answer a research question. */
-"whats_new_category_research" = "User Research";
 
-/* Category label shown on a What's New feed item with a tip on getting more out of the app. */
-"whats_new_category_tip" = "Tips and Tricks";
 
-/* Description shown on the What's New feed when no messages have been published yet. */
-"whats_new_feed_empty_description" = "New features, tips and announcements will show up here.";
 
-/* Title shown on the What's New feed when no messages have been published yet. */
-"whats_new_feed_empty_title" = "No messages yet";
 
-/* Navigation bar button on the What's New feed that marks every message in the list as read. */
-"whats_new_feed_read_all" = "Read all";
 
-/* Title shown on the What's New feed when its messages couldn't be loaded. */
-"whats_new_feed_unable_to_load" = "Unable to load What's New";
 
-/* Shown in place of the submit button once a What's New research poll has been answered. */
-"whats_new_poll_answered" = "Thanks for answering.";
 
 /* Widget prompt title to direct the user to the discover tab to add new podcasts to their queue */
 "widgets_discover_prompt_title" = "Nothing in Up Next";
@@ -3773,20 +3729,10 @@
 /* The description for the Pocket Casts Newsletter */
 "pocket_casts_newsletter_description" = "Receive news, app updates, themed playlists, interviews, and more.";
 
-/* Title for page one of the 7.20 what's new dialog. */
-"whats_new_page_one_title_7_20" = "Folders";
 
-/* What's new for 7.20 description for page one. Please leave the "\\n\\n" part in there, these are new line indicator. */
-"whats_new_page_one_7_20" = "If you love podcasts half as much as we do, you probably have a lot of them. If you're a Pocket Casts Plus subscriber, you can now sort these into folders and file them into neat groups.\n\nThanks to your support, your Home Screen has never looked better!";
 
-/* Title for page two of the 7.20 what's new dialog. */
-"whats_new_page_two_title_7_20" = "Home Grid Syncing";
 
-/* What's new for 7.20 description for page two. Please leave the "\\n\\n" part in there, these are new line indicator.*/
-"whats_new_page_two_7_20" = "We now sync your Home Screen (including your sort options) across devices! And you can drag and drop in the Web Player now as well.\n\nThis means you can rest easier, knowing the hard work you put in to arranging your podcasts page is being synced to your account.";
 
-/* Text for a link that goes to our blog where people can read more about the current update */
-"whats_new_blog_more_link_text" = "Read more about this update on our blog";
 
 /* Promotional information for Pocket Casts Plus. Please note that "Pocket Casts Plus" should not be translated because it's a product name */
 "plus_promo_paragraph" = "Get Pocket Casts Plus to unlock this feature, plus lots more!";
@@ -4496,11 +4442,7 @@
 /* Title shown when recommended podcasts can't be loaded */
 "failed_recommendations" = "Couldn't load recommendations";
 
-/* Autoplay feature announcement title */
-"announcement_autoplay_title" = "Autoplay is here!";
 
-/* Autoplay feature announcement description */
-"announcement_autoplay_description" = "If your Up Next queue is empty and you start listening to an episode, Autoplay will keep playing episodes from that show or list.";
 
 /* Button label for a feature that the user can enable */
 "enable_it_now" = "Enable it now";
@@ -4508,14 +4450,8 @@
 /* An action that the user want to postpone and maybe do later */
 "maybe_later" = "Maybe later";
 
-/* Bookmarks feature announcement title */
-"announcement_bookmarks_title" = "Bookmarks are here!";
 
-/* Bookmarks feature announcement description */
-"announcement_bookmarks_description" = "You can now save timestamps of episodes from the actions menu in the player or with a headphones action.";
 
-/* Bookmarks feature announcement title */
-"announcement_bookmarks_title_beta" = "Join us in the beta testing for bookmarks!";
 
 /* Button label for a feature that the user can enable */
 "try_it_now" = "Try It Now";
@@ -4712,14 +4648,8 @@
 /* Toast message to alert a user to log in to leave a rating */
 "rating_login_required" = "You must log in to leave a rating";
 
-/* What's New sheet title */
-"rating_whats_new_title" = "Now Available: Podcast Ratings 🎉";
 
-/* What's New sheet message */
-"rating_whats_new_message" = "Rate your top podcasts and let creators know how much you appreciate their work. Plus, your ratings help others find new favorite shows!";
 
-/* What's New sheet button title */
-"rating_whats_new_button_title" = "Got it";
 
 /* Title of a message shown when the users data is being exported */
 "exporting_database" = "Exporting Database...";
@@ -4757,32 +4687,14 @@
 /* Prompt for Plus mentioning Pre selecting Chapters, don't translate Pocket Casts Patron */
 "skip_chapters_patron_prompt" = "Preselect chapters and more with Pocket Casts Patron";
 
-/* Slumber Studios partnership feature announcement title */
-"announcement_slumber_title" = "Dream big";
 
-/* Slumber Studios partnership announcement description for subscribed users */
-"announcement_slumber_plus_description" = "As part of your Yearly Plus subscription, enjoy a 1-year subscription to Slumber Studios content using code %1$@. Learn more.";
 
-/* Should match the "Learn more" translation on announcement_slumber_plus_description and announcement_slumber_non_plus_description */
-"announcement_slumber_plus_description_learn_more" = "Learn more";
 
-/* Slumber Studios partnership announcement description for non-subscribed users */
-"announcement_slumber_non_plus_description" = "Subscribe to Plus Yearly and enjoy a 1-year subscription to Slumber Studios content, podcasts designed for the sweetest dreams. Learn more.";
 
-/* Button label for a feature the user can redeem using a code */
-"announcement_slumber_redeem" = "Redeem your code";
 
-/* Message shown when the code is copied to clipboard */
-"announcement_slumber_code_copied" = "Code copied to clipboard";
 
-/* Announcement of Preselect Chapters for Patron users */
-"announcement_deselect_chapters_patron" = "As part of your Patron subscription, you can now preselect and skip chapters automatically in any episode that supports them.";
 
-/* Announcement of Preselect Chapters for Plus users */
-"announcement_deselect_chapters_plus" = "As part of your Plus subscription, you can now preselect and skip chapters automatically in any episode that supports them.";
 
-/* Announcement of Preselect Chapters for free users */
-"announcement_deselect_chapters_free" = "Subscribe to Plus now so you can preselect and skip chapters automatically in any episode that supports them.";
 
 /* Used in a button meaning that the user undestood the message. */
 "got_it" = "Got it";
@@ -4977,14 +4889,8 @@
 /* Title of the action in the text selection menu of the transcript that creates a bookmark at the start of the selected text. Keep it short: it sits in a row of system actions such as Copy and Share. */
 "transcript_bookmark_selection" = "Bookmark";
 
-/* Highlighted transcripts What's New announcement sheet title */
-"transcript_highlight_announcement_title" = "Read along. Even at 2x.";
 
-/* Highlighted transcripts What's New announcement sheet message */
-"transcript_highlight_announcement_message" = "Read fast, miss nothing. The name you blew past, the book they recommended, the stat you wanted — tap the word, jump back.";
 
-/* Highlighted transcripts What's New announcement footnote shown below the call to action button */
-"transcript_highlight_announcement_footnote" = "Synced transcripts available for recent episodes only.";
 
 /* Title of the Transcript excerpt in Episode detail */
 "view_transcript" = "View Transcript";
@@ -5088,14 +4994,8 @@
 /* Upgrade Experiment - Reviews Variation: text for Review card 5 */
 "upgrade_experiment_reviews_review_text_5" = "PC has been my go-to for years. l've tried other podcast apps and always come back to PC for their simplicity, Ul and support. Definitely worth checking it out, especially if you have grown tired of your current podcast app.";
 
-/* Clips - Title to show in What's New screen announcing the Clips feature */
-"clips_whats_new_title" = "Clip sharing available now!";
 
-/* Clips - Message to show in What's New screen announcing the Clips feature */
-"clips_whats_new_message" = "You can now share clips of your favorite bits from any episode. We’ve also made easier to share any content to all social media apps.";
 
-/* Clips - Button title to show in What's New screen announcing the Clips feature */
-"clips_whats_new_button_title" = "Got it";
 
 /* Clips - A label used for Voice Over to indicate the start time of a clip. The time will be read as a localized version of "20 minutes 30 seconds" after this label */
 "clips_start_time_accessibility_label" = "Clip start";
@@ -5217,17 +5117,9 @@
 /* Paywall header for when the view is presented from the files source */
 "paywall_dynamic_headline_files" = "Upload your files with Pocket Casts Plus, and more";
 
-/* Paywall header for when the view is presented from the banner ad source */
-"paywall_dynamic_headline_banner_ad" = "Say goodbye to banner ads and more with Pocket Casts Plus";
 
-/* Up Next Shuffle Announcement sheet title*/
-"up_next_shuffle_announcement_title" = "Introducing Shuffle";
 
-/* Up Next Shuffle Announcement sheet text*/
-"up_next_shuffle_announcement_text" = "Easily play a random episode without changing the order of your queue.";
 
-/* Up Next Shuffle Announcement sheet dismiss button title*/
-"up_next_shuffle_announcement_button" = "Got it";
 
 /* Toast message displayed when the user enables the Up Next Shuffle option */
 "up_next_shuffle_toast_message" = "Shuffle is on. Episodes will play in random order.";
@@ -5709,32 +5601,14 @@
 /* Notification button title to open device notification settings*/
 "notifications_permissions_open_settings" = "Open Settings";
 
-/* Banner Ads label. This needs to be an extremely short version of "advertisement" to indicate an ad in a tiny space. */
-"banner_ads_info_label" = "AD";
 
-/* The title of an option to remove banner ads. This will take the user to a page to purchase plus. */
-"banner_ads_remove_ads" = "Remove ads";
 
-/* The title of an option to report a specific banner ad for one of several reasons. */
-"banner_ads_report_ad" = "Report ad";
 
-/* The title shown after a user selects "report ad" which sits over the options of why they wanted to report the ad. */
-"banner_ads_report_ad_title" = "Why are you reporting this ad?";
 
-/* The title of an option to report a specific banner ad for one of several reasons. */
-"banner_ads_report_broken" = "This ad seems broken";
 
-/* The title of an option to report a banner ad as malicious. */
-"banner_ads_report_malicious" = "This is a malicious ad";
 
-/* The title of an option to report a banner ad as occurring too often. */
-"banner_ads_report_too_often" = "See this ad too often";
 
-/* The title shown in a Toast after reporting a banner ad. */
-"banner_ads_report_confirmation" = "You reported this ad.";
 
-/* The title of an option to report a banner ad as "other". */
-"banner_ads_report_other" = "Other";
 /* Episodes will be displayed in based on season and episode numbers*/
 "podcasts_episode_sort_serial" = "Serial";
 

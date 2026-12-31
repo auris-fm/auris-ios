@@ -72,7 +72,7 @@ class TokenHelperRetryTests: XCTestCase {
         XCTAssertEqual(ServerSettings.syncingV2Token, Self.freshToken)
     }
 
-    /// Same path through the async overload, which `WhatsNewReadStateTask` uses.
+    /// Same path through the async overload.
     func testAsyncRetryAfter401CompletesWithAFreshToken() async throws {
         let loginURL = loginURL
         let readStateURL = readStateURL

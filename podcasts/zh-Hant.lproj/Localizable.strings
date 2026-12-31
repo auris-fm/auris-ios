@@ -165,34 +165,6 @@ Tap the button below to sign into your Auris account again.</string>
     <string>播放後</string>
     <key>all_results</key>
     <string>熱門結果</string>
-    <key>announcement_autoplay_description</key>
-    <string>如果「接下來播放」佇列是空的，而你開始聆聽某一單集，自動播放功能會繼續播放同一個節目或清單的單集。</string>
-    <key>announcement_autoplay_title</key>
-    <string>我們推出自動播放功能了！</string>
-    <key>announcement_bookmarks_description</key>
-    <string>現在，你可以透過播放器的動作選單，或設定耳機動作來儲存單集的時間戳記。</string>
-    <key>announcement_bookmarks_title</key>
-    <string>書籤登場！</string>
-    <key>announcement_bookmarks_title_beta</key>
-    <string>加入我們的書籤 Beta 測試！</string>
-    <key>announcement_deselect_chapters_free</key>
-    <string>立即訂閱 Plus，就能在支援章節功能的節目中自動預先選取並跳過章節。</string>
-    <key>announcement_deselect_chapters_patron</key>
-    <string>你已訂閱 Patron，現在可以在支援章節功能的節目中自動預先選取並跳過章節。</string>
-    <key>announcement_deselect_chapters_plus</key>
-    <string>你已訂閱 Plus，現在可以在支援章節功能的節目中自動預先選取並跳過章節。</string>
-    <key>announcement_slumber_code_copied</key>
-    <string>代碼已複製到剪貼簿</string>
-    <key>announcement_slumber_non_plus_description</key>
-    <string>訂閱 Plus 年繳方案並享有 1 年份的 Slumber Studios 訂閱內容，這是為進入甜美夢鄉而生的 Podcast。 深入了解。</string>
-    <key>announcement_slumber_plus_description</key>
-    <string>使用代碼「%1$@」即可享有 1 年份的 Slumber Studios 訂閱內容，這是 Plus 年繳訂閱方案的一部分。 深入了解。</string>
-    <key>announcement_slumber_plus_description_learn_more</key>
-    <string>深入了解</string>
-    <key>announcement_slumber_redeem</key>
-    <string>兌換代碼</string>
-    <key>announcement_slumber_title</key>
-    <string>大膽作夢</string>
     <key>app_badge</key>
     <string>應用程式徽章</string>
     <key>app_clip_placholder_message</key>
@@ -329,24 +301,6 @@ Tap the button below to sign into your Auris account again.</string>
     <string>上一步</string>
     <key>badge_new</key>
     <string>新增</string>
-    <key>banner_ads_info_label</key>
-    <string>廣告</string>
-    <key>banner_ads_remove_ads</key>
-    <string>移除廣告</string>
-    <key>banner_ads_report_ad</key>
-    <string>檢舉這則廣告</string>
-    <key>banner_ads_report_ad_title</key>
-    <string>檢舉這則廣告的原因？</string>
-    <key>banner_ads_report_broken</key>
-    <string>這則廣告似乎無法正常運作</string>
-    <key>banner_ads_report_confirmation</key>
-    <string>你檢舉了這則廣告。</string>
-    <key>banner_ads_report_malicious</key>
-    <string>這是惡意廣告</string>
-    <key>banner_ads_report_other</key>
-    <string>其他</string>
-    <key>banner_ads_report_too_often</key>
-    <string>看到這則廣告的次數太頻繁</string>
     <key>beta_purchase_disabled</key>
     <string>請從 App Store 下載 Pocket Casts 來購買 %1$@。</string>
     <key>beta_thank_you</key>
@@ -591,12 +545,6 @@ Pocket Casts Plus</string>
     <string>%1$@格式，%2$@/%3$@</string>
     <key>clips_start_time_accessibility_label</key>
     <string>片段開始</string>
-    <key>clips_whats_new_button_title</key>
-    <string>知道了</string>
-    <key>clips_whats_new_message</key>
-    <string>你現在可以分享任何單集中最愛的片段。 我們簡化了分享功能，方便你輕鬆將任何內容分享到所有社群媒體應用程式。</string>
-    <key>clips_whats_new_title</key>
-    <string>現已推出片段分享功能！</string>
     <key>close</key>
     <string>關閉</string>
     <key>color</key>
@@ -1964,8 +1912,6 @@ Pocket Casts Plus</string>
     <string>訂閱 Patron</string>
     <key>pause</key>
     <string>暫停</string>
-    <key>paywall_dynamic_headline_banner_ad</key>
-    <string>使用 Pocket Casts Plus，從此向橫幅廣告等內容告別</string>
     <key>paywall_dynamic_headline_files</key>
     <string>運用 Pocket Casts Plus 上傳檔案並享有更多功能</string>
     <key>paywall_dynamic_headline_folder</key>
@@ -2471,8 +2417,6 @@ Pocket Casts Plus</string>
     <string>深入了解 Pocket Casts Plus</string>
     <key>plus_marketing_main_description</key>
     <string>個人化設定，讓節目獲得更多聽眾，雙效合一。將你的音訊檔案上傳到雲端伺服器、透過網頁播放器存取帳號，還可讓 App 更合你所需。</string>
-    <key>plus_marketing_no_banner_ads</key>
-    <string>沒有橫幅廣告</string>
     <key>plus_marketing_subtitle</key>
     <string>使用獨家功能和自訂選項</string>
     <key>plus_marketing_themes_icons_title</key>
@@ -2862,12 +2806,6 @@ Pocket Casts Plus</string>
     <string>謝謝你的評分！</string>
     <key>rating_title</key>
     <string>對「%1$@」評分</string>
-    <key>rating_whats_new_button_title</key>
-    <string>知道了</string>
-    <key>rating_whats_new_message</key>
-    <string>為你最愛的 Podcast 評分，讓創作者知道你有多欣賞他們的作品。 此外，你的評分也能幫其他人找到節目新歡！</string>
-    <key>rating_whats_new_title</key>
-    <string>全新推出：Podcast 評分 🎉</string>
     <key>referrals_claim_guest_pass_action</key>
     <string>啟用我的體驗券</string>
     <key>referrals_claim_guest_pass_banner_detail</key>
@@ -3327,10 +3265,6 @@ Pocket Casts Plus</string>
     <string>VoiceBoostN</string>
     <key>settings_general_voice_boost_n_subtitle</key>
     <string>使用經過更新的音量增強功能，取得更一致的音量。</string>
-    <key>settings_general_whats_new_unread_dot</key>
-    <string>顯示未讀圓點</string>
-    <key>settings_general_whats_new_unread_dot_subtitle</key>
-    <string>如果有新的「最新內容」訊息，個人檔案上會顯示未讀圓點。</string>
     <key>settings_global_settings</key>
     <string>全域設定</string>
     <key>settings_headphone_controls</key>
@@ -3429,32 +3363,18 @@ Pocket Casts Plus</string>
     <string>該服務用於儲存單集進度、訂閱、篩選條件等。</string>
     <key>settings_status_description</key>
     <string>請檢查重要服務的連線。 這有助於診斷網路、Proxy、VPN、廣告封鎖和安全性應用程式的問題。</string>
-    <key>settings_status_discover</key>
-    <string>探索和搜尋</string>
-    <key>settings_status_discover_description</key>
-    <string>應用程式的探索區段，包括 Podcast 搜尋。</string>
     <key>settings_status_expensive_network</key>
     <string>非計量付費 WiFi</string>
     <key>settings_status_expensive_network_description</key>
     <string>如果成功，將透過此網路用於非計量付費 Wifi 的下載作業。</string>
     <key>settings_status_expensive_network_failure_message</key>
     <string>目前的網路已標示為昂貴。 嘗試改用 Wi-Fi 或停用低數據模式。</string>
-    <key>settings_status_host</key>
-    <string>Podcast 常見託管服務商</string>
-    <key>settings_status_host_description</key>
-    <string>Podcast 作者會將單集檔案交由各式託管服務商管理，而這些服務商不受 Auris 管理。</string>
-    <key>settings_status_host_failure_message_device</key>
-    <string>最常見的原因是在裝置或網路上設定了廣告封鎖程式。  你需要解除封鎖此網域才能下載 Podcast。 請注意，Auris 不提供託管 Podcast 或協助 Podcast 選擇要託管的服務，一切由節目作者決定。</string>
     <key>settings_status_internet</key>
     <string>網際網路</string>
     <key>settings_status_internet_description</key>
     <string>請檢查你的網路狀態。</string>
     <key>settings_status_internet_failure_message</key>
     <string>無法連線到網際網路。 請嘗試連線不同網路 (例如行動數據)。</string>
-    <key>settings_status_refresh_service</key>
-    <string>重新整理服務</string>
-    <key>settings_status_refresh_service_description</key>
-    <string>該服務用於尋找新單集。</string>
     <key>settings_status_run</key>
     <string>立即執行</string>
     <key>settings_status_service_ad_blocker_help_singular_device</key>
@@ -3929,12 +3849,6 @@ Pocket Casts Plus</string>
     <string>不好意思，此單集不提供逐字稿</string>
     <key>transcript_error_not_supported</key>
     <string>不好意思，不支援此逐字稿格式：%1$@</string>
-    <key>transcript_highlight_announcement_footnote</key>
-    <string>僅提供近期單集的同步逐字稿。</string>
-    <key>transcript_highlight_announcement_message</key>
-    <string>快速瀏覽，重點不漏接。 你錯過的名字、他們推薦的書、你有興趣的統計資料：點選關鍵字，跳回相關段落。</string>
-    <key>transcript_highlight_announcement_title</key>
-    <string>跟著閱讀。 2 倍速也沒關係。</string>
     <key>transcript_tap_to_seek_streaming_unavailable</key>
     <string>下載單集即可點選並搜尋</string>
     <key>trial_finished</key>
@@ -4304,12 +4218,6 @@ Pocket Casts Plus</string>
     <string>「接下來播放」紀錄</string>
     <key>up_next_history_explanation</key>
     <string>因其他裝置變更，因此在「接下來播放」進行的近期更新清單。 若要檢視單集並提供還原選項，請點選任意條目。</string>
-    <key>up_next_shuffle_announcement_button</key>
-    <string>知道了</string>
-    <key>up_next_shuffle_announcement_text</key>
-    <string>隨機播放節目很簡單，而且不會改變佇列的排序。</string>
-    <key>up_next_shuffle_announcement_title</key>
-    <string>隆重介紹隨機播放</string>
     <key>up_next_shuffle_button</key>
     <string>隨機播放</string>
     <key>up_next_shuffle_toast_message</key>
@@ -4466,44 +4374,6 @@ Pocket Casts Plus</string>
     <string>週</string>
     <key>welcome_import_button</key>
     <string>匯入 Podcast 節目</string>
-    <key>whats_new</key>
-    <string>新功能</string>
-    <key>whats_new_blog_more_link_text</key>
-    <string>在我們的網誌深入瞭解此更新</string>
-    <key>whats_new_category_announcement</key>
-    <string>公告</string>
-    <key>whats_new_category_known_issue</key>
-    <string>已知問題</string>
-    <key>whats_new_category_new_feature</key>
-    <string>新功能</string>
-    <key>whats_new_category_research</key>
-    <string>使用者研究</string>
-    <key>whats_new_category_tip</key>
-    <string>秘訣與技巧</string>
-    <key>whats_new_feed_empty_description</key>
-    <string>新功能、秘訣和公告會於此處顯示。</string>
-    <key>whats_new_feed_empty_title</key>
-    <string>尚無訊息</string>
-    <key>whats_new_feed_read_all</key>
-    <string>全部已讀</string>
-    <key>whats_new_feed_unable_to_load</key>
-    <string>無法載入最新內容</string>
-    <key>whats_new_in_version</key>
-    <string>%1$@ 最新內容</string>
-    <key>whats_new_page_one_7_20</key>
-    <string>如果你喜歡 Podcast 的程度有我們的一半，那你可能收聽很多 Podcast 節目。 如果你是 Pocket Casts Plus 訂閱者，現在你可以將 Podcast 節目排序至資料夾，再將其排序至整潔的群組。
-
-多虧了你的支援，你的主畫面現已更加美觀！</string>
-    <key>whats_new_page_one_title_7_20</key>
-    <string>資料夾</string>
-    <key>whats_new_page_two_7_20</key>
-    <string>我們已將你的主畫面（包括排序選項）同步至所有裝置！ 現在你還可以拖放網頁播放器。
-
-這表示你對排版 Podcast 頁面所付出的努力工作，都會同步至你的帳戶，因此你可以高枕無憂。</string>
-    <key>whats_new_page_two_title_7_20</key>
-    <string>主畫面網格同步</string>
-    <key>whats_new_poll_answered</key>
-    <string>感謝回覆。</string>
     <key>widgets_app_icon_description</key>
     <string>快速推出 Auris</string>
     <key>widgets_app_icon_name</key>

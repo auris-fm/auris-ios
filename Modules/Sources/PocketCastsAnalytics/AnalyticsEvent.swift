@@ -636,7 +636,6 @@ public enum AnalyticsEvent: String {
     case settingsGeneralMultiSelectGestureToggled
     case settingsGeneralPublishChapterTitlesToggled
     case settingsGeneralGeneratedChaptersToggled
-    case settingsGeneralWhatsNewUnreadDotToggled
     case settingsGeneralAutoplayToggled
     case settingsGeneralAutoSleepTimerRestartToggled
     case settingsGeneralShakeToResetSleepTimerToggled
@@ -865,21 +864,6 @@ public enum AnalyticsEvent: String {
 
     // MARK: - Patron
 
-    // MARK: - What's New
-    case whatsnewShown
-    case whatsnewDismissed
-    case whatsnewConfirmButtonTapped
-
-    // MARK: - What's New Feed
-
-    case whatsNewFeedShown
-    case whatsNewMessageShown
-    case whatsNewActionTapped
-    case whatsNewReadAllTapped
-
-    /// The first answer an account gives a research poll, which is where its results are counted.
-    case whatsNewPollResponseSubmitted
-
     // MARK: - Bookmarks
     case bookmarkCreated
     case bookmarkUpdateTitle
@@ -1039,11 +1023,6 @@ public enum AnalyticsEvent: String {
     case podcastScreenPodrollInformationModelShown
     case podcastScreenPodrollPodcastSubscribed
     case podcastScreenPodrollPodcastTapped
-
-    // MARK: - Banner Ads
-    case bannerAdImpression
-    case bannerAdTapped
-    case bannerAdReport
 
     // MARK: - Device Approval
 

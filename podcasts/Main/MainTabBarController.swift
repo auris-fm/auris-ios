@@ -46,9 +46,6 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
     /// The viewDidAppear can trigger more than once per lifecycle, setting this flag on the first did appear prevents use from prompting more than once per lifecycle. But still wait until the tab bar has appeared to do so.
     var viewDidAppearBefore: Bool = false
 
-    /// Whether we're actively presenting the what's new
-    var isShowingWhatsNew: Bool = false
-
     /// Displayed during database migrations
     var alert: ShiftyLoadingAlert?
 
@@ -141,8 +138,6 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
         // `upNextEpisodeAdded` refreshes the badge via the genie animation's tail, not here.
         NotificationCenter.default.addObserver(self, selector: #selector(animateEpisodeAddedToUpNext(_:)), name: Constants.Notifications.upNextEpisodeAdded, object: nil)
         refreshUpNextTabBadge()
-
-        observeWhatsNewFeed()
 
         observersForEndOfYearStats()
         addBookmarkCreatedToastHandler()
@@ -243,8 +238,8 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
             // here since `shouldShowInitialOnboardingFlow` flips false immediately. Shows next launch.
             guard !didPresentInitialOnboardingThisLaunch else { return }
 
-            // Don't dismiss a presented modal (e.g. What's New) to show EAC — that would burn its
-            // announcement. Skips EAC for this launch; the next launch retries.
+            // Don't dismiss a presented modal to show EAC; skips EAC for this launch and
+            // the next launch retries.
             guard presentedViewController == nil else { return }
 
             if Settings.shouldShowEncourageAccountCreationModal() {
@@ -364,10 +359,6 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
             let tab = pcTabs[tabIndex]
             trackTabOpened(tab)
             AnalyticsHelper.tabSelected(tab: tab)
-        }
-
-        if item === profileTabBarItem, FeatureFlag.whatsNewFeed.enabled {
-            WhatsNewManager.shared.markFeedAsSeen()
         }
 
         UserDefaults.standard.set(tabIndex, forKey: Constants.UserDefaults.lastTabOpened)
@@ -605,21 +596,6 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
         showInSafariViewController(urlString: ServerConstants.Urls.termsOfUse)
     }
 
-    func showWhatsNew(whatsNewInfo: WhatsNewInfo) {
-        guard let controller = view.window?.rootViewController else { return }
-
-        let whatsNewVC = SJUIUtils.popupNavController(for: WhatsNewViewController(whatsNewInfo: whatsNewInfo))
-        whatsNewVC.modalPresentationStyle = .formSheet
-
-        if controller.presentedViewController != nil {
-            controller.dismiss(animated: true) {
-                controller.present(whatsNewVC, animated: true, completion: nil)
-            }
-        } else {
-            controller.present(whatsNewVC, animated: true, completion: nil)
-        }
-    }
-
     func showApproveDevice(code: String?) {
         // Device sign-in is not offered in Auris (accounts plan).
     }
@@ -785,7 +761,7 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
 
     // MARK: - End of Year
 
-    /// Whether End of Year has a badge waiting on the Profile tab, which it shares with What's New.
+    /// Whether End of Year has a badge waiting on the Profile tab.
     private var showsEndOfYearBadge = false
 
     @objc private func profileSeen() {
@@ -803,12 +779,6 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
 
         NotificationCenter.default.addObserver(forName: .userSignedIn, object: nil, queue: .main) { _ in
             self.endOfYear.resetStateIfNeeded()
-        }
-
-        // When the What's New is dismissed, check to see if we should also show the end of year prompt
-        NotificationCenter.default.addObserver(forName: .whatsNewDismissed, object: nil, queue: .main) { _ in
-            self.isShowingWhatsNew = false
-            self.showEndOfYearPromptIfNeeded()
         }
 
         NotificationCenter.default.addObserver(forName: .onboardingFlowDidDismiss, object: nil, queue: .main) { _ in
@@ -922,16 +892,6 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
 
         if !renewing, !cancelAcknowledged, giftDays == 0, timeToSubscriptionExpiry < 0 {
             NavigationManager.shared.navigateTo(NavigationManager.subscriptionCancelledAcknowledgePageKey, data: nil)
-        }
-    }
-
-    private func checkWhatsNewAcknowledged() {
-        guard let whatsNewInfo = WhatsNewHelper.extractWhatsNewInfo(), whatsNewInfo.versionCode > Settings.whatsNewLastAcknowledged else { return }
-
-        if ProcessInfo().isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: whatsNewInfo.minOSVersion, minorVersion: 0, patchVersion: 0)) {
-            NavigationManager.shared.navigateTo(NavigationManager.showWhatsNewPageKey, data: [NavigationManager.whatsNewInfoKey: whatsNewInfo])
-        } else {
-            Settings.whatsNewLastAcknowledged = whatsNewInfo.versionCode
         }
     }
 
@@ -1080,11 +1040,9 @@ private extension MainTabBarController {
 private extension MainTabBarController {
     func showLaunchPromptsIfNeeded(isFirstAppearance: Bool) {
         checkSubscriptionStatusChanged()
-        checkWhatsNewAcknowledged()
 
         // Show any app launch announcements/prompts only once
         if isFirstAppearance {
-            showWhatsNewIfNeeded()
             showEndOfYearPromptIfNeeded()
         }
 
@@ -1100,24 +1058,12 @@ private extension MainTabBarController {
     }
 
     func showEndOfYearPromptIfNeeded() {
-        // Only show the prompt if there isn't an active announcement flow
-        guard !isShowingWhatsNew, AnnouncementFlow.current == .none else { return }
-
         endOfYear.showPromptBasedOnState(in: self)
     }
 
     private var isInitialOnboardingPending: Bool {
         let hasCompletedInitialOnboarding = Settings.shouldShowInitialOnboardingFlow == false && Settings.hasSeenInitialOnboardingBefore
         return !SyncManager.isUserLoggedIn() && !hasCompletedInitialOnboarding
-    }
-
-    func showWhatsNewIfNeeded() {
-        guard let controller = view.window?.rootViewController else { return }
-
-        if let whatsNewViewController = appDelegate()?.whatsNew.viewControllerToShow() {
-            controller.present(whatsNewViewController, animated: true)
-            isShowingWhatsNew = true
-        }
     }
 }
 
@@ -1247,48 +1193,11 @@ extension MainTabBarController {
     }
 }
 
-// MARK: - What's New
+// MARK: - Profile tab badge
 
 private extension MainTabBarController {
-    /// Keeps the dot on the Profile tab in step with the feed: it shows while the feed has an unread
-    /// message the tab hasn't pointed the user at, unless the user turned the dot off in Settings, and
-    /// tapping the tab takes it off.
-    func observeWhatsNewFeed() {
-        guard FeatureFlag.whatsNewFeed.enabled else { return }
-
-        let manager = WhatsNewManager.shared
-        Publishers.Merge4(
-            manager.$catalog.map { _ in },
-            manager.$readState.map { _ in },
-            NotificationCenter.default.publisher(for: ServerNotifications.subscriptionStatusChanged).map { _ in },
-            NotificationCenter.default.publisher(for: ServerNotifications.showWhatsNewDotChanged).map { _ in }
-        )
-        .receive(on: DispatchQueue.main)
-        .sink { [weak self] _ in
-            self?.updateProfileTabBadge()
-        }
-        .store(in: &cancellables)
-
-        // Signing in is the first chance to reconcile with the account, and the messages the user
-        // read on their other devices shouldn't wait for the next foreground to be cleared here.
-        NotificationCenter.default.publisher(for: .userSignedIn)
-            .receive(on: DispatchQueue.main)
-            .sink { _ in
-                manager.syncReadState()
-            }
-            .store(in: &cancellables)
-
-        NotificationCenter.default.publisher(for: .serverUserWillBeSignedOut)
-            .receive(on: DispatchQueue.main)
-            .sink { _ in
-                manager.forgetReadMessages()
-            }
-            .store(in: &cancellables)
-    }
-
-    /// Shows the dot while End of Year or What's New has something waiting on Profile.
+    /// Shows the dot while End of Year has something waiting on Profile.
     func updateProfileTabBadge() {
-        let showsWhatsNewBadge = FeatureFlag.whatsNewFeed.enabled && WhatsNewManager.shared.showsDotOnProfileTab()
-        profileTabBarItem.badgeValue = showsEndOfYearBadge || showsWhatsNewBadge ? "●" : nil
+        profileTabBarItem.badgeValue = showsEndOfYearBadge ? "●" : nil
     }
 }
