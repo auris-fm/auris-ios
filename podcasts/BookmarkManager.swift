@@ -38,12 +38,27 @@ class BookmarkManager {
     /// Called when a value of the bookmark changes
     let onBookmarkChanged = PassthroughSubject<Event.Changed, Never>()
 
+    /// Whether the on-device title model is usable; the system check unless a test injects one.
+    let titleModelAvailable: () -> Bool
+
+    /// The system availability check: false on platforms without the on-device model.
+    static let systemTitleModelAvailable: () -> Bool = {
+#if os(iOS)
+        if #available(iOS 26.0, *) {
+            return BookmarkFoundationModelEnricher.isAvailable
+        }
+#endif
+        return false
+    }
+
     init(dataManager: BookmarkDataManager = DataManager.shared.bookmarks,
          generalManager: DataManager = .shared,
-         playbackManager: PlaybackManager = .shared) {
+         playbackManager: PlaybackManager = .shared,
+         titleModelAvailable: @escaping () -> Bool = BookmarkManager.systemTitleModelAvailable) {
         self.dataManager = dataManager
         self.generalManager = generalManager
         self.playbackManager = playbackManager
+        self.titleModelAvailable = titleModelAvailable
     }
 
     /// Plays the "bookmark created" tone
@@ -183,7 +198,7 @@ class BookmarkManager {
 
     func generateTitle(transcriptSnippet: String, podcastTitle: String? = nil, episodeTitle: String? = nil) async throws -> TitleGeneration {
 #if os(iOS)
-        if #available(iOS 26.0, *), BookmarkTitleModel.isAvailable,
+        if #available(iOS 26.0, *), titleModelAvailable(),
            let enricher = foundationModelEnricher as? BookmarkFoundationModelEnricher {
             do {
                 let title = try await enricher.generateTitle(transcriptSnippet: transcriptSnippet, podcastTitle: podcastTitle, episodeTitle: episodeTitle)

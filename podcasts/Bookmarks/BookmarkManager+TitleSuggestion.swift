@@ -11,36 +11,18 @@ struct BookmarkTitleAttempt {
     var title: String { generation.title }
 }
 
-/// Whether the on-device title model can run on this device. Kept as its own type so
-/// `BookmarkManager.isTitleSuggestionEnabled` can be checked and tested without an
-/// `@available(iOS 26.0, *)` guard; tests swap `availability` to force "unavailable".
-enum BookmarkTitleModel {
-    /// Calls the system check on iOS 26+, and is always false below it.
-    static var availability: () -> Bool = systemAvailability
-
-    private static let systemAvailability: () -> Bool = {
-#if os(iOS)
-        if #available(iOS 26.0, *) {
-            return BookmarkFoundationModelEnricher.isAvailable
-        }
-#endif
-        return false
-    }
-
-    static var isAvailable: Bool { availability() }
-
-    /// Restores the system check after a test swapped `availability`.
-    static func resetAvailabilityForTesting() {
-        availability = Self.systemAvailability
-    }
-}
-
 extension BookmarkManager {
 
     /// Smart bookmark titles need the on-device model as well as the flag: without it there is
     /// no enricher, so the sheet would sit in "generating" and fail on every bookmark.
+    /// For callers that have no manager (views deciding whether to offer a title).
     static var isTitleSuggestionEnabled: Bool {
-        FeatureFlag.smartBookmarks.enabled && BookmarkTitleModel.isAvailable
+        FeatureFlag.smartBookmarks.enabled && systemTitleModelAvailable()
+    }
+
+    /// The same gate for this manager, using its injected model availability.
+    var isTitleSuggestionEnabled: Bool {
+        FeatureFlag.smartBookmarks.enabled && titleModelAvailable()
     }
 
     /// The transcript passage the bookmark's title is generated from: the one it was created
@@ -48,7 +30,7 @@ extension BookmarkManager {
     ///
     /// Returns nil when suggestions are disabled or the episode has no usable transcript.
     func transcriptSnippet(for bookmark: Bookmark, episode: BaseEpisode) async -> BookmarkTranscriptSnippet? {
-        guard Self.isTitleSuggestionEnabled else {
+        guard isTitleSuggestionEnabled else {
             return nil
         }
 
@@ -72,7 +54,7 @@ extension BookmarkManager {
     }
 
     func capturedSnippet(for bookmark: Bookmark, episode: BaseEpisode) async -> BookmarkTranscriptSnippet? {
-        guard Self.isTitleSuggestionEnabled, let passage = bookmark.passage, !passage.isEmpty else {
+        guard isTitleSuggestionEnabled, let passage = bookmark.passage, !passage.isEmpty else {
             return nil
         }
 
@@ -84,7 +66,7 @@ extension BookmarkManager {
     /// Bookmarks made with a headphone button, in CarPlay, or while the app is in the background
     /// never open the edit sheet, so this is the only thing that titles them.
     func enrich(_ bookmark: Bookmark, source: BookmarkAnalyticsSource = .unknown) async {
-        guard Self.isTitleSuggestionEnabled, let episode = episode(for: bookmark),
+        guard isTitleSuggestionEnabled, let episode = episode(for: bookmark),
               let snippet = await transcriptSnippet(for: bookmark, episode: episode) else { return }
 
         let attempt = await suggestTitle(from: snippet.text, for: bookmark, episode: episode, trigger: .background, source: source)

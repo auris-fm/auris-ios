@@ -5,14 +5,9 @@ import PocketCastsUtils
 /// Smart bookmark titles are on-device only now that the Pocket Casts cache-server
 /// enrich fallback is gone (docs/plans/pocket-casts-exit.md). On a device without
 /// the on-device model there is no enricher, so the suggestion has to be gated off
-/// rather than left generating and failing on every bookmark. The model's
-/// availability is swapped in these tests so they run on every machine.
+/// rather than left generating and failing on every bookmark. The manager's model
+/// availability is injected here so these run on every machine.
 final class PocketCastsExitBookmarkTitleTests: XCTestCase {
-    override func tearDown() {
-        BookmarkTitleModel.resetAvailabilityForTesting()
-        super.tearDown()
-    }
-
     /// Every failure the on-device-only path can produce names `on_device` (or `none` when no
     /// enricher exists) — never the removed `server` generator.
     func test_generateTitleOnlyReportsOnDeviceGenerators() async {
@@ -32,8 +27,7 @@ final class PocketCastsExitBookmarkTitleTests: XCTestCase {
     /// Without a usable enricher (no Apple Intelligence / below iOS 26) the title request has no
     /// generator at all, so it fails as unavailable and reports `none`.
     func test_generateTitleWithoutEnricherIsUnavailable() async {
-        BookmarkTitleModel.availability = { false }
-        let manager = BookmarkManager()
+        let manager = BookmarkManager(titleModelAvailable: { false })
         do {
             _ = try await manager.generateTitle(transcriptSnippet: "a passage from the transcript")
             XCTFail("title generation must not succeed without an on-device enricher")
@@ -48,11 +42,19 @@ final class PocketCastsExitBookmarkTitleTests: XCTestCase {
     func test_titleSuggestionGateRequiresTheOnDeviceModel() {
         let flagEnabled = FeatureFlag.smartBookmarks.enabled
 
-        BookmarkTitleModel.availability = { false }
-        XCTAssertFalse(BookmarkManager.isTitleSuggestionEnabled, "no model means no suggestion, whatever the flag says")
+        let unavailable = BookmarkManager(titleModelAvailable: { false })
+        XCTAssertFalse(unavailable.isTitleSuggestionEnabled, "no model means no suggestion, whatever the flag says")
 
-        BookmarkTitleModel.availability = { true }
-        XCTAssertEqual(BookmarkManager.isTitleSuggestionEnabled, flagEnabled,
+        let available = BookmarkManager(titleModelAvailable: { true })
+        XCTAssertEqual(available.isTitleSuggestionEnabled, flagEnabled,
                        "the title suggestion gate must include model availability as well as the flag")
+    }
+
+    /// The static gate views check, with the real (non-injected) availability.
+    func test_staticGateMatchesTheRealModelAvailability() {
+        XCTAssertEqual(BookmarkManager.isTitleSuggestionEnabled,
+                       FeatureFlag.smartBookmarks.enabled && BookmarkManager.systemTitleModelAvailable())
+        XCTAssertEqual(BookmarkManager().isTitleSuggestionEnabled, BookmarkManager.isTitleSuggestionEnabled,
+                       "a manager built with the default check agrees with the static gate")
     }
 }
