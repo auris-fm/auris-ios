@@ -107,6 +107,27 @@ final class FingerprintPreparationTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(manager.playbackTime(forReferenceTime: midpoint)), midpoint, accuracy: 0.5)
     }
 
+    /// A pass over a downloaded episode runs to the end of its audio and reports
+    /// completion. The decode loop used to call `AVAudioFile.read` once past the
+    /// last frame, which throws: the pass ended in the failure branch with the tail
+    /// still unflushed and never reported completion.
+    func testPassReachesTheEndOfItsAudioAndReportsCompletion() async throws {
+        try prepareFixture(duration: 20) { fixture in
+            try fixture.writeAudio(seconds: 20)
+            try fixture.writeReference()
+        }
+
+        manager.prepareForCurrentEpisode()
+        await waitForPass(manager)
+
+        XCTAssertNotEqual(manager.debugFinishedPassGeneration, 0,
+                          "the pass must run to EOF and signal completion, not end on a read error")
+        guard case .active = manager.state else {
+            XCTFail("expected .active after a full pass, got \(manager.state)")
+            return
+        }
+    }
+
     /// The case the whole subsystem exists for: this listener's copy has a dynamic
     /// ad the reference doesn't, so everything after it sits later in the audio than
     /// the transcript says. The mapping has to absorb that shift, and highlighting
@@ -796,7 +817,12 @@ final class FingerprintPreparationTests: XCTestCase {
             referenceDuration: Self.episodeDuration
         )
         manager.prepareForCurrentEpisode()
-        await waitForPass(manager)
+        // A wholly cached mapping is adopted without starting a stream, so there is no
+        // pass end to wait for — the state turning `.active` is the completion here.
+        await waitUntil("the cached mapping to be adopted") {
+            if case .active = manager.state { return true }
+            return false
+        }
 
         guard case .active = manager.state else {
             XCTFail("expected the cached mapping to be adopted, got \(manager.state)")
