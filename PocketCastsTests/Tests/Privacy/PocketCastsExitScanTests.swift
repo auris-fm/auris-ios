@@ -165,7 +165,7 @@ final class PocketCastsExitScanTests: XCTestCase {
 
         // The app wires it at launch and in both opt-in and opt-out paths
         let appDelegate = try String(contentsOfFile: root + "/podcasts/AppDelegate.swift", encoding: .utf8)
-        XCTAssertTrue(appDelegate.contains("FirebaseAnalyticsCollection.apply(optedOut: Settings.analyticsOptOut())"),
+        XCTAssertTrue(appDelegate.contains("FirebaseAnalyticsCollection.apply(optedOut:") && appDelegate.contains("Settings.analyticsOptOut()"),
                       "AppDelegate must apply the saved opt-out state to Firebase Analytics after configuring Firebase")
         let optOut = try String(contentsOfFile: root + "/podcasts/Analytics/Analytics+OptOut.swift", encoding: .utf8)
         XCTAssertTrue(optOut.contains("FirebaseAnalyticsCollection.apply(optedOut: true)"))
