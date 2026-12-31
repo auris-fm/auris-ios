@@ -4594,10 +4594,6 @@ Então, pode ficar tranquilo porque enquanto você organiza sua página de podca
     <string>Limites</string>
     <key>voice_sharing_delete_scope_description</key>
     <string>Exclui gravações de voz ainda aguardando envio neste dispositivo. Não exclui contribuições já aceitas pelo serviço.</string>
-    <key>voice_sharing_bounds_singular</key>
-    <string>No máximo 5 segundos por gravação, mantida por no máximo %1$d dia.</string>
-    <key>voice_sharing_bounds_plural</key>
-    <string>No máximo 5 segundos por gravação, mantida por no máximo %1$d dias.</string>
     <key>voice_sharing_delete_summary_reconciled_singular</key>
     <string>%1$d gravação removida deste dispositivo.</string>
     <key>voice_sharing_delete_summary_reconciled_plural</key>
@@ -4612,6 +4608,8 @@ Então, pode ficar tranquilo porque enquanto você organiza sua página de podca
     <string>Não foi possível verificar as gravações armazenadas neste dispositivo, então nada foi excluído. Tente novamente.</string>
     <key>voice_sharing_account_title</key>
     <string>Controle por voz</string>
+    <key>voice_sharing_bounds</key>
+    <string>Máximo de 5 segundos por gravação, retido por no máximo %1$d dias.</string>
 
   </dict>
 </plist>

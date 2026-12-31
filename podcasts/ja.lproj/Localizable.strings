@@ -4594,10 +4594,6 @@ Pocket Casts は間違いなく、ポッドキャストを聴くための最高�
     <string>制限</string>
     <key>voice_sharing_delete_scope_description</key>
     <string>このデバイスでまだアップロード待ちの音声録音を削除します。すでにサービスが受理した貢献は削除されません。</string>
-    <key>voice_sharing_bounds_singular</key>
-    <string>録音ごとに最大 5 秒、最大 %1$d 日間保存されます。</string>
-    <key>voice_sharing_bounds_plural</key>
-    <string>録音ごとに最大 5 秒、最大 %1$d 日間保存されます。</string>
     <key>voice_sharing_delete_summary_reconciled_singular</key>
     <string>このデバイスから %1$d 件の録音を削除しました。</string>
     <key>voice_sharing_delete_summary_reconciled_plural</key>
@@ -4612,6 +4608,8 @@ Pocket Casts は間違いなく、ポッドキャストを聴くための最高�
     <string>このデバイスに保存されている録音を確認できなかったため、何も削除されていません。もう一度お試しください。</string>
     <key>voice_sharing_account_title</key>
     <string>音声コントロール</string>
+    <key>voice_sharing_bounds</key>
+    <string>録音は1件あたり最大5秒、保持期間は最大%1$d日です。</string>
 
   </dict>
 </plist>

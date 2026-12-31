@@ -4594,10 +4594,6 @@ Auris。</string>
     <string>限制</string>
     <key>voice_sharing_delete_scope_description</key>
     <string>删除此设备上仍在等待上传的语音录音。不会删除服务已接受的贡献。</string>
-    <key>voice_sharing_bounds_singular</key>
-    <string>每条录音最多 5 秒，最多保留 %1$d 天。</string>
-    <key>voice_sharing_bounds_plural</key>
-    <string>每条录音最多 5 秒，最多保留 %1$d 天。</string>
     <key>voice_sharing_delete_summary_reconciled_singular</key>
     <string>已从此设备删除 %1$d 条录音。</string>
     <key>voice_sharing_delete_summary_reconciled_plural</key>
@@ -4612,6 +4608,8 @@ Auris。</string>
     <string>无法检查此设备上存储的录音，因此未删除任何内容。请重试。</string>
     <key>voice_sharing_account_title</key>
     <string>语音控制</string>
+    <key>voice_sharing_bounds</key>
+    <string>每段录音最多 5 秒，最多保留 %1$d 天。</string>
 
   </dict>
 </plist>

@@ -6928,8 +6928,7 @@
 "voice_sharing_delete_scope_description" = "Deletes voice recordings still waiting to upload on this device. It does not delete contributions already accepted by the service.";
 
 /* Voice Sharing settings: the compiled bounds line; %1$d is the number of days. */
-"voice_sharing_bounds_singular" = "At most 5 seconds per recording, retained for at most %1$d day.";
-"voice_sharing_bounds_plural" = "At most 5 seconds per recording, retained for at most %1$d days.";
+"voice_sharing_bounds" = "At most 5 seconds per recording, retained for at most %1$d days.";
 
 /* Voice Sharing settings: deletion result summary; %1$d is the number of recordings removed. */
 "voice_sharing_delete_summary_reconciled_singular" = "Removed %1$d recording from this device.";

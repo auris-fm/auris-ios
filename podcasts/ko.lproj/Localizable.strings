@@ -57,8 +57,6 @@
 "voice_control_discovery_source_web" = "웹";
 "voice_sharing_limits_section_title" = "제한";
 "voice_sharing_delete_scope_description" = "이 기기에서 아직 업로드를 기다리는 음성 녹음을 삭제합니다. 서비스가 이미 수락한 기여는 삭제되지 않습니다.";
-"voice_sharing_bounds_singular" = "녹음당 최대 5초, 최대 %1$d일 동안 보관됩니다.";
-"voice_sharing_bounds_plural" = "녹음당 최대 5초, 최대 %1$d일 동안 보관됩니다.";
 "voice_sharing_delete_summary_reconciled_singular" = "이 기기에서 녹음 %1$d개를 삭제했습니다.";
 "voice_sharing_delete_summary_reconciled_plural" = "이 기기에서 녹음 %1$d개를 삭제했습니다.";
 "voice_sharing_delete_summary_remaining_singular" = "%1$d개는 삭제하지 못했고 이 기기에서 계속 대기 중입니다.";
@@ -69,3 +67,4 @@
 "cancel" = "취소";
 "delete" = "삭제";
 "off" = "끔";
+"voice_sharing_bounds" = "녹음당 최대 5초이며 최대 %1$d일 동안 보관됩니다.";

@@ -164,9 +164,7 @@ final class VoiceSharingSettingsModel {
 
     var compiledBoundsDescription: String {
         let days = Int(VoiceSharingQueue.maximumAge / (24 * 60 * 60))
-        return days == 1
-            ? L10n.voiceSharingBoundsSingular(days)
-            : L10n.voiceSharingBoundsPlural(days)
+        return L10n.voiceSharingBounds(days)
     }
     // MARK: - Recovery / stopped state
 

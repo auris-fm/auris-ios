@@ -4594,10 +4594,6 @@ Pocket Casts Plus</string>
     <string>限制</string>
     <key>voice_sharing_delete_scope_description</key>
     <string>刪除此裝置上仍在等待上傳的語音錄音。不會刪除服務已接受的貢獻。</string>
-    <key>voice_sharing_bounds_singular</key>
-    <string>每段錄音最多 5 秒，最多保留 %1$d 天。</string>
-    <key>voice_sharing_bounds_plural</key>
-    <string>每段錄音最多 5 秒，最多保留 %1$d 天。</string>
     <key>voice_sharing_delete_summary_reconciled_singular</key>
     <string>已從此裝置刪除 %1$d 段錄音。</string>
     <key>voice_sharing_delete_summary_reconciled_plural</key>
@@ -4612,6 +4608,8 @@ Pocket Casts Plus</string>
     <string>無法檢查此裝置上儲存的錄音，因此未刪除任何內容。請再試一次。</string>
     <key>voice_sharing_account_title</key>
     <string>語音控制</string>
+    <key>voice_sharing_bounds</key>
+    <string>每段錄音最多 5 秒，最多保留 %1$d 天。</string>
 
   </dict>
 </plist>

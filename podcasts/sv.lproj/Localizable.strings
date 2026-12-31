@@ -4594,10 +4594,6 @@ Detta innebär att du kan koppla av med vetskapen om att allt det hårda arbete 
     <string>Gränser</string>
     <key>voice_sharing_delete_scope_description</key>
     <string>Tar bort röstinspelningar som fortfarande väntar på att laddas upp på den här enheten. Det tar inte bort bidrag som tjänsten redan har accepterat.</string>
-    <key>voice_sharing_bounds_singular</key>
-    <string>Högst 5 sekunder per inspelning, sparas högst %1$d dag.</string>
-    <key>voice_sharing_bounds_plural</key>
-    <string>Högst 5 sekunder per inspelning, sparas högst %1$d dagar.</string>
     <key>voice_sharing_delete_summary_reconciled_singular</key>
     <string>%1$d inspelning borttagen från den här enheten.</string>
     <key>voice_sharing_delete_summary_reconciled_plural</key>
@@ -4612,6 +4608,8 @@ Detta innebär att du kan koppla av med vetskapen om att allt det hårda arbete 
     <string>Det gick inte att kontrollera inspelningarna som lagras på den här enheten, så inget togs bort. Försök igen.</string>
     <key>voice_sharing_account_title</key>
     <string>Röststyrning</string>
+    <key>voice_sharing_bounds</key>
+    <string>Högst 5 sekunder per inspelning, sparas högst %1$d dagar.</string>
 
   </dict>
 </plist>

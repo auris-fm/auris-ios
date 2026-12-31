@@ -57,8 +57,6 @@
 "voice_control_discovery_source_web" = "網頁";
 "voice_sharing_limits_section_title" = "限制";
 "voice_sharing_delete_scope_description" = "刪除呢部機仲等上載嘅語音錄音。唔會刪除服務已經接受咗嘅貢獻。";
-"voice_sharing_bounds_singular" = "每段錄音最多 5 秒，最多留住 %1$d 日。";
-"voice_sharing_bounds_plural" = "每段錄音最多 5 秒，最多留住 %1$d 日。";
 "voice_sharing_delete_summary_reconciled_singular" = "喺呢部機刪咗 %1$d 段錄音。";
 "voice_sharing_delete_summary_reconciled_plural" = "喺呢部機刪咗 %1$d 段錄音。";
 "voice_sharing_delete_summary_remaining_singular" = "%1$d 段刪唔到，仲喺呢部機排緊隊。";
@@ -69,3 +67,4 @@
 "cancel" = "取消";
 "delete" = "刪除";
 "off" = "熄";
+"voice_sharing_bounds" = "每段錄音最多 5 秒，最多保存 %1$d 日。";

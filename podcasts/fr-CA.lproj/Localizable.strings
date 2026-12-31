@@ -4592,10 +4592,6 @@ Vous pouvez donc avoir l’esprit tranquille, sachant que le dur labeur consacr�
     <string>Limites</string>
     <key>voice_sharing_delete_scope_description</key>
     <string>Supprime les enregistrements vocaux encore en attente d'envoi sur cet appareil. Cela ne supprime pas les contributions déjà acceptées par le service.</string>
-    <key>voice_sharing_bounds_singular</key>
-    <string>5 secondes maximum par enregistrement, conservé %1$d jour maximum.</string>
-    <key>voice_sharing_bounds_plural</key>
-    <string>5 secondes maximum par enregistrement, conservé %1$d jours maximum.</string>
     <key>voice_sharing_delete_summary_reconciled_singular</key>
     <string>%1$d enregistrement supprimé de cet appareil.</string>
     <key>voice_sharing_delete_summary_reconciled_plural</key>
@@ -4610,6 +4606,8 @@ Vous pouvez donc avoir l’esprit tranquille, sachant que le dur labeur consacr�
     <string>Impossible de vérifier les enregistrements stockés sur cet appareil, rien n'a donc été supprimé. Réessaie.</string>
     <key>voice_sharing_account_title</key>
     <string>Contrôle vocal</string>
+    <key>voice_sharing_bounds</key>
+    <string>5 secondes maximum par enregistrement, conservé pendant %1$d jours au plus.</string>
 
   </dict>
 </plist>

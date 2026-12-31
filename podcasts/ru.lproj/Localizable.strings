@@ -4594,24 +4594,22 @@ Auris на полную мощность.</string>
     <string>Ограничения</string>
     <key>voice_sharing_delete_scope_description</key>
     <string>Удаляет голосовые записи, которые ещё ждут загрузки на этом устройстве. Не удаляет материалы, уже принятые сервисом.</string>
-    <key>voice_sharing_bounds_singular</key>
-    <string>Не более 5 секунд на запись, хранится не более %1$d дня.</string>
-    <key>voice_sharing_bounds_plural</key>
-    <string>Не более 5 секунд на запись, хранится не более %1$d дней.</string>
     <key>voice_sharing_delete_summary_reconciled_singular</key>
-    <string>Удалена %1$d запись с этого устройства.</string>
+    <string>Удалено записей с этого устройства: %1$d.</string>
     <key>voice_sharing_delete_summary_reconciled_plural</key>
-    <string>Удалено %1$d записей с этого устройства.</string>
+    <string>Удалено записей с этого устройства: %1$d.</string>
     <key>voice_sharing_delete_summary_remaining_singular</key>
-    <string>%1$d запись не удалось удалить, она всё ещё в очереди на этом устройстве.</string>
+    <string>Не удалось удалить записей: %1$d; они всё ещё в очереди на этом устройстве.</string>
     <key>voice_sharing_delete_summary_remaining_plural</key>
-    <string>%1$d записей не удалось удалить, они всё ещё в очереди на этом устройстве.</string>
+    <string>Не удалось удалить записей: %1$d; они всё ещё в очереди на этом устройстве.</string>
     <key>voice_sharing_delete_summary_incomplete</key>
     <string>Удалено %1$d. %2$d не удалось подтвердить как отозванные; они всё ещё на этом устройстве — повторите попытку при подключении.</string>
     <key>voice_sharing_delete_summary_refused</key>
     <string>Не удалось проверить сохранённые на этом устройстве записи, поэтому ничего не удалено. Попробуйте ещё раз.</string>
     <key>voice_sharing_account_title</key>
     <string>Голосовое управление</string>
+    <key>voice_sharing_bounds</key>
+    <string>Не более 5 секунд на запись, срок хранения — не более %1$d дн.</string>
 
   </dict>
 </plist>

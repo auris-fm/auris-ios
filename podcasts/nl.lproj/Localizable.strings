@@ -4586,10 +4586,6 @@ Je kan nu dus met een gerust hart de lay-out van de pagina podcasts gaan aanpass
     <string>Limieten</string>
     <key>voice_sharing_delete_scope_description</key>
     <string>Verwijdert spraakopnamen die nog op dit apparaat wachten om geüpload te worden. Het verwijdert geen bijdragen die de dienst al heeft geaccepteerd.</string>
-    <key>voice_sharing_bounds_singular</key>
-    <string>Maximaal 5 seconden per opname, maximaal %1$d dag bewaard.</string>
-    <key>voice_sharing_bounds_plural</key>
-    <string>Maximaal 5 seconden per opname, maximaal %1$d dagen bewaard.</string>
     <key>voice_sharing_delete_summary_reconciled_singular</key>
     <string>%1$d opname van dit apparaat verwijderd.</string>
     <key>voice_sharing_delete_summary_reconciled_plural</key>
@@ -4604,6 +4600,8 @@ Je kan nu dus met een gerust hart de lay-out van de pagina podcasts gaan aanpass
     <string>De op dit apparaat opgeslagen opnamen konden niet worden gecontroleerd, dus er is niets verwijderd. Probeer het opnieuw.</string>
     <key>voice_sharing_account_title</key>
     <string>Spraakbesturing</string>
+    <key>voice_sharing_bounds</key>
+    <string>Maximaal 5 seconden per opname, hooguit %1$d dagen bewaard.</string>
 
   </dict>
 </plist>
