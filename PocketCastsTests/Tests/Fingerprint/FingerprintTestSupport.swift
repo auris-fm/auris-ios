@@ -133,39 +133,29 @@ extension XCTestCase {
         }
     }
 
-    /// Waits for a fingerprint pass to run itself out.
+    /// Waits for a fingerprint pass to reach the end of its audio.
     ///
-    /// The manager reports no completion — `.active` lands as soon as the first
-    /// couple of anchors commit, with most of the file still to decode. So a pass
-    /// is finished once it has left `.preparing` and its committed mapping has
-    /// stopped growing for `quiet`.
+    /// `.active` lands as soon as the first couple of anchors commit, with most of the
+    /// file still to decode, so the state alone cannot tell a finished pass from one
+    /// still under way. The manager signals completion through
+    /// `debugFinishedPassGeneration` once the decode loop has read to EOF and every
+    /// match job it dispatched has been processed. (Watching for the mapping to stop
+    /// growing instead was load-dependent: a slow agent can pause between anchors for
+    /// longer than any quiet window, and the test stopped watching mid-pass.)
     @MainActor
     func waitForPass(
         _ manager: FingerprintTimingManager,
-        quiet: TimeInterval = 1,
         timeout: TimeInterval = 120,
         file: StaticString = #filePath,
         line: UInt = #line
     ) async {
-        await waitUntil("the pass to start", timeout: timeout, file: file, line: line) {
-            manager.state.analyticsName != "idle"
+        await waitUntil(
+            "the fingerprint pass to reach the end of its audio",
+            timeout: timeout,
+            file: file,
+            line: line
+        ) {
+            manager.debugFinishedPassGeneration != 0
         }
-
-        let deadline = Date().addingTimeInterval(timeout)
-        var lastCoverage = -1
-        var unchangedSince = Date()
-        while Date() < deadline {
-            let coverage = manager.debugMappingSnapshot().count
-            if coverage != lastCoverage {
-                lastCoverage = coverage
-                unchangedSince = Date()
-            }
-            if manager.state.analyticsName != "preparing",
-               Date().timeIntervalSince(unchangedSince) >= quiet {
-                return
-            }
-            try? await Task.sleep(nanoseconds: 50_000_000)
-        }
-        XCTFail("Timed out waiting for the fingerprint pass to finish", file: file, line: line)
     }
 }

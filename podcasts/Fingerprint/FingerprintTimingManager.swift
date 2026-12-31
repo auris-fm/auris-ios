@@ -35,6 +35,14 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
 
     private(set) var state: State = .idle
 
+    #if DEBUG
+    /// The generation of the last stream pass that reached the end of its audio and
+    /// had every queued match processed. Tests wait on this rather than inferring
+    /// completion from the mapping's growth, which on a loaded machine can pause
+    /// mid-pass for longer than any quiet window would allow. Main-thread read.
+    private(set) var debugFinishedPassGeneration: Int = 0
+    #endif
+
     // MARK: - Internal Types
 
     private struct GenerationContext {
@@ -1405,6 +1413,7 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
                 #endif
                 self.persistMappingCacheIfFull(context: ctx)
                 self.finishIfStillPreparing(terminalState: .unavailable, context: ctx)
+                self.markPassFinished(generation: ctx.generation)
             } catch StreamError.cancelled {
                 #if DEBUG
                 FileLog.shared.addMessage("FingerprintTimingManager: streaming fingerprint cancelled")
@@ -1417,6 +1426,19 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
                 self.finishIfStillPreparing(terminalState: .failed(error), context: ctx)
             }
         }
+    }
+
+    /// Records that the stream pass for `generation` ran to completion. Goes through
+    /// `queue` so every match job the pass dispatched has been processed before the
+    /// signal lands on main.
+    private func markPassFinished(generation: Int) {
+        #if DEBUG
+        queue.async { [weak self] in
+            DispatchQueue.main.async { [weak self] in
+                self?.debugFinishedPassGeneration = generation
+            }
+        }
+        #endif
     }
 
     /// Only override state if the stream for `ctx` is still the current one AND we
@@ -1513,7 +1535,7 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
         }
 
         var interleaved: [Float] = []
-        while true {
+        while audioFile.framePosition < audioFile.length {
             if ctx.isCancelled() { throw StreamError.cancelled }
             let nextChunkStartSeconds = Double(audioFile.framePosition) / format.sampleRate
             try throttleIfBeyondLookahead(nextChunkStartSeconds: nextChunkStartSeconds, context: ctx)
