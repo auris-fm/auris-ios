@@ -40,6 +40,9 @@ final class SpeakerCheckKickoff {
     func decisionAtDeadline() -> SpeakerCheckDecision {
         if let decision = task.peekResult() {
             dropped = decision == .differentSpeaker
+            if decision == .differentSpeaker {
+                dropScore = task.peekScore()
+            }
             return decision
         }
         task.cancel()
@@ -50,6 +53,10 @@ final class SpeakerCheckKickoff {
     /// Whether this check's one count reports a drop: true only when the
     /// decision read at the deadline said different speaker.
     func concludedDrop() -> Bool { dropped }
+
+    /// The similarity score of a different-speaker drop read at the deadline —
+    /// what the drop log line prints. Nil otherwise.
+    private(set) var dropScore: Float?
 
     /// Drops the check without using its answer.
     func cancel() {

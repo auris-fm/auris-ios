@@ -129,7 +129,8 @@ actor SpeakerCheckController {
             if answer.isDiscarded {
                 return
             }
-            answer.record(await decide(speechSeconds: speechSeconds, audio: audio, threshold: threshold))
+            let (decision, score) = await decide(speechSeconds: speechSeconds, audio: audio, threshold: threshold)
+            answer.record(decision, score: score)
         }
     }
 
@@ -203,27 +204,29 @@ actor SpeakerCheckController {
     /// is pending (a bare opener, under 1.2 s of speech) takes the utterance's
     /// audio and speech time unchecked and freezes ONE embedding once the
     /// joined audio holds enough.
-    private func decide(speechSeconds: Double, audio: [Float], threshold: Float) async -> SpeakerCheckDecision {
+    /// The decision and, when the decision came from a score, that score —
+    /// carried so the different-speaker drop can log `score=…` (Android parity).
+    private func decide(speechSeconds: Double, audio: [Float], threshold: Float) async -> (SpeakerCheckDecision, Float?) {
         let generation = windowGeneration
         if reference.isPending {
             reference.followUpAppendedWhilePending(speechSeconds: speechSeconds, audio: audio)
             guard reference.isReadyForJoinedEmbedding, let joined = reference.joinedAudioForEmbedding() else {
-                return .sameSpeaker
+                return (.sameSpeaker, nil)
             }
             let embedding = await embedding(for: joined, generation: generation)
             // Reference work: a window that ended meanwhile keeps no reference.
-            guard generation == windowGeneration else { return .sameSpeaker }
+            guard generation == windowGeneration else { return (.sameSpeaker, nil) }
             reference.freezeFromJoinedAudio(embedding: embedding)
             // The follow-ups that fed the pending audio were accepted unchecked.
-            return .sameSpeaker
+            return (.sameSpeaker, nil)
         }
-        guard speechSeconds >= SpeakerCheckDecision.minimumSpeechSeconds else { return .tooShort }
-        guard let referenceEmbedding = reference.frozenEmbedding else { return .error }
+        guard speechSeconds >= SpeakerCheckDecision.minimumSpeechSeconds else { return (.tooShort, nil) }
+        guard let referenceEmbedding = reference.frozenEmbedding else { return (.error, nil) }
         guard let utteranceEmbedding = await embedding(for: audio, generation: generation),
               generation == windowGeneration,
               let value = SpeakerEmbeddingEngine.score(reference: referenceEmbedding, utterance: utteranceEmbedding)
-        else { return .error }
-        return SpeakerCheckDecision.forScore(value, threshold: threshold, speechSeconds: speechSeconds)
+        else { return (.error, nil) }
+        return (SpeakerCheckDecision.forScore(value, threshold: threshold, speechSeconds: speechSeconds), value)
     }
 
     /// One embedding pass over the loaded model. Nil means the pass failed,
@@ -256,6 +259,12 @@ final class CheckTask: @unchecked Sendable {
         answer.read()
     }
 
+    /// The similarity score the check used, when its answer was a different-speaker
+    /// drop. Nil for any other answer or no answer.
+    func peekScore() -> Float? {
+        answer.readScore()
+    }
+
     /// Drops the check's answer: the consumer discards the event when it reaches
     /// it, so a cancelled check that has not started applies nothing.
     func cancel() {
@@ -272,17 +281,17 @@ final class Answer: @unchecked Sendable {
 
     private enum State {
         case pending
-        case answered(SpeakerCheckDecision)
+        case answered(SpeakerCheckDecision, score: Float?)
         case discarded
     }
 
-    func record(_ decision: SpeakerCheckDecision) {
+    func record(_ decision: SpeakerCheckDecision, score: Float? = nil) {
         lock.lock()
         guard case .pending = state else {
             lock.unlock()
             return
         }
-        state = .answered(decision)
+        state = .answered(decision, score: score)
         lock.unlock()
     }
 
@@ -307,8 +316,19 @@ final class Answer: @unchecked Sendable {
     func read() -> SpeakerCheckDecision? {
         lock.lock()
         defer { lock.unlock() }
-        if case .answered(let decision) = state {
+        if case .answered(let decision, _) = state {
             return decision
+        }
+        return nil
+    }
+
+    /// The similarity score of a score decision, or nil: no answer, a
+    /// non-score decision, or a discarded check.
+    func readScore() -> Float? {
+        lock.lock()
+        defer { lock.unlock() }
+        if case .answered(.differentSpeaker, let score) = state {
+            return score
         }
         return nil
     }
