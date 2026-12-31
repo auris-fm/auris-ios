@@ -4539,5 +4539,15 @@ Pocket Casts Plus</string>
     <key>onboarding_retry</key>
     <string>重試</string>
 
+    <key>feedback_form_title</key>
+    <string>傳送意見回饋</string>
+    <key>feedback_form_message_placeholder</key>
+    <string>您的訊息、應用程式的診斷記錄、您登入後的 Auris 帳號 ID、應用程式版本與裝置詳細資料會傳送給 Auris 團隊，並在 AI 的協助下閱讀。我們會閱讀每則訊息，但無法承諾回覆。</string>
+    <key>feedback_form_send</key>
+    <string>傳送</string>
+    <key>feedback_form_sent</key>
+    <string>謝謝，您的意見回饋將會傳送</string>
+    <key>feedback_form_send_failed</key>
+    <string>您的意見回饋無法傳送。請再試一次。</string>
   </dict>
 </plist>

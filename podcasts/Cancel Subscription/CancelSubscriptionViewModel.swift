@@ -204,14 +204,17 @@ extension CancelSubscriptionViewModel {
         navigationController?.pushViewController(viewController, animated: true)
     }
 
+    @MainActor
     func showHelp() {
         trackRow(option: .help)
 
-        let presentingController = navigationController?.presentingViewController
-        presentingController?.dismiss(animated: true)
-
-        let navController = SJUIUtils.navController(for: OnlineSupportController(source: .winback), themeOverride: .light)
-        presentingController?.present(navController, animated: true)
+        // Dismiss the cancel flow first and open the feedback form from
+        // whichever controller is top-most once the dismissal has finished.
+        guard let presentingController = navigationController?.presentingViewController else { return }
+        presentingController.dismiss(animated: true) { [weak presentingController] in
+            guard let presentingController else { return }
+            FeedbackFormView.present(from: presentingController.topMostPresentedViewController ?? presentingController)
+        }
     }
 
     func showClaimOfferSuccess() {

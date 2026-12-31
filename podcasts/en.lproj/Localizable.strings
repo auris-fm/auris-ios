@@ -6885,3 +6885,18 @@
 "onboarding_needs_translation" = "Needs %@ translation";
 "onboarding_download_failed" = "Download failed";
 "onboarding_retry" = "Retry";
+
+/* Title of the feedback form (Settings > Help & feedback). */
+"feedback_form_title" = "Send feedback";
+
+/* Placeholder of the feedback form's message field: what the app sends with a report. */
+"feedback_form_message_placeholder" = "Your message, the app's diagnostic log, your Auris account ID if you're signed in, app version and device details are sent to the Auris team and read with the help of AI. We read every message, but can't promise a reply.";
+
+/* Send button of the feedback form. */
+"feedback_form_send" = "Send";
+
+/* Confirmation shown when the SDK accepts a feedback report. */
+"feedback_form_sent" = "Thanks, your feedback will be sent";
+
+/* Shown when the SDK refused the feedback report; the message stays in the field. */
+"feedback_form_send_failed" = "Your feedback could not be sent. Please try again.";

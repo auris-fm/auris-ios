@@ -9,9 +9,13 @@ class KidsProfileSheetViewModel: ObservableObject {
 
     var onDismissScreenTap: (() -> Void)? = nil
     var onSendFeedbackTap: (() -> Void)? = nil
+    /// Delivers the message to the app's feedback form. Set by whoever hosts
+    /// the sheet; without one the text has nowhere to go, so the submit
+    /// button is never offered.
+    var onFeedbackSubmit: ((String) -> Void)? = nil
 
     var canSendFeedback: Bool {
-        !textToSend.trimmingCharacters(in: .whitespaces).isEmpty
+        onFeedbackSubmit != nil && !textToSend.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var buttonOpacity: Double {
@@ -29,20 +33,14 @@ class KidsProfileSheetViewModel: ObservableObject {
         currentScreen = .submit
     }
 
+    /// Hands the text to the feedback form. The sink owns the exit — it
+    /// dismisses the sheet and presents the form — so submit does not also
+    /// call `onDismissScreenTap` (a second dismiss on the same host mid-flight
+    /// can land after the form is up).
     func submitFeedback() {
-        //Optimistic feedback sent
-        Task { @MainActor in
-            let success = await ApiServerHandler.shared.sendFeedback(message: textToSend)
-            if success {
-                Toast.show(L10n.kidsProfileSubmitSuccess)
-            } else {
-                Toast.show(L10n.kidsProfileSubmitError)
-            }
-        }
-
+        guard let onFeedbackSubmit, canSendFeedback else { return }
         Analytics.track(.kidsProfileFeedbackSent)
-
-        onDismissScreenTap?()
+        onFeedbackSubmit(textToSend)
     }
 
     enum SheetScreen {

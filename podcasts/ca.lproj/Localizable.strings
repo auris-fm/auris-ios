@@ -4531,5 +4531,15 @@ Amb aquesta funció, la feina que has fet per a organitzar la teva pàgina de p�
     <key>onboarding_voice_offer_line</key>
     <string>La veu encara no està disponible en el teu idioma. Pots fer servir la veu en una d'aquestes llengües:</string>
 
+    <key>feedback_form_title</key>
+    <string>Envia comentaris</string>
+    <key>feedback_form_message_placeholder</key>
+    <string>El teu missatge, el registre de diagnòstic de l'app, el teu ID de compte d'Auris si has iniciat sessió, la versió de l'app i els detalls del dispositiu s'envien a l'equip d'Auris i es llegeixen amb l'ajuda de la IA. Llegim cada missatge, però no podem prometre una resposta.</string>
+    <key>feedback_form_send</key>
+    <string>Envia</string>
+    <key>feedback_form_sent</key>
+    <string>Gràcies, els teus comentaris s'enviaran</string>
+    <key>feedback_form_send_failed</key>
+    <string>No s'han pogut enviar els teus comentaris. Torna-ho a provar.</string>
   </dict>
 </plist>

@@ -4539,5 +4539,15 @@ Então, pode ficar tranquilo porque enquanto você organiza sua página de podca
     <key>onboarding_voice_offer_line</key>
     <string>A voz ainda não está disponível no seu idioma. Você pode usar a voz em um destes idiomas:</string>
 
+    <key>feedback_form_title</key>
+    <string>Enviar feedback</string>
+    <key>feedback_form_message_placeholder</key>
+    <string>Sua mensagem, o log de diagnóstico do app, seu ID de conta Auris se estiver conectado, a versão do app e os detalhes do dispositivo são enviados à equipe Auris e lidos com a ajuda de IA. Lemos todas as mensagens, mas não podemos prometer uma resposta.</string>
+    <key>feedback_form_send</key>
+    <string>Enviar</string>
+    <key>feedback_form_sent</key>
+    <string>Obrigado, seu feedback será enviado</string>
+    <key>feedback_form_send_failed</key>
+    <string>Não foi possível enviar seu feedback. Tente novamente.</string>
   </dict>
 </plist>

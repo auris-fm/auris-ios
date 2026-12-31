@@ -349,9 +349,8 @@ preflight
 
 bundle exec fastlane auris_beta_build build_number:"$BUILDKITE_BUILD_NUMBER"
 
-# The archived Release artifact is what ships: assert exactly what it is and
-# that it carries no debug-log uploader (arch/ios.md build variants,
-# debug-log-upload.md), before anything leaves for TestFlight.
+# The archived Release artifact is what ships: assert exactly what it is
+# (arch/ios.md build variants), before anything leaves for TestFlight.
 bash "$ROOT/.buildkite/lib/release-artifact-check.sh" artifacts/auris.xcarchive
 
 # Publishing to TestFlight follows the archive on the same run: a green

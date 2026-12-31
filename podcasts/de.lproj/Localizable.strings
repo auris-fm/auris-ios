@@ -4539,5 +4539,15 @@ D. h., deine Podcasts-Seite mit allen Anordnungen, die du vorgenommen hast, wir
     <key>onboarding_voice_offer_line</key>
     <string>Die Sprachsteuerung ist in deiner Sprache noch nicht verfügbar. Du kannst sie in einer dieser Sprachen nutzen:</string>
 
+    <key>feedback_form_title</key>
+    <string>Feedback senden</string>
+    <key>feedback_form_message_placeholder</key>
+    <string>Deine Nachricht, das Diagnoseprotokoll der App, deine Auris-Konto-ID (wenn du angemeldet bist), App-Version und Gerätedetails werden an das Auris-Team gesendet und mit Hilfe von KI gelesen. Wir lesen jede Nachricht, können aber keine Antwort versprechen.</string>
+    <key>feedback_form_send</key>
+    <string>Senden</string>
+    <key>feedback_form_sent</key>
+    <string>Danke, dein Feedback wird gesendet</string>
+    <key>feedback_form_send_failed</key>
+    <string>Dein Feedback konnte nicht gesendet werden. Bitte versuche es erneut.</string>
   </dict>
 </plist>

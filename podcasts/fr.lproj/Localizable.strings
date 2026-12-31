@@ -4537,5 +4537,15 @@ Vous pouvez donc avoir l’esprit tranquille, sachant que le dur labeur consacr�
     <key>onboarding_voice_offer_line</key>
     <string>La voix n'est pas encore disponible dans votre langue. Vous pouvez utiliser la voix dans l'une de ces langues :</string>
 
+    <key>feedback_form_title</key>
+    <string>Envoyer des commentaires</string>
+    <key>feedback_form_message_placeholder</key>
+    <string>Ton message, le journal de diagnostic de l'app, ton identifiant de compte Auris si tu es connecté(e), la version de l'app et les détails de l'appareil sont envoyés à l'équipe Auris et lus avec l'aide de l'IA. Nous lisons chaque message, mais ne pouvons pas promettre de réponse.</string>
+    <key>feedback_form_send</key>
+    <string>Envoyer</string>
+    <key>feedback_form_sent</key>
+    <string>Merci, tes commentaires seront envoyés</string>
+    <key>feedback_form_send_failed</key>
+    <string>Tes commentaires n'ont pas pu être envoyés. Réessaie.</string>
   </dict>
 </plist>

@@ -1,7 +1,7 @@
 import AVFoundation
 import os
 import XCTest
-import PocketCastsUtils
+@testable import PocketCastsUtils
 @testable import podcasts
 
 /// SERVICE-LEVEL INTERRUPTION BRIDGE CONTROL
@@ -277,40 +277,6 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     private final class NoOpDucker: AudioSessionDucking {
         func duck() {}
         func unduck() {}
-    }
-
-    /// A renderer that RECORDS every feedback REQUEST synchronously, at the boundary —
-    /// before any task is spawned. A silent disposition can only sound through a request,
-    /// so the drop control asserts on the recorded requests (no timing dependence): empty
-    /// requests mean nothing could sound, whatever the render tasks do.
-    /// An engine backend that recognizes a local pause command, so a turn driven through the
-    /// ENGINE's production recognition path (not the harness's `speak` routing shortcut)
-    /// classifies locally and renders a spoken response.
-    /// A FileLog receiver, so a control can assert on the ENGINE's own drop decisions
-    /// ("→ drop (recognition busy…)") rather than on downstream frames that a queued turn
-    /// only produces after the serial chain frees up.
-    private final class BusyDropLog: @unchecked Sendable {
-        private let lock = NSLock()
-        private var lines: [String] = []
-        private(set) var receiver: ((String) -> Void)?
-        init() {
-            receiver = { [weak self] message in
-                guard let self else { return }
-                lock.lock(); lines.append(message); lock.unlock()
-            }
-        }
-        var containsBusyDrop: Bool {
-            lock.lock(); defer { lock.unlock() }
-            return lines.contains { $0.contains("drop (recognition busy") }
-        }
-        func contains(_ needle: String) -> Bool {
-            lock.lock(); defer { lock.unlock() }
-            return lines.contains { $0.contains(needle) }
-        }
-        func attach() {
-            guard let receiver else { return }
-            FileLog.shared.attach { _, _, message in receiver(message) }
-        }
     }
 
     /// Wraps the REAL executor and parks inside `executeWithVerdict` for intents whose type
@@ -1663,8 +1629,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     /// the engine's real recognition path so the busy window is the production one.
     func testSpeechWhileACloudTurnIsInFlight_reachesAsrInsteadOfBusyDrop() async throws {
         let gateBox = OSAllocatedUnfairLock<GatedExecutor?>(initialState: nil)
-        let dropLog = BusyDropLog()
-        dropLog.attach()
+        let dropLog = LogLineObserver(marker: #function)
         let service = try await readyService(
             fixture: {
                 """
@@ -1707,7 +1672,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         // The DECISION evidence is the engine's own busy check: admitted (no busy-drop for
         // u-during) — the interrupt frame cannot be the evidence because the serial chain
         // queues u-during behind the parked link and it dispatches only after the gate opens.
-        XCTAssertFalse(dropLog.containsBusyDrop, "u-during must be admitted during the parked execution, not busy-dropped; frames=\(self.allFrames())")
+        XCTAssertFalse(dropLog.contains("drop (recognition busy"), "u-during must be admitted during the parked execution, not busy-dropped; frames=\(self.allFrames())")
 
         // 3. The execution completes; the queued barge-in dispatches and both turns settle.
         gateBox.withLock { $0 }?.openGate()
@@ -1715,7 +1680,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         // escalated — the full transcribe→route arc ran. (Its socket lifecycle beyond the
         // dispatch is the combined barge-in test's subject, not this one's.)
         let escalated = await waitUntil(timeout: 15) {
-            dropLog.contains("cloud escalation ← 'pause'")
+            dropLog.contains("cloud escalation (reason=")
         }
         XCTAssertTrue(escalated, "the admitted barge-in routes once the chain unblocks")
         let firstSettled = await waitForTerminal("u-cloud1")
@@ -1728,8 +1693,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     /// the parked dial must reach ASR. Red-proven by removing the pre-dial release.
     func testSpeechWhileAMappedCloudRouteIsDialed_releasesBeforeTheDial() async throws {
         let gateBox = OSAllocatedUnfairLock<GatedExecutor?>(initialState: nil)
-        let dropLog = BusyDropLog()
-        dropLog.attach()
+        let dropLog = LogLineObserver(marker: #function)
         let service = try await readyService(
             fixture: { self.doneFixture },
             asrBackend: PauseRecognizingBackend(),
@@ -1763,7 +1727,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         }
         try? await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertFalse(
-            dropLog.containsBusyDrop,
+            dropLog.contains("drop (recognition busy"),
             "the successor during a parked dial must be admitted — the release fired before the dial; frames=\(self.allFrames())")
 
         // 3. Positive evidence the successor REACHED ASR (its engine log lines), which is the

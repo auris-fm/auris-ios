@@ -1,9 +1,9 @@
-#if STAGING
 import Foundation
 
-/// Replaces the three things a log line must never carry off the device (debug-log-upload.md):
-/// a bearer credential, a JWT-shaped string, and an email address. Runs on the sender's queue,
-/// never on the logging thread.
+/// Replaces the three things a log line must never carry off the device
+/// (feedback-and-error-triage.md, "What the apps send"): a bearer credential, a JWT-shaped
+/// string, and an email address. Every build has it: the feedback report's log attachment is
+/// redacted in a release build too.
 enum DebugLogRedactor {
 
     private static let patterns: [(NSRegularExpression, String)] = {
@@ -29,4 +29,3 @@ enum DebugLogRedactor {
         return result
     }
 }
-#endif

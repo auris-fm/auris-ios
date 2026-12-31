@@ -1,5 +1,5 @@
 import XCTest
-import PocketCastsUtils
+@testable import PocketCastsUtils
 @testable import podcasts
 
 /// No-queue: an utterance that ends while another one's recognition is in flight
@@ -109,27 +109,6 @@ final class NoQueueAsrTests: XCTestCase {
         var snapshot: [String] { lock.lock(); defer { lock.unlock() }; return events }
     }
 
-    private final class LoggedLines: @unchecked Sendable {
-        private let lock = NSLock()
-        private var lines: [String] = []
-        func attach() {
-            FileLog.shared.attach { [weak self] _, _, message in
-                self?.record(message)
-            }
-        }
-        private func record(_ message: String) {
-            lock.lock(); lines.append(message); lock.unlock()
-        }
-        func tail(_ n: Int = 40) -> String {
-            lock.lock(); defer { lock.unlock() }
-            return lines.suffix(n).joined(separator: " | ")
-        }
-        func contains(_ needle: String) -> Bool {
-            lock.lock(); defer { lock.unlock() }
-            return lines.contains { $0.contains(needle) }
-        }
-    }
-
     /// BOUNDARY BUSY-DROP: the second utterance ends while the first is still in
     /// recognition. It is dropped — never transcribed, never routed — and because
     /// it is wake-positive it renders exactly one ERROR, AFTER the WAKE_WORD cue
@@ -137,8 +116,7 @@ final class NoQueueAsrTests: XCTestCase {
     /// a THIRD utterance is processed normally and carries none of the second's
     /// audio.
     func test_secondUtterance_whileRecognitionInFlight_droppedWithError() async throws {
-        let log = LoggedLines()
-        log.attach()
+        let log = LogLineObserver(marker: #function)
         let backend = GatedAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"))
         defer { backend.releaseAll() }
         let segmenter = NativeVadSegmenter()
@@ -210,8 +188,7 @@ final class NoQueueAsrTests: XCTestCase {
     /// while recognition is in flight is dropped SILENTLY — nothing was asked,
     /// so no ERROR.
     func test_wakeNegativeUtterance_whileRecognitionInFlight_droppedSilently() async throws {
-        let log = LoggedLines()
-        log.attach()
+        let log = LogLineObserver(marker: #function)
         let backend = GatedAsrBackend(result: AsrResult(text: "pause", detectedLanguage: "en"))
         defer { backend.releaseAll() }
         let segmenter = NativeVadSegmenter()
@@ -552,8 +529,7 @@ final class NoQueueAsrTests: XCTestCase {
         let emit = installProductionEmitter(engine: engine, segmenter: segmenter)
         let box = LockedStageTimings()
         engine.onStageTiming = { box.append($0) }
-        let log = LoggedLines()
-        log.attach()
+        let log = LogLineObserver(marker: #function)
         // Routing consumes the input and returns the slot, as the service's chain
         // does; wait on the route so utterance 2 is never a busy drop.
         let lock = NSLock()
