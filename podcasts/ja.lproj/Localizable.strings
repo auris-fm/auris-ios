@@ -4546,6 +4546,72 @@ Pocket Casts は間違いなく、ポッドキャストを聴くための最高�
     <string>再試行</string>
     <key>onboarding_voice_offer_line</key>
     <string>お使いの言語ではまだ音声を利用できません。以下の言語のいずれかで音声を使用できます：</string>
+    <key>voice_control_enable</key>
+    <string>音声コントロールを有効にする</string>
+    <key>voice_control_enable_footer</key>
+    <string>再生中に音声コマンドを聞き取ります</string>
+    <key>voice_control_wake_word_model</key>
+    <string>ウェイクワードモデル</string>
+    <key>voice_control_speech_recognition_model</key>
+    <string>音声認識モデル</string>
+    <key>voice_control_status</key>
+    <string>ステータス</string>
+    <key>voice_control_status_blocked_model_download</key>
+    <string>ブロック中：モデルをダウンロード中</string>
+    <key>voice_control_status_disabled_in_settings</key>
+    <string>設定で無効になっています</string>
+    <key>voice_control_status_blocked_setup</key>
+    <string>ブロック中：セットアップ</string>
+    <key>voice_control_status_blocked_phone_call</key>
+    <string>ブロック中：通話中</string>
+    <key>voice_control_status_blocked_other_app</key>
+    <string>ブロック中：別のアプリが音声を再生中</string>
+    <key>voice_control_status_blocked_low_power</key>
+    <string>ブロック中：低電力モード</string>
+    <key>voice_control_status_blocked_airplay</key>
+    <string>ブロック中：AirPlay が有効</string>
+    <key>voice_control_status_blocked</key>
+    <string>ブロック中</string>
+    <key>voice_control_status_inactive</key>
+    <string>非アクティブ：再生中またはフォアグラウンドのコンテキストがありません</string>
+    <key>voice_control_status_no_microphone</key>
+    <string>このルートにマイクがありません</string>
+    <key>voice_control_status_built_in_microphone</key>
+    <string>内蔵マイク。ヘッドセットまたはイヤホンのマイクが必要です</string>
+    <key>voice_control_status_active_grace</key>
+    <string>アクティブ（猶予期間）</string>
+    <key>voice_control_status_active_wake_word</key>
+    <string>アクティブ（ウェイクワードが必要）</string>
+    <key>voice_control_discovery_scope_library</key>
+    <string>あなたのライブラリ</string>
+    <key>voice_control_discovery_scope_global</key>
+    <string>グローバル</string>
+    <key>voice_control_discovery_scope_current_episode</key>
+    <string>このエピソード</string>
+    <key>voice_control_discovery_source_web</key>
+    <string>ウェブ</string>
+    <key>voice_sharing_limits_section_title</key>
+    <string>制限</string>
+    <key>voice_sharing_delete_scope_description</key>
+    <string>このデバイスでまだアップロード待ちの音声録音を削除します。すでにサービスが受理した貢献は削除されません。</string>
+    <key>voice_sharing_bounds_singular</key>
+    <string>録音ごとに最大 5 秒、最大 %1$d 日間保存されます。</string>
+    <key>voice_sharing_bounds_plural</key>
+    <string>録音ごとに最大 5 秒、最大 %1$d 日間保存されます。</string>
+    <key>voice_sharing_delete_summary_reconciled_singular</key>
+    <string>このデバイスから %1$d 件の録音を削除しました。</string>
+    <key>voice_sharing_delete_summary_reconciled_plural</key>
+    <string>このデバイスから %1$d 件の録音を削除しました。</string>
+    <key>voice_sharing_delete_summary_remaining_singular</key>
+    <string>%1$d 件は削除できず、このデバイスでまだキューに残っています。</string>
+    <key>voice_sharing_delete_summary_remaining_plural</key>
+    <string>%1$d 件は削除できず、このデバイスでまだキューに残っています。</string>
+    <key>voice_sharing_delete_summary_incomplete</key>
+    <string>%1$d 件を削除しました。%2$d 件は取り消しを確認できず、このデバイスに残っています — 接続してからもう一度お試しください。</string>
+    <key>voice_sharing_delete_summary_refused</key>
+    <string>このデバイスに保存されている録音を確認できなかったため、何も削除されていません。もう一度お試しください。</string>
+    <key>voice_sharing_account_title</key>
+    <string>音声コントロール</string>
 
   </dict>
 </plist>

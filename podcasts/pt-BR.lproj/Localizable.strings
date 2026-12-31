@@ -4546,6 +4546,72 @@ Então, pode ficar tranquilo porque enquanto você organiza sua página de podca
     <string>Tentar novamente</string>
     <key>onboarding_voice_offer_line</key>
     <string>A voz ainda não está disponível no seu idioma. Você pode usar a voz em um destes idiomas:</string>
+    <key>voice_control_enable</key>
+    <string>Ativar o controle por voz</string>
+    <key>voice_control_enable_footer</key>
+    <string>Ouve comandos de voz durante a reprodução</string>
+    <key>voice_control_wake_word_model</key>
+    <string>Modelo de palavra de ativação</string>
+    <key>voice_control_speech_recognition_model</key>
+    <string>Modelo de reconhecimento de fala</string>
+    <key>voice_control_status</key>
+    <string>Status</string>
+    <key>voice_control_status_blocked_model_download</key>
+    <string>Bloqueado: download do modelo em andamento</string>
+    <key>voice_control_status_disabled_in_settings</key>
+    <string>Desativado nas Configurações</string>
+    <key>voice_control_status_blocked_setup</key>
+    <string>Bloqueado: configuração</string>
+    <key>voice_control_status_blocked_phone_call</key>
+    <string>Bloqueado: chamada em andamento</string>
+    <key>voice_control_status_blocked_other_app</key>
+    <string>Bloqueado: outro app está reproduzindo áudio</string>
+    <key>voice_control_status_blocked_low_power</key>
+    <string>Bloqueado: modo de baixo consumo</string>
+    <key>voice_control_status_blocked_airplay</key>
+    <string>Bloqueado: AirPlay ativo</string>
+    <key>voice_control_status_blocked</key>
+    <string>Bloqueado</string>
+    <key>voice_control_status_inactive</key>
+    <string>Inativo: sem reprodução ou contexto em primeiro plano</string>
+    <key>voice_control_status_no_microphone</key>
+    <string>Nenhum microfone nesta rota</string>
+    <key>voice_control_status_built_in_microphone</key>
+    <string>Microfone integrado; é necessário um microfone de fone de ouvido</string>
+    <key>voice_control_status_active_grace</key>
+    <string>Ativo (período de carência)</string>
+    <key>voice_control_status_active_wake_word</key>
+    <string>Ativo (palavra de ativação necessária)</string>
+    <key>voice_control_discovery_scope_library</key>
+    <string>Sua biblioteca</string>
+    <key>voice_control_discovery_scope_global</key>
+    <string>Global</string>
+    <key>voice_control_discovery_scope_current_episode</key>
+    <string>Este episódio</string>
+    <key>voice_control_discovery_source_web</key>
+    <string>Web</string>
+    <key>voice_sharing_limits_section_title</key>
+    <string>Limites</string>
+    <key>voice_sharing_delete_scope_description</key>
+    <string>Exclui gravações de voz ainda aguardando envio neste dispositivo. Não exclui contribuições já aceitas pelo serviço.</string>
+    <key>voice_sharing_bounds_singular</key>
+    <string>No máximo 5 segundos por gravação, mantida por no máximo %1$d dia.</string>
+    <key>voice_sharing_bounds_plural</key>
+    <string>No máximo 5 segundos por gravação, mantida por no máximo %1$d dias.</string>
+    <key>voice_sharing_delete_summary_reconciled_singular</key>
+    <string>%1$d gravação removida deste dispositivo.</string>
+    <key>voice_sharing_delete_summary_reconciled_plural</key>
+    <string>%1$d gravações removidas deste dispositivo.</string>
+    <key>voice_sharing_delete_summary_remaining_singular</key>
+    <string>%1$d não pôde ser excluída e continua na fila deste dispositivo.</string>
+    <key>voice_sharing_delete_summary_remaining_plural</key>
+    <string>%1$d não puderam ser excluídas e continuam na fila deste dispositivo.</string>
+    <key>voice_sharing_delete_summary_incomplete</key>
+    <string>%1$d removida(s). %2$d não puderam ser confirmadas como revogadas e ainda estão neste dispositivo — tente novamente com conexão.</string>
+    <key>voice_sharing_delete_summary_refused</key>
+    <string>Não foi possível verificar as gravações armazenadas neste dispositivo, então nada foi excluído. Tente novamente.</string>
+    <key>voice_sharing_account_title</key>
+    <string>Controle por voz</string>
 
   </dict>
 </plist>

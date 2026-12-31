@@ -4544,6 +4544,72 @@ Vous pouvez donc avoir l’esprit tranquille, sachant que le dur labeur consacr�
     <string>Réessayer</string>
     <key>onboarding_voice_offer_line</key>
     <string>La voix n'est pas encore disponible dans votre langue. Vous pouvez utiliser la voix dans l'une de ces langues :</string>
+    <key>voice_control_enable</key>
+    <string>Activer le contrôle vocal</string>
+    <key>voice_control_enable_footer</key>
+    <string>Écoute les commandes vocales pendant la lecture</string>
+    <key>voice_control_wake_word_model</key>
+    <string>Modèle de mot d'activation</string>
+    <key>voice_control_speech_recognition_model</key>
+    <string>Modèle de reconnaissance vocale</string>
+    <key>voice_control_status</key>
+    <string>État</string>
+    <key>voice_control_status_blocked_model_download</key>
+    <string>Bloqué : téléchargement du modèle en cours</string>
+    <key>voice_control_status_disabled_in_settings</key>
+    <string>Désactivé dans les Réglages</string>
+    <key>voice_control_status_blocked_setup</key>
+    <string>Bloqué : configuration</string>
+    <key>voice_control_status_blocked_phone_call</key>
+    <string>Bloqué : appel en cours</string>
+    <key>voice_control_status_blocked_other_app</key>
+    <string>Bloqué : une autre app diffuse de l'audio</string>
+    <key>voice_control_status_blocked_low_power</key>
+    <string>Bloqué : mode Économiseur de batterie</string>
+    <key>voice_control_status_blocked_airplay</key>
+    <string>Bloqué : AirPlay actif</string>
+    <key>voice_control_status_blocked</key>
+    <string>Bloqué</string>
+    <key>voice_control_status_inactive</key>
+    <string>Inactif : aucune lecture ni contexte au premier plan</string>
+    <key>voice_control_status_no_microphone</key>
+    <string>Aucun microphone sur cette route</string>
+    <key>voice_control_status_built_in_microphone</key>
+    <string>Microphone intégré ; un micro de casque ou d'écouteurs est requis</string>
+    <key>voice_control_status_active_grace</key>
+    <string>Actif (période de grâce)</string>
+    <key>voice_control_status_active_wake_word</key>
+    <string>Actif (mot d'activation requis)</string>
+    <key>voice_control_discovery_scope_library</key>
+    <string>Ta bibliothèque</string>
+    <key>voice_control_discovery_scope_global</key>
+    <string>Global</string>
+    <key>voice_control_discovery_scope_current_episode</key>
+    <string>Cet épisode</string>
+    <key>voice_control_discovery_source_web</key>
+    <string>Web</string>
+    <key>voice_sharing_limits_section_title</key>
+    <string>Limites</string>
+    <key>voice_sharing_delete_scope_description</key>
+    <string>Supprime les enregistrements vocaux encore en attente d'envoi sur cet appareil. Cela ne supprime pas les contributions déjà acceptées par le service.</string>
+    <key>voice_sharing_bounds_singular</key>
+    <string>5 secondes maximum par enregistrement, conservé %1$d jour maximum.</string>
+    <key>voice_sharing_bounds_plural</key>
+    <string>5 secondes maximum par enregistrement, conservé %1$d jours maximum.</string>
+    <key>voice_sharing_delete_summary_reconciled_singular</key>
+    <string>%1$d enregistrement supprimé de cet appareil.</string>
+    <key>voice_sharing_delete_summary_reconciled_plural</key>
+    <string>%1$d enregistrements supprimés de cet appareil.</string>
+    <key>voice_sharing_delete_summary_remaining_singular</key>
+    <string>%1$d n'a pas pu être supprimé et est toujours en file sur cet appareil.</string>
+    <key>voice_sharing_delete_summary_remaining_plural</key>
+    <string>%1$d n'ont pas pu être supprimés et sont toujours en file sur cet appareil.</string>
+    <key>voice_sharing_delete_summary_incomplete</key>
+    <string>%1$d supprimé(s). %2$d n'ont pas pu être confirmés comme révoqués et sont toujours sur cet appareil — réessaie une fois connecté.</string>
+    <key>voice_sharing_delete_summary_refused</key>
+    <string>Impossible de vérifier les enregistrements stockés sur cet appareil, rien n'a donc été supprimé. Réessaie.</string>
+    <key>voice_sharing_account_title</key>
+    <string>Contrôle vocal</string>
 
   </dict>
 </plist>

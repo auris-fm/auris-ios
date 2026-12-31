@@ -56,21 +56,22 @@ final class VoiceSharingSettingsModel {
         var summary: String {
             switch disposition {
             case .reconciled(let removed, let remaining):
-                var text = "Removed \(removed) recording\(removed == 1 ? "" : "s") from this device."
+                var text = removed == 1
+                    ? L10n.voiceSharingDeleteSummaryReconciledSingular(removed)
+                    : L10n.voiceSharingDeleteSummaryReconciledPlural(removed)
                 if remaining > 0 {
                     // Survivors are ordinary queue entries: they were NOT durably disqualified, so
                     // they remain eligible and a later drain may still upload them. Saying they
                     // "will never be uploaded" would promise something the code does not do.
-                    text += " \(remaining) could not be deleted and \(remaining == 1 ? "is" : "are") still "
-                        + "queued on this device."
+                    text += " " + (remaining == 1
+                        ? L10n.voiceSharingDeleteSummaryRemainingSingular(remaining)
+                        : L10n.voiceSharingDeleteSummaryRemainingPlural(remaining))
                 }
                 return text
             case .incomplete(let removed, let survivorsUnknown):
-                return "Removed \(removed). \(survivorsUnknown) could not be confirmed as revoked and "
-                    + "are still on this device — try again while connected."
+                return L10n.voiceSharingDeleteSummaryIncomplete(removed, survivorsUnknown)
             case .refused:
-                return "Could not check this device's stored recordings, so nothing was deleted. "
-                    + "Please try again."
+                return L10n.voiceSharingDeleteSummaryRefused
             }
         }
 
@@ -158,14 +159,14 @@ final class VoiceSharingSettingsModel {
     /// activation values.
     /// Explicitly LOCAL wording, so the surface can never imply account/server deletion.
     var deletionScopeDescription: String {
-        "Deletes voice recordings still waiting to upload on this device. "
-            + "It does not delete contributions already accepted by the service."
+        L10n.voiceSharingDeleteScopeDescription
     }
 
     var compiledBoundsDescription: String {
         let days = Int(VoiceSharingQueue.maximumAge / (24 * 60 * 60))
-        return "At most 5 seconds per recording, "
-            + "retained for at most \(days) \(days == 1 ? "day" : "days")."
+        return days == 1
+            ? L10n.voiceSharingBoundsSingular(days)
+            : L10n.voiceSharingBoundsPlural(days)
     }
     // MARK: - Recovery / stopped state
 

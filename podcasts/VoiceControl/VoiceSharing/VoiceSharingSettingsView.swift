@@ -114,7 +114,7 @@ struct VoiceSharingSettingsView: View {
                 .confirmationDialog(L10n.voiceSharingDeleteLocalConfirm,
                                     isPresented: $showingDeleteConfirmation,
                                     titleVisibility: .visible) {
-                    Button("Delete", role: .destructive) {
+                    Button(L10n.delete, role: .destructive) {
                         Task {
                             lastDelete = await model.deletePendingRecordingsOnThisDevice()
                             // Refresh so the surface shows the post-purge truth rather than the
@@ -122,7 +122,7 @@ struct VoiceSharingSettingsView: View {
                             await model.refreshLiveState()
                         }
                     }
-                    Button("Cancel", role: .cancel) {}
+                    Button(L10n.cancel, role: .cancel) {}
                 }
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
@@ -137,7 +137,7 @@ struct VoiceSharingSettingsView: View {
                 }
             }
 
-            Section("Limits") {
+            Section(L10n.voiceSharingLimitsSectionTitle) {
                 Text(model.compiledBoundsDescription)
                     .font(.caption)
                     .foregroundColor(.secondary)

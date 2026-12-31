@@ -4538,6 +4538,72 @@ Je kan nu dus met een gerust hart de lay-out van de pagina podcasts gaan aanpass
     <string>Opnieuw</string>
     <key>onboarding_voice_offer_line</key>
     <string>Spraak wordt in jouw taal nog niet ondersteund. Je kunt spraak in een van deze talen gebruiken:</string>
+    <key>voice_control_enable</key>
+    <string>Spraakbesturing inschakelen</string>
+    <key>voice_control_enable_footer</key>
+    <string>Luistert naar spraakopdrachten tijdens het afspelen</string>
+    <key>voice_control_wake_word_model</key>
+    <string>Wekwoordmodel</string>
+    <key>voice_control_speech_recognition_model</key>
+    <string>Spraakherkenningsmodel</string>
+    <key>voice_control_status</key>
+    <string>Status</string>
+    <key>voice_control_status_blocked_model_download</key>
+    <string>Geblokkeerd: modeldownload bezig</string>
+    <key>voice_control_status_disabled_in_settings</key>
+    <string>Uitgeschakeld in Instellingen</string>
+    <key>voice_control_status_blocked_setup</key>
+    <string>Geblokkeerd: instelling</string>
+    <key>voice_control_status_blocked_phone_call</key>
+    <string>Geblokkeerd: gesprek bezig</string>
+    <key>voice_control_status_blocked_other_app</key>
+    <string>Geblokkeerd: een andere app speelt audio af</string>
+    <key>voice_control_status_blocked_low_power</key>
+    <string>Geblokkeerd: spaarstand</string>
+    <key>voice_control_status_blocked_airplay</key>
+    <string>Geblokkeerd: AirPlay actief</string>
+    <key>voice_control_status_blocked</key>
+    <string>Geblokkeerd</string>
+    <key>voice_control_status_inactive</key>
+    <string>Inactief: geen afspelen of voorgrondcontext</string>
+    <key>voice_control_status_no_microphone</key>
+    <string>Geen microfoon op deze route</string>
+    <key>voice_control_status_built_in_microphone</key>
+    <string>Ingebouwde microfoon; een microfoon van een headset of oordopjes is vereist</string>
+    <key>voice_control_status_active_grace</key>
+    <string>Actief (respijtperiode)</string>
+    <key>voice_control_status_active_wake_word</key>
+    <string>Actief (wekwoord vereist)</string>
+    <key>voice_control_discovery_scope_library</key>
+    <string>Je bibliotheek</string>
+    <key>voice_control_discovery_scope_global</key>
+    <string>Globaal</string>
+    <key>voice_control_discovery_scope_current_episode</key>
+    <string>Deze aflevering</string>
+    <key>voice_control_discovery_source_web</key>
+    <string>Web</string>
+    <key>voice_sharing_limits_section_title</key>
+    <string>Limieten</string>
+    <key>voice_sharing_delete_scope_description</key>
+    <string>Verwijdert spraakopnamen die nog op dit apparaat wachten om geüpload te worden. Het verwijdert geen bijdragen die de dienst al heeft geaccepteerd.</string>
+    <key>voice_sharing_bounds_singular</key>
+    <string>Maximaal 5 seconden per opname, maximaal %1$d dag bewaard.</string>
+    <key>voice_sharing_bounds_plural</key>
+    <string>Maximaal 5 seconden per opname, maximaal %1$d dagen bewaard.</string>
+    <key>voice_sharing_delete_summary_reconciled_singular</key>
+    <string>%1$d opname van dit apparaat verwijderd.</string>
+    <key>voice_sharing_delete_summary_reconciled_plural</key>
+    <string>%1$d opnamen van dit apparaat verwijderd.</string>
+    <key>voice_sharing_delete_summary_remaining_singular</key>
+    <string>%1$d kon niet worden verwijderd en staat nog in de wachtrij op dit apparaat.</string>
+    <key>voice_sharing_delete_summary_remaining_plural</key>
+    <string>%1$d konden niet worden verwijderd en staan nog in de wachtrij op dit apparaat.</string>
+    <key>voice_sharing_delete_summary_incomplete</key>
+    <string>%1$d verwijderd. %2$d konden niet als ingetrokken worden bevestigd en staan nog op dit apparaat — probeer het opnieuw terwijl je verbonden bent.</string>
+    <key>voice_sharing_delete_summary_refused</key>
+    <string>De op dit apparaat opgeslagen opnamen konden niet worden gecontroleerd, dus er is niets verwijderd. Probeer het opnieuw.</string>
+    <key>voice_sharing_account_title</key>
+    <string>Spraakbesturing</string>
 
   </dict>
 </plist>
