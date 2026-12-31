@@ -1,4 +1,3 @@
-import Combine
 import PocketCastsDataModel
 import PocketCastsServer
 import PocketCastsUtils
@@ -117,7 +116,6 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
         return view
     }()
 
-    private var cancellables = Set<AnyCancellable>()
 
     // MARK: - View Events
 
@@ -468,7 +466,6 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
         footerView.frame = CGRect(x: footerView.frame.minX, y: footerView.frame.minY, width: footerView.frame.width, height: height)
         profileTable.tableFooterView = footerView
     }
-
 }
 
 // MARK: - PlusLockedInfoDelegate
@@ -486,26 +483,6 @@ extension ProfileViewController: PlusLockedInfoDelegate {
 
     var displaySource: PlusUpgradeViewSource {
         .profile
-    }
-}
-
-// MARK: - What's New
-
-private extension ProfileViewController {
-    /// Keeps the dot on the What's New button in step with the feed, and the dot on the tab off, while
-    /// Profile is on screen.
-}
-
-private extension UIImage {
-    /// Draws the template image in `iconColor` with a dot of `color` over its top-right corner, as a
-    /// fixed-colour image, since the inbox has no `.badge` symbol variant the way the bell did.
-    func withUnreadDot(color: UIColor, iconColor: UIColor, diameter: CGFloat = 8) -> UIImage {
-        let renderer = UIGraphicsImageRenderer(size: size)
-        return renderer.image { context in
-            withTintColor(iconColor).draw(in: CGRect(origin: .zero, size: size))
-            color.setFill()
-            context.cgContext.fillEllipse(in: CGRect(x: size.width - diameter, y: 0, width: diameter, height: diameter))
-        }.withRenderingMode(.alwaysOriginal)
     }
 }
 

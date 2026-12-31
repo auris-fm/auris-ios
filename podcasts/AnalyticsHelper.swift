@@ -160,24 +160,6 @@ enum AnalyticsHelper {
         bumpStat("discover_list_impression", parameters: properties)
     }
 
-    static func bannerImpression(adID: String, location: String) {
-        let properties = ["id": adID, "location": location]
-        Analytics.track(.bannerAdImpression, properties: properties)
-        bumpStat("banner_ad_impression", parameters: properties)
-    }
-
-    static func bannerTapped(adID: String, location: String) {
-        let properties = ["id": adID, "location": location]
-        Analytics.track(.bannerAdTapped, properties: properties)
-        bumpStat("banner_ad_tapped", parameters: properties)
-    }
-
-    static func bannerReport(adID: String, reason: String, location: String) {
-        let properties = ["id": adID, "location": location, "reason": reason]
-        Analytics.track(.bannerAdReport, properties: properties)
-        bumpStat("banner_ad_report", parameters: properties)
-    }
-
     static func forceTouchPlay() {
         logEvent("play_force_touch", parameters: nil)
     }

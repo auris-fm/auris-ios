@@ -634,9 +634,6 @@ class Settings: NSObject {
         return nil
     }
 
-    // MARK: What's new
-
-
     static var shouldFollowSystemTheme: Bool {
         get {
             UserDefaults.standard.bool(forKey: Constants.UserDefaults.shouldFollowSystemThemeKey)
@@ -998,10 +995,6 @@ class Settings: NSObject {
         }
     }
 
-    // MARK: - What's New
-
-    /// Whether Profile shows a dot when What's New has unread messages. Turning it off leaves the messages
-    /// unread. Backed by `ServerSettings` so it syncs globally with the server.
     // MARK: - Sleep Timer
 
     static var autoRestartSleepTimer: Bool {

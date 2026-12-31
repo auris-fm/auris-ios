@@ -449,6 +449,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
         FirebaseApp.configure()
 
+        FirebaseAnalyticsCollection.apply(optedOut: Settings.analyticsOptOut())
+
         FirebaseManager.refreshRemoteConfig() { [weak self] _ in
             self?.updateEndOfYearRemoteValue()
             self?.updateRemoteFeatureFlags()

@@ -83,11 +83,6 @@ class ShelfActionsViewController: UIViewController, CheckTranscriptAvailability 
         checkTranscriptAvailability()
     }
 
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-
-    }
-
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
 
@@ -187,9 +182,6 @@ class ShelfActionsViewController: UIViewController, CheckTranscriptAvailability 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
         .portrait
     }
-}
-
-private extension ShelfActionsViewController {
 }
 
 /// A UISheetPresentationControllerDelegate that prevents the user from swiping the

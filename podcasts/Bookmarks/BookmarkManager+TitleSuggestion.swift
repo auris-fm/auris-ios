@@ -13,8 +13,18 @@ struct BookmarkTitleAttempt {
 
 extension BookmarkManager {
 
+    /// Smart bookmark titles need the on-device model as well as the flag: without it there is
+    /// no enricher, so the sheet would sit in "generating" and fail on every bookmark.
     static var isTitleSuggestionEnabled: Bool {
-        FeatureFlag.smartBookmarks.enabled
+        guard FeatureFlag.smartBookmarks.enabled else { return false }
+#if os(iOS)
+        if #available(iOS 26.0, *) {
+            return BookmarkFoundationModelEnricher.isAvailable
+        }
+        return false
+#else
+        return false
+#endif
     }
 
     /// The transcript passage the bookmark's title is generated from: the one it was created
@@ -106,7 +116,7 @@ extension BookmarkManager {
             FileLog.shared.addMessage("[Bookmarks] Title suggestion failed: \(error)")
 
             let failure = error as? TitleGenerationError
-                ?? TitleGenerationError(reason: "unknown", generator: "server")
+                ?? TitleGenerationError(reason: "unknown", generator: "none")
             BookmarkGenerationAnalytics.titleGenerationFailed(failure, bookmark: bookmark, trigger: trigger, source: source, duration: Date().timeIntervalSince(started))
             return nil
         }

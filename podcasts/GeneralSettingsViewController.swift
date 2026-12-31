@@ -55,11 +55,6 @@ class GeneralSettingsViewController: PCViewController, UITableViewDelegate, UITa
         }
     }
 
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-
-    }
-
     private func scrollToRow(_ row: TableRow) {
         for (sectionIndex, section) in tableData.enumerated() {
             if let row = section.firstIndex(of: row) {

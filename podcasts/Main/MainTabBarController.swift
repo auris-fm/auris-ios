@@ -238,8 +238,8 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
             // here since `shouldShowInitialOnboardingFlow` flips false immediately. Shows next launch.
             guard !didPresentInitialOnboardingThisLaunch else { return }
 
-            // Don't dismiss a presented modal (e.g. What's New) to show EAC — that would burn its
-            // announcement. Skips EAC for this launch; the next launch retries.
+            // Don't dismiss a presented modal to show EAC; skips EAC for this launch and
+            // the next launch retries.
             guard presentedViewController == nil else { return }
 
             if Settings.shouldShowEncourageAccountCreationModal() {
@@ -761,7 +761,7 @@ class MainTabBarController: UITabBarController, NavigationProtocol {
 
     // MARK: - End of Year
 
-    /// Whether End of Year has a badge waiting on the Profile tab, which it shares with What's New.
+    /// Whether End of Year has a badge waiting on the Profile tab.
     private var showsEndOfYearBadge = false
 
     @objc private func profileSeen() {
@@ -1065,7 +1065,6 @@ private extension MainTabBarController {
         let hasCompletedInitialOnboarding = Settings.shouldShowInitialOnboardingFlow == false && Settings.hasSeenInitialOnboardingBefore
         return !SyncManager.isUserLoggedIn() && !hasCompletedInitialOnboarding
     }
-
 }
 
 // MARK: - Notifications

@@ -450,7 +450,6 @@ enum PlusUpgradeViewSource: String {
     case account
     case settings
     case referral
-    case deselectChapterWhatsNew = "deselect_chapters_whats_new"
     case syncedTranscripts = "synced_transcripts"
     case bookmarksLocked = "bookmarks_locked"
     case overflowMenu = "overflow_menu"

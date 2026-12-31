@@ -28,7 +28,6 @@ class SubscriptionStatusTask: ApiBaseTask, @unchecked Sendable {
                 SubscriptionHelper.setSubscriptionType(Int(status.type))
                 SubscriptionHelper.subscriptionTier = SubscriptionTier(rawValue: status.tier) ?? .none
 
-                SubscriptionHelper.shouldRemoveBannerAd = status.features.removeBannerAds
                 SubscriptionHelper.shouldRemoveDiscoverAds = status.features.removeDiscoverAds
                 SubscriptionHelper.setSubscriptionCreateDate(status.createdAt.timeIntervalSince1970)
 
@@ -42,7 +41,7 @@ class SubscriptionStatusTask: ApiBaseTask, @unchecked Sendable {
                 if let createDate = SubscriptionHelper.subscriptionCreateDate() {
                     createDateString = createDate.description
                 }
-                FileLog.shared.addMessage("Received subscription status paid : \(status.paid), platform : \(status.platform), frequency : \(status.frequency), giftDays : \(status.giftDays), createDate: \(createDateString), expiryDate : \(expiryDateString), autoRenewing : \(status.autoRenewing), timeToSubscriptionExpiry: \(SubscriptionHelper.timeToSubscriptionExpiry() ?? 0), originalSubscriptionStatus: \(originalSubscriptionStatus), shouldRemoveBannerAd: \(status.features.removeBannerAds), shouldRemoveDiscoverAds: \(status.features.removeDiscoverAds)")
+                FileLog.shared.addMessage("Received subscription status paid : \(status.paid), platform : \(status.platform), frequency : \(status.frequency), giftDays : \(status.giftDays), createDate: \(createDateString), expiryDate : \(expiryDateString), autoRenewing : \(status.autoRenewing), timeToSubscriptionExpiry: \(SubscriptionHelper.timeToSubscriptionExpiry() ?? 0), originalSubscriptionStatus: \(originalSubscriptionStatus), shouldRemoveDiscoverAds: \(status.features.removeDiscoverAds)")
                 if originalSubscriptionStatus, !SubscriptionHelper.hasActiveSubscription() {
                     ServerConfig.shared.syncDelegate?.cleanupCloudOnlyFiles()
                 }

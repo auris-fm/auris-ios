@@ -43,7 +43,6 @@ class NavigationManager {
     static let showPrivacyPolicyPageKey = "showPrivacyPage"
     static let showTermsOfUsePageKey = "showTermsOfUsePage"
 
-
     static let openUrlInSafariVCKey = "openSafariVCUrlPage"
     static let safariVCUrlKey = "safariVCUrlKey"
 
@@ -288,7 +287,6 @@ class NavigationManager {
     func showNotificationsPermissionsModal() {
         mainController?.showNotificationsPermissions()
     }
-
 }
 
 // MARK: - Helpers

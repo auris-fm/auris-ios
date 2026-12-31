@@ -204,7 +204,7 @@ class BookmarkManager {
     struct TitleGeneration {
         let title: String
 
-        /// `on_device` or `server`, as reported to analytics
+        /// `on_device`, or `none` when no enricher was available, as reported to analytics
         let generator: String
     }
 

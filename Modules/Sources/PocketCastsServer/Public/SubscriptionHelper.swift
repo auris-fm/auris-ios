@@ -240,17 +240,6 @@ open class SubscriptionHelper: NSObject {
         return nil
     }
 
-    // MARK: Banner AD
-
-    public class var shouldRemoveBannerAd: Bool {
-        get {
-            UserDefaults.standard.bool(forKey: ServerConstants.UserDefaults.removeBannerAds)
-        }
-        set {
-            UserDefaults.standard.set(newValue, forKey: ServerConstants.UserDefaults.removeBannerAds)
-        }
-    }
-
     public class var shouldRemoveDiscoverAds: Bool {
         get {
             UserDefaults.standard.bool(forKey: ServerConstants.UserDefaults.removeDiscoverAds)
@@ -259,5 +248,4 @@ open class SubscriptionHelper: NSObject {
             UserDefaults.standard.set(newValue, forKey: ServerConstants.UserDefaults.removeDiscoverAds)
         }
     }
-
 }

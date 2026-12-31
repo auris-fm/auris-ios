@@ -8,6 +8,7 @@ extension Analytics {
     func optOutOfAnalytics() {
         Analytics.track(.analyticsOptOut)
         Settings.setAnalytics(optOut: true)
+        FirebaseAnalyticsCollection.apply(optedOut: true)
 #if !os(watchOS) && !APPCLIP && !os(tvOS)
         VoiceSharingCoordinator.shared.refreshCohortAttributes()
 #endif
@@ -17,6 +18,7 @@ extension Analytics {
     func optInOfAnalytics() {
 #if !os(watchOS) && !APPCLIP && !os(tvOS)
         Settings.setAnalytics(optOut: false)
+        FirebaseAnalyticsCollection.apply(optedOut: false)
         VoiceSharingCoordinator.shared.refreshCohortAttributes()
         setAdaptersRegisteredStatus(false)
         (UIApplication.shared.delegate as? AppDelegate)?.setupAnalytics()

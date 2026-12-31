@@ -11,7 +11,7 @@ import PocketCastsServer
 /// - `PC_QA_EMAIL` and `PC_QA_PASSWORD`: sign in to a test account and wait for the first sync.
 /// - `PC_QA_SERVER`: `staging` or `production`, checked against the build before signing in.
 /// - `PC_QA_FIXTURES`: comma-separated fixtures, applied in order:
-///   - `quiet`: no onboarding, account-creation prompt, What's New, End of Year or review prompts.
+///   - `quiet`: no onboarding, account-creation prompt, End of Year or review prompts.
 ///   - `no-tips`: no tips, banners or upsell popovers.
 ///   - `onboarding`: show the intro carousel on the next launch again, which `quiet` turns off.
 ///   - `up-next:<n>`: fill Up Next with the newest episodes of followed podcasts, so it has `n` episodes after the current one.

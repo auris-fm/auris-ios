@@ -9,22 +9,49 @@ final class PocketCastsExitScanTests: XCTestCase {
     private static func repoRoot() throws -> String {
         let testFile = URL(fileURLWithPath: #filePath)
         // PocketCastsTests/Tests/Privacy/<file> → repo root
-        return try XCTUnwrap(testFile
+        let root = try XCTUnwrap(testFile
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .path, "could not locate the repo root from \(#filePath)")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root + "/podcasts.xcodeproj"),
+                      "resolved repo root \(root) has no podcasts.xcodeproj — the scan would pass vacuously")
+        return root
     }
 
     private static func swiftSources(under relativePath: String) throws -> [String] {
         let root = try Self.repoRoot() + "/" + relativePath
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root), "scan root \(relativePath) does not exist")
         var files: [String] = []
         let enumerator = FileManager.default.enumerator(atPath: root)
         while let relative = enumerator?.nextObject() as? String {
             if relative.hasSuffix(".swift") { files.append(root + "/" + relative) }
         }
+        XCTAssertFalse(files.isEmpty, "no Swift sources under \(relativePath) — the scan would pass vacuously")
         return files
+    }
+
+    /// Files in the app and module sources whose contents match any of `tokens` (case-insensitive),
+    /// skipping the generated protobuf files and this test file.
+    private static func offenders(matching tokens: [String],
+                                  under roots: [String] = ["podcasts", "Modules/Sources"],
+                                  exempting exemptPaths: [String] = []) throws -> [String] {
+        let root = try Self.repoRoot()
+        var found: [String] = []
+        var sources: [String] = []
+        for r in roots { sources += try Self.swiftSources(under: r) }
+        for source in sources {
+            guard !source.contains("PocketCastsExitScanTests"), !source.contains("Protobuffer") else { continue }
+            let relativePath = String(source.dropFirst(root.count + 1))
+            if exemptPaths.contains(relativePath) { continue }
+            let contents = try String(contentsOfFile: source, encoding: .utf8)
+            let lowered = contents.lowercased()
+            if tokens.contains(where: { lowered.contains($0.lowercased()) }) {
+                found.append(relativePath)
+            }
+        }
+        return found
     }
 
     // MARK: - Status pings
@@ -57,23 +84,10 @@ final class PocketCastsExitScanTests: XCTestCase {
     /// The What's New feed (catalog fetched from Pocket Casts' static host, plus the
     /// whole What's New UI) is removed from the client.
     func test_whatsNewClientCodeIsRemoved() throws {
-        let root = try Self.repoRoot()
-        var offenders: [String] = []
-        for source in try Self.swiftSources(under: "podcasts") {
-            guard !source.contains("PocketCastsExitScanTests") else { continue }
-            let contents = try String(contentsOfFile: source, encoding: .utf8)
-            // `deselectChapterWhatsNew` is a chapters-announcement paywall source, unrelated to the feed
-            if contents.contains("WhatsNew") && !contents.contains("deselectChapterWhatsNew") {
-                offenders.append(String(source.dropFirst(root.count + 1)))
-            }
-        }
-        for source in try Self.swiftSources(under: "Modules/Sources") {
-            guard !source.contains("Protobuffer") else { continue } // generated sync record keeps the server contract
-            let contents = try String(contentsOfFile: source, encoding: .utf8)
-            if contents.contains("WhatsNew") && !contents.contains("deselectChapterWhatsNew") {
-                offenders.append(String(source.dropFirst(root.count + 1)))
-            }
-        }
+        // `SyncTask+ServerChanges.swift` keeps an empty `case .whatsNew:` for the server's sync-record
+        // contract (the generated protobuf enum has the case); the scan ignores only that file's case.
+        let contractExemption = "Modules/Sources/PocketCastsServer/Public/Sync/SyncTask+ServerChanges.swift"
+        let offenders = try Self.offenders(matching: ["whatsnew", "whats new"], exempting: [contractExemption])
         XCTAssertTrue(offenders.isEmpty, "What's New client code still exists in: \(offenders.joined(separator: "; "))")
 
         let whatsNewDir = try Self.repoRoot() + "/podcasts/Whats New"
@@ -83,18 +97,11 @@ final class PocketCastsExitScanTests: XCTestCase {
     // MARK: - Pocket Casts promotions (Blaze)
 
     /// The Blaze promotion fetch (discover promotions.json on Pocket Casts' static
-    /// host) is removed from the client.
+    /// host) is removed from the client, along with the banner-ad views and the
+    /// Plus "no banner ads" marketing row.
     func test_blazePromotionClientCodeIsRemoved() throws {
-        let root = try Self.repoRoot()
-        var offenders: [String] = []
-        for source in try Self.swiftSources(under: "podcasts") + Self.swiftSources(under: "Modules/Sources") {
-            guard !source.contains("PocketCastsExitScanTests") else { continue }
-            let contents = try String(contentsOfFile: source, encoding: .utf8)
-            if contents.contains("Blaze") {
-                offenders.append(String(source.dropFirst(root.count + 1)))
-            }
-        }
-        XCTAssertTrue(offenders.isEmpty, "Blaze promotion client code still exists in: \(offenders.joined(separator: "; "))")
+        let offenders = try Self.offenders(matching: ["bannerad", "banner ads", "bannerAds"])
+        XCTAssertTrue(offenders.isEmpty, "Blaze promotion / banner ad client code still exists in: \(offenders.joined(separator: "; "))")
     }
 
     // MARK: - Bookmark title server fallback
@@ -102,15 +109,7 @@ final class PocketCastsExitScanTests: XCTestCase {
     /// Bookmark titles are generated on device; the Pocket Casts cache-server
     /// fallback (`mobile/bookmark/enrich`) is removed.
     func test_bookmarkEnrichServerFallbackIsRemoved() throws {
-        let root = try Self.repoRoot()
-        var offenders: [String] = []
-        for source in try Self.swiftSources(under: "podcasts") + Self.swiftSources(under: "Modules/Sources") {
-            guard !source.contains("PocketCastsExitScanTests") else { continue }
-            let contents = try String(contentsOfFile: source, encoding: .utf8)
-            if contents.contains("enrichBookmark") || contents.contains("bookmark/enrich") {
-                offenders.append(String(source.dropFirst(root.count + 1)))
-            }
-        }
+        let offenders = try Self.offenders(matching: ["enrichBookmark", "bookmark/enrich"])
         XCTAssertTrue(offenders.isEmpty, "bookmark enrich server fallback still exists in: \(offenders.joined(separator: "; "))")
     }
 
@@ -141,13 +140,30 @@ final class PocketCastsExitScanTests: XCTestCase {
     }
 
     /// When the app gets a real Firebase config, Firebase Analytics must not start
-    /// collecting on its own: collection stays off until the app's own analytics
-    /// opt-in turns it on (see docs/plans/pocket-casts-exit.md and the privacy
-    /// policy). The Info.plist key pins that default.
-    func test_firebaseAnalyticsCollectionIsOffByDefault() throws {
-        let infoPlistURL = URL(fileURLWithPath: try Self.repoRoot() + "/podcasts/podcasts-Info.plist")
-        let infoPlist = try XCTUnwrap(NSDictionary(contentsOf: infoPlistURL) as? [String: Any], "podcasts-Info.plist not readable")
-        XCTAssertEqual(infoPlist["FIREBASE_ANALYTICS_COLLECTION_ENABLED"] as? Bool, false,
-                       "FIREBASE_ANALYTICS_COLLECTION_ENABLED must be false so Firebase Analytics only collects after opt-in")
+    /// collecting on its own: collection is pinned off in every target's Info.plist
+    /// and only the app's own analytics opt-in turns it on, at launch and when the
+    /// user opts in or out in Settings.
+    func test_firebaseAnalyticsCollectionFollowsAppOptOut() throws {
+        let root = try Self.repoRoot()
+        for plist in ["podcasts/podcasts-Info.plist",
+                      "Pocket Casts App Clip/Info.plist",
+                      "Pocket Casts TV App/Pocket-Casts-TV-App-Info.plist"] {
+            let infoPlist = try XCTUnwrap(NSDictionary(contentsOf: URL(fileURLWithPath: root + "/" + plist)) as? [String: Any], "\(plist) not readable")
+            XCTAssertEqual(infoPlist["FIREBASE_ANALYTICS_COLLECTION_ENABLED"] as? Bool, false,
+                           "\(plist) must set FIREBASE_ANALYTICS_COLLECTION_ENABLED=false so Firebase Analytics only collects after opt-in")
+        }
+
+        var applied: [Bool] = []
+        FirebaseAnalyticsCollection.apply(optedOut: true) { applied.append($0) }
+        FirebaseAnalyticsCollection.apply(optedOut: false) { applied.append($0) }
+        XCTAssertEqual(applied, [false, true], "Firebase Analytics collection must follow the app's analytics opt-out state")
+
+        // The app wires it at launch and in both opt-in and opt-out paths
+        let appDelegate = try String(contentsOfFile: root + "/podcasts/AppDelegate.swift", encoding: .utf8)
+        XCTAssertTrue(appDelegate.contains("FirebaseAnalyticsCollection.apply(optedOut: Settings.analyticsOptOut())"),
+                      "AppDelegate must apply the saved opt-out state to Firebase Analytics after configuring Firebase")
+        let optOut = try String(contentsOfFile: root + "/podcasts/Analytics/Analytics+OptOut.swift", encoding: .utf8)
+        XCTAssertTrue(optOut.contains("FirebaseAnalyticsCollection.apply(optedOut: true)"))
+        XCTAssertTrue(optOut.contains("FirebaseAnalyticsCollection.apply(optedOut: false)"))
     }
 }
