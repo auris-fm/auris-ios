@@ -4538,6 +4538,70 @@ D. h., deine Podcasts-Seite mit allen Anordnungen, die du vorgenommen hast, wir
     <string>Erneut versuchen</string>
     <key>onboarding_voice_offer_line</key>
     <string>Die Sprachsteuerung ist in deiner Sprache noch nicht verfügbar. Du kannst sie in einer dieser Sprachen nutzen:</string>
+    <key>voice_control_enable</key>
+    <string>Sprachsteuerung aktivieren</string>
+    <key>voice_control_enable_footer</key>
+    <string>Sprachbefehle während der Wiedergabe erkennen</string>
+    <key>voice_control_wake_word_model</key>
+    <string>Weckwort-Modell</string>
+    <key>voice_control_speech_recognition_model</key>
+    <string>Spracherkennungsmodell</string>
+    <key>voice_control_status</key>
+    <string>Status</string>
+    <key>voice_control_status_blocked_model_download</key>
+    <string>Blockiert: Modell-Download läuft</string>
+    <key>voice_control_status_disabled_in_settings</key>
+    <string>In den Einstellungen deaktiviert</string>
+    <key>voice_control_status_blocked_setup</key>
+    <string>Blockiert: Einrichtung</string>
+    <key>voice_control_status_blocked_phone_call</key>
+    <string>Blockiert: Telefonat läuft</string>
+    <key>voice_control_status_blocked_other_app</key>
+    <string>Blockiert: Eine andere App gibt Audio wieder</string>
+    <key>voice_control_status_blocked_low_power</key>
+    <string>Blockiert: Energie sparen</string>
+    <key>voice_control_status_blocked_airplay</key>
+    <string>Blockiert: AirPlay aktiv</string>
+    <key>voice_control_status_blocked</key>
+    <string>Blockiert</string>
+    <key>voice_control_status_inactive</key>
+    <string>Inaktiv: Wiedergabe- oder Vordergrundkontext fehlt</string>
+    <key>voice_control_status_no_microphone</key>
+    <string>Kein Mikrofon auf diesem Ausgabeweg</string>
+    <key>voice_control_status_built_in_microphone</key>
+    <string>Integriertes Mikrofon; ein Headset- oder Ohrhörer-Mikrofon ist erforderlich</string>
+    <key>voice_control_status_active_grace</key>
+    <string>Aktiv (Übergangszeit)</string>
+    <key>voice_control_status_active_wake_word</key>
+    <string>Aktiv (Weckwort erforderlich)</string>
+    <key>voice_control_discovery_scope_library</key>
+    <string>Deine Bibliothek</string>
+    <key>voice_control_discovery_scope_global</key>
+    <string>Global</string>
+    <key>voice_control_discovery_scope_current_episode</key>
+    <string>Diese Folge</string>
+    <key>voice_control_discovery_source_web</key>
+    <string>Web</string>
+    <key>voice_sharing_limits_section_title</key>
+    <string>Grenzen</string>
+    <key>voice_sharing_delete_scope_description</key>
+    <string>Löscht Sprachaufnahmen, die noch auf diesem Gerät auf das Hochladen warten. Es löscht keine Beiträge, die der Dienst bereits angenommen hat.</string>
+    <key>voice_sharing_delete_summary_reconciled_singular</key>
+    <string>%1$d Aufnahme von diesem Gerät entfernt.</string>
+    <key>voice_sharing_delete_summary_reconciled_plural</key>
+    <string>%1$d Aufnahmen von diesem Gerät entfernt.</string>
+    <key>voice_sharing_delete_summary_remaining_singular</key>
+    <string>%1$d konnte nicht gelöscht werden und wartet weiterhin auf diesem Gerät.</string>
+    <key>voice_sharing_delete_summary_remaining_plural</key>
+    <string>%1$d konnten nicht gelöscht werden und warten weiterhin auf diesem Gerät.</string>
+    <key>voice_sharing_delete_summary_incomplete</key>
+    <string>%1$d entfernt. %2$d konnten nicht als widerrufen bestätigt werden und befinden sich noch auf diesem Gerät — versuche es erneut, während du verbunden bist.</string>
+    <key>voice_sharing_delete_summary_refused</key>
+    <string>Die auf diesem Gerät gespeicherten Aufnahmen konnten nicht geprüft werden, daher wurde nichts gelöscht. Bitte versuche es erneut.</string>
+    <key>voice_sharing_account_title</key>
+    <string>Sprachsteuerung</string>
+    <key>voice_sharing_bounds</key>
+    <string>Maximal 5 Sekunden pro Aufnahme, höchstens %1$d Tage aufbewahrt.</string>
 
     <key>feedback_form_title</key>
     <string>Feedback senden</string>

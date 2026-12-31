@@ -6886,6 +6886,61 @@
 "onboarding_download_failed" = "Download failed";
 "onboarding_retry" = "Retry";
 
+/* Voice Control settings screen: the enable switch and its explanation line. */
+"voice_control_enable" = "Enable Voice Control";
+"voice_control_enable_footer" = "Listen for voice commands during playback";
+
+/* Voice Control settings screen: the model readiness rows. */
+"voice_control_wake_word_model" = "Wake Word Model";
+"voice_control_speech_recognition_model" = "Speech Recognition Model";
+
+/* Voice Control settings screen: label of the plain status line. */
+"voice_control_status" = "Status";
+
+/* Voice Control settings screen: status line values. */
+"voice_control_status_blocked_model_download" = "Blocked: model download in progress";
+"voice_control_status_disabled_in_settings" = "Disabled in settings";
+"voice_control_status_blocked_setup" = "Blocked: setup";
+"voice_control_status_blocked_phone_call" = "Blocked: phone call in progress";
+"voice_control_status_blocked_other_app" = "Blocked: another app is playing audio";
+"voice_control_status_blocked_low_power" = "Blocked: Low Power Mode";
+"voice_control_status_blocked_airplay" = "Blocked: AirPlay active";
+"voice_control_status_blocked" = "Blocked";
+"voice_control_status_inactive" = "Inactive: no playback or foreground context";
+"voice_control_status_no_microphone" = "No microphone on this route";
+"voice_control_status_built_in_microphone" = "Built-in microphone; a headset or earbud microphone is required";
+"voice_control_status_active_grace" = "Active (grace period)";
+"voice_control_status_active_wake_word" = "Active (wake word required)";
+
+/* Voice Control discovery results: row labels for the scope of the result and the web source. */
+"voice_control_discovery_scope_library" = "Your library";
+"voice_control_discovery_scope_global" = "Global";
+"voice_control_discovery_scope_current_episode" = "This episode";
+"voice_control_discovery_source_web" = "Web";
+
+/* Voice Sharing settings: the read-only limits section title. */
+"voice_sharing_limits_section_title" = "Limits";
+
+/* Voice Sharing settings: the local-deletion scope sentence. */
+"voice_sharing_delete_scope_description" = "Deletes voice recordings still waiting to upload on this device. It does not delete contributions already accepted by the service.";
+
+/* Voice Sharing settings: the compiled bounds line; %1$d is the number of days. */
+"voice_sharing_bounds" = "At most 5 seconds per recording, retained for at most %1$d days.";
+
+/* Voice Sharing settings: deletion result summary; %1$d is the number of recordings removed. */
+"voice_sharing_delete_summary_reconciled_singular" = "Removed %1$d recording from this device.";
+"voice_sharing_delete_summary_reconciled_plural" = "Removed %1$d recordings from this device.";
+
+/* Voice Sharing settings: deletion result summary; %1$d is the number of recordings that could not be deleted. */
+"voice_sharing_delete_summary_remaining_singular" = "%1$d could not be deleted and is still queued on this device.";
+"voice_sharing_delete_summary_remaining_plural" = "%1$d could not be deleted and are still queued on this device.";
+
+/* Voice Sharing settings: deletion result summary; %1$d removed, %2$d could not be confirmed as revoked. */
+"voice_sharing_delete_summary_incomplete" = "Removed %1$d. %2$d could not be confirmed as revoked and are still on this device — try again while connected.";
+
+/* Voice Sharing settings: deletion result summary when the store could not be read. */
+"voice_sharing_delete_summary_refused" = "Could not check this device's stored recordings, so nothing was deleted. Please try again.";
+
 /* Title of the feedback form (Settings > Help & feedback). */
 "feedback_form_title" = "Send feedback";
 

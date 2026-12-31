@@ -4530,6 +4530,70 @@ Amb aquesta funció, la feina que has fet per a organitzar la teva pàgina de p�
     <string>Torna-hi</string>
     <key>onboarding_voice_offer_line</key>
     <string>La veu encara no està disponible en el teu idioma. Pots fer servir la veu en una d'aquestes llengües:</string>
+    <key>voice_control_enable</key>
+    <string>Activa el control per veu</string>
+    <key>voice_control_enable_footer</key>
+    <string>Escolta ordres de veu durant la reproducció</string>
+    <key>voice_control_wake_word_model</key>
+    <string>Model de paraula d'activació</string>
+    <key>voice_control_speech_recognition_model</key>
+    <string>Model de reconeixement de veu</string>
+    <key>voice_control_status</key>
+    <string>Estat</string>
+    <key>voice_control_status_blocked_model_download</key>
+    <string>Bloquejat: descàrrega del model en curs</string>
+    <key>voice_control_status_disabled_in_settings</key>
+    <string>Desactivat a Configuració</string>
+    <key>voice_control_status_blocked_setup</key>
+    <string>Bloquejat: configuració</string>
+    <key>voice_control_status_blocked_phone_call</key>
+    <string>Bloquejat: trucada en curs</string>
+    <key>voice_control_status_blocked_other_app</key>
+    <string>Bloquejat: una altra app està reproduint àudio</string>
+    <key>voice_control_status_blocked_low_power</key>
+    <string>Bloquejat: mode de baix consum</string>
+    <key>voice_control_status_blocked_airplay</key>
+    <string>Bloquejat: AirPlay actiu</string>
+    <key>voice_control_status_blocked</key>
+    <string>Bloquejat</string>
+    <key>voice_control_status_inactive</key>
+    <string>Inactiu: sense reproducció ni context en primer pla</string>
+    <key>voice_control_status_no_microphone</key>
+    <string>No hi ha cap micròfon en aquesta ruta</string>
+    <key>voice_control_status_built_in_microphone</key>
+    <string>Micròfon integrat; cal un micròfon d'auriculars</string>
+    <key>voice_control_status_active_grace</key>
+    <string>Actiu (període de gràcia)</string>
+    <key>voice_control_status_active_wake_word</key>
+    <string>Actiu (cal la paraula d'activació)</string>
+    <key>voice_control_discovery_scope_library</key>
+    <string>La teva biblioteca</string>
+    <key>voice_control_discovery_scope_global</key>
+    <string>Global</string>
+    <key>voice_control_discovery_scope_current_episode</key>
+    <string>Aquest episodi</string>
+    <key>voice_control_discovery_source_web</key>
+    <string>Web</string>
+    <key>voice_sharing_limits_section_title</key>
+    <string>Límits</string>
+    <key>voice_sharing_delete_scope_description</key>
+    <string>Elimina les gravacions de veu que encara esperen per pujar-se en aquest dispositiu. No elimina les contribucions que el servei ja ha acceptat.</string>
+    <key>voice_sharing_delete_summary_reconciled_singular</key>
+    <string>S'ha eliminat %1$d gravació d'aquest dispositiu.</string>
+    <key>voice_sharing_delete_summary_reconciled_plural</key>
+    <string>S'han eliminat %1$d gravacions d'aquest dispositiu.</string>
+    <key>voice_sharing_delete_summary_remaining_singular</key>
+    <string>%1$d no s'ha pogut eliminar i continua a la cua d'aquest dispositiu.</string>
+    <key>voice_sharing_delete_summary_remaining_plural</key>
+    <string>%1$d no s'han pogut eliminar i continuen a la cua d'aquest dispositiu.</string>
+    <key>voice_sharing_delete_summary_incomplete</key>
+    <string>S'han eliminat %1$d. %2$d no s'han pogut confirmar com a revocades i encara són en aquest dispositiu: torna-ho a provar amb connexió.</string>
+    <key>voice_sharing_delete_summary_refused</key>
+    <string>No s'han pogut comprovar les gravacions desades en aquest dispositiu, així que no s'ha eliminat res. Torna-ho a provar.</string>
+    <key>voice_sharing_account_title</key>
+    <string>Control per veu</string>
+    <key>voice_sharing_bounds</key>
+    <string>Màxim de 5 segons per gravació, conservat com a màxim %1$d dies.</string>
 
     <key>feedback_form_title</key>
     <string>Envia comentaris</string>

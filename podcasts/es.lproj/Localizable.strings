@@ -4538,6 +4538,70 @@ Con esta función, el trabajo que has hecho para organizar tu página de podcast
     <string>Reintentar</string>
     <key>onboarding_voice_offer_line</key>
     <string>La voz aún no está disponible en tu idioma. Puedes usar la voz en uno de estos idiomas:</string>
+    <key>voice_control_enable</key>
+    <string>Activar el control por voz</string>
+    <key>voice_control_enable_footer</key>
+    <string>Escucha comandos de voz durante la reproducción</string>
+    <key>voice_control_wake_word_model</key>
+    <string>Modelo de palabra de activación</string>
+    <key>voice_control_speech_recognition_model</key>
+    <string>Modelo de reconocimiento de voz</string>
+    <key>voice_control_status</key>
+    <string>Estado</string>
+    <key>voice_control_status_blocked_model_download</key>
+    <string>Bloqueado: descarga del modelo en curso</string>
+    <key>voice_control_status_disabled_in_settings</key>
+    <string>Desactivado en Ajustes</string>
+    <key>voice_control_status_blocked_setup</key>
+    <string>Bloqueado: configuración</string>
+    <key>voice_control_status_blocked_phone_call</key>
+    <string>Bloqueado: llamada en curso</string>
+    <key>voice_control_status_blocked_other_app</key>
+    <string>Bloqueado: otra app está reproduciendo audio</string>
+    <key>voice_control_status_blocked_low_power</key>
+    <string>Bloqueado: modo de bajo consumo</string>
+    <key>voice_control_status_blocked_airplay</key>
+    <string>Bloqueado: AirPlay activo</string>
+    <key>voice_control_status_blocked</key>
+    <string>Bloqueado</string>
+    <key>voice_control_status_inactive</key>
+    <string>Inactivo: no hay reproducción ni contexto en primer plano</string>
+    <key>voice_control_status_no_microphone</key>
+    <string>No hay micrófono en esta ruta</string>
+    <key>voice_control_status_built_in_microphone</key>
+    <string>Micrófono integrado; se requiere un micrófono de auriculares</string>
+    <key>voice_control_status_active_grace</key>
+    <string>Activo (periodo de gracia)</string>
+    <key>voice_control_status_active_wake_word</key>
+    <string>Activo (se requiere la palabra de activación)</string>
+    <key>voice_control_discovery_scope_library</key>
+    <string>Tu biblioteca</string>
+    <key>voice_control_discovery_scope_global</key>
+    <string>Global</string>
+    <key>voice_control_discovery_scope_current_episode</key>
+    <string>Este episodio</string>
+    <key>voice_control_discovery_source_web</key>
+    <string>Web</string>
+    <key>voice_sharing_limits_section_title</key>
+    <string>Límites</string>
+    <key>voice_sharing_delete_scope_description</key>
+    <string>Elimina las grabaciones de voz que aún esperan para subirse en este dispositivo. No elimina las contribuciones que el servicio ya aceptó.</string>
+    <key>voice_sharing_delete_summary_reconciled_singular</key>
+    <string>Se eliminó %1$d grabación de este dispositivo.</string>
+    <key>voice_sharing_delete_summary_reconciled_plural</key>
+    <string>Se eliminaron %1$d grabaciones de este dispositivo.</string>
+    <key>voice_sharing_delete_summary_remaining_singular</key>
+    <string>%1$d no se pudo eliminar y sigue en cola en este dispositivo.</string>
+    <key>voice_sharing_delete_summary_remaining_plural</key>
+    <string>%1$d no se pudieron eliminar y siguen en cola en este dispositivo.</string>
+    <key>voice_sharing_delete_summary_incomplete</key>
+    <string>Se eliminaron %1$d. %2$d no se pudieron confirmar como revocadas y siguen en este dispositivo: inténtalo de nuevo con conexión.</string>
+    <key>voice_sharing_delete_summary_refused</key>
+    <string>No se pudieron comprobar las grabaciones almacenadas en este dispositivo, así que no se eliminó nada. Inténtalo de nuevo.</string>
+    <key>voice_sharing_account_title</key>
+    <string>Control por voz</string>
+    <key>voice_sharing_bounds</key>
+    <string>Máximo 5 segundos por grabación, conservadas durante %1$d días como máximo.</string>
 
     <key>feedback_form_title</key>
     <string>Enviar comentarios</string>

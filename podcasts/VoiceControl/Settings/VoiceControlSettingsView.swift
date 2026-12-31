@@ -20,10 +20,10 @@ struct VoiceControlSettingsView: View {
                         service.setUserEnabled(enabled)
                     }
                 )) {
-                    Text("Enable Voice Control")
+                    Text(L10n.voiceControlEnable)
                 }
             } footer: {
-                Text("Listen for voice commands during playback")
+                Text(L10n.voiceControlEnableFooter)
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -34,11 +34,11 @@ struct VoiceControlSettingsView: View {
                    reason == TranslationModel.notInstalledReason {
                     translationRow()
                 }
-                statusRow(label: "Wake Word Model", value: readinessText(service.gatePosture.setup.modelsReady))
+                statusRow(label: L10n.voiceControlWakeWordModel, value: readinessText(service.gatePosture.setup.modelsReady))
                 // iOS exposes one combined readiness condition for the speech stack; there is no
                 // separate published backend flag, so this reports the condition the app actually
                 // gates on rather than inventing a second source.
-                statusRow(label: "Speech Recognition Model", value: readinessText(service.gatePosture.setup.modelsReady))
+                statusRow(label: L10n.voiceControlSpeechRecognitionModel, value: readinessText(service.gatePosture.setup.modelsReady))
             }
 
             // A plain status line, not a diagnostics block. iOS-specific wording: there is no
@@ -46,7 +46,7 @@ struct VoiceControlSettingsView: View {
             // microphone is required" is deliberately not reproduced here — it would state
             // something false about this build.
             Section {
-                statusRow(label: "Status", value: primaryStatusText(service.gatePosture))
+                statusRow(label: L10n.voiceControlStatus, value: primaryStatusText(service.gatePosture))
             }
 
             // The sharing rows embed as PLAIN sections in this single List (reviewer on
@@ -55,7 +55,7 @@ struct VoiceControlSettingsView: View {
             // operation/status state with a freshly constructed model.
             VoiceSharingSectionHost(localModel: service.voiceSharingLifetime?.settingsModel)
         }
-        .navigationTitle("Voice Control")
+        .navigationTitle(L10n.voiceSharingAccountTitle)
         .background {
             if #available(iOS 18.0, *), let request = translationRequest {
                 TranslationModelSheetHost(languageCode: VoiceLanguages.current(), request: request) {
@@ -131,46 +131,46 @@ struct VoiceControlSettingsView: View {
         // Check specific blocked conditions with per-field detail
         if posture.offReason == .setupNotReady {
             if case .blocked = posture.setup.modelsReady {
-                return "Blocked: model download in progress"
+                return L10n.voiceControlStatusBlockedModelDownload
             }
             if case .blocked = posture.setup.enabledByUser {
-                return "Disabled in settings"
+                return L10n.voiceControlStatusDisabledInSettings
             }
-            return "Blocked: setup"
+            return L10n.voiceControlStatusBlockedSetup
         }
         if posture.offReason == .conflictBlocking {
             if case .blocked = posture.conflicts.notOnCall {
-                return "Blocked: phone call in progress"
+                return L10n.voiceControlStatusBlockedPhoneCall
             }
             if case .blocked = posture.conflicts.otherAppPlaying {
-                return "Blocked: another app is playing audio"
+                return L10n.voiceControlStatusBlockedOtherApp
             }
             if case .blocked = posture.conflicts.batteryOk {
-                return "Blocked: Low Power Mode"
+                return L10n.voiceControlStatusBlockedLowPower
             }
             if case .blocked = posture.conflicts.notCasting {
-                return "Blocked: AirPlay active"
+                return L10n.voiceControlStatusBlockedAirplay
             }
-            return "Blocked"
+            return L10n.voiceControlStatusBlocked
         }
         if posture.offReason == .noContext {
-            return "Inactive: no playback or foreground context"
+            return L10n.voiceControlStatusInactive
         }
         if posture.offReason == .noMicrophone {
-            return "No microphone on this route"
+            return L10n.voiceControlStatusNoMicrophone
         }
         if posture.offReason == .exposedMicrophone {
-            return "Built-in microphone; a headset or earbud microphone is required"
+            return L10n.voiceControlStatusBuiltInMicrophone
         }
         // "Active" requires actual capture: the posture stays `listening` whenever the route is
         // eligible, including when a start failed, so eligibility alone must not read as listening.
         if service.isListening, posture.listeningMode == .continuous {
-            return "Active (grace period)"
+            return L10n.voiceControlStatusActiveGrace
         }
         if service.isListening, posture.listeningMode == .wakeWord {
-            return "Active (wake word required)"
+            return L10n.voiceControlStatusActiveWakeWord
         }
-        return "Off"
+        return L10n.off
     }
 }
 

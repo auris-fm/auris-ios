@@ -4538,6 +4538,70 @@ Pocket Casts Plus</string>
     <string>下載失敗</string>
     <key>onboarding_retry</key>
     <string>重試</string>
+    <key>voice_control_enable</key>
+    <string>啟用語音控制</string>
+    <key>voice_control_enable_footer</key>
+    <string>播放時聆聽語音指令</string>
+    <key>voice_control_wake_word_model</key>
+    <string>喚醒詞模型</string>
+    <key>voice_control_speech_recognition_model</key>
+    <string>語音辨識模型</string>
+    <key>voice_control_status</key>
+    <string>狀態</string>
+    <key>voice_control_status_blocked_model_download</key>
+    <string>已封鎖：模型正在下載</string>
+    <key>voice_control_status_disabled_in_settings</key>
+    <string>已在設定中關閉</string>
+    <key>voice_control_status_blocked_setup</key>
+    <string>已封鎖：設定</string>
+    <key>voice_control_status_blocked_phone_call</key>
+    <string>已封鎖：正在通話</string>
+    <key>voice_control_status_blocked_other_app</key>
+    <string>已封鎖：其他 App 正在播放音訊</string>
+    <key>voice_control_status_blocked_low_power</key>
+    <string>已封鎖：低耗電模式</string>
+    <key>voice_control_status_blocked_airplay</key>
+    <string>已封鎖：AirPlay 已開啟</string>
+    <key>voice_control_status_blocked</key>
+    <string>已封鎖</string>
+    <key>voice_control_status_inactive</key>
+    <string>未啟用：沒有播放或前景內容</string>
+    <key>voice_control_status_no_microphone</key>
+    <string>此輸出路徑上沒有麥克風</string>
+    <key>voice_control_status_built_in_microphone</key>
+    <string>內建麥克風；需要耳機麥克風</string>
+    <key>voice_control_status_active_grace</key>
+    <string>已啟用（寬限期）</string>
+    <key>voice_control_status_active_wake_word</key>
+    <string>已啟用（需要喚醒詞）</string>
+    <key>voice_control_discovery_scope_library</key>
+    <string>你的媒體庫</string>
+    <key>voice_control_discovery_scope_global</key>
+    <string>全域</string>
+    <key>voice_control_discovery_scope_current_episode</key>
+    <string>本集</string>
+    <key>voice_control_discovery_source_web</key>
+    <string>網頁</string>
+    <key>voice_sharing_limits_section_title</key>
+    <string>限制</string>
+    <key>voice_sharing_delete_scope_description</key>
+    <string>刪除此裝置上仍在等待上傳的語音錄音。不會刪除服務已接受的貢獻。</string>
+    <key>voice_sharing_delete_summary_reconciled_singular</key>
+    <string>已從此裝置刪除 %1$d 段錄音。</string>
+    <key>voice_sharing_delete_summary_reconciled_plural</key>
+    <string>已從此裝置刪除 %1$d 段錄音。</string>
+    <key>voice_sharing_delete_summary_remaining_singular</key>
+    <string>%1$d 段無法刪除，仍在此裝置上排隊。</string>
+    <key>voice_sharing_delete_summary_remaining_plural</key>
+    <string>%1$d 段無法刪除，仍在此裝置上排隊。</string>
+    <key>voice_sharing_delete_summary_incomplete</key>
+    <string>已刪除 %1$d 段。%2$d 段無法確認為已撤銷，仍在此裝置上 — 請在連線時再試一次。</string>
+    <key>voice_sharing_delete_summary_refused</key>
+    <string>無法檢查此裝置上儲存的錄音，因此未刪除任何內容。請再試一次。</string>
+    <key>voice_sharing_account_title</key>
+    <string>語音控制</string>
+    <key>voice_sharing_bounds</key>
+    <string>每段錄音最多 5 秒，最多保留 %1$d 天。</string>
 
     <key>feedback_form_title</key>
     <string>傳送意見回饋</string>

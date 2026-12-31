@@ -4538,6 +4538,70 @@ Auris。</string>
     <string>下载失败</string>
     <key>onboarding_retry</key>
     <string>重试</string>
+    <key>voice_control_enable</key>
+    <string>启用语音控制</string>
+    <key>voice_control_enable_footer</key>
+    <string>播放时听取语音指令</string>
+    <key>voice_control_wake_word_model</key>
+    <string>唤醒词模型</string>
+    <key>voice_control_speech_recognition_model</key>
+    <string>语音识别模型</string>
+    <key>voice_control_status</key>
+    <string>状态</string>
+    <key>voice_control_status_blocked_model_download</key>
+    <string>已阻止：模型正在下载</string>
+    <key>voice_control_status_disabled_in_settings</key>
+    <string>已在设置中关闭</string>
+    <key>voice_control_status_blocked_setup</key>
+    <string>已阻止：设置</string>
+    <key>voice_control_status_blocked_phone_call</key>
+    <string>已阻止：正在通话</string>
+    <key>voice_control_status_blocked_other_app</key>
+    <string>已阻止：其他应用正在播放音频</string>
+    <key>voice_control_status_blocked_low_power</key>
+    <string>已阻止：低电量模式</string>
+    <key>voice_control_status_blocked_airplay</key>
+    <string>已阻止：AirPlay 已开启</string>
+    <key>voice_control_status_blocked</key>
+    <string>已阻止</string>
+    <key>voice_control_status_inactive</key>
+    <string>未激活：没有播放或前台上下文</string>
+    <key>voice_control_status_no_microphone</key>
+    <string>此输出路径上没有麦克风</string>
+    <key>voice_control_status_built_in_microphone</key>
+    <string>内置麦克风；需要耳机麦克风</string>
+    <key>voice_control_status_active_grace</key>
+    <string>已激活（宽限期）</string>
+    <key>voice_control_status_active_wake_word</key>
+    <string>已激活（需要唤醒词）</string>
+    <key>voice_control_discovery_scope_library</key>
+    <string>你的媒体库</string>
+    <key>voice_control_discovery_scope_global</key>
+    <string>全局</string>
+    <key>voice_control_discovery_scope_current_episode</key>
+    <string>本集</string>
+    <key>voice_control_discovery_source_web</key>
+    <string>网页</string>
+    <key>voice_sharing_limits_section_title</key>
+    <string>限制</string>
+    <key>voice_sharing_delete_scope_description</key>
+    <string>删除此设备上仍在等待上传的语音录音。不会删除服务已接受的贡献。</string>
+    <key>voice_sharing_delete_summary_reconciled_singular</key>
+    <string>已从此设备删除 %1$d 条录音。</string>
+    <key>voice_sharing_delete_summary_reconciled_plural</key>
+    <string>已从此设备删除 %1$d 条录音。</string>
+    <key>voice_sharing_delete_summary_remaining_singular</key>
+    <string>%1$d 条无法删除，仍在为此设备排队。</string>
+    <key>voice_sharing_delete_summary_remaining_plural</key>
+    <string>%1$d 条无法删除，仍在为此设备排队。</string>
+    <key>voice_sharing_delete_summary_incomplete</key>
+    <string>已删除 %1$d 条。%2$d 条无法确认为已撤销，仍在此设备上 — 请在联网时重试。</string>
+    <key>voice_sharing_delete_summary_refused</key>
+    <string>无法检查此设备上存储的录音，因此未删除任何内容。请重试。</string>
+    <key>voice_sharing_account_title</key>
+    <string>语音控制</string>
+    <key>voice_sharing_bounds</key>
+    <string>每段录音最多 5 秒，最多保留 %1$d 天。</string>
 
     <key>feedback_form_title</key>
     <string>发送反馈</string>

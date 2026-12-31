@@ -4538,6 +4538,70 @@ Detta innebär att du kan koppla av med vetskapen om att allt det hårda arbete 
     <string>Försök igen</string>
     <key>onboarding_voice_offer_line</key>
     <string>Rösten är ännu inte tillgänglig på ditt språk. Du kan använda rösten på något av dessa språk:</string>
+    <key>voice_control_enable</key>
+    <string>Aktivera röststyrning</string>
+    <key>voice_control_enable_footer</key>
+    <string>Lyssnar efter röstkommandon under uppspelning</string>
+    <key>voice_control_wake_word_model</key>
+    <string>Aktiveringsordsmodell</string>
+    <key>voice_control_speech_recognition_model</key>
+    <string>Taligenkänningsmodell</string>
+    <key>voice_control_status</key>
+    <string>Status</string>
+    <key>voice_control_status_blocked_model_download</key>
+    <string>Blockerad: modelldownload pågår</string>
+    <key>voice_control_status_disabled_in_settings</key>
+    <string>Avstängd i Inställningar</string>
+    <key>voice_control_status_blocked_setup</key>
+    <string>Blockerad: konfiguration</string>
+    <key>voice_control_status_blocked_phone_call</key>
+    <string>Blockerad: samtal pågår</string>
+    <key>voice_control_status_blocked_other_app</key>
+    <string>Blockerad: en annan app spelar upp ljud</string>
+    <key>voice_control_status_blocked_low_power</key>
+    <string>Blockerad: strömsparläge</string>
+    <key>voice_control_status_blocked_airplay</key>
+    <string>Blockerad: AirPlay aktivt</string>
+    <key>voice_control_status_blocked</key>
+    <string>Blockerad</string>
+    <key>voice_control_status_inactive</key>
+    <string>Inaktiv: ingen uppspelning eller förgrundskontext</string>
+    <key>voice_control_status_no_microphone</key>
+    <string>Ingen mikrofon på denna väg</string>
+    <key>voice_control_status_built_in_microphone</key>
+    <string>Inbyggd mikrofon; en mikrofon i headset eller hörlurar krävs</string>
+    <key>voice_control_status_active_grace</key>
+    <string>Aktiv (respittid)</string>
+    <key>voice_control_status_active_wake_word</key>
+    <string>Aktiv (aktiveringsord krävs)</string>
+    <key>voice_control_discovery_scope_library</key>
+    <string>Ditt bibliotek</string>
+    <key>voice_control_discovery_scope_global</key>
+    <string>Globalt</string>
+    <key>voice_control_discovery_scope_current_episode</key>
+    <string>Detta avsnitt</string>
+    <key>voice_control_discovery_source_web</key>
+    <string>Webb</string>
+    <key>voice_sharing_limits_section_title</key>
+    <string>Gränser</string>
+    <key>voice_sharing_delete_scope_description</key>
+    <string>Tar bort röstinspelningar som fortfarande väntar på att laddas upp på den här enheten. Det tar inte bort bidrag som tjänsten redan har accepterat.</string>
+    <key>voice_sharing_delete_summary_reconciled_singular</key>
+    <string>%1$d inspelning borttagen från den här enheten.</string>
+    <key>voice_sharing_delete_summary_reconciled_plural</key>
+    <string>%1$d inspelningar borttagna från den här enheten.</string>
+    <key>voice_sharing_delete_summary_remaining_singular</key>
+    <string>%1$d kunde inte tas bort och ligger fortfarande i kön på den här enheten.</string>
+    <key>voice_sharing_delete_summary_remaining_plural</key>
+    <string>%1$d kunde inte tas bort och ligger fortfarande i kön på den här enheten.</string>
+    <key>voice_sharing_delete_summary_incomplete</key>
+    <string>%1$d borttagna. %2$d kunde inte bekräftas som återkallade och finns fortfarande på den här enheten — försök igen när du är ansluten.</string>
+    <key>voice_sharing_delete_summary_refused</key>
+    <string>Det gick inte att kontrollera inspelningarna som lagras på den här enheten, så inget togs bort. Försök igen.</string>
+    <key>voice_sharing_account_title</key>
+    <string>Röststyrning</string>
+    <key>voice_sharing_bounds</key>
+    <string>Högst 5 sekunder per inspelning, sparas högst %1$d dagar.</string>
 
     <key>feedback_form_title</key>
     <string>Skicka feedback</string>
