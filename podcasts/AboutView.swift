@@ -75,6 +75,10 @@ struct AboutView: View {
         }
 
         Section {
+            AboutRow(mainText: L10n.aboutRateUs) {
+                model.track(action: .rateUs)
+                openUrl(ServerConstants.Urls.aurisAppStore)
+            }
             AboutRow(mainText: L10n.aboutShareFriends) {
                 model.track(action: .shareWithFriends)
                 openShareApp()

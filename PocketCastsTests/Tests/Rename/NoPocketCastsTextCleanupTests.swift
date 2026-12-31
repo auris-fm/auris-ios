@@ -113,18 +113,23 @@ final class NoPocketCastsTextCleanupTests: XCTestCase {
                      "CreatorPickModalView still links the Pocket Casts podroll page")
     }
 
-    /// About → Rate Us still opened the Pocket Casts App Store listing. No
-    /// screen a user can reach may send them to the upstream app's page:
-    /// the Rate Us row leaves About, and the lifetime "Plus Champion" sheet's
-    /// rate button (the same listing) leaves with it.
-    func test_noReachableScreen_opensPocketCastsAppStoreListing() throws {
+    /// Rate Us and the App Clip's full-app link all open the Auris listing
+    /// (`id6837015061` via the shared `ServerConstants.Urls.aurisAppStore`), never
+    /// the upstream app's page.
+    func test_storeLinks_openTheAurisListing() throws {
         let about = try read("podcasts/AboutView.swift")
-        XCTAssertNil(about.range(of: "aboutRateUs"), "AboutView still shows the Rate Us row")
-        XCTAssertNil(about.range(of: "appStoreReview"), "AboutView still opens the review page")
+        XCTAssertNotNil(about.range(of: "aboutRateUs"), "AboutView lost its Rate Us row")
+        XCTAssertNotNil(about.range(of: "Urls.aurisAppStore"), "AboutView Rate Us does not open the Auris listing")
+        XCTAssertNil(about.range(of: "appStoreReview"), "AboutView still uses the removed appStoreReview URL")
         XCTAssertNil(about.range(of: "414834813"), "AboutView still points at the Pocket Casts listing")
 
-        // No shipping phone-app source may name the Pocket Casts App Store id.
-        // (The App Clip's itms-apps link is a recorded exception: unreachable until Auris has its own listing.)
+        let champion = try read("podcasts/Profile - SwiftUI/Account/ChampionView.swift")
+        XCTAssertNotNil(champion.range(of: "Urls.aurisAppStore"), "Champion rate button does not open the Auris listing")
+        XCTAssertNil(champion.range(of: "414834813"), "Champion rate button still points at the Pocket Casts listing")
+
+        let clip = try read("Pocket Casts App Clip/AppClipAppDelegate.swift")
+        XCTAssertNil(clip.range(of: "414834813"), "App Clip still links to the Pocket Casts listing")
+        XCTAssertNotNil(clip.range(of: "aurisAppStore"), "App Clip does not use the shared Auris listing constant")
         let enumerator = FileManager.default.enumerator(at: repoRoot.appendingPathComponent("podcasts"),
                                                         includingPropertiesForKeys: nil)
         while let file = enumerator?.nextObject() as? URL {

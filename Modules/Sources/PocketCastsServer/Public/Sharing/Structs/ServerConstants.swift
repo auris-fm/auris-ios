@@ -2,6 +2,10 @@ import Foundation
 
 public enum ServerConstants {
     public enum Urls {
+        /// Auris's App Store listing — every store link in the app (About Rate Us,
+        /// the Plus Champion rate button, the App Clip's full-app link).
+        public static let aurisAppStore = "itms-apps://itunes.apple.com/app/apple-store/id6837015061?mt=8"
+
         /// Sync/refresh host — stays on Pocket Casts until the gateway supports
         /// multi-upstream host routing (Android `serverMainUrl` parity).
         public static func main() -> String {
