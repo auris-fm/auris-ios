@@ -326,7 +326,7 @@ private final class BlockingFollowUpPass: EmbeddingPass, @unchecked Sendable {
 /// A model whose embeddings score exactly the value the test chooses: the
 /// cosine of two equal-length vectors that encode the score as an angle, chosen
 /// so the controller's own scoring separates same from different.
-private final class FixedScoreModel: EmbeddingPass, @unchecked Sendable {
+final class FixedScoreModel: EmbeddingPass, @unchecked Sendable {
     private let score: () -> Float
 
     init(score: @escaping () -> Float) { self.score = score }
