@@ -33,7 +33,6 @@ struct UserSatisfactionSurveyView: View {
                 VStack(spacing: 12) {
                     surveyResponseButton(emoji: "pensive", text: L10n.userSatisfactionSurveyNoResponse, haptic: provideSadHaptic) {
                         handleResponse(.no)
-                        dismiss()
                     }
                 }
 
