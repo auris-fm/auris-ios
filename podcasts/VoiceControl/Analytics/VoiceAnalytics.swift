@@ -231,6 +231,14 @@ class VoiceAnalytics {
     /// never used to build `predicted_intent`: a name nobody agreed on is worse than an absent one.
     static let unknownName = "unknown"
 
+    /// The intent's name for the app log: `playback.pause` where the mapping knows the intent,
+    /// its type name where it does not. Never the associated values — a title, a query, a
+    /// request — which are text the user spoke or typed and must not reach a log line
+    /// (voice-control-core.md, Logging; feedback-and-error-triage.md).
+    static func logName(of intent: any VoiceIntent) -> String {
+        predictedIntentName(from: intent) ?? String(describing: type(of: intent))
+    }
+
     /// The contribution record's `predicted_tool`: the tool half of the same mapping.
     static func predictedToolName(from intent: any VoiceIntent) -> String? {
         if intent is CloudRouteIntent { return "cloud_route" }

@@ -3,14 +3,10 @@ import XCTest
 @testable import PocketCastsServer
 
 /// The launch rename: support goes to Auris, not Pocket Casts. These pin the
-/// three surfaces a user can reach support through — the support/feedback
-/// email, the logs email, and the online-support page — so a Pocket Casts
-/// address cannot quietly come back.
+/// online-support page and the playback-error help links so a Pocket Casts
+/// address cannot quietly come back. The app has no support email or logs
+/// email of its own: a feedback report is the only way logs leave the device.
 final class SupportAddressTests: XCTestCase {
-    func testSupportAddressIsAuris() {
-        XCTAssertEqual(SupportConfig.supportAddress, "info@auris.fm")
-    }
-
     func testOnlineSupportURLOpensAurisSupport() {
         XCTAssertEqual(ServerConstants.Urls.support, "https://auris.fm/support")
     }
@@ -22,11 +18,5 @@ final class SupportAddressTests: XCTestCase {
                     ServerConstants.Urls.supportEpisodeServerProblem] {
             XCTAssertEqual(URL(string: url)?.host, "auris.fm", "\(url) must not be a Pocket Casts knowledge-base link")
         }
-    }
-
-    func testSupportEmailTagsAreAuris() {
-        // Plus is granted to everyone, so "plus" is always in the list.
-        XCTAssertEqual(SupportConfig(type: .support).tags,
-                       ["platform_ios", "app_version_\(Settings.appVersion())", "auris", "plus"])
     }
 }

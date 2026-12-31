@@ -89,26 +89,6 @@ final class BuildVariantTests: XCTestCase {
         }
     }
 
-    /// The release check from debug-log-upload.md: a production build has no uploader in it at
-    /// all, not a switched-off one. The route string survives symbol stripping, so its absence
-    /// from the built binary is the property to test.
-    func testTheProductionBinaryHasNoLogUploader() throws {
-        #if STAGING
-        // Red control: the staging build DOES carry it, so the check itself is not vacuous.
-        let stagingBinary = try executableBytes()
-        XCTAssertTrue(
-            String(decoding: stagingBinary, as: UTF8.self).contains("/api/v1/debug/logs"),
-            "the staging build must carry the route path; without it this check proves nothing"
-        )
-        #else
-        let productionBinary = try executableBytes()
-        XCTAssertFalse(
-            String(decoding: productionBinary, as: UTF8.self).contains("/api/v1/debug/logs"),
-            "a production build must not carry the log uploader's route"
-        )
-        #endif
-    }
-
     /// The app group of whichever variant this is, from the built Info.plist — the value both
     /// the app and every embedded extension must agree on. `SharedConstants` reads the same key,
     /// and fails loudly when a bundle lacks it, so the key must be present here.
@@ -122,23 +102,6 @@ final class BuildVariantTests: XCTestCase {
 
     private var appClipExpectation: (bundleId: String, parent: String) {
         isStagingHost ? ("fm.auris.debug.Clip", "fm.auris.debug") : ("fm.auris.Clip", "fm.auris")
-    }
-
-    /// The code the build produced. A Debug build keeps the app's Swift in a separate
-    /// `*_debug.dylib`, so the checks read every Mach-O in the bundle rather than assuming which
-    /// one holds a given string; a Release build keeps it all in the executable.
-    private func executableBytes() throws -> Data {
-        let bundleURL = Bundle.main.bundleURL
-        let executableName = Bundle.main.infoDictionary?["CFBundleExecutable"] as? String ?? "podcasts"
-        var candidates = [bundleURL.appendingPathComponent(executableName)]
-        if let entries = try? FileManager.default.contentsOfDirectory(at: bundleURL, includingPropertiesForKeys: nil) {
-            candidates += entries.filter { $0.pathExtension == "dylib" }
-        }
-        var combined = Data()
-        for url in candidates {
-            if let data = try? Data(contentsOf: url) { combined.append(data) }
-        }
-        return combined
     }
 
     /// The entitlements the test host was signed with, read from the Mach-O

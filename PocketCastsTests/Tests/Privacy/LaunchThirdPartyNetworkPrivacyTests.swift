@@ -75,10 +75,9 @@ final class LaunchThirdPartyNetworkPrivacyTests: XCTestCase {
 /// behavior, but the Automattic Tracks client queues its uploads on a timer
 /// that cannot be forced from a unit test, so absence is pinned here: no
 /// production source may reference the removed clients, their endpoints, or
-/// Gravatar. `AutomatticRemoteLogging` (crash logging to Sentry) and
-/// `AutomatticEncryptedLogs` (support log upload) are deliberate survivors —
-/// their own inventory items — and their bare imports are the only allowed
-/// mentions.
+/// Gravatar. `AutomatticRemoteLogging` (crash logging to Sentry) is a
+/// deliberate survivor — its own inventory item — and its bare import is the
+/// only allowed mention.
 final class RemovedThirdPartyClientSourceGuardTests: XCTestCase {
     private static let forbidden = [
         "public-api.wordpress.com", "gravatar.com", "Gravatar", "gravatarIcon",
@@ -88,7 +87,7 @@ final class RemovedThirdPartyClientSourceGuardTests: XCTestCase {
     /// logging data providers (the Sentry user type); the crash reporter is a
     /// deliberate survivor of the removal.
     private static let allowedTokens = [
-        "AutomatticRemoteLogging", "AutomatticEncryptedLogs", "AutomatticTracksModel.TracksUser",
+        "AutomatticRemoteLogging", "AutomatticTracksModel.TracksUser",
     ]
     private static let scannedDirs = [
         "Modules/Sources", "podcasts", "Pocket Casts TV App",

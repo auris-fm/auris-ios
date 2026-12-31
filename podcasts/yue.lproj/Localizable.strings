@@ -33,3 +33,8 @@
 "onboarding_download_failed" = "下載失敗";
 "onboarding_retry" = "再試";
 "onboarding_voice_offer_line" = "你嘅語言仲未支援語音。你可以用以下其中一種語言嚟講嘢：";
+"feedback_form_title" = "傳送意見";
+"feedback_form_message_placeholder" = "你嘅訊息、應用程式嘅診斷記錄、登入咗嘅話你嘅 Auris 帳戶 ID、應用程式版本同裝置詳情會傳送畀 Auris 團隊，並喺 AI 協助下被閱讀。我哋會閱讀每則訊息，但唔能夠承諾回覆。";
+"feedback_form_send" = "傳送";
+"feedback_form_sent" = "多謝，你嘅意見將會被傳送";
+"feedback_form_send_failed" = "傳送唔到你嘅意見。請再試一次。";

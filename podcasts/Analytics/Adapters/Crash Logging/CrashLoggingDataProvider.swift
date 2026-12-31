@@ -35,11 +35,21 @@ class CrashLoggingDataProvider: AutomatticRemoteLogging.CrashLoggingDataProvider
 
     var buildType: String {
     #if STAGING
-        return "staging"
+        return Self.sentryEnvironment(staging: true, debug: false)
     #elseif DEBUG
-        return "debug"
+        return Self.sentryEnvironment(staging: false, debug: true)
     #else
-        return "appStore"
+        return Self.sentryEnvironment(staging: false, debug: false)
     #endif
+    }
+
+    /// The Sentry environment a build reports (feedback-and-error-triage.md, "What the apps
+    /// send"; the triage gate lists `environment:production` only): `production` for store,
+    /// TestFlight and App Store builds, `staging` for staging builds, `development` for debug
+    /// builds. Triage ignores everything else.
+    static func sentryEnvironment(staging: Bool, debug: Bool) -> String {
+        if staging { return "staging" }
+        if debug { return "development" }
+        return "production"
     }
 }

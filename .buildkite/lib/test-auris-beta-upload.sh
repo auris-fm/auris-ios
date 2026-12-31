@@ -683,7 +683,7 @@ rm -f "$TMP/env/podcasts/Credentials/LocalApiCredentials.swift"
 write_secrets
 python3 - "$TMP/.configure/pocketcasts-ios/secrets/pocket_casts_credentials.json" <<'PYJSON'
 import json,sys
-d=json.load(open(sys.argv[1])); d["encrypted_log_key"]=None; d["dotcom_secret"]=False
+d=json.load(open(sys.argv[1])); d["sharing_server_secret"]=None; d["sentry_dsn"]=False
 json.dump(d, open(sys.argv[1],'w'))
 PYJSON
 run_env

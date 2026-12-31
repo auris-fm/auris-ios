@@ -846,8 +846,8 @@ set -e
 echo "--- :mag: Checking the release-artifact gate itself"
 # The archive gate is only worth trusting if it rejects what it must: a
 # staging-leak bundle id (a substring of the release id), a wrong app group,
-# the debug-log route or staging host in the binary, an unsigned bundle and
-# a missing archive; and passes a faithful one.
+# a staging host in the binary, an unsigned bundle and a missing archive; and
+# passes a faithful one.
 set +e
 run_bg bash .buildkite/lib/test-release-artifact-check.sh
 RELEASE_ARTIFACT_SELFTEST_STATUS=$?

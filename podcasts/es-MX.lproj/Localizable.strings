@@ -4547,5 +4547,15 @@ Con esta función, el trabajo que has hecho para organizar tu página de podcast
     <key>onboarding_voice_offer_line</key>
     <string>La voz todavía no está disponible en tu idioma. Puedes usar la voz en uno de estos idiomas:</string>
 
+    <key>feedback_form_title</key>
+    <string>Enviar comentarios</string>
+    <key>feedback_form_message_placeholder</key>
+    <string>Tu mensaje, el registro de diagnóstico de la app, tu ID de cuenta de Auris si has iniciado sesión, la versión de la app y los detalles del dispositivo se envían al equipo de Auris y se leen con ayuda de IA. Leemos todos los mensajes, pero no podemos prometer una respuesta.</string>
+    <key>feedback_form_send</key>
+    <string>Enviar</string>
+    <key>feedback_form_sent</key>
+    <string>Gracias, tus comentarios se enviarán</string>
+    <key>feedback_form_send_failed</key>
+    <string>No se pudieron enviar tus comentarios. Inténtalo de nuevo.</string>
   </dict>
 </plist>

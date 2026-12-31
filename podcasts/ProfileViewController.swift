@@ -432,8 +432,11 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
             let historyController = ListeningHistoryViewController()
             navigationController?.pushViewController(historyController, animated: true)
         case .help:
+            // Settings → Help & feedback opens the app's own feedback form
+            // (feedback-and-error-triage.md, "What the apps send"): nothing here
+            // reaches Pocket Casts.
             dismiss(animated: true)
-            let navController = SJUIUtils.navController(for: OnlineSupportController(), themeOverride: .light)
+            let navController = SJUIUtils.navController(for: ThemedHostingController(rootView: FeedbackFormView()), themeOverride: .light)
             present(navController, animated: true, completion: nil)
         case .endOfYearPrompt:
             dismiss(animated: true)

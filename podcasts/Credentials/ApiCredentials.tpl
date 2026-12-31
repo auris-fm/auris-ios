@@ -2,14 +2,6 @@
 ///
 struct ApiCredentials {
 
-    /// WordPress.com Secret
-    ///
-    static let dotcomSecret = "%{dotcom_secret}"
-
-    /// Encrypted Logging Public Key
-    ///
-    static let loggingEncryptionKey = "%{encrypted_log_key}"
-
     /// Sharing Server Secret
     ///
     static let sharingServerSecret = "%{sharing_server_secret}"
