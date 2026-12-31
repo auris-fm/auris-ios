@@ -138,6 +138,4 @@ final class NoPocketCastsTextCleanupTests: XCTestCase {
                      "ServerConstants still carries the Pocket Casts App Store URL")
     }
 
-    // MARK: - Help
-
 }
