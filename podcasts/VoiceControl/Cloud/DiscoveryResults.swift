@@ -147,16 +147,16 @@ struct DiscoveryResultsViewModel: Equatable {
 
     private static func label(for scope: DiscoveryResult.Scope) -> String {
         switch scope {
-        case .library: return "Your library"
-        case .global: return "Global"
-        case .currentEpisode: return "This episode"
+        case .library: return L10n.voiceControlDiscoveryScopeLibrary
+        case .global: return L10n.voiceControlDiscoveryScopeGlobal
+        case .currentEpisode: return L10n.voiceControlDiscoveryScopeCurrentEpisode
         }
     }
 
     private static func subtitle(for item: DiscoveryEvidenceItem) -> String? {
         switch (item.speaker, item.source) {
         case let (speaker?, _): return speaker
-        case (nil, "web"): return "Web"
+        case (nil, "web"): return L10n.voiceControlDiscoverySourceWeb
         default: return nil
         }
     }

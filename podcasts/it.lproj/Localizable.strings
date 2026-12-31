@@ -4546,6 +4546,70 @@ Ciò significa che puoi stare più tranquillo sapendo che il duro lavoro che hai
     <string>Riprova</string>
     <key>onboarding_voice_offer_line</key>
     <string>La voce non è ancora disponibile nella tua lingua. Puoi usare la voce in una di queste lingue:</string>
+    <key>voice_control_enable</key>
+    <string>Attiva il controllo vocale</string>
+    <key>voice_control_enable_footer</key>
+    <string>Ascolta i comandi vocali durante la riproduzione</string>
+    <key>voice_control_wake_word_model</key>
+    <string>Modello della parola di attivazione</string>
+    <key>voice_control_speech_recognition_model</key>
+    <string>Modello di riconoscimento vocale</string>
+    <key>voice_control_status</key>
+    <string>Stato</string>
+    <key>voice_control_status_blocked_model_download</key>
+    <string>Bloccato: download del modello in corso</string>
+    <key>voice_control_status_disabled_in_settings</key>
+    <string>Disattivato nelle Impostazioni</string>
+    <key>voice_control_status_blocked_setup</key>
+    <string>Bloccato: configurazione</string>
+    <key>voice_control_status_blocked_phone_call</key>
+    <string>Bloccato: chiamata in corso</string>
+    <key>voice_control_status_blocked_other_app</key>
+    <string>Bloccato: un'altra app sta riproducendo audio</string>
+    <key>voice_control_status_blocked_low_power</key>
+    <string>Bloccato: risparmio energetico</string>
+    <key>voice_control_status_blocked_airplay</key>
+    <string>Bloccato: AirPlay attivo</string>
+    <key>voice_control_status_blocked</key>
+    <string>Bloccato</string>
+    <key>voice_control_status_inactive</key>
+    <string>Inattivo: nessuna riproduzione o contesto in primo piano</string>
+    <key>voice_control_status_no_microphone</key>
+    <string>Nessun microfono su questo percorso</string>
+    <key>voice_control_status_built_in_microphone</key>
+    <string>Microfono integrato; è richiesto un microfono di cuffie o auricolari</string>
+    <key>voice_control_status_active_grace</key>
+    <string>Attivo (periodo di tolleranza)</string>
+    <key>voice_control_status_active_wake_word</key>
+    <string>Attivo (parola di attivazione richiesta)</string>
+    <key>voice_control_discovery_scope_library</key>
+    <string>La tua libreria</string>
+    <key>voice_control_discovery_scope_global</key>
+    <string>Globale</string>
+    <key>voice_control_discovery_scope_current_episode</key>
+    <string>Questo episodio</string>
+    <key>voice_control_discovery_source_web</key>
+    <string>Web</string>
+    <key>voice_sharing_limits_section_title</key>
+    <string>Limiti</string>
+    <key>voice_sharing_delete_scope_description</key>
+    <string>Elimina le registrazioni vocali ancora in attesa di caricamento su questo dispositivo. Non elimina i contributi già accettati dal servizio.</string>
+    <key>voice_sharing_delete_summary_reconciled_singular</key>
+    <string>%1$d registrazione eliminata da questo dispositivo.</string>
+    <key>voice_sharing_delete_summary_reconciled_plural</key>
+    <string>%1$d registrazioni eliminate da questo dispositivo.</string>
+    <key>voice_sharing_delete_summary_remaining_singular</key>
+    <string>%1$d non è stata eliminata ed è ancora in coda su questo dispositivo.</string>
+    <key>voice_sharing_delete_summary_remaining_plural</key>
+    <string>%1$d non sono state eliminate e sono ancora in coda su questo dispositivo.</string>
+    <key>voice_sharing_delete_summary_incomplete</key>
+    <string>Eliminate %1$d. %2$d non sono state confermate come revocate e sono ancora su questo dispositivo — riprova quando sei connesso.</string>
+    <key>voice_sharing_delete_summary_refused</key>
+    <string>Non è stato possibile controllare le registrazioni salvate su questo dispositivo, quindi nulla è stato eliminato. Riprova.</string>
+    <key>voice_sharing_account_title</key>
+    <string>Controllo vocale</string>
+    <key>voice_sharing_bounds</key>
+    <string>Massimo 5 secondi per registrazione, conservati per %1$d giorni al massimo.</string>
 
     <key>feedback_form_title</key>
     <string>Invia feedback</string>

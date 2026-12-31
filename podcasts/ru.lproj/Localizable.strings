@@ -4546,6 +4546,70 @@ Auris на полную мощность.</string>
     <string>Повторить</string>
     <key>onboarding_voice_offer_line</key>
     <string>Голосовое управление пока не поддерживается для вашего языка. Можно использовать голос на одном из этих языков:</string>
+    <key>voice_control_enable</key>
+    <string>Включить голосовое управление</string>
+    <key>voice_control_enable_footer</key>
+    <string>Слушает голосовые команды во время воспроизведения</string>
+    <key>voice_control_wake_word_model</key>
+    <string>Модель слова активации</string>
+    <key>voice_control_speech_recognition_model</key>
+    <string>Модель распознавания речи</string>
+    <key>voice_control_status</key>
+    <string>Статус</string>
+    <key>voice_control_status_blocked_model_download</key>
+    <string>Заблокировано: идёт загрузка модели</string>
+    <key>voice_control_status_disabled_in_settings</key>
+    <string>Отключено в настройках</string>
+    <key>voice_control_status_blocked_setup</key>
+    <string>Заблокировано: настройка</string>
+    <key>voice_control_status_blocked_phone_call</key>
+    <string>Заблокировано: идёт звонок</string>
+    <key>voice_control_status_blocked_other_app</key>
+    <string>Заблокировано: другое приложение воспроизводит звук</string>
+    <key>voice_control_status_blocked_low_power</key>
+    <string>Заблокировано: режим энергосбережения</string>
+    <key>voice_control_status_blocked_airplay</key>
+    <string>Заблокировано: AirPlay активен</string>
+    <key>voice_control_status_blocked</key>
+    <string>Заблокировано</string>
+    <key>voice_control_status_inactive</key>
+    <string>Неактивно: нет воспроизведения или контекста на переднем плане</string>
+    <key>voice_control_status_no_microphone</key>
+    <string>На этом маршруте нет микрофона</string>
+    <key>voice_control_status_built_in_microphone</key>
+    <string>Встроенный микрофон; нужен микрофон гарнитуры или наушников</string>
+    <key>voice_control_status_active_grace</key>
+    <string>Активно (льготный период)</string>
+    <key>voice_control_status_active_wake_word</key>
+    <string>Активно (требуется слово активации)</string>
+    <key>voice_control_discovery_scope_library</key>
+    <string>Ваша библиотека</string>
+    <key>voice_control_discovery_scope_global</key>
+    <string>Глобально</string>
+    <key>voice_control_discovery_scope_current_episode</key>
+    <string>Этот выпуск</string>
+    <key>voice_control_discovery_source_web</key>
+    <string>Веб</string>
+    <key>voice_sharing_limits_section_title</key>
+    <string>Ограничения</string>
+    <key>voice_sharing_delete_scope_description</key>
+    <string>Удаляет голосовые записи, которые ещё ждут загрузки на этом устройстве. Не удаляет материалы, уже принятые сервисом.</string>
+    <key>voice_sharing_delete_summary_reconciled_singular</key>
+    <string>Удалено записей с этого устройства: %1$d.</string>
+    <key>voice_sharing_delete_summary_reconciled_plural</key>
+    <string>Удалено записей с этого устройства: %1$d.</string>
+    <key>voice_sharing_delete_summary_remaining_singular</key>
+    <string>Не удалось удалить записей: %1$d; она всё ещё в очереди на этом устройстве.</string>
+    <key>voice_sharing_delete_summary_remaining_plural</key>
+    <string>Не удалось удалить записей: %1$d; они всё ещё в очереди на этом устройстве.</string>
+    <key>voice_sharing_delete_summary_incomplete</key>
+    <string>Удалено %1$d. %2$d не удалось подтвердить как отозванные; они всё ещё на этом устройстве — повторите попытку при подключении.</string>
+    <key>voice_sharing_delete_summary_refused</key>
+    <string>Не удалось проверить сохранённые на этом устройстве записи, поэтому ничего не удалено. Попробуйте ещё раз.</string>
+    <key>voice_sharing_account_title</key>
+    <string>Голосовое управление</string>
+    <key>voice_sharing_bounds</key>
+    <string>Не более 5 секунд на запись, срок хранения — не более %1$d дн.</string>
 
     <key>feedback_form_title</key>
     <string>Отправить отзыв</string>
