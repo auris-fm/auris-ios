@@ -188,8 +188,11 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
     /// Where the Auris reference comes from. Injected so a test can hold the fetch open and reach
     /// the bounded wait; production uses the shared fetcher.
     private let cloudReferenceFetcher: any CloudReferenceFetching
-    /// Opens the episode audio for the decode loops. Injected so a test can hand
+    /// Opens the episode audio for the two fixed-window decode loops
+    /// (`streamFingerprint` and `streamFingerprintBounded`). Injected so a test can hand
     /// back a reader that fails transiently; production opens a plain AVAudioFile.
+    /// `streamFingerprintGrowing` still opens its own `AVAudioFile` directly (it has its
+    /// own stall-retry loop).
     private let audioFileOpener: (URL) throws -> any FingerprintAudioReading
     /// Called when a continuous stream's decode loop has ended, with that
     /// stream's generation. Invoked on `queue` — after every mapping commit the

@@ -63,11 +63,26 @@ final class FingerprintPreparationTests: XCTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) async {
+        // On a reused manager the state can leave `.idle` before the new
+        // context is armed (`.preparing` is set on the fetch path while the old
+        // context is still current), so `debugCurrentGeneration()` can briefly
+        // still report the previous generation — which a previous pass may
+        // already have recorded, which would end the wait on the stale
+        // callback. The entry generation is the only one that can be stale:
+        // qualify only when the current generation is recorded and either
+        // differs from the entry generation, or the entry generation was never
+        // recorded (so the pass that armed it never finished).
+        let entryGeneration = manager.debugCurrentGeneration()
+        let entryWasRecorded = passFinishedGenerations.contains(entryGeneration)
         await waitUntil("the pass to start", timeout: timeout, file: file, line: line) {
             manager.state.analyticsName != "idle"
         }
         await waitUntil("the pass to finish", timeout: timeout, file: file, line: line) {
-            self.passFinishedGenerations.contains(manager.debugCurrentGeneration())
+            let generation = manager.debugCurrentGeneration()
+            guard generation != -1, self.passFinishedGenerations.contains(generation) else {
+                return false
+            }
+            return generation != entryGeneration || !entryWasRecorded
         }
     }
 
