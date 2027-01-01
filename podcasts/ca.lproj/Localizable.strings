@@ -4608,7 +4608,7 @@ Amb aquesta funció, la feina que has fet per a organitzar la teva pàgina de p�
     <key>feedback_form_send_failed</key>
     <string>No s'han pogut enviar els teus comentaris. Torna-ho a provar.</string>
     <key>voice_control_not_available</key>
-    <string>No disponible en %@ en aquesta versió d’iOS.</string>
+    <string>No disponible en %@.</string>
     <key>voice_control_not_available_needs_os</key>
     <string>No disponible en %@ en aquesta versió d’iOS. Requereix iOS 26.</string>
   </dict>

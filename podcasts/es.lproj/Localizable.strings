@@ -4616,7 +4616,7 @@ Con esta función, el trabajo que has hecho para organizar tu página de podcast
     <key>feedback_form_send_failed</key>
     <string>No se pudieron enviar tus comentarios. Inténtalo de nuevo.</string>
     <key>voice_control_not_available</key>
-    <string>No disponible en %@ en esta versión de iOS.</string>
+    <string>No disponible en %@.</string>
     <key>voice_control_not_available_needs_os</key>
     <string>No disponible en %@ en esta versión de iOS. Requiere iOS 26.</string>
   </dict>

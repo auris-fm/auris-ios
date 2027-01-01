@@ -4616,7 +4616,7 @@ D. h., deine Podcasts-Seite mit allen Anordnungen, die du vorgenommen hast, wir
     <key>feedback_form_send_failed</key>
     <string>Dein Feedback konnte nicht gesendet werden. Bitte versuche es erneut.</string>
     <key>voice_control_not_available</key>
-    <string>In dieser iOS-Version nicht auf %@ verfügbar.</string>
+    <string>Auf %@ nicht verfügbar.</string>
     <key>voice_control_not_available_needs_os</key>
     <string>In dieser iOS-Version nicht auf %@ verfügbar. Erfordert iOS 26.</string>
   </dict>

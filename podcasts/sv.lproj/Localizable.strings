@@ -4616,7 +4616,7 @@ Detta innebär att du kan koppla av med vetskapen om att allt det hårda arbete 
     <key>feedback_form_send_failed</key>
     <string>Din feedback kunde inte skickas. Försök igen.</string>
     <key>voice_control_not_available</key>
-    <string>Inte tillgängligt på %@ i den här iOS-versionen.</string>
+    <string>Inte tillgängligt på %@.</string>
     <key>voice_control_not_available_needs_os</key>
     <string>Inte tillgängligt på %@ i den här iOS-versionen. Kräver iOS 26.</string>
   </dict>

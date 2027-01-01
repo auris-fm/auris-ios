@@ -4616,7 +4616,7 @@ Pocket Casts Plus</string>
     <key>feedback_form_send_failed</key>
     <string>您的意見回饋無法傳送。請再試一次。</string>
     <key>voice_control_not_available</key>
-    <string>此 iOS 版本暫不支援%@。</string>
+    <string>不支援%@。</string>
     <key>voice_control_not_available_needs_os</key>
     <string>此 iOS 版本暫不支援%@。需要 iOS 26。</string>
   </dict>

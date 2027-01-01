@@ -4608,7 +4608,7 @@ Je kan nu dus met een gerust hart de lay-out van de pagina podcasts gaan aanpass
     <key>feedback_form_send_failed</key>
     <string>Je feedback kon niet worden verstuurd. Probeer het opnieuw.</string>
     <key>voice_control_not_available</key>
-    <string>Niet beschikbaar in het %@ in deze iOS-versie.</string>
+    <string>Niet beschikbaar in het %@.</string>
     <key>voice_control_not_available_needs_os</key>
     <string>Niet beschikbaar in het %@ in deze iOS-versie. Vereist iOS 26.</string>
   </dict>
