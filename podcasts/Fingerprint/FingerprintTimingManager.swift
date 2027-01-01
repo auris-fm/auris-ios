@@ -958,7 +958,6 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
         return queue.sync { main.playbackToReference }
     }
 
-    /// True while a stream's decode loop is still feeding windows. Removed — pass completion is now signalled via the injected `onPassFinished` callback.
 
     /// Candidates that reached the continuous mapping's drift filter but were
     /// rejected. The debug overlay uses this to distinguish "matcher never fired
