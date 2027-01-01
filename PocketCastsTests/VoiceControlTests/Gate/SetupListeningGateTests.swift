@@ -32,7 +32,8 @@ final class SetupListeningGateTests: XCTestCase {
     /// load-sensitive step that a Date() poll turns into a flake. This subscribes to that
     /// publication and waits for the matching condition, so host load cannot outrun the wait.
     /// `timeout` bounds the wait only for the test's own hygiene (a reported condition is
-    /// terminal; the timeout never decides the outcome on a slow host).
+    /// terminal; the timeout never decides the outcome on a slow host). Kept under XCTest's
+    /// 60 s default allowance so the caller's premise message prints before the test is killed.
     @MainActor
     private func waitForModelsReady(
         _ monitor: LiveConditionMonitor,
@@ -191,7 +192,7 @@ final class SetupListeningGateTests: XCTestCase {
                 if case .allowed = condition { return true }
                 return false
             },
-            timeout: 60
+            timeout: 30
         ) != nil
         XCTAssertTrue(modelsAllowed, "premise: the seeded models are reported ready")
         XCTAssertEqual(gateStates.last, "off(setupNotReady)",
@@ -236,7 +237,7 @@ final class SetupListeningGateTests: XCTestCase {
         let modelsReady = await waitForModelsReady(monitor, matching: { condition in
             if case .blocked(let reason) = condition { return reason == "router_not_ready" }
             return false
-        }, timeout: 60)
+        }, timeout: 30)
         guard let modelsReady else {
             XCTFail("premise: nothing is on disk, so the models are not ready")
             return
