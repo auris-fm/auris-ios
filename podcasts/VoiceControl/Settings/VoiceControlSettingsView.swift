@@ -132,50 +132,50 @@ struct VoiceControlSettingsView: View {
 /// The settings status mapping (voice-control-core.md "Settings show current status"): the
 /// blocked-condition detail, active while capture actually runs, otherwise Off.
 func voiceControlStatusText(posture: GatePosture, isListening: Bool) -> String {
-        // Per the spec's settings status mapping:
-        // Check specific blocked conditions with per-field detail
-        if posture.offReason == .setupNotReady {
-            if case .blocked = posture.setup.modelsReady {
-                return L10n.voiceControlStatusBlockedModelDownload
-            }
-            if case .blocked = posture.setup.enabledByUser {
-                return L10n.voiceControlStatusDisabledInSettings
-            }
-            return L10n.voiceControlStatusBlockedSetup
+    // Per the spec's settings status mapping:
+    // Check specific blocked conditions with per-field detail
+    if posture.offReason == .setupNotReady {
+        if case .blocked = posture.setup.modelsReady {
+            return L10n.voiceControlStatusBlockedModelDownload
         }
-        if posture.offReason == .conflictBlocking {
-            if case .blocked = posture.conflicts.notOnCall {
-                return L10n.voiceControlStatusBlockedPhoneCall
-            }
-            if case .blocked = posture.conflicts.otherAppPlaying {
-                return L10n.voiceControlStatusBlockedOtherApp
-            }
-            if case .blocked = posture.conflicts.batteryOk {
-                return L10n.voiceControlStatusBlockedLowPower
-            }
-            if case .blocked = posture.conflicts.notCasting {
-                return L10n.voiceControlStatusBlockedAirplay
-            }
-            return L10n.voiceControlStatusBlocked
+        if case .blocked = posture.setup.enabledByUser {
+            return L10n.voiceControlStatusDisabledInSettings
         }
-        if posture.offReason == .noContext {
-            return L10n.voiceControlStatusInactive
+        return L10n.voiceControlStatusBlockedSetup
+    }
+    if posture.offReason == .conflictBlocking {
+        if case .blocked = posture.conflicts.notOnCall {
+            return L10n.voiceControlStatusBlockedPhoneCall
         }
-        if posture.offReason == .noMicrophone {
-            return L10n.voiceControlStatusNoMicrophone
+        if case .blocked = posture.conflicts.otherAppPlaying {
+            return L10n.voiceControlStatusBlockedOtherApp
         }
-        if posture.offReason == .exposedMicrophone {
-            return L10n.voiceControlStatusBuiltInMicrophone
+        if case .blocked = posture.conflicts.batteryOk {
+            return L10n.voiceControlStatusBlockedLowPower
         }
-        // "Active" requires actual capture: the posture stays `listening` whenever the route is
-        // eligible, including when a start failed, so eligibility alone must not read as listening.
-        if isListening, posture.listeningMode == .continuous {
-            return L10n.voiceControlStatusActiveGrace
+        if case .blocked = posture.conflicts.notCasting {
+            return L10n.voiceControlStatusBlockedAirplay
         }
-        if isListening, posture.listeningMode == .wakeWord {
-            return L10n.voiceControlStatusActiveWakeWord
-        }
-        return L10n.off
+        return L10n.voiceControlStatusBlocked
+    }
+    if posture.offReason == .noContext {
+        return L10n.voiceControlStatusInactive
+    }
+    if posture.offReason == .noMicrophone {
+        return L10n.voiceControlStatusNoMicrophone
+    }
+    if posture.offReason == .exposedMicrophone {
+        return L10n.voiceControlStatusBuiltInMicrophone
+    }
+    // "Active" requires actual capture: the posture stays `listening` whenever the route is
+    // eligible, including when a start failed, so eligibility alone must not read as listening.
+    if isListening, posture.listeningMode == .continuous {
+        return L10n.voiceControlStatusActiveGrace
+    }
+    if isListening, posture.listeningMode == .wakeWord {
+        return L10n.voiceControlStatusActiveWakeWord
+    }
+    return L10n.off
 }
 
 /// Owns the sharing account model for the lifetime of the Voice Control screen and renders the
