@@ -6,8 +6,12 @@ import XCTest
 /// (the SDK queues and retries), a refused one keeps the message and says it could not be sent.
 @MainActor
 final class FeedbackFormModelTests: XCTestCase {
+    /// A build with Sentry configured: the send-flow tests below exercise the editable form.
+    /// (A build without a DSN is `unavailable` — see `testABuildWithoutSentryDsnIsUnavailable`.)
+    private let dsn = "https://key@sentry.example/1"
+
     func testSendIsDisabledUntilTheMessageHasText() async {
-        let model = FeedbackFormModel { _ in .accepted }
+        let model = FeedbackFormModel(sentryDsn: dsn) { _ in .accepted }
         XCTAssertFalse(model.canSend, "nothing typed yet")
         XCTAssertEqual(model.state, .editing)
 
@@ -20,7 +24,7 @@ final class FeedbackFormModelTests: XCTestCase {
 
     func testSendIsDisabledWhileSendingAndAfterItWasSent() async {
         var finish: ((FeedbackReporter.Outcome) -> Void)?
-        let model = FeedbackFormModel { _ in
+        let model = FeedbackFormModel(sentryDsn: dsn) { _ in
             await withCheckedContinuation { continuation in
                 finish = { continuation.resume(returning: $0) }
             }
@@ -41,7 +45,7 @@ final class FeedbackFormModelTests: XCTestCase {
 
     func testAnAcceptedReportEndsInSent() async {
         var sent: [String] = []
-        let model = FeedbackFormModel { message in
+        let model = FeedbackFormModel(sentryDsn: dsn) { message in
             sent.append(message)
             return .accepted
         }
@@ -56,7 +60,7 @@ final class FeedbackFormModelTests: XCTestCase {
     func testARefusedReportKeepsTheMessageAndCanBeSentAgain() async {
         var outcomes: [FeedbackReporter.Outcome] = [.refused, .accepted]
         var sent: [String] = []
-        let model = FeedbackFormModel { message in
+        let model = FeedbackFormModel(sentryDsn: dsn) { message in
             sent.append(message)
             return outcomes.removeFirst()
         }
@@ -75,7 +79,7 @@ final class FeedbackFormModelTests: XCTestCase {
     }
 
     func testTypingAfterAFailureClearsTheFailure() async {
-        let model = FeedbackFormModel { _ in .refused }
+        let model = FeedbackFormModel(sentryDsn: dsn) { _ in .refused }
         model.message = "first try"
         await model.send()
         XCTAssertEqual(model.state, .failed)
@@ -87,7 +91,7 @@ final class FeedbackFormModelTests: XCTestCase {
 
     func testAnEmptyMessageIsNeverSent() async {
         var calls = 0
-        let model = FeedbackFormModel { _ in
+        let model = FeedbackFormModel(sentryDsn: dsn) { _ in
             calls += 1
             return .accepted
         }
@@ -118,7 +122,7 @@ final class FeedbackFormModelTests: XCTestCase {
     }
 
     func testABuildWithSentryDsnIsEditableAndOffersNoUnavailableNote() {
-        let model = FeedbackFormModel(sentryDsn: "https://key@sentry.example/1") { _ in .accepted }
+        let model = FeedbackFormModel(sentryDsn: dsn) { _ in .accepted }
         XCTAssertFalse(model.unavailable)
         XCTAssertNil(model.unavailableNote)
         XCTAssertTrue(model.isEditable)
