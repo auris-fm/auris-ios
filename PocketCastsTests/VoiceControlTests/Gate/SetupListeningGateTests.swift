@@ -25,6 +25,39 @@ final class SetupListeningGateTests: XCTestCase {
         return condition()
     }
 
+    /// Waits for the service's own readiness report instead of polling.
+    ///
+    /// `reportModelsReady` is the only writer of `modelsCondition`, and it publishes the settled
+    /// condition once on `setup` when the async router check (a disk read) has finished — the
+    /// load-sensitive step that a Date() poll turns into a flake. This subscribes to that
+    /// publication and waits for the matching condition, so host load cannot outrun the wait.
+    /// `attempts` bounds the wait only for the test's own hygiene (a reported condition is
+    /// terminal; the timeout never decides the outcome on a slow host).
+    @MainActor
+    private func waitForModelsReady(
+        _ monitor: LiveConditionMonitor,
+        matching isMatch: @escaping (GateCondition) -> Bool,
+        timeout: TimeInterval
+    ) async -> GateCondition? {
+        let conditionAtSubscription = monitor.setup.modelsReady
+        if isMatch(conditionAtSubscription) { return conditionAtSubscription }
+        return await withTaskGroup(of: GateCondition?.self) { group in
+            group.addTask { @MainActor in
+                for await setup in monitor.$setup.values {
+                    if isMatch(setup.modelsReady) { return setup.modelsReady }
+                }
+                return nil
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
     private final class RecordingCapture: NativeAudioCapture {
         private(set) var startCount = 0
         init() { super.init(session: FakeCaptureAudioSession()) }
@@ -154,10 +187,14 @@ final class SetupListeningGateTests: XCTestCase {
         service.startIfAllowed()
 
         // Wait for the service's own readiness report, so the only remaining blocker is setup.
-        let modelsAllowed = await waitUntilOrFalse(timeout: 5) {
-            if case .allowed = monitor.setup.modelsReady { return true }
-            return false
-        }
+        let modelsAllowed = await waitForModelsReady(
+            monitor,
+            matching: { condition in
+                if case .allowed = condition { return true }
+                return false
+            },
+            timeout: 60
+        ) != nil
         XCTAssertTrue(modelsAllowed, "premise: the seeded models are reported ready")
         XCTAssertEqual(gateStates.last, "off(setupNotReady)",
                        "with models ready, a step that does not allow listening stays off")
@@ -198,11 +235,16 @@ final class SetupListeningGateTests: XCTestCase {
         defer { gateObserver.cancel() }
 
         service.startIfAllowed()
-        let modelsBlocked = await waitUntilOrFalse(timeout: 5) {
-            if case .blocked(let reason) = monitor.setup.modelsReady { return reason == "router_not_ready" }
+        let modelsReady = await waitForModelsReady(monitor, matching: { condition in
+            if case .blocked(let reason) = condition { return reason == "router_not_ready" }
             return false
+        }, timeout: 60)
+        guard let modelsReady else {
+            XCTFail("premise: nothing is on disk, so the models are not ready")
+            return
         }
-        XCTAssertTrue(modelsBlocked, "premise: nothing is on disk, so the models are not ready")
+        XCTAssertEqual(modelsReady, .blocked(reason: "router_not_ready"),
+                       "premise: nothing is on disk, so the models are not ready")
         XCTAssertFalse(monitor.setup.setupAllowsListening.isAllowed, "step 4 never allows listening")
         XCTAssertFalse(gateStates.contains { $0.contains("listening") },
                        "step 4 waits for the download; saw \(gateStates)")
