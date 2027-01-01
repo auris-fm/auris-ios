@@ -32,8 +32,9 @@ final class SetupListeningGateTests: XCTestCase {
     /// load-sensitive step that a Date() poll turns into a flake. This subscribes to that
     /// publication and waits for the matching condition, so host load cannot outrun the wait.
     /// `timeout` bounds the wait only for the test's own hygiene (a reported condition is
-    /// terminal; the timeout never decides the outcome on a slow host). Kept under XCTest's
-    /// 60 s default allowance so the caller's premise message prints before the test is killed.
+    /// terminal; the timeout never decides the outcome on a slow host). Kept under the 60 s
+    /// per-test allowance our test runs set (`-default-test-execution-time-allowance`) so the
+    /// caller's premise message prints before the test is killed.
     @MainActor
     private func waitForModelsReady(
         _ monitor: LiveConditionMonitor,
