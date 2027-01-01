@@ -150,6 +150,25 @@ final class MicYieldTests: XCTestCase {
         XCTAssertFalse(request.open)
     }
 
+    /// Safety reset: if the hosting controller is torn down without `onDisappear` (SwiftUI
+    /// drops it on some hosting teardown paths), the driver's own teardown clears the
+    /// request so the yield never latches open while the app stays foregrounded.
+    func test_driverTeardownClearsAnOpenRequest() {
+        let request = MicYieldRequest()
+        let active = PassthroughSubject<Bool, Never>()
+        var driver: MicYieldDriver? = MicYieldDriver(micYield: request, appActive: active.eraseToAnyPublisher())
+        driver?.formVisibilityChanged(true)
+        XCTAssertTrue(request.open, "precondition: the form is on screen")
+
+        driver = nil
+        // The teardown reset hops to the main actor; let it run.
+        let exp = expectation(description: "teardown reset")
+        DispatchQueue.main.async { exp.fulfill() }
+        wait(for: [exp], timeout: 1)
+
+        XCTAssertFalse(request.open, "driver teardown must give the mic back")
+    }
+
     // MARK: Support
 
     private static let route = "builtInSpeaker:builtInMic"
@@ -171,6 +190,8 @@ final class MicYieldTests: XCTestCase {
     }
 
     private static func posture(notYieldingMic: GateCondition) -> GatePosture {
+        // The real shape the gate produces for this conflict: any blocked conflict is
+        // `.conflictBlocking` (VoiceControlGate.state), never `offReason: nil`.
         GatePosture(
             allowed: false,
             listeningMode: nil,
@@ -185,7 +206,7 @@ final class MicYieldTests: XCTestCase {
             context: .appInForeground,
             micExposure: .isolated,
             gracePeriodActive: false,
-            offReason: nil
+            offReason: .conflictBlocking
         )
     }
 }

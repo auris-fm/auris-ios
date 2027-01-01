@@ -154,6 +154,11 @@ func voiceControlStatusText(posture: GatePosture, isListening: Bool) -> String {
         if case .blocked = posture.conflicts.notCasting {
             return L10n.voiceControlStatusBlockedAirplay
         }
+        // `NotYieldingMic` has no status of its own (voice-control-core.md): the request only
+        // lasts while Help & feedback is open, so the row reads as if voice control were off.
+        if case .blocked = posture.conflicts.notYieldingMic {
+            return L10n.off
+        }
         return L10n.voiceControlStatusBlocked
     }
     if posture.offReason == .noContext {

@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import PocketCastsUtils
 import UIKit
 
 /// Help & feedback asks voice control to release the microphone while it is on screen
@@ -49,6 +50,21 @@ final class MicYieldDriver {
     func formVisibilityChanged(_ visible: Bool) {
         self.visible = visible
         resolve()
+    }
+
+    deinit {
+        // Safety reset: if the hosting controller is torn down without `onDisappear`
+        // (SwiftUI drops it on some hosting teardown paths), the request would latch open
+        // and wake-word listening would stay dead with no log line. Clearing on the
+        // driver's own teardown closes that hole: the form is gone, the mic is given back.
+        // `deinit` is nonisolated, so hop to the main actor before touching `@Published`.
+        let micYield = self.micYield
+        if micYield.open {
+            Task { @MainActor in
+                micYield.open = false
+                FileLog.shared.addMessage("[VoicePipeline] MicYield: teardown reset")
+            }
+        }
     }
 
     private func resolve() {
