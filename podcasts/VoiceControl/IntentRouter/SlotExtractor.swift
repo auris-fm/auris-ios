@@ -1815,21 +1815,32 @@ enum SlotExtractor {
         #"back(?:ward|wards)?|rewind\w*|revers\w*|retreat|behind|ago|off\s+the\s+(?:current\s+)?(?:spot|position|place|moment)"#
     private static let seekForwardPattern =
         #"forward|forwards|ahead|advance|fast\s*forward"#
+    // A direction word that directly follows a negator ("not forward", "never
+    // back") states nothing; the lookbehind drops it before matching (the
+    // "negated direction word states nothing" fixtures: "go back thirty
+    // seconds not forward" falls through to "back").
+    private static let negatorLookbehind = #"(?<!not )(?<!never )"#
+    private static func directionRegex(_ wordPattern: String) -> NSRegularExpression {
+        try! NSRegularExpression(
+            pattern: "\\b" + negatorLookbehind + "(?:" + wordPattern + ")\\b",
+            options: [.caseInsensitive])
+    }
     // Include backward/backwards — `\bback\b` does not match inside those words.
-    private static let backRegex = try! NSRegularExpression(
-        pattern: "\\b(" + seekBackwardPattern + ")\\b", options: [.caseInsensitive])
+    private static let backRegex = directionRegex(seekBackwardPattern)
     // Forward direction cues — ahead, forward, skip ahead, next.
-    private static let aheadRegex = try! NSRegularExpression(pattern: #"\b(ahead|forward|skip\s*ahead|next|advance)\b"#)
+    private static let aheadRegex = directionRegex(#"ahead|forward|skip\s*ahead|next|advance"#)
     // Directional verbs: a bare amount ("30 seconds") next to one of these
     // reads forward; without any direction cue it refuses.
     private static let seekVerbRegex = try! NSRegularExpression(
         pattern: "\\b(?:skip|jump|" + seekBackwardPattern + "|" + seekForwardPattern + ")\\b",
         options: [.caseInsensitive])
     // A correction that names the other direction wins ("back—sorry, forward
-    // twenty seconds"): the later stated direction is the user's.
+    // twenty seconds"): the later stated direction is the user's. The forward
+    // word keeps the negator lookbehind, so "not back; not forward" states
+    // nothing.
     private static let seekCorrectionRegex = try! NSRegularExpression(
-        pattern: "\\b(?:(?:sorry|no|not|actually|never\\s+mind)\\b\\s+(?:to\\s+)?(?:" + seekBackwardPattern + ")\\b[^.!?]{0,40}?\\b(?:" + seekForwardPattern + ")\\b"
-            + "|(?:" + seekBackwardPattern + ")\\b[^.!?]{0,40}?\\b(?:sorry|no|actually|never\\s+mind)\\b[^.!?]{0,40}?\\b(?:" + seekForwardPattern + ")\\b)",
+        pattern: "(?:sorry|no|not|actually|never\\s+mind)\\b\\s+(?:to\\s+)?(?:" + seekBackwardPattern + ")[^.!?]{0,40}?" + "\\b" + negatorLookbehind + "(?:" + seekForwardPattern + ")\\b"
+            + "|(?:" + seekBackwardPattern + ")[^.!?]{0,40}?(?:sorry|no|actually|never\\s+mind)\\b[^.!?]{0,40}?" + "\\b" + negatorLookbehind + "(?:" + seekForwardPattern + ")\\b",
         options: [.caseInsensitive])
     private static let upRegex = try! NSRegularExpression(pattern: #"\b(up|increase|louder|raise|higher|faster|speed\s*it\s*up|speed\s*up)\b"#)
     private static let downRegex = try! NSRegularExpression(pattern: #"\b(down|decrease|lower|quieter|reduce|slower|slow\s*(it\s*)?down)\b"#)

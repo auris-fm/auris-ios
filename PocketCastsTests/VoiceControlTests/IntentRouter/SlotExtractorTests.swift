@@ -178,6 +178,19 @@ final class SlotExtractorTests: XCTestCase {
         XCTAssertEqual(forward?.arguments["delta_seconds"] as? Int, 20)
     }
 
+    func test_extract_relativeSeek_negatedDirectionWordStatesNothing() {
+        // "not forward" states nothing, so the utterance falls through to "back" (core bot
+        // round 2: a direction word directly after a negator is dropped before matching).
+        let negatedForward = extract("playback", "seek_relative", "go back thirty seconds not forward")
+        XCTAssertEqual(negatedForward?.arguments["delta_seconds"] as? Int, -30)
+        let negatedBack = extract("playback", "seek_relative", "go forward thirty seconds not back")
+        XCTAssertEqual(negatedBack?.arguments["delta_seconds"] as? Int, 30)
+        // A negated direction alone leaves the amount without a stated direction, which the
+        // reference reads as the forward default (gold: "not forward thirty seconds" → +30).
+        let negatedOnly = extract("playback", "seek_relative", "not forward thirty seconds")
+        XCTAssertEqual(negatedOnly?.arguments["delta_seconds"] as? Int, 30)
+    }
+
     func test_extract_relativeSeek_compoundDurationIsOneAmount() {
         let compound = extract("playback", "seek_relative", "skip a minute and a half")
         XCTAssertEqual(compound?.arguments["delta_seconds"] as? Int, 90)

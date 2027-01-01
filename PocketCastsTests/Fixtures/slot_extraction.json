@@ -50,7 +50,7 @@
     "input": "en"
   },
   {
-    "rule": "relative seek: stated amount, no direction word is forward",
+    "rule": "relative seek: skip verb reads forward",
     "tool": "playback",
     "action": "seek_relative",
     "utterance": "skip 30 seconds",
@@ -60,7 +60,7 @@
     "input": "en"
   },
   {
-    "rule": "relative seek: stated amount, no direction word is forward",
+    "rule": "relative seek: skip verb reads forward",
     "tool": "playback",
     "action": "seek_relative",
     "utterance": "jump four minutes",
@@ -2876,6 +2876,26 @@
     "action": "seek_relative",
     "utterance": "30 seconds",
     "params": null,
+    "input": "en"
+  },
+  {
+    "rule": "negated direction word states nothing (not forward falls through to back)",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "go back thirty seconds not forward",
+    "params": {
+      "delta_seconds": -30
+    },
+    "input": "en"
+  },
+  {
+    "rule": "negated direction word states nothing (not back falls through to forward)",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "go forward thirty seconds not back",
+    "params": {
+      "delta_seconds": 30
+    },
     "input": "en"
   }
 ]
