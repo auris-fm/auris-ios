@@ -74,6 +74,27 @@ final class SetupMicLevelTests: XCTestCase {
         XCTAssertEqual(levels.last ?? -1, 0, accuracy: 0.0001)
     }
 
+    /// A NEW SERVICE STARTS FROM SILENCE: the view's wave must not keep the previous service's
+    /// last amplitude when a fresh service appears (it may never start capture).
+    func test_aNewServiceResetsTheLevelToZero() {
+        let box = ServiceBox()
+        box.service = FakeLevelService()
+        let (listening, appears) = makeListening(box: box)
+        let first = box.service as! FakeLevelService
+        var levels: [Double] = []
+        listening.start(onLevel: { levels.append($0) })
+
+        first.setRunning(true)
+        first.emit(1500.0 / 32768.0)
+        XCTAssertEqual(levels.last ?? -1, 0.1875, accuracy: 0.001)
+
+        // A fresh service appears; it never starts capture.
+        box.service = FakeLevelService()
+        appears.send()
+        XCTAssertEqual(levels.last ?? -1, 0, accuracy: 0.0001,
+                       "the level resets to 0 when a new service appears")
+    }
+
     func test_aServiceThatAppearsLaterFeedsTheStep() {
         let box = ServiceBox()
         let (listening, appears) = makeListening(box: box)
@@ -85,7 +106,7 @@ final class SetupMicLevelTests: XCTestCase {
         let fake = box.service as! FakeLevelService
         fake.setRunning(true)
         fake.emit(1500.0 / 32768.0)
-        XCTAssertEqual(levels.count, 1)
-        XCTAssertEqual(levels[0], 0.1875, accuracy: 0.001)
+        XCTAssertEqual(levels.last ?? -1, 0.1875, accuracy: 0.001)
+        XCTAssertEqual(levels.dropLast().max() ?? 0, 0, "every level before the frame was 0")
     }
 }

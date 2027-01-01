@@ -72,6 +72,9 @@ final class SetupWakeWordListening {
     private func subscribe(to service: (CaptureRunningReporting & CaptureLevelReporting)?) {
         lastRunning = false
         smoothedLevel = 0
+        // A fresh service starts from silence: the view's wave must not keep the previous
+        // service's last amplitude if this one never starts capture.
+        levelCallback?(0)
         runningSubscription = service?.captureRunning
             .sink { [weak self] running in
                 guard let self else { return }

@@ -240,8 +240,8 @@ struct SetupDownloadProgressStyle: ProgressViewStyle {
 /// The wave step 3 shows while it listens (onboarding.md: "The screen shows a wave while it
 /// listens"): a sine line that moves while the wake-word model is listening, breathing with the
 /// microphone's real input level (`level`, 0…1; a quiet floor keeps it visible when silent). It is
-/// not drawn once the name is heard — `SetupWakeWordModel.showsListeningWave` takes it away. With
-/// Reduce Motion on the wave stays still.
+/// not drawn once the name is heard — the step's heard branch replaces it with the download panel.
+/// With Reduce Motion on the wave stays still.
 struct SetupListeningWave: View {
     /// The microphone's smoothed input level, 0…1. Drives the swing from a quiet floor.
     var level: Double = 0

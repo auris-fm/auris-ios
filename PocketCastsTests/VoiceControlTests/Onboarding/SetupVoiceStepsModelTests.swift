@@ -142,21 +142,23 @@ final class SetupVoiceStepsModelTests: XCTestCase {
         XCTAssertEqual(flow.step, .account, "Continue goes to step 4")
     }
 
-    /// The wave shows while step 3 listens (onboarding.md: "The screen shows a wave while it
-    /// listens"), breathing with the real mic level; hearing the name ends listening and takes
-    /// the wave away.
-    func testTheWaveShowsWhileListeningAndGoesOnceHeard() {
+    /// Step 3 listens as it opens (onboarding.md: "The screen shows a wave while it listens"),
+    /// a miss keeps listening, and hearing the name ends listening — the view draws the wave in
+    /// its listening branch and the heard panel once `didHearYou`.
+    func testListeningEndsOnlyWhenTheNameIsHeard() {
         var flow = SetupFlowModel(defaults: scratchDefaults())
         flow.jumpTo(.wakeWord)
         var model = SetupWakeWordModel()
-        XCTAssertTrue(model.showsListeningWave, "the wave shows while step 3 listens")
+        XCTAssertTrue(model.isListening, "step 3 listens as it opens")
+        XCTAssertFalse(model.didHearYou, "the heard panel is not shown yet")
 
         model.showRetryHint()
-        XCTAssertTrue(model.showsListeningWave, "a miss keeps listening, still the wave")
+        XCTAssertTrue(model.isListening, "a miss keeps listening")
+        XCTAssertFalse(model.didHearYou)
 
         model.heardWakeWord()
         XCTAssertFalse(model.isListening, "hearing the name ends listening")
-        XCTAssertFalse(model.showsListeningWave, "hearing the name takes the wave away")
+        XCTAssertTrue(model.didHearYou, "the heard panel replaces the wave")
     }
 
     func testTheRetryHintKeepsListeningInsteadOfAdvancing() {
@@ -187,7 +189,6 @@ final class SetupVoiceStepsModelTests: XCTestCase {
         model.tick()
         XCTAssertTrue(model.retryHintShown, "8 s of active listening with no detection is a miss")
         XCTAssertTrue(model.isListening, "a miss keeps listening")
-        XCTAssertTrue(model.showsListeningWave, "a miss keeps listening, still the wave")
         XCTAssertEqual(flow.step, .wakeWord)
     }
 
