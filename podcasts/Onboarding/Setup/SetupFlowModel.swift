@@ -58,7 +58,7 @@ struct SetupFlowModel {
         jumpTo(next)
     }
 
-    /// Moves straight to a step (for example "Listen without voice" jumping to the account step).
+    /// Moves straight to a step (for example "Skip voice control" jumping to the account step).
     mutating func jumpTo(_ target: SetupStep) {
         step = target
         defaults.set(target.rawValue, forKey: Self.resumeKey)

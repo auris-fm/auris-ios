@@ -27,6 +27,15 @@ final class SignInAgreementTests: XCTestCase {
         )
     }
 
+    /// The line names the methods shown, not only the ones that can sign in: a disabled but
+    /// visible Google button is still named (accounts spec, core 478).
+    func test_disabledButShownGoogleIsStillNamed() {
+        let shown = SocialLoginAvailability.shownProviders
+        XCTAssertEqual(shown, [.apple, .google], "both buttons are shown on a build without a client ID")
+        let plain = String(SignInAgreement.text(for: shown).characters)
+        XCTAssertTrue(plain.contains("continuing with Apple, Google or email creates an account"), plain)
+    }
+
     func test_withoutGoogle_theLineNamesOnlyAppleAndEmail() {
         let text = SignInAgreement.text(for: [.apple])
         let plain = String(text.characters)

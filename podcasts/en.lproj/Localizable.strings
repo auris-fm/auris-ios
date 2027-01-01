@@ -6833,6 +6833,7 @@
 "auris_signin_agreement_google_email" = "You must be 18 or older to sign in. If you're new, continuing with Google or email creates an account and means you agree to the [Terms of Service](%@).";
 "auris_signin_agreement_email" = "You must be 18 or older to sign in. If you're new, continuing with email creates an account and means you agree to the [Terms of Service](%@).";
 "auris_signin_agreement_privacy" = "[Privacy Policy](%@)";
+"auris_signin_google_unavailable" = "Google sign-in isn’t available on this device.";
 "onboarding_setup_step_of" = "Step %1$d of %2$d";
 "onboarding_getting_voice_ready" = "Getting voice ready · %d%%";
 "onboarding_setup_account_title" = "Sign in to ask";
@@ -6846,8 +6847,8 @@
 "onboarding_setup_mic_row_external_body" = "Voice control uses your connected microphone.";
 "onboarding_setup_mic_row_on_device_title" = "On-device recognition";
 "onboarding_setup_mic_row_on_device_body" = "Your phone turns speech into text.";
-"onboarding_setup_mic_row_router_title" = "When you ask a question";
-"onboarding_setup_mic_row_router_body" = "A local router on your phone checks whether it can handle your request. If it needs the cloud, Auris sends the text and what’s playing.";
+"onboarding_setup_mic_row_router_title" = "While you’re signed in";
+"onboarding_setup_mic_row_router_body" = "Auris sends the text of every voice command and question it detects to its servers, along with details of the episode you’re playing. That includes “pause.”";
 "onboarding_setup_microphone_intro" = "Auris needs microphone access for voice control.";
 "onboarding_setup_wake_demo_line" = "“Auris”";
 
@@ -6857,7 +6858,7 @@
 "onboarding_setup_continue_email" = "Continue with email";
 "onboarding_setup_continue_google" = "Continue with Google";
 "onboarding_setup_continue_guest" = "Continue as guest";
-"onboarding_setup_headset_body" = "Connect earbuds, a headset or another external microphone.";
+"onboarding_setup_headset_body" = "Connect a headset or earbuds with a built-in mic, or use another external microphone.";
 "onboarding_setup_headset_connected" = "External microphone · Connected";
 "onboarding_setup_headset_connected_named" = "%@ · Connected";
 "onboarding_setup_headset_title" = "Check your headset";
@@ -6865,7 +6866,7 @@
 "onboarding_setup_heard_you" = "I heard you.";
 "onboarding_setup_heard_works" = "Your microphone and wake word work.";
 "onboarding_setup_heard_continue_body" = "You can go on; voice finishes getting ready in the background.";
-"onboarding_setup_listen_without_voice" = "Listen without voice";
+"onboarding_setup_listen_without_voice" = "Skip voice control";
 "onboarding_setup_listening" = "Listening…";
 "onboarding_setup_microphone_title" = "Use your voice\nwhile you listen.";
 "onboarding_setup_say_pause" = "Say “Auris, pause”";
@@ -6879,7 +6880,7 @@
 "onboarding_setup_playing" = "Playing";
 "onboarding_setup_guided_title" = "Try your first command";
 "onboarding_setup_guided_later" = "Later";
-"onboarding_voice_offer_line" = "Voice isn't supported in your language yet. You can use voice in one of these languages:";
+"onboarding_voice_offer_line" = "Voice control isn’t available in your current language. You can use any of these languages:";
 "onboarding_voice_ready" = "Ready";
 "onboarding_voice_not_ready" = "Not ready";
 "onboarding_needs_free_space" = "Needs %@ free space";

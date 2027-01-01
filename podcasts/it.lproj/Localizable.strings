@@ -271,6 +271,8 @@ Scarica l'app per provare l'esperienza completa!</string>
     <string>Devi avere almeno 18 anni per accedere. Se sei nuovo, continuare con Google o l'email crea un account e significa che accetti i [Termini di servizio](%@).</string>
     <key>auris_signin_agreement_privacy</key>
     <string>[Politica sulla privacy](%@)</string>
+    <key>auris_signin_google_unavailable</key>
+    <string>L’accesso con Google non è disponibile su questo dispositivo.</string>
     <key>auris_terms_notice_agree</key>
     <string>Accetta i Termini aggiornati</string>
     <key>auris_terms_notice_failed_message</key>
@@ -716,6 +718,18 @@ Puoi disconnetterti in qualsiasi momento da Impostazioni.</string>
     <string>Connettiti ad Apple TV</string>
     <key>device_shake_sleep_timer</key>
     <string>Autospegnimento riavviato a causa di un movimento del dispositivo</string>
+    <key>discount_offer_claim_button</key>
+    <string>Richiedi il %1$@ di sconto</string>
+    <key>discount_offer_description</key>
+    <string>%1$@ di sconto per %2$@</string>
+    <key>discount_offer_limited_time_badge</key>
+    <string>Offerta a tempo limitato</string>
+    <key>discount_offer_period_price</key>
+    <string>~%1$@~ %2$@ per %3$@</string>
+    <key>discount_offer_product_badge</key>
+    <string>%1$@ di sconto</string>
+    <key>discount_offer_upgrade_title</key>
+    <string>%1$@ di sconto su %2$@ per %3$@</string>
     <key>discover</key>
     <string>Scopri</string>
     <key>discover_all_categories</key>
@@ -1639,6 +1653,8 @@ pocast con te</string>
     <string>Nessun episodio trovato</string>
     <key>loading</key>
     <string>Caricamento in corso...</string>
+    <key>login_landing_continue_with_email</key>
+    <string>Continua con l’e-mail</string>
     <key>login_landing_sign_up_with_email</key>
     <string>Iscriviti con l'e-mail</string>
     <key>login_landing_subtitle</key>
@@ -1897,6 +1913,89 @@ pocast con te</string>
     <string>Ecco alcuni fantastici show con cui iniziare. Tocca per seguire, cercare o importare da altre app.</string>
     <key>onboarding_recommendations_title</key>
     <string>Ci auguriamo che questi suggerimenti siano di tuo gradimento.</string>
+    <key>onboarding_setup_account_intro</key>
+    <string>Chiedi informazioni su cosa hai appena ascoltato senza prendere in mano il telefono.</string>
+    <key>onboarding_setup_account_no_account</key>
+    <string>Puoi ascoltare e usare i comandi vocali di riproduzione anche senza un account.</string>
+    <key>onboarding_setup_account_quote</key>
+    <string>«Quanto tempo serve perché un’abitudine si consolidi?»</string>
+    <key>onboarding_setup_account_title</key>
+    <string>Accedi per chiedere</string>
+    <key>onboarding_setup_allow_microphone</key>
+    <string>Consenti l’accesso al microfono</string>
+    <key>onboarding_setup_continue</key>
+    <string>Continua</string>
+    <key>onboarding_setup_continue_apple</key>
+    <string>Continua con Apple</string>
+    <key>onboarding_setup_continue_email</key>
+    <string>Continua con l’e-mail</string>
+    <key>onboarding_setup_continue_google</key>
+    <string>Continua con Google</string>
+    <key>onboarding_setup_continue_guest</key>
+    <string>Continua come ospite</string>
+    <key>onboarding_setup_guided_later</key>
+    <string>Più tardi</string>
+    <key>onboarding_setup_guided_title</key>
+    <string>Prova il tuo primo comando</string>
+    <key>onboarding_setup_headset_body</key>
+    <string>Collega cuffie o auricolari con microfono integrato, oppure usa un altro microfono esterno.</string>
+    <key>onboarding_setup_headset_connected</key>
+    <string>Microfono esterno · Connesso</string>
+    <key>onboarding_setup_headset_connected_named</key>
+    <string>%@ · Connesso</string>
+    <key>onboarding_setup_headset_demo_body</key>
+    <string>Quando il microfono si connette, qui vedrai il suo nome.</string>
+    <key>onboarding_setup_headset_no_mic_needed</key>
+    <string>Puoi ascoltare anche senza microfono.</string>
+    <key>onboarding_setup_headset_title</key>
+    <string>Controlla le cuffie</string>
+    <key>onboarding_setup_headset_waiting</key>
+    <string>In attesa di un microfono esterno</string>
+    <key>onboarding_setup_heard_continue_body</key>
+    <string>Puoi continuare; la configurazione vocale si completa in background.</string>
+    <key>onboarding_setup_heard_demo_label</key>
+    <string>✓ Parola di attivazione rilevata</string>
+    <key>onboarding_setup_heard_works</key>
+    <string>Il tuo microfono e la parola di attivazione funzionano.</string>
+    <key>onboarding_setup_heard_you</key>
+    <string>Ti ho sentito.</string>
+    <key>onboarding_setup_listen_without_voice</key>
+    <string>Salta i comandi vocali</string>
+    <key>onboarding_setup_mic_row_external_body</key>
+    <string>Il controllo vocale usa il microfono collegato.</string>
+    <key>onboarding_setup_mic_row_external_title</key>
+    <string>Richiesto un microfono esterno</string>
+    <key>onboarding_setup_mic_row_on_device_body</key>
+    <string>Il tuo telefono trasforma la voce in testo.</string>
+    <key>onboarding_setup_mic_row_on_device_title</key>
+    <string>Riconoscimento sul dispositivo</string>
+    <key>onboarding_setup_mic_row_router_body</key>
+    <string>Auris invia ai suoi server il testo di ogni comando vocale e domanda rilevati, insieme ai dettagli dell’episodio che stai ascoltando. Include «pausa».</string>
+    <key>onboarding_setup_mic_row_router_title</key>
+    <string>Mentre hai effettuato l’accesso</string>
+    <key>onboarding_setup_microphone_intro</key>
+    <string>Auris ha bisogno dell’accesso al microfono per il controllo vocale.</string>
+    <key>onboarding_setup_microphone_title</key>
+    <string>Usa la voce
+mentre ascolti.</string>
+    <key>onboarding_setup_say_pause</key>
+    <string>Di’ «Auris, pause»</string>
+    <key>onboarding_setup_say_play</key>
+    <string>Di’ «Auris, play»</string>
+    <key>onboarding_setup_say_skip</key>
+    <string>Di’ «Auris, skip ahead 30 seconds»</string>
+    <key>onboarding_setup_slogan</key>
+    <string>Ascolta mentre vivi</string>
+    <key>onboarding_setup_step_of</key>
+    <string>Passo %1$d di %2$d</string>
+    <key>onboarding_setup_wake_body</key>
+    <string>Solo il nome. Osserva l’onda quando Auris ti sente.</string>
+    <key>onboarding_setup_wake_demo_line</key>
+    <string>«Auris»</string>
+    <key>onboarding_setup_wake_hint</key>
+    <string>Niente ancora? Avvicina il microfono e riprova.</string>
+    <key>onboarding_setup_wake_title</key>
+    <string>Di’ «Auris»</string>
     <key>only_on_unmetered_wifi</key>
     <string>Solo su Wi-Fi non a consumo</string>
     <key>only_on_unmetered_wifi_details</key>
@@ -4539,7 +4638,7 @@ Ciò significa che puoi stare più tranquillo sapendo che il duro lavoro che hai
     <key>onboarding_retry</key>
     <string>Riprova</string>
     <key>onboarding_voice_offer_line</key>
-    <string>La voce non è ancora disponibile nella tua lingua. Puoi usare la voce in una di queste lingue:</string>
+    <string>Il controllo vocale non è disponibile nella tua lingua attuale. Puoi usare una di queste lingue:</string>
     <key>voice_control_enable</key>
     <string>Attiva il controllo vocale</string>
     <key>voice_control_enable_footer</key>

@@ -271,6 +271,8 @@
     <string>Войти могут пользователи не младше 18 лет. Если вы здесь впервые, вход через Google или email создаёт аккаунт и означает согласие с [Условиями использования](%@).</string>
     <key>auris_signin_agreement_privacy</key>
     <string>[Политика конфиденциальности](%@)</string>
+    <key>auris_signin_google_unavailable</key>
+    <string>Вход через Google недоступен на этом устройстве.</string>
     <key>auris_terms_notice_agree</key>
     <string>Принять обновлённые условия</string>
     <key>auris_terms_notice_failed_message</key>
@@ -716,6 +718,18 @@ Pocket Casts Plus</string>
     <string>Подключиться к Apple TV</string>
     <key>device_shake_sleep_timer</key>
     <string>Таймер сна перезагружен из-за встряхивания устройства</string>
+    <key>discount_offer_claim_button</key>
+    <string>Получите скидку %1$@</string>
+    <key>discount_offer_description</key>
+    <string>скидка %1$@ на %2$@</string>
+    <key>discount_offer_limited_time_badge</key>
+    <string>Предложение ограничено по времени</string>
+    <key>discount_offer_period_price</key>
+    <string>~%1$@~ %2$@ на %3$@</string>
+    <key>discount_offer_product_badge</key>
+    <string>скидка %1$@</string>
+    <key>discount_offer_upgrade_title</key>
+    <string>скидка %1$@ на %2$@ на %3$@</string>
     <key>discover</key>
     <string>Найти</string>
     <key>discover_all_categories</key>
@@ -1639,6 +1653,8 @@ Auris на полную мощность.</string>
     <string>Выпуски не найдены</string>
     <key>loading</key>
     <string>Загрузка…</string>
+    <key>login_landing_continue_with_email</key>
+    <string>Продолжить по электронной почте</string>
     <key>login_landing_sign_up_with_email</key>
     <string>Зарегистрироваться по адресу эл. почты</string>
     <key>login_landing_subtitle</key>
@@ -1897,6 +1913,89 @@ Auris на полную мощность.</string>
     <string>Вот несколько отличных шоу для начала. Нажмите, чтобы подписаться, искать или импортировать из других приложений.</string>
     <key>onboarding_recommendations_title</key>
     <string>Надеемся, вам понравятся эти предложения!</string>
+    <key>onboarding_setup_account_intro</key>
+    <string>Спрашивайте о том, что только что слушали, не беря телефон в руки.</string>
+    <key>onboarding_setup_account_no_account</key>
+    <string>Слушать и управлять воспроизведением голосом можно и без аккаунта.</string>
+    <key>onboarding_setup_account_quote</key>
+    <string>«Сколько нужно времени, чтобы привычка закрепилась?»</string>
+    <key>onboarding_setup_account_title</key>
+    <string>Войдите, чтобы спросить</string>
+    <key>onboarding_setup_allow_microphone</key>
+    <string>Разрешить доступ к микрофону</string>
+    <key>onboarding_setup_continue</key>
+    <string>Продолжить</string>
+    <key>onboarding_setup_continue_apple</key>
+    <string>Продолжить с Apple</string>
+    <key>onboarding_setup_continue_email</key>
+    <string>Продолжить по электронной почте</string>
+    <key>onboarding_setup_continue_google</key>
+    <string>Продолжить с Google</string>
+    <key>onboarding_setup_continue_guest</key>
+    <string>Продолжить как гость</string>
+    <key>onboarding_setup_guided_later</key>
+    <string>Позже</string>
+    <key>onboarding_setup_guided_title</key>
+    <string>Попробуйте первую команду</string>
+    <key>onboarding_setup_headset_body</key>
+    <string>Подключите наушники или гарнитуру со встроенным микрофоном либо другой внешний микрофон.</string>
+    <key>onboarding_setup_headset_connected</key>
+    <string>Внешний микрофон · Подключён</string>
+    <key>onboarding_setup_headset_connected_named</key>
+    <string>%@ · Подключён</string>
+    <key>onboarding_setup_headset_demo_body</key>
+    <string>Когда микрофон подключится, здесь появится его название.</string>
+    <key>onboarding_setup_headset_no_mic_needed</key>
+    <string>Слушать можно и без микрофона.</string>
+    <key>onboarding_setup_headset_title</key>
+    <string>Проверьте гарнитуру</string>
+    <key>onboarding_setup_headset_waiting</key>
+    <string>Ожидание внешнего микрофона</string>
+    <key>onboarding_setup_heard_continue_body</key>
+    <string>Можно продолжать: настройка голоса завершится в фоне.</string>
+    <key>onboarding_setup_heard_demo_label</key>
+    <string>✓ Активирующее слово распознано</string>
+    <key>onboarding_setup_heard_works</key>
+    <string>Ваш микрофон и активирующее слово работают.</string>
+    <key>onboarding_setup_heard_you</key>
+    <string>Я вас услышал.</string>
+    <key>onboarding_setup_listen_without_voice</key>
+    <string>Пропустить голосовое управление</string>
+    <key>onboarding_setup_mic_row_external_body</key>
+    <string>Голосовое управление использует подключённый микрофон.</string>
+    <key>onboarding_setup_mic_row_external_title</key>
+    <string>Нужен внешний микрофон</string>
+    <key>onboarding_setup_mic_row_on_device_body</key>
+    <string>Ваш телефон преобразует речь в текст.</string>
+    <key>onboarding_setup_mic_row_on_device_title</key>
+    <string>Распознавание на устройстве</string>
+    <key>onboarding_setup_mic_row_router_body</key>
+    <string>Auris отправляет на свои серверы текст каждой распознанной голосовой команды и вопроса, а также данные эпизода, который вы слушаете. Это касается и команды «пауза».</string>
+    <key>onboarding_setup_mic_row_router_title</key>
+    <string>Пока вы вошли в аккаунт</string>
+    <key>onboarding_setup_microphone_intro</key>
+    <string>Auris нужен доступ к микрофону для голосового управления.</string>
+    <key>onboarding_setup_microphone_title</key>
+    <string>Говорите с телефоном,
+пока слушаете.</string>
+    <key>onboarding_setup_say_pause</key>
+    <string>Скажите «Auris, pause»</string>
+    <key>onboarding_setup_say_play</key>
+    <string>Скажите «Auris, play»</string>
+    <key>onboarding_setup_say_skip</key>
+    <string>Скажите «Auris, skip ahead 30 seconds»</string>
+    <key>onboarding_setup_slogan</key>
+    <string>Слушайте, пока живёте</string>
+    <key>onboarding_setup_step_of</key>
+    <string>Шаг %1$d из %2$d</string>
+    <key>onboarding_setup_wake_body</key>
+    <string>Только имя. Следите за волной, когда Auris вас слышит.</string>
+    <key>onboarding_setup_wake_demo_line</key>
+    <string>«Auris»</string>
+    <key>onboarding_setup_wake_hint</key>
+    <string>Пока ничего? Поднесите микрофон ближе и попробуйте снова.</string>
+    <key>onboarding_setup_wake_title</key>
+    <string>Скажите «Auris»</string>
     <key>only_on_unmetered_wifi</key>
     <string>Только в сетях Wi-Fi без тарификации</string>
     <key>only_on_unmetered_wifi_details</key>
@@ -4539,7 +4638,7 @@ Auris на полную мощность.</string>
     <key>onboarding_retry</key>
     <string>Повторить</string>
     <key>onboarding_voice_offer_line</key>
-    <string>Голосовое управление пока не поддерживается для вашего языка. Можно использовать голос на одном из этих языков:</string>
+    <string>Голосовое управление недоступно на вашем языке. Можно использовать любой из этих языков:</string>
     <key>voice_control_enable</key>
     <string>Включить голосовое управление</string>
     <key>voice_control_enable_footer</key>

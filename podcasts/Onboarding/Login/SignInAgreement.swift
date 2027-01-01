@@ -2,14 +2,15 @@ import Foundation
 import PocketCastsServer
 
 /// accounts.md "Sign-in": the agreement line shown directly above the sign-in
-/// choices, on every path that reaches them. It names only the methods shown
-/// (the social buttons this build offers, plus email, which is always offered)
-/// and carries a Privacy Policy link beside it. Opening a link is not agreeing:
-/// nothing here records anything.
+/// choices, on every path that reaches them. It names the methods shown on that
+/// screen (every social button the screen changes, plus email, which is always
+/// offered) — a disabled but visible Google button is still named — and carries
+/// a Privacy Policy link beside it. Opening a link is not agreeing: nothing here
+/// records anything.
 enum SignInAgreement {
     /// The line for the given social providers (in the order the buttons appear).
     static func text(
-        for providers: [SocialAuthProvider] = SocialLoginAvailability.availableProviders,
+        for providers: [SocialAuthProvider] = SocialLoginAvailability.shownProviders,
         termsURL: String = ServerConstants.Urls.termsOfUse,
         privacyURL: String = ServerConstants.Urls.privacyPolicy
     ) -> AttributedString {

@@ -271,6 +271,8 @@ Ladda ner appen för att få den fullständiga upplevelsen.</string>
     <string>Du måste vara 18 år eller äldre för att logga in. Om du är ny skapar du ett konto genom att fortsätta med Google eller e-post och godkänner därmed [Användarvillkoren](%@).</string>
     <key>auris_signin_agreement_privacy</key>
     <string>[Integritetspolicy](%@)</string>
+    <key>auris_signin_google_unavailable</key>
+    <string>Google-inloggning är inte tillgänglig på den här enheten.</string>
     <key>auris_terms_notice_agree</key>
     <string>Godkänn uppdaterade villkor</string>
     <key>auris_terms_notice_failed_message</key>
@@ -716,6 +718,18 @@ Du kan när som helst koppla från Inställningar.</string>
     <string>Anslut till Apple TV</string>
     <key>device_shake_sleep_timer</key>
     <string>Vilolägestimern återstartades när enheten skakades</string>
+    <key>discount_offer_claim_button</key>
+    <string>Utnyttja %1$@ rabatt</string>
+    <key>discount_offer_description</key>
+    <string>%1$@ rabatt i %2$@</string>
+    <key>discount_offer_limited_time_badge</key>
+    <string>Tidsbegränsat erbjudande</string>
+    <key>discount_offer_period_price</key>
+    <string>~%1$@~ %2$@ i %3$@</string>
+    <key>discount_offer_product_badge</key>
+    <string>%1$@ rabatt</string>
+    <key>discount_offer_upgrade_title</key>
+    <string>%1$@ rabatt på %2$@ i %3$@</string>
     <key>discover</key>
     <string>Upptäck</string>
     <key>discover_all_categories</key>
@@ -1639,6 +1653,8 @@ podcasts med dig</string>
     <string>Inga avsnitt hittades</string>
     <key>loading</key>
     <string>Läser in...</string>
+    <key>login_landing_continue_with_email</key>
+    <string>Fortsätt med e-post</string>
     <key>login_landing_sign_up_with_email</key>
     <string>Registrera dig med e-post</string>
     <key>login_landing_subtitle</key>
@@ -1897,6 +1913,89 @@ podcasts med dig</string>
     <string>Här är några bra shower att börja med. Tryck för att följa, söka eller importera från andra appar.</string>
     <key>onboarding_recommendations_title</key>
     <string>Vi hoppas att du kommer att älska dessa förslag!</string>
+    <key>onboarding_setup_account_intro</key>
+    <string>Fråga om det du precis lyssnat på, utan att ta telefonen i handen.</string>
+    <key>onboarding_setup_account_no_account</key>
+    <string>Du kan lyssna och använda röststyrning för uppspelning även utan konto.</string>
+    <key>onboarding_setup_account_quote</key>
+    <string>”Hur lång tid tar det innan en vana fastnar?”</string>
+    <key>onboarding_setup_account_title</key>
+    <string>Logga in för att fråga</string>
+    <key>onboarding_setup_allow_microphone</key>
+    <string>Tillåt mikrofonåtkomst</string>
+    <key>onboarding_setup_continue</key>
+    <string>Fortsätt</string>
+    <key>onboarding_setup_continue_apple</key>
+    <string>Fortsätt med Apple</string>
+    <key>onboarding_setup_continue_email</key>
+    <string>Fortsätt med e-post</string>
+    <key>onboarding_setup_continue_google</key>
+    <string>Fortsätt med Google</string>
+    <key>onboarding_setup_continue_guest</key>
+    <string>Fortsätt som gäst</string>
+    <key>onboarding_setup_guided_later</key>
+    <string>Senare</string>
+    <key>onboarding_setup_guided_title</key>
+    <string>Testa ditt första kommando</string>
+    <key>onboarding_setup_headset_body</key>
+    <string>Anslut en hörlur eller öronsnäckor med inbyggd mikrofon, eller använd en annan extern mikrofon.</string>
+    <key>onboarding_setup_headset_connected</key>
+    <string>Extern mikrofon · Ansluten</string>
+    <key>onboarding_setup_headset_connected_named</key>
+    <string>%@ · Ansluten</string>
+    <key>onboarding_setup_headset_demo_body</key>
+    <string>När mikrofonen ansluter ser du dess namn här.</string>
+    <key>onboarding_setup_headset_no_mic_needed</key>
+    <string>Du kan lyssna utan mikrofon.</string>
+    <key>onboarding_setup_headset_title</key>
+    <string>Kontrollera ditt headset</string>
+    <key>onboarding_setup_headset_waiting</key>
+    <string>Väntar på en extern mikrofon</string>
+    <key>onboarding_setup_heard_continue_body</key>
+    <string>Du kan fortsätta; röstinställningen slutförs i bakgrunden.</string>
+    <key>onboarding_setup_heard_demo_label</key>
+    <string>✓ Aktiveringsord upptäckt</string>
+    <key>onboarding_setup_heard_works</key>
+    <string>Din mikrofon och aktiveringsorden fungerar.</string>
+    <key>onboarding_setup_heard_you</key>
+    <string>Jag hörde dig.</string>
+    <key>onboarding_setup_listen_without_voice</key>
+    <string>Hoppa över röststyrning</string>
+    <key>onboarding_setup_mic_row_external_body</key>
+    <string>Röststyrningen använder din anslutna mikrofon.</string>
+    <key>onboarding_setup_mic_row_external_title</key>
+    <string>Extern mikrofon krävs</string>
+    <key>onboarding_setup_mic_row_on_device_body</key>
+    <string>Din telefon omvandlar tal till text.</string>
+    <key>onboarding_setup_mic_row_on_device_title</key>
+    <string>Igenkänning på enheten</string>
+    <key>onboarding_setup_mic_row_router_body</key>
+    <string>Auris skickar texten för varje upptäckt röstkommando och fråga till sina servrar, tillsammans med detaljer om avsnittet du lyssnar på. Det gäller även ”paus”.</string>
+    <key>onboarding_setup_mic_row_router_title</key>
+    <string>Medan du är inloggad</string>
+    <key>onboarding_setup_microphone_intro</key>
+    <string>Auris behöver mikrofonåtkomst för röststyrning.</string>
+    <key>onboarding_setup_microphone_title</key>
+    <string>Använd din röst
+medan du lyssnar.</string>
+    <key>onboarding_setup_say_pause</key>
+    <string>Säg ”Auris, pause”</string>
+    <key>onboarding_setup_say_play</key>
+    <string>Säg ”Auris, play”</string>
+    <key>onboarding_setup_say_skip</key>
+    <string>Säg ”Auris, skip ahead 30 seconds”</string>
+    <key>onboarding_setup_slogan</key>
+    <string>Lyssna medan livet händer</string>
+    <key>onboarding_setup_step_of</key>
+    <string>Steg %1$d av %2$d</string>
+    <key>onboarding_setup_wake_body</key>
+    <string>Bara namnet. Håll utkik efter vågen när Auris hör dig.</string>
+    <key>onboarding_setup_wake_demo_line</key>
+    <string>”Auris”</string>
+    <key>onboarding_setup_wake_hint</key>
+    <string>Inget än? Flytta mikrofonen närmare och försök igen.</string>
+    <key>onboarding_setup_wake_title</key>
+    <string>Säg ”Auris”</string>
     <key>only_on_unmetered_wifi</key>
     <string>Endast på WiFi utan datapriser</string>
     <key>only_on_unmetered_wifi_details</key>
@@ -4539,7 +4638,7 @@ Detta innebär att du kan koppla av med vetskapen om att allt det hårda arbete 
     <key>onboarding_retry</key>
     <string>Försök igen</string>
     <key>onboarding_voice_offer_line</key>
-    <string>Rösten är ännu inte tillgänglig på ditt språk. Du kan använda rösten på något av dessa språk:</string>
+    <string>Röststyrning är inte tillgänglig på ditt nuvarande språk. Du kan använda något av dessa språk:</string>
     <key>voice_control_enable</key>
     <string>Aktivera röststyrning</string>
     <key>voice_control_enable_footer</key>
