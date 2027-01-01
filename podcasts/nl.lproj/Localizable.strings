@@ -81,6 +81,8 @@
     <string>Tik om account te bekijken of in te stellen</string>
     <key>accessibility_sort_and_options</key>
     <string>Sorteren en opties</string>
+    <key>accessibility_unfollow_podcast</key>
+    <string>Ontvolgen %1$@</string>
     <key>accessibility_up_next_list</key>
     <string>Lijst Hierna</string>
     <key>account</key>
@@ -712,6 +714,18 @@ Je kunt op elk moment de verbinding met Instellingen verbreken.</string>
     <string>Verbinden met Apple TV</string>
     <key>device_shake_sleep_timer</key>
     <string>De slaaptimer is opnieuw gestart omdat er met het apparaat is geschud</string>
+    <key>discount_offer_claim_button</key>
+    <string>Claim %1$@ korting</string>
+    <key>discount_offer_description</key>
+    <string>%1$@ korting gedurende %2$@</string>
+    <key>discount_offer_limited_time_badge</key>
+    <string>Tijdelijke aanbieding</string>
+    <key>discount_offer_period_price</key>
+    <string>~%1$@~ %2$@ voor %3$@</string>
+    <key>discount_offer_product_badge</key>
+    <string>%1$@ korting</string>
+    <key>discount_offer_upgrade_title</key>
+    <string>%1$@ korting op %2$@ voor %3$@</string>
     <key>discover</key>
     <string>Ontdek</string>
     <key>discover_all_categories</key>
@@ -1635,6 +1649,8 @@ podcasts mee</string>
     <string>Geen afleveringen gevonden</string>
     <key>loading</key>
     <string>Laden...</string>
+    <key>login_landing_continue_with_email</key>
+    <string>Doorgaan met e-mail</string>
     <key>login_landing_sign_up_with_email</key>
     <string>Registreren via e-mail</string>
     <key>login_landing_subtitle</key>
@@ -1893,6 +1909,89 @@ podcasts mee</string>
     <string>Hier zijn een aantal geweldige shows om mee te beginnen. Tik om te volgen, zoeken of importeren vanuit andere apps.</string>
     <key>onboarding_recommendations_title</key>
     <string>We hopen dat je deze goede suggesties vindt!</string>
+    <key>onboarding_setup_account_intro</key>
+    <string>Vraag naar wat je net hebt gehoord, zonder je telefoon vast te pakken.</string>
+    <key>onboarding_setup_account_no_account</key>
+    <string>Je kunt ook zonder account luisteren en de spraakbediening voor afspelen gebruiken.</string>
+    <key>onboarding_setup_account_quote</key>
+    <string>‘Hoe lang duurt het voordat een gewoonte blijft hangen?’</string>
+    <key>onboarding_setup_account_title</key>
+    <string>Log in om te vragen</string>
+    <key>onboarding_setup_allow_microphone</key>
+    <string>Microfoontoegang toestaan</string>
+    <key>onboarding_setup_continue</key>
+    <string>Doorgaan</string>
+    <key>onboarding_setup_continue_apple</key>
+    <string>Doorgaan met Apple</string>
+    <key>onboarding_setup_continue_email</key>
+    <string>Doorgaan met e-mail</string>
+    <key>onboarding_setup_continue_google</key>
+    <string>Doorgaan met Google</string>
+    <key>onboarding_setup_continue_guest</key>
+    <string>Doorgaan als gast</string>
+    <key>onboarding_setup_guided_later</key>
+    <string>Later</string>
+    <key>onboarding_setup_guided_title</key>
+    <string>Probeer je eerste opdracht</string>
+    <key>onboarding_setup_headset_body</key>
+    <string>Verbind een koptelefoon of oordopjes met ingebouwde microfoon, of gebruik een andere externe microfoon.</string>
+    <key>onboarding_setup_headset_connected</key>
+    <string>Externe microfoon · Verbonden</string>
+    <key>onboarding_setup_headset_connected_named</key>
+    <string>%@ · Verbonden</string>
+    <key>onboarding_setup_headset_demo_body</key>
+    <string>Zodra de microfoon verbonden is, zie je hier de naam.</string>
+    <key>onboarding_setup_headset_no_mic_needed</key>
+    <string>Je kunt ook zonder microfoon luisteren.</string>
+    <key>onboarding_setup_headset_title</key>
+    <string>Controleer je headset</string>
+    <key>onboarding_setup_headset_waiting</key>
+    <string>Wachten op een externe microfoon</string>
+    <key>onboarding_setup_heard_continue_body</key>
+    <string>Je kunt verdergaan; het instellen van spraak wordt op de achtergrond afgerond.</string>
+    <key>onboarding_setup_heard_demo_label</key>
+    <string>✓ Activatiewoord gedetecteerd</string>
+    <key>onboarding_setup_heard_works</key>
+    <string>Je microfoon en het activatiewoord werken.</string>
+    <key>onboarding_setup_heard_you</key>
+    <string>Ik heb je gehoord.</string>
+    <key>onboarding_setup_listen_without_voice</key>
+    <string>Spraakbediening overslaan</string>
+    <key>onboarding_setup_mic_row_external_body</key>
+    <string>Spraakbediening gebruikt je verbonden microfoon.</string>
+    <key>onboarding_setup_mic_row_external_title</key>
+    <string>Externe microfoon vereist</string>
+    <key>onboarding_setup_mic_row_on_device_body</key>
+    <string>Je telefoon zet spraak om in tekst.</string>
+    <key>onboarding_setup_mic_row_on_device_title</key>
+    <string>Herkening op het apparaat</string>
+    <key>onboarding_setup_mic_row_router_body</key>
+    <string>Auris stuurt de tekst van elke gedetecteerde spraakopdracht en vraag naar zijn servers, samen met details van de aflevering die je hoort. Dat geldt ook voor „pauze”.</string>
+    <key>onboarding_setup_mic_row_router_title</key>
+    <string>Terwijl je bent ingelogd</string>
+    <key>onboarding_setup_microphone_intro</key>
+    <string>Auris heeft microfoontoegang nodig voor spraakbediening.</string>
+    <key>onboarding_setup_microphone_title</key>
+    <string>Gebruik je stem
+terwijl je luistert.</string>
+    <key>onboarding_setup_say_pause</key>
+    <string>Zeg ‘Auris, pause’</string>
+    <key>onboarding_setup_say_play</key>
+    <string>Zeg ‘Auris, play’</string>
+    <key>onboarding_setup_say_skip</key>
+    <string>Zeg ‘Auris, skip ahead 30 seconds’</string>
+    <key>onboarding_setup_slogan</key>
+    <string>Luister terwijl je bezig bent</string>
+    <key>onboarding_setup_step_of</key>
+    <string>Stap %1$d van %2$d</string>
+    <key>onboarding_setup_wake_body</key>
+    <string>Alleen de naam. Let op de golf als Auris je hoort.</string>
+    <key>onboarding_setup_wake_demo_line</key>
+    <string>‘Auris’</string>
+    <key>onboarding_setup_wake_hint</key>
+    <string>Nog niets? Houd de microfoon dichterbij en probeer opnieuw.</string>
+    <key>onboarding_setup_wake_title</key>
+    <string>Zeg ‘Auris’</string>
     <key>only_on_unmetered_wifi</key>
     <string>Alleen wifi zonder limiet</string>
     <key>only_on_unmetered_wifi_details</key>
@@ -2820,6 +2919,8 @@ Als je op zoek bent naar inspiratie, probeer dan het tabblad Ontdekken.</string>
     <string>Geef afleveringen die je leuk vindt een ster en kom er op elk gewenst moment naar terug.</string>
     <key>profile_starred_no_episodes_title</key>
     <string>Sla je favorieten op</string>
+    <key>purchase_terms</key>
+    <string>Door verder te gaan ga je akkoord met onze %1$@ en %2$@</string>
     <key>queue_clear_episode_queue_plural</key>
     <string>%1$@ afleveringen wissen</string>
     <key>queue_clear_episode_queue_singular</key>
@@ -4531,7 +4632,7 @@ Je kan nu dus met een gerust hart de lay-out van de pagina podcasts gaan aanpass
     <key>onboarding_retry</key>
     <string>Opnieuw</string>
     <key>onboarding_voice_offer_line</key>
-    <string>Spraak wordt in jouw taal nog niet ondersteund. Je kunt spraak in een van deze talen gebruiken:</string>
+    <string>Spraakbediening is niet beschikbaar in je huidige taal. Je kunt een van deze talen gebruiken:</string>
     <key>voice_control_enable</key>
     <string>Spraakbesturing inschakelen</string>
     <key>voice_control_enable_footer</key>

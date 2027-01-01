@@ -716,6 +716,18 @@ Você pode se desconectar a qualquer momento nas Configurações.</string>
     <string>Conectar ao Apple TV</string>
     <key>device_shake_sleep_timer</key>
     <string>O temporizador reiniciou devido ao sacudir do dispositivo.</string>
+    <key>discount_offer_claim_button</key>
+    <string>Resgate %1$@ de desconto</string>
+    <key>discount_offer_description</key>
+    <string>%1$@ de desconto por %2$@</string>
+    <key>discount_offer_limited_time_badge</key>
+    <string>Oferta por tempo limitado</string>
+    <key>discount_offer_period_price</key>
+    <string>~%1$@~ %2$@ por %3$@</string>
+    <key>discount_offer_product_badge</key>
+    <string>%1$@ de desconto</string>
+    <key>discount_offer_upgrade_title</key>
+    <string>%1$@ de desconto em %2$@ por %3$@</string>
     <key>discover</key>
     <string>Explorar</string>
     <key>discover_all_categories</key>
@@ -1639,6 +1651,8 @@ podcasts com você</string>
     <string>Nenhum episódio encontrado</string>
     <key>loading</key>
     <string>Carregando...</string>
+    <key>login_landing_continue_with_email</key>
+    <string>Continuar com e-mail</string>
     <key>login_landing_sign_up_with_email</key>
     <string>Inscreva-se com e-mail</string>
     <key>login_landing_subtitle</key>
@@ -1897,6 +1911,89 @@ podcasts com você</string>
     <string>Aqui estão alguns ótimos programas por onde começar. Toque para seguir, pesquisar ou importar de outros aplicativos.</string>
     <key>onboarding_recommendations_title</key>
     <string>Esperamos que você goste destas sugestões!</string>
+    <key>onboarding_setup_account_intro</key>
+    <string>Pergunte sobre o que você acabou de ouvir sem pegar o telefone.</string>
+    <key>onboarding_setup_account_no_account</key>
+    <string>Você pode ouvir e usar os controles de voz de reprodução sem uma conta.</string>
+    <key>onboarding_setup_account_quote</key>
+    <string>“Quanto tempo leva para um hábito pegar?”</string>
+    <key>onboarding_setup_account_title</key>
+    <string>Entre para perguntar</string>
+    <key>onboarding_setup_allow_microphone</key>
+    <string>Permitir acesso ao microfone</string>
+    <key>onboarding_setup_continue</key>
+    <string>Continuar</string>
+    <key>onboarding_setup_continue_apple</key>
+    <string>Continuar com a Apple</string>
+    <key>onboarding_setup_continue_email</key>
+    <string>Continuar com e-mail</string>
+    <key>onboarding_setup_continue_google</key>
+    <string>Continuar com o Google</string>
+    <key>onboarding_setup_continue_guest</key>
+    <string>Continuar como convidado</string>
+    <key>onboarding_setup_guided_later</key>
+    <string>Mais tarde</string>
+    <key>onboarding_setup_guided_title</key>
+    <string>Experimente seu primeiro comando</string>
+    <key>onboarding_setup_headset_body</key>
+    <string>Conecte um fone de ouvido ou earbuds com microfone embutido, ou use outro microfone externo.</string>
+    <key>onboarding_setup_headset_connected</key>
+    <string>Microfone externo · Conectado</string>
+    <key>onboarding_setup_headset_connected_named</key>
+    <string>%@ · Conectado</string>
+    <key>onboarding_setup_headset_demo_body</key>
+    <string>Quando o microfone conectar, você verá o nome dele aqui.</string>
+    <key>onboarding_setup_headset_no_mic_needed</key>
+    <string>Você pode ouvir sem microfone.</string>
+    <key>onboarding_setup_headset_title</key>
+    <string>Verifique seu fone</string>
+    <key>onboarding_setup_headset_waiting</key>
+    <string>Aguardando um microfone externo</string>
+    <key>onboarding_setup_heard_continue_body</key>
+    <string>Você pode continuar; a configuração da voz termina em segundo plano.</string>
+    <key>onboarding_setup_heard_demo_label</key>
+    <string>✓ Palavra de ativação detectada</string>
+    <key>onboarding_setup_heard_works</key>
+    <string>Seu microfone e a palavra de ativação funcionam.</string>
+    <key>onboarding_setup_heard_you</key>
+    <string>Eu ouvi você.</string>
+    <key>onboarding_setup_listen_without_voice</key>
+    <string>Pular o controle por voz</string>
+    <key>onboarding_setup_mic_row_external_body</key>
+    <string>O controle por voz usa o microfone conectado.</string>
+    <key>onboarding_setup_mic_row_external_title</key>
+    <string>Microfone externo necessário</string>
+    <key>onboarding_setup_mic_row_on_device_body</key>
+    <string>Seu telefone transforma fala em texto.</string>
+    <key>onboarding_setup_mic_row_on_device_title</key>
+    <string>Reconhecimento no aparelho</string>
+    <key>onboarding_setup_mic_row_router_body</key>
+    <string>Auris envia aos servidores o texto de cada comando de voz e pergunta detectados, junto com os detalhes do episódio que você está ouvindo. Isso inclui “pausa”.</string>
+    <key>onboarding_setup_mic_row_router_title</key>
+    <string>Enquanto você está com a sessão iniciada</string>
+    <key>onboarding_setup_microphone_intro</key>
+    <string>O Auris precisa de acesso ao microfone para o controle por voz.</string>
+    <key>onboarding_setup_microphone_title</key>
+    <string>Use a sua voz
+enquanto ouve.</string>
+    <key>onboarding_setup_say_pause</key>
+    <string>Diga “Auris, pause”</string>
+    <key>onboarding_setup_say_play</key>
+    <string>Diga “Auris, play”</string>
+    <key>onboarding_setup_say_skip</key>
+    <string>Diga “Auris, skip ahead 30 seconds”</string>
+    <key>onboarding_setup_slogan</key>
+    <string>Ouça enquanto a vida acontece</string>
+    <key>onboarding_setup_step_of</key>
+    <string>Etapa %1$d de %2$d</string>
+    <key>onboarding_setup_wake_body</key>
+    <string>Só o nome. Fique de olho na onda quando o Auris ouvir você.</string>
+    <key>onboarding_setup_wake_demo_line</key>
+    <string>“Auris”</string>
+    <key>onboarding_setup_wake_hint</key>
+    <string>Nada ainda? Aproxime o microfone e tente de novo.</string>
+    <key>onboarding_setup_wake_title</key>
+    <string>Diga “Auris”</string>
     <key>only_on_unmetered_wifi</key>
     <string>Apenas em Wi-Fi ilimitado</string>
     <key>only_on_unmetered_wifi_details</key>
@@ -4539,7 +4636,7 @@ Então, pode ficar tranquilo porque enquanto você organiza sua página de podca
     <key>onboarding_retry</key>
     <string>Tentar novamente</string>
     <key>onboarding_voice_offer_line</key>
-    <string>A voz ainda não está disponível no seu idioma. Você pode usar a voz em um destes idiomas:</string>
+    <string>O controle por voz não está disponível no seu idioma atual. Você pode usar qualquer um destes idiomas:</string>
     <key>voice_control_enable</key>
     <string>Ativar o controle por voz</string>
     <key>voice_control_enable_footer</key>

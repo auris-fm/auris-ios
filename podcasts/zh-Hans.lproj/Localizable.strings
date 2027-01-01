@@ -716,6 +716,18 @@ Pocket Casts Plus</string>
     <string>连接到 Apple TV</string>
     <key>device_shake_sleep_timer</key>
     <string>摇晃设备会使睡眠计时器重新启动</string>
+    <key>discount_offer_claim_button</key>
+    <string>领取 %1$@ 折扣</string>
+    <key>discount_offer_description</key>
+    <string>%2$@ 享 %1$@ 折扣</string>
+    <key>discount_offer_limited_time_badge</key>
+    <string>限时优惠</string>
+    <key>discount_offer_period_price</key>
+    <string>~%1$@~ %2$@，为期 %3$@</string>
+    <key>discount_offer_product_badge</key>
+    <string>%1$@ 折扣</string>
+    <key>discount_offer_upgrade_title</key>
+    <string>%2$@ 享 %1$@ 折扣（%3$@）</string>
     <key>discover</key>
     <string>发现</string>
     <key>discover_all_categories</key>
@@ -1525,12 +1537,12 @@ Auris。</string>
     <string>我们可以通过使用内置的 Shortcuts 应用，从 Apple Podcasts 导入播客。
 注意：如果您之前删除了 Shortcuts 应用，系统将提示您重新安装此应用。
 
-1. 点击下面的“安装快捷键”按钮。
-2. 当出现提示时，点击“添加快捷键”按钮。
-3. 点击“快捷键”选项卡。
-4. 在列表中找到“Apple Podcasts 到 Pocket Casts”快捷键。
+1. 点击下面的“安装快捷指令”按钮。
+2. 当出现提示时，点击“添加快捷指令”按钮。
+3. 点击“快捷指令”选项卡。
+4. 在列表中找到“Apple Podcasts to Pocket Casts”快捷指令。
 5. 点击以开始导入流程。
-6. 快捷键运行完毕后，Auris 将重新打开并完成导入流程。</string>
+6. 快捷指令运行完毕后，Auris 将重新打开并完成导入流程。</string>
     <key>import_instructions_breaker</key>
     <string>1. 点击下面的“打开 Breaker”按钮
 2. 点击底部标签栏的“设置”
@@ -1558,7 +1570,7 @@ Auris。</string>
     <key>import_instructions_import_from</key>
     <string>从 %1$@ 导入</string>
     <key>import_instructions_install_shortcut</key>
-    <string>安装快捷键</string>
+    <string>安装快捷指令</string>
     <key>import_instructions_open_in</key>
     <string>打开 %1$@</string>
     <key>import_instructions_other_apps_title</key>
@@ -1639,6 +1651,8 @@ Auris。</string>
     <string>未找到剧集</string>
     <key>loading</key>
     <string>正在加载...</string>
+    <key>login_landing_continue_with_email</key>
+    <string>使用电子邮件继续</string>
     <key>login_landing_sign_up_with_email</key>
     <string>使用电子邮件地址注册</string>
     <key>login_landing_subtitle</key>
@@ -1897,6 +1911,89 @@ Auris。</string>
     <string>以下是一些值得一听的精彩节目。 轻点以关注、搜索或从其他应用程序导入。</string>
     <key>onboarding_recommendations_title</key>
     <string>希望您喜欢这些建议！</string>
+    <key>onboarding_setup_account_intro</key>
+    <string>不用拿起手机，就能提问刚刚听到的内容。</string>
+    <key>onboarding_setup_account_no_account</key>
+    <string>没有账号也可以收听，并使用语音播放控制。</string>
+    <key>onboarding_setup_account_quote</key>
+    <string>“一个习惯要多久才能养成？”</string>
+    <key>onboarding_setup_account_title</key>
+    <string>登录后即可提问</string>
+    <key>onboarding_setup_allow_microphone</key>
+    <string>允许使用麦克风</string>
+    <key>onboarding_setup_continue</key>
+    <string>继续</string>
+    <key>onboarding_setup_continue_apple</key>
+    <string>通过 Apple 继续</string>
+    <key>onboarding_setup_continue_email</key>
+    <string>使用电子邮件继续</string>
+    <key>onboarding_setup_continue_google</key>
+    <string>通过 Google 继续</string>
+    <key>onboarding_setup_continue_guest</key>
+    <string>以访客身份继续</string>
+    <key>onboarding_setup_guided_later</key>
+    <string>稍后</string>
+    <key>onboarding_setup_guided_title</key>
+    <string>试试你的第一条指令</string>
+    <key>onboarding_setup_headset_body</key>
+    <string>请连接带麦克风的耳机或其他外接麦克风。</string>
+    <key>onboarding_setup_headset_connected</key>
+    <string>外接麦克风 · 已连接</string>
+    <key>onboarding_setup_headset_connected_named</key>
+    <string>%@ · 已连接</string>
+    <key>onboarding_setup_headset_demo_body</key>
+    <string>麦克风连接后，它的名字会显示在这里。</string>
+    <key>onboarding_setup_headset_no_mic_needed</key>
+    <string>没有麦克风也可以收听。</string>
+    <key>onboarding_setup_headset_title</key>
+    <string>检查你的耳机</string>
+    <key>onboarding_setup_headset_waiting</key>
+    <string>正在等待外接麦克风</string>
+    <key>onboarding_setup_heard_continue_body</key>
+    <string>你可以继续，语音设置会在后台完成。</string>
+    <key>onboarding_setup_heard_demo_label</key>
+    <string>✓ 已检测到唤醒词</string>
+    <key>onboarding_setup_heard_works</key>
+    <string>你的麦克风和唤醒词都正常。</string>
+    <key>onboarding_setup_heard_you</key>
+    <string>我听到你了。</string>
+    <key>onboarding_setup_listen_without_voice</key>
+    <string>暂不使用语音控制</string>
+    <key>onboarding_setup_mic_row_external_body</key>
+    <string>语音控制使用你连接的麦克风。</string>
+    <key>onboarding_setup_mic_row_external_title</key>
+    <string>需要外接麦克风</string>
+    <key>onboarding_setup_mic_row_on_device_body</key>
+    <string>你的手机会把语音转成文字。</string>
+    <key>onboarding_setup_mic_row_on_device_title</key>
+    <string>设备端识别</string>
+    <key>onboarding_setup_mic_row_router_body</key>
+    <string>Auris 会将登录期间检测到的每条语音指令和问题的文字（包括“暂停”）以及当前播放的单集信息发送到服务器。</string>
+    <key>onboarding_setup_mic_row_router_title</key>
+    <string>登录期间</string>
+    <key>onboarding_setup_microphone_intro</key>
+    <string>语音控制需要使用麦克风。</string>
+    <key>onboarding_setup_microphone_title</key>
+    <string>边听边说，
+用声音操作。</string>
+    <key>onboarding_setup_say_pause</key>
+    <string>说“Auris，暂停”</string>
+    <key>onboarding_setup_say_play</key>
+    <string>说“Auris，播放”</string>
+    <key>onboarding_setup_say_skip</key>
+    <string>说“Auris，快进 30 秒”</string>
+    <key>onboarding_setup_slogan</key>
+    <string>生活不停，收听不断</string>
+    <key>onboarding_setup_step_of</key>
+    <string>第 %1$d 步，共 %2$d 步</string>
+    <key>onboarding_setup_wake_body</key>
+    <string>只要说出名字。Auris 听到你时，留意出现的声波。</string>
+    <key>onboarding_setup_wake_demo_line</key>
+    <string>“Auris”</string>
+    <key>onboarding_setup_wake_hint</key>
+    <string>还没有反应？把麦克风拿近一点再试一次。</string>
+    <key>onboarding_setup_wake_title</key>
+    <string>说“Auris”</string>
     <key>only_on_unmetered_wifi</key>
     <string>仅通过不计量的 Wifi 下载</string>
     <key>only_on_unmetered_wifi_details</key>
@@ -4529,7 +4626,7 @@ Auris。</string>
     <key>you_might_like</key>
     <string>您可能会喜欢</string>
     <key>onboarding_voice_offer_line</key>
-    <string>你的语言暂不支持语音。你可以使用以下任一语言使用语音：</string>
+    <string>语音控制暂不支持你当前使用的语言。你可以改用以下任一语言：</string>
     <key>onboarding_getting_voice_ready</key>
     <string>正在准备语音 · %d%%</string>
     <key>onboarding_needs_free_space</key>

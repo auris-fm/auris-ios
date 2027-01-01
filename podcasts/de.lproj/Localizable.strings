@@ -716,6 +716,18 @@ Du kannst die Verbindung jederzeit in den Einstellungen trennen.</string>
     <string>Mit Apple TV verbinden</string>
     <key>device_shake_sleep_timer</key>
     <string>Die Schlummerfunktion wurde durch das Schütteln des Geräts neu gestartet</string>
+    <key>discount_offer_claim_button</key>
+    <string>%1$@ Rabatt einlösen</string>
+    <key>discount_offer_description</key>
+    <string>%1$@ Rabatt für %2$@</string>
+    <key>discount_offer_limited_time_badge</key>
+    <string>Zeitlich begrenztes Angebot</string>
+    <key>discount_offer_period_price</key>
+    <string>~%1$@~ %2$@ für %3$@</string>
+    <key>discount_offer_product_badge</key>
+    <string>%1$@ Rabatt</string>
+    <key>discount_offer_upgrade_title</key>
+    <string>%1$@ Rabatt auf %2$@ für %3$@</string>
     <key>discover</key>
     <string>Entdecken</string>
     <key>discover_all_categories</key>
@@ -1639,6 +1651,8 @@ Podcasts mit</string>
     <string>Keine Folgen gefunden</string>
     <key>loading</key>
     <string>Wird geladen ...</string>
+    <key>login_landing_continue_with_email</key>
+    <string>Mit E-Mail fortfahren</string>
     <key>login_landing_sign_up_with_email</key>
     <string>Mit E-Mail-Adresse registrieren</string>
     <key>login_landing_subtitle</key>
@@ -1897,6 +1911,89 @@ Podcasts mit</string>
     <string>Hier sind einige großartige Shows, mit denen du beginnen kannst. Tippe, wenn du Podcasts abonnieren, eine Suche durchführen oder Inhalte aus anderen Apps importieren möchtest.</string>
     <key>onboarding_recommendations_title</key>
     <string>Wir hoffen, dass dir diese Vorschläge gefallen!</string>
+    <key>onboarding_setup_account_intro</key>
+    <string>Frag nach, was du gerade gehört hast – ganz ohne dein Handy in die Hand zu nehmen.</string>
+    <key>onboarding_setup_account_no_account</key>
+    <string>Du kannst auch ohne Konto hören und die Sprach-Steuerung für die Wiedergabe nutzen.</string>
+    <key>onboarding_setup_account_quote</key>
+    <string>„Wie lange dauert es, bis eine Gewohnheit kleben bleibt?“</string>
+    <key>onboarding_setup_account_title</key>
+    <string>Melde dich an, um zu fragen</string>
+    <key>onboarding_setup_allow_microphone</key>
+    <string>Mikrofonzugriff erlauben</string>
+    <key>onboarding_setup_continue</key>
+    <string>Weiter</string>
+    <key>onboarding_setup_continue_apple</key>
+    <string>Mit Apple fortfahren</string>
+    <key>onboarding_setup_continue_email</key>
+    <string>Mit E-Mail fortfahren</string>
+    <key>onboarding_setup_continue_google</key>
+    <string>Mit Google fortfahren</string>
+    <key>onboarding_setup_continue_guest</key>
+    <string>Als Gast fortfahren</string>
+    <key>onboarding_setup_guided_later</key>
+    <string>Später</string>
+    <key>onboarding_setup_guided_title</key>
+    <string>Probiere deinen ersten Befehl</string>
+    <key>onboarding_setup_headset_body</key>
+    <string>Verbinde ein Headset oder Earbuds mit integriertem Mikrofon oder ein anderes externes Mikrofon.</string>
+    <key>onboarding_setup_headset_connected</key>
+    <string>Externes Mikrofon · Verbunden</string>
+    <key>onboarding_setup_headset_connected_named</key>
+    <string>%@ · Verbunden</string>
+    <key>onboarding_setup_headset_demo_body</key>
+    <string>Sobald das Mikrofon verbunden ist, siehst du hier seinen Namen.</string>
+    <key>onboarding_setup_headset_no_mic_needed</key>
+    <string>Du kannst auch ohne Mikrofon hören.</string>
+    <key>onboarding_setup_headset_title</key>
+    <string>Prüfe dein Headset</string>
+    <key>onboarding_setup_headset_waiting</key>
+    <string>Warte auf ein externes Mikrofon</string>
+    <key>onboarding_setup_heard_continue_body</key>
+    <string>Du kannst weitermachen; die Spracheinrichtung wird im Hintergrund abgeschlossen.</string>
+    <key>onboarding_setup_heard_demo_label</key>
+    <string>✓ Aktivierungswort erkannt</string>
+    <key>onboarding_setup_heard_works</key>
+    <string>Dein Mikrofon und das Aktivierungswort funktionieren.</string>
+    <key>onboarding_setup_heard_you</key>
+    <string>Ich habe dich gehört.</string>
+    <key>onboarding_setup_listen_without_voice</key>
+    <string>Sprachsteuerung überspringen</string>
+    <key>onboarding_setup_mic_row_external_body</key>
+    <string>Die Sprachsteuerung nutzt dein verbundenes Mikrofon.</string>
+    <key>onboarding_setup_mic_row_external_title</key>
+    <string>Externes Mikrofon erforderlich</string>
+    <key>onboarding_setup_mic_row_on_device_body</key>
+    <string>Dein Handy wandelt Sprache in Text um.</string>
+    <key>onboarding_setup_mic_row_on_device_title</key>
+    <string>Erkennung auf dem Gerät</string>
+    <key>onboarding_setup_mic_row_router_body</key>
+    <string>Auris sendet den Text jedes erkannten Sprachbefehls und jeder Frage an seine Server, zusammen mit Details zur Folge, die du gerade hörst. Das gilt auch für „Pause”.</string>
+    <key>onboarding_setup_mic_row_router_title</key>
+    <string>Solange du angemeldet bist</string>
+    <key>onboarding_setup_microphone_intro</key>
+    <string>Auris braucht Mikrofonzugriff für die Sprachsteuerung.</string>
+    <key>onboarding_setup_microphone_title</key>
+    <string>Benutze deine Stimme,
+während du hörst.</string>
+    <key>onboarding_setup_say_pause</key>
+    <string>Sag „Auris, Pause“</string>
+    <key>onboarding_setup_say_play</key>
+    <string>Sag „Auris, weiter“</string>
+    <key>onboarding_setup_say_skip</key>
+    <string>Sag „Auris, 30 Sekunden weiter“</string>
+    <key>onboarding_setup_slogan</key>
+    <string>Hören, während das Leben läuft</string>
+    <key>onboarding_setup_step_of</key>
+    <string>Schritt %1$d von %2$d</string>
+    <key>onboarding_setup_wake_body</key>
+    <string>Nur der Name. Achte auf die Welle, wenn Auris dich hört.</string>
+    <key>onboarding_setup_wake_demo_line</key>
+    <string>„Auris“</string>
+    <key>onboarding_setup_wake_hint</key>
+    <string>Noch nichts? Bring das Mikrofon näher und versuch es noch einmal.</string>
+    <key>onboarding_setup_wake_title</key>
+    <string>Sag „Auris“</string>
     <key>only_on_unmetered_wifi</key>
     <string>Nur über nicht getaktetes WLAN</string>
     <key>only_on_unmetered_wifi_details</key>
@@ -4539,7 +4636,7 @@ D. h., deine Podcasts-Seite mit allen Anordnungen, die du vorgenommen hast, wir
     <key>onboarding_retry</key>
     <string>Erneut versuchen</string>
     <key>onboarding_voice_offer_line</key>
-    <string>Die Sprachsteuerung ist in deiner Sprache noch nicht verfügbar. Du kannst sie in einer dieser Sprachen nutzen:</string>
+    <string>Sprachsteuerung ist in deiner aktuellen Sprache nicht verfügbar. Du kannst eine dieser Sprachen verwenden:</string>
     <key>voice_control_enable</key>
     <string>Sprachsteuerung aktivieren</string>
     <key>voice_control_enable_footer</key>

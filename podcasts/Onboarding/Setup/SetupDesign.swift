@@ -86,7 +86,7 @@ struct SetupPrimaryButton: View {
     }
 }
 
-/// A quiet action: centred, deep blue, no border ("Listen without voice").
+/// A quiet action: centred, deep blue, no border ("Skip voice control").
 struct SetupQuietButton: View {
     let title: String
     let action: () -> Void
