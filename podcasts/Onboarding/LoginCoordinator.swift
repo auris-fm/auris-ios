@@ -345,6 +345,15 @@ extension LoginCoordinator: SyncSigninDelegate {
 // MARK: - Helpers
 
 extension LoginCoordinator {
+    /// How the onboarding or login landing is presented from `make`. The setup steps are a
+    /// phone-shaped flow the design draws full screen — a centered form sheet on iPad clips
+    /// step 4's "Continue as guest" — so onboarding is always full screen; the login landing
+    /// keeps its iPad form sheet.
+    static func presentationStyle(isOnboarding: Bool, traitCollection: UITraitCollection) -> UIModalPresentationStyle {
+        if isOnboarding { return .fullScreen }
+        return traitCollection.horizontalSizeClass == .regular && traitCollection.verticalSizeClass == .regular ? .formSheet : .fullScreen
+    }
+
     static func make(in navigationController: UINavigationController? = nil, continuePurchasing: ProductInfo? = nil, isOnboarding: Bool = false, traitCollection: UITraitCollection) -> UIViewController {
         let coordinator = LoginCoordinator()
         coordinator.continuePurchasing = continuePurchasing
@@ -372,7 +381,7 @@ extension LoginCoordinator {
         }
 
         let navController = navigationController ?? UINavigationController(rootViewController: controller)
-        navController.modalPresentationStyle = traitCollection.horizontalSizeClass == .regular && traitCollection.verticalSizeClass == .regular ? .formSheet : .fullScreen
+        navController.modalPresentationStyle = Self.presentationStyle(isOnboarding: isOnboarding, traitCollection: traitCollection)
         coordinator.navigationController = navController
 
         return (navigationController == nil) ? navController : controller
