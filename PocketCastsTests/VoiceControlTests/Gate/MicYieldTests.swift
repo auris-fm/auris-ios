@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import podcasts
 
@@ -126,23 +127,25 @@ final class MicYieldTests: XCTestCase {
     /// Backgrounding ends the request; coming back with the form still on screen asks again.
     func test_backgroundEndsTheRequestAndReturningRestoresItWhileTheFormStaysUp() {
         let request = MicYieldRequest()
-        let driver = MicYieldDriver(micYield: request)
+        let active = PassthroughSubject<Bool, Never>()
+        let driver = MicYieldDriver(micYield: request, appActive: active.eraseToAnyPublisher())
         driver.formVisibilityChanged(true)
 
-        driver.sceneActiveChanged(false)
+        active.send(false)
         XCTAssertFalse(request.open, "the app went to the background — the request ends")
 
-        driver.sceneActiveChanged(true)
+        active.send(true)
         XCTAssertTrue(request.open, "the form is still on screen — the mic is asked for again")
     }
 
-    /// A form that is not on screen never opens the request, however the scene moves.
-    func test_theScenePhaseAloneNeverOpensTheRequest() {
+    /// The active state alone never opens the request: no form on screen, no mic yield.
+    func test_theActiveStateAloneNeverOpensTheRequest() {
         let request = MicYieldRequest()
-        let driver = MicYieldDriver(micYield: request)
+        let active = PassthroughSubject<Bool, Never>()
+        let driver = MicYieldDriver(micYield: request, appActive: active.eraseToAnyPublisher())
 
-        driver.sceneActiveChanged(false)
-        driver.sceneActiveChanged(true)
+        active.send(false)
+        active.send(true)
 
         XCTAssertFalse(request.open)
     }

@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import UIKit
 
 /// Help & feedback asks voice control to release the microphone while it is on screen
 /// (voice-control-core.md `NotYieldingMic`): the gate's conflicts rule sees the open request
@@ -12,28 +13,41 @@ final class MicYieldRequest {
     @Published var open = false
 }
 
-/// Drives the mic yield request from the feedback form's visibility and the scene phase:
-/// the mic is released while the form is on screen AND the app is active — backgrounding
-/// ends the request, and returning with the form still up asks again.
+/// Drives the mic yield request from the feedback form's visibility and the app's active
+/// state: the mic is released while the form is on screen AND the app is active —
+/// backgrounding ends the request, and returning with the form still up asks again.
 @MainActor
 final class MicYieldDriver {
     private let micYield: MicYieldRequest
     private var visible = false
     private var active = true
+    private var cancellables: [AnyCancellable] = []
 
-    init(micYield: MicYieldRequest = .shared) {
+    /// The app's active state, injected so tests drive it directly; the default is the real
+    /// UIApplication lifecycle. `formVisibilityChanged` is driven by the form's appear and
+    /// disappear.
+    init(micYield: MicYieldRequest = .shared,
+         appActive: AnyPublisher<Bool, Never> = Publishers.Merge(
+             NotificationCenter.default
+                 .publisher(for: UIApplication.didBecomeActiveNotification)
+                 .map { _ in true },
+             NotificationCenter.default
+                 .publisher(for: UIApplication.didEnterBackgroundNotification)
+                 .map { _ in false }
+         )
+         .receive(on: DispatchQueue.main)
+         .eraseToAnyPublisher()) {
         self.micYield = micYield
+        appActive.sink { [weak self] active in
+            self?.active = active
+            self?.resolve()
+        }
+        .store(in: &cancellables)
     }
 
     /// The form appeared (true) or left the screen (false).
     func formVisibilityChanged(_ visible: Bool) {
         self.visible = visible
-        resolve()
-    }
-
-    /// The scene became active (true) or went to the background (false).
-    func sceneActiveChanged(_ active: Bool) {
-        self.active = active
         resolve()
     }
 

@@ -17,22 +17,15 @@ class OnlineSupportController: PCViewController, WKNavigationDelegate, UIAdaptiv
     private var databaseExport: DatabaseExport? = nil
     private var loadingAlert: ShiftyLoadingAlert?
     private let source: Source
-    /// voice-control-core.md `NotYieldingMic`: the mic is released to keyboard dictation while
-    /// this screen is on, and given back when it leaves (or the app backgrounds).
-    private let micYield: MicYieldRequest
-    private var visible = false
-    private var micYieldObservers: [NSObjectProtocol] = []
 
     var didDismiss: (() -> Void)? = nil
 
     var request: URLRequest
 
-    init(url: URL = ServerHelper.asUrl(ServerConstants.Urls.support), source: Source = .settings, micYield: MicYieldRequest = .shared) {
+    init(url: URL = ServerHelper.asUrl(ServerConstants.Urls.support), source: Source = .settings) {
         request = URLRequest(url: url)
         self.source = source
-        self.micYield = micYield
         super.init(nibName: nil, bundle: nil)
-        observeMicYieldLifecycle()
     }
 
     @available(*, unavailable)
@@ -96,32 +89,6 @@ class OnlineSupportController: PCViewController, WKNavigationDelegate, UIAdaptiv
 
     deinit {
         supportWebView.navigationDelegate = nil
-        micYieldObservers.forEach(NotificationCenter.default.removeObserver)
-    }
-
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        visible = true
-        micYield.open = true
-    }
-
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        visible = false
-        micYield.open = false
-    }
-
-    /// Backgrounding ends the request (voice-control-core.md `NotYieldingMic`); coming back
-    /// with the screen still open asks again.
-    private func observeMicYieldLifecycle() {
-        micYieldObservers = [
-            NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-                self?.micYield.open = false
-            },
-            NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
-                self?.micYield.open = (self?.visible ?? false)
-            },
-        ]
     }
 
     @objc private func doneTapped() {

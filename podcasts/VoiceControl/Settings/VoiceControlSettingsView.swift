@@ -128,60 +128,54 @@ struct VoiceControlSettingsView: View {
 
 }
 
+
 /// The settings status mapping (voice-control-core.md "Settings show current status"): the
 /// blocked-condition detail, active while capture actually runs, otherwise Off.
 func voiceControlStatusText(posture: GatePosture, isListening: Bool) -> String {
-    // Per the spec's settings status mapping:
-    // Check specific blocked conditions with per-field detail
-    if posture.offReason == .setupNotReady {
-        if case .blocked = posture.setup.modelsReady {
-            return L10n.voiceControlStatusBlockedModelDownload
+        // Per the spec's settings status mapping:
+        // Check specific blocked conditions with per-field detail
+        if posture.offReason == .setupNotReady {
+            if case .blocked = posture.setup.modelsReady {
+                return L10n.voiceControlStatusBlockedModelDownload
+            }
+            if case .blocked = posture.setup.enabledByUser {
+                return L10n.voiceControlStatusDisabledInSettings
+            }
+            return L10n.voiceControlStatusBlockedSetup
         }
-        if case .blocked = posture.setup.enabledByUser {
-            return L10n.voiceControlStatusDisabledInSettings
+        if posture.offReason == .conflictBlocking {
+            if case .blocked = posture.conflicts.notOnCall {
+                return L10n.voiceControlStatusBlockedPhoneCall
+            }
+            if case .blocked = posture.conflicts.otherAppPlaying {
+                return L10n.voiceControlStatusBlockedOtherApp
+            }
+            if case .blocked = posture.conflicts.batteryOk {
+                return L10n.voiceControlStatusBlockedLowPower
+            }
+            if case .blocked = posture.conflicts.notCasting {
+                return L10n.voiceControlStatusBlockedAirplay
+            }
+            return L10n.voiceControlStatusBlocked
         }
-        return L10n.voiceControlStatusBlockedSetup
-    }
-    if posture.offReason == .conflictBlocking {
-        if case .blocked = posture.conflicts.notOnCall {
-            return L10n.voiceControlStatusBlockedPhoneCall
+        if posture.offReason == .noContext {
+            return L10n.voiceControlStatusInactive
         }
-        if case .blocked = posture.conflicts.otherAppPlaying {
-            return L10n.voiceControlStatusBlockedOtherApp
+        if posture.offReason == .noMicrophone {
+            return L10n.voiceControlStatusNoMicrophone
         }
-        if case .blocked = posture.conflicts.batteryOk {
-            return L10n.voiceControlStatusBlockedLowPower
+        if posture.offReason == .exposedMicrophone {
+            return L10n.voiceControlStatusBuiltInMicrophone
         }
-        if case .blocked = posture.conflicts.notCasting {
-            return L10n.voiceControlStatusBlockedAirplay
+        // "Active" requires actual capture: the posture stays `listening` whenever the route is
+        // eligible, including when a start failed, so eligibility alone must not read as listening.
+        if isListening, posture.listeningMode == .continuous {
+            return L10n.voiceControlStatusActiveGrace
         }
-        // `NotYieldingMic` has no status of its own (voice-control-core.md): the request
-        // lasts only while the feedback form is open, so the row behind the form reads as
-        // if voice control were off — capture is not running — and returns to its usual
-        // status when the form closes.
-        if case .blocked = posture.conflicts.notYieldingMic {
-            return L10n.off
+        if isListening, posture.listeningMode == .wakeWord {
+            return L10n.voiceControlStatusActiveWakeWord
         }
-        return L10n.voiceControlStatusBlocked
-    }
-    if posture.offReason == .noContext {
-        return L10n.voiceControlStatusInactive
-    }
-    if posture.offReason == .noMicrophone {
-        return L10n.voiceControlStatusNoMicrophone
-    }
-    if posture.offReason == .exposedMicrophone {
-        return L10n.voiceControlStatusBuiltInMicrophone
-    }
-    // "Active" requires actual capture: the posture stays `listening` whenever the route is
-    // eligible, including when a start failed, so eligibility alone must not read as listening.
-    if isListening, posture.listeningMode == .continuous {
-        return L10n.voiceControlStatusActiveGrace
-    }
-    if isListening, posture.listeningMode == .wakeWord {
-        return L10n.voiceControlStatusActiveWakeWord
-    }
-    return L10n.off
+        return L10n.off
 }
 
 /// Owns the sharing account model for the lifetime of the Voice Control screen and renders the
@@ -189,34 +183,34 @@ func voiceControlStatusText(posture: GatePosture, isListening: Bool) -> String {
 /// Ordinary Voice Control settings still open and work signed out.
 @MainActor
 struct VoiceSharingSectionHost: View {
-@StateObject private var account: VoiceSharingAccountModel
-private let localModel: VoiceSharingSettingsModel?
+    @StateObject private var account: VoiceSharingAccountModel
+    private let localModel: VoiceSharingSettingsModel?
 
-init(localModel: VoiceSharingSettingsModel?) {
-    self.localModel = localModel
-    // No configured origin ⇒ a never-yielding credential: the client exists so the screen
-    // composes, but every server action fails closed (token -> nil) exactly as signed out.
-    // purgeLocal is nil unless a local settings model exists — the closure must return a
-    // NON-optional DeleteResult.
-    let tokenProvider = CloudTokenProviderRouter.voiceSharingProvider() ?? NeverTokenProvider()
-    _account = StateObject(wrappedValue: VoiceSharingAccountModel(
-        client: VoiceSharingAccountClient(tokenProvider: tokenProvider),
-        disclosureVersion: VoiceSharingDisclosure.productionVersion,
-        purgeLocal: localModel.map { model in
-            { await model.deletePendingRecordingsOnThisDevice() }
-        }))
-}
+    init(localModel: VoiceSharingSettingsModel?) {
+        self.localModel = localModel
+        // No configured origin ⇒ a never-yielding credential: the client exists so the screen
+        // composes, but every server action fails closed (token -> nil) exactly as signed out.
+        // purgeLocal is nil unless a local settings model exists — the closure must return a
+        // NON-optional DeleteResult.
+        let tokenProvider = CloudTokenProviderRouter.voiceSharingProvider() ?? NeverTokenProvider()
+        _account = StateObject(wrappedValue: VoiceSharingAccountModel(
+            client: VoiceSharingAccountClient(tokenProvider: tokenProvider),
+            disclosureVersion: VoiceSharingDisclosure.productionVersion,
+            purgeLocal: localModel.map { model in
+                { await model.deletePendingRecordingsOnThisDevice() }
+            }))
+    }
 
 
-var body: some View {
-    // The sharing sections show in every build: the
-    // compile-time surface switch is gone. Consent and server-side eligibility still
-    // gate everything inside them.
-    VoiceSharingAccountSections(
-        accountModel: account,
-        localModel: localModel,
-        originatingSession: account.accountActionSession)
-}
+    var body: some View {
+        // The sharing sections show in every build: the
+        // compile-time surface switch is gone. Consent and server-side eligibility still
+        // gate everything inside them.
+        VoiceSharingAccountSections(
+            accountModel: account,
+            localModel: localModel,
+            originatingSession: account.accountActionSession)
+    }
 
 
 }
