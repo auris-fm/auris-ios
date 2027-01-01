@@ -31,7 +31,7 @@ final class SetupListeningGateTests: XCTestCase {
     /// condition once on `setup` when the async router check (a disk read) has finished — the
     /// load-sensitive step that a Date() poll turns into a flake. This subscribes to that
     /// publication and waits for the matching condition, so host load cannot outrun the wait.
-    /// `attempts` bounds the wait only for the test's own hygiene (a reported condition is
+    /// `timeout` bounds the wait only for the test's own hygiene (a reported condition is
     /// terminal; the timeout never decides the outcome on a slow host).
     @MainActor
     private func waitForModelsReady(
@@ -39,9 +39,7 @@ final class SetupListeningGateTests: XCTestCase {
         matching isMatch: @escaping (GateCondition) -> Bool,
         timeout: TimeInterval
     ) async -> GateCondition? {
-        let conditionAtSubscription = monitor.setup.modelsReady
-        if isMatch(conditionAtSubscription) { return conditionAtSubscription }
-        return await withTaskGroup(of: GateCondition?.self) { group in
+        await withTaskGroup(of: GateCondition?.self) { group in
             group.addTask { @MainActor in
                 for await setup in monitor.$setup.values {
                     if isMatch(setup.modelsReady) { return setup.modelsReady }
