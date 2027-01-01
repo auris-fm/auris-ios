@@ -5,7 +5,7 @@ import Foundation
 /// has no supported speech recognition on this platform version.
 ///
 /// The language read here is the voice language in use, resolved with the ASR's own semantics
-/// (`VoiceLanguages.effective`) and checked against the ASR's own matrix
+/// (`VoiceLanguages.current`) and checked against the ASR's own matrix
 /// (`AsrBackendSelector.supports` / `hasBackend(forLanguage:)`), so the row and speech
 /// recognition cannot drift apart. A Chinese iOS 18 phone that chose English in onboarding
 /// gets an enabled row, because voice works there.
@@ -26,9 +26,9 @@ enum VoiceControlRowState: Equatable {
     static func resolve(chosenVoiceLanguage: String?,
                         appLanguage: String?,
                         canTranslate: Bool = VoiceLanguages.platformCanTranslate) -> VoiceControlRowState {
-        let language = VoiceLanguages.effective(chosenVoiceLanguage: chosenVoiceLanguage,
-                                                systemLanguage: appLanguage,
-                                                canTranslate: canTranslate)
+        let language = VoiceLanguages.current(chosenVoiceLanguage: chosenVoiceLanguage,
+                                              appLanguage: appLanguage,
+                                              canTranslate: canTranslate)
         if AsrBackendSelector.supports(locale: Locale(identifier: language), canTranslate: canTranslate) {
             return .enabled
         }

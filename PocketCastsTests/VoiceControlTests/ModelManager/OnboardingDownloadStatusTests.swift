@@ -284,7 +284,7 @@ final class OnboardingDownloadStatusTests: XCTestCase {
     /// Retry leave the screen when the begin lands on a language with no plan.
     @MainActor
     func test_retry_languageSwitchedToUnsupported_clearsAFailedState() async throws {
-        let language = Locked("zh")
+        let language = Locked("en")
         // A router asset whose URL is unusable: the plan cannot be built, so the
         // begin settles in `.failed` deterministically (no network, no long retries).
         let badRelease = LfmRelease(
@@ -301,7 +301,9 @@ final class OnboardingDownloadStatusTests: XCTestCase {
             manifestRetryDelayNanos: 1_000_000,
             transportOverride: FailingTransport(),
             cachedLfmReleaseProvider: { badRelease },
-            chosenLanguageProvider: { language.get() }
+            chosenLanguageProvider: { nil },
+            appLanguageProvider: { language.get() },
+            canTranslate: false
         )
         await status.retryAndWait()
         for _ in 0..<500 {

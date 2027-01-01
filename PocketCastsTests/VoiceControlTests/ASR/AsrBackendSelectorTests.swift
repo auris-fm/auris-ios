@@ -63,6 +63,14 @@ final class AsrBackendSelectorTests: XCTestCase {
         )
     }
 
+    /// A phone that reports no language at all and made no onboarding choice fails closed:
+    /// no backend, not the English fallback.
+    func test_assembly_resolveAsrBackend_noLanguageReported_failsClosed() {
+        let locale = Locale(identifier: "")
+        XCTAssertNil(locale.language.languageCode, "precondition: empty Locale has no language code")
+        XCTAssertNil(VoiceControlAssembly().resolveAsrBackend(locale: locale, chosenLanguageProvider: { nil }))
+    }
+
     func test_assembly_resolveAsrBackend_unsupportedFailsClosed() {
         let assembly = VoiceControlAssembly()
         XCTAssertNil(assembly.resolveAsrBackend(locale: Locale(identifier: "ar")))

@@ -794,12 +794,17 @@ class VoiceControlAssembly {
                            chosenLanguageProvider: () -> String? = { OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage },
                            canTranslate: Bool = VoiceLanguages.platformCanTranslate) -> AsrBackend? {
         if let override { return override() }
-        // The effective language is the ONE resolution
-        // (`VoiceLanguages.effective`, the ASR's semantics): the onboarding choice
-        // wins when this phone can run it, otherwise the phone locale.
-        let effective = Locale(identifier: VoiceLanguages.effective(
-            chosenVoiceLanguage: chosenLanguageProvider(),
-            systemLanguage: locale.language.languageCode?.identifier,
+        // The voice language in use is the ONE resolution
+        // (`VoiceLanguages.current`, the ASR's semantics): the onboarding choice wins
+        // when this phone can run it, otherwise the phone locale. A phone that reports
+        // no language at all and made no choice fails closed — no backend.
+        let chosen = chosenLanguageProvider()
+        if chosen == nil, locale.language.languageCode == nil {
+            return nil
+        }
+        let effective = Locale(identifier: VoiceLanguages.current(
+            chosenVoiceLanguage: chosen,
+            appLanguage: locale.language.languageCode?.identifier,
             canTranslate: canTranslate
         ))
         return AsrBackendSelector().select(locale: effective, canTranslate: canTranslate)
