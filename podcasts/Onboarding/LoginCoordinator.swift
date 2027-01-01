@@ -76,13 +76,18 @@ class LoginCoordinator: NSObject, OnboardingModel {
 
     /// Runs the email-code sign-in through AuthenticationHelper and finishes
     /// like the social paths do (progress alert, then the sync-listen handoff).
-    func signInWithEmail(email: String, code: String, completion: @escaping (Error?) -> Void) {
+    /// Everything here touches UIKit (the alert is presented and dismissed) and
+    /// runs to the caller-visible `completion`, so the whole task is pinned to
+    /// the main actor: a background resumption presenting the alert crashed
+    /// iOS 17 with `NSInternalInconsistencyException: Call must be made on
+    /// main thread`.
+    func signInWithEmail(email: String, code: String, completion: @escaping (Error?) -> Void, client: AccountApiClient = AccountApiClient()) {
         guard let navigationController else {
             completion(nil)
             return
         }
 
-        Task {
+        Task { @MainActor in
             progressAlert = SyncLoadingAlert()
             await withUnsafeContinuation { continuation in
                 progressAlert?.showAlert(navigationController, hasProgress: false) {
@@ -91,7 +96,7 @@ class LoginCoordinator: NSObject, OnboardingModel {
             }
 
             do {
-                _ = try await AuthenticationHelper.signInWithAurisEmail(email: email, code: code)
+                _ = try await AuthenticationHelper.signInWithAurisEmail(email: email, code: code, client: client)
                 Analytics.track(.userSignedIn, properties: ["source": "email"])
                 completion(nil)
                 listenToSync()
