@@ -1956,7 +1956,7 @@ podcasts med dig</string>
     <key>onboarding_setup_heard_you</key>
     <string>Jag hörde dig.</string>
     <key>onboarding_setup_listen_without_voice</key>
-    <string>Lyssna utan röst</string>
+    <string>Hoppa över röststyrning</string>
     <key>onboarding_setup_mic_row_external_body</key>
     <string>Röststyrningen använder din anslutna mikrofon.</string>
     <key>onboarding_setup_mic_row_external_title</key>

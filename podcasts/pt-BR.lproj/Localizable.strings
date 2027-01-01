@@ -1956,7 +1956,7 @@ podcasts com você</string>
     <key>onboarding_setup_heard_you</key>
     <string>Eu ouvi você.</string>
     <key>onboarding_setup_listen_without_voice</key>
-    <string>Ouvir sem voz</string>
+    <string>Pular o controle por voz</string>
     <key>onboarding_setup_mic_row_external_body</key>
     <string>O controle por voz usa o microfone conectado.</string>
     <key>onboarding_setup_mic_row_external_title</key>
