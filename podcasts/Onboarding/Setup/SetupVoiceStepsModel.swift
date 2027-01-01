@@ -20,7 +20,7 @@ struct VoiceSettings {
 }
 
 /// Step 1 — the headset check. Setup asks for an external microphone so that the person hears
-/// themselves clearly; without one the truth is stated plainly and "Listen without voice" is the
+/// themselves clearly; without one the truth is stated plainly and "Skip voice control" is the
 /// only way forward.
 struct SetupHeadsetModel {
     let hasExternalMicrophone: Bool
@@ -35,7 +35,7 @@ struct SetupHeadsetModel {
     /// The hint states what setup still needs. It is not an error and does not offer a skip.
     var showsListenWithoutVoiceHint: Bool { !hasExternalMicrophone }
 
-    /// "Listen without voice" turns voice off and goes straight to the account step; voice stays
+    /// "Skip voice control" turns voice off and goes straight to the account step; voice stays
     /// off until the person turns it on in Settings.
     mutating func listenWithoutVoice(in flow: inout SetupFlowModel) {
         didChooseNoVoice = true
