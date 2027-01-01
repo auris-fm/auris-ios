@@ -125,9 +125,7 @@ struct VoiceControlSettingsView: View {
                 .font(.caption)
         }
     }
-
 }
-
 
 /// The settings status mapping (voice-control-core.md "Settings show current status"): the
 /// blocked-condition detail, active while capture actually runs, otherwise Off.
