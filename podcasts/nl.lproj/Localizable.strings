@@ -271,6 +271,8 @@ Download de app voor de volledige ervaring!</string>
     <string>Je moet 18 jaar of ouder zijn om in te loggen. Ben je nieuw? Door verder te gaan met Google of e-mail maak je een account aan en ga je akkoord met de [servicevoorwaarden](%@).</string>
     <key>auris_signin_agreement_privacy</key>
     <string>[Privacybeleid](%@)</string>
+    <key>auris_signin_google_unavailable</key>
+    <string>Inloggen met Google is niet beschikbaar op dit apparaat.</string>
     <key>auris_terms_notice_agree</key>
     <string>Akkoord met bijgewerkte voorwaarden</string>
     <key>auris_terms_notice_failed_message</key>

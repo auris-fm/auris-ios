@@ -271,6 +271,8 @@
     <string>您必须年满18岁才能登录。如果您是新用户，通过 Google 或电子邮件继续将创建账户，即表示您同意[服务条款](%@)。</string>
     <key>auris_signin_agreement_privacy</key>
     <string>[隐私政策](%@)</string>
+    <key>auris_signin_google_unavailable</key>
+    <string>此设备上无法使用 Google 登录。</string>
     <key>auris_terms_notice_agree</key>
     <string>同意更新后的条款</string>
     <key>auris_terms_notice_failed_message</key>

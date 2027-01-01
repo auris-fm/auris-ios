@@ -271,6 +271,8 @@
     <string>サインインするには18歳以上である必要があります。初めての方は、Google、またはメールで続けるとアカウントが作成され、[利用規約](%@)に同意したことになります。</string>
     <key>auris_signin_agreement_privacy</key>
     <string>[プライバシーポリシー](%@)</string>
+    <key>auris_signin_google_unavailable</key>
+    <string>この端末では Google ログインは利用できません。</string>
     <key>auris_terms_notice_agree</key>
     <string>更新後の利用規約に同意</string>
     <key>auris_terms_notice_failed_message</key>

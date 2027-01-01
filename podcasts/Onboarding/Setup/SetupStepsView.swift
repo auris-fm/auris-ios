@@ -302,16 +302,33 @@ struct SetupAccountStepView: View {
                 .padding(.bottom, 8)
 
             // The design fills only the first provider; the others use the outlined style.
+            // Google disables with its reason when no client ID is configured — like the login
+            // landing screen — instead of disappearing from the line-up.
             ForEach(Array(model.providers.enumerated()), id: \.element.rawValue) { index, provider in
                 let title = provider == .apple
                     ? L10n.onboardingSetupContinueApple
                     : L10n.onboardingSetupContinueGoogle
+                let isEnabled = provider.isEnabled(googleClientId: SetupAccountModel.googleClientId)
+                // The reason line is a separate element; the hint attaches it to the button for VoiceOver.
+                let hint = provider.unavailableMessage(googleClientId: SetupAccountModel.googleClientId) ?? ""
                 if index == 0 {
                     SetupPrimaryButton(title: title) { onProvider(provider) }
+                        .disabled(!isEnabled)
+                        .opacity(isEnabled ? 1 : 0.5)
                         .accessibilityIdentifier("setup.signin.provider.\(provider.rawValue)")
+                        .accessibilityHint(hint)
                 } else {
                     SetupProviderButton(title: title) { onProvider(provider) }
+                        .disabled(!isEnabled)
+                        .opacity(isEnabled ? 1 : 0.5)
                         .accessibilityIdentifier("setup.signin.provider.\(provider.rawValue)")
+                        .accessibilityHint(hint)
+                }
+                if let note = provider.unavailableMessage(googleClientId: SetupAccountModel.googleClientId) {
+                    Text(note)
+                        .font(SetupDesign.bodyFont)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .foregroundColor(SetupDesign.muted)
                 }
             }
 

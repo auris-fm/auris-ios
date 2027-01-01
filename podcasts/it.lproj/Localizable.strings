@@ -271,6 +271,8 @@ Scarica l'app per provare l'esperienza completa!</string>
     <string>Devi avere almeno 18 anni per accedere. Se sei nuovo, continuare con Google o l'email crea un account e significa che accetti i [Termini di servizio](%@).</string>
     <key>auris_signin_agreement_privacy</key>
     <string>[Politica sulla privacy](%@)</string>
+    <key>auris_signin_google_unavailable</key>
+    <string>L’accesso con Google non è disponibile su questo dispositivo.</string>
     <key>auris_terms_notice_agree</key>
     <string>Accetta i Termini aggiornati</string>
     <key>auris_terms_notice_failed_message</key>

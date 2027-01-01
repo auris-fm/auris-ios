@@ -23,7 +23,7 @@ struct SetupRootView: View {
     /// while the download still runs. Nil once it is done.
     @State private var downloadPercent: Int?
     @State private var account = SetupAccountModel(
-        providers: SetupAccountModel.configuredProviders(googleClientId: SetupAccountModel.googleClientId)
+        providers: SetupAccountModel.configuredProviders
     )
 
     private let defaults: UserDefaults
