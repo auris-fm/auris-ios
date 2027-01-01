@@ -714,6 +714,18 @@ Vous pouvez vous déconnecter à tout moment des réglages.</string>
     <string>Se connecter à l'Apple TV</string>
     <key>device_shake_sleep_timer</key>
     <string>La mise en veille a été redémarrée en raison d’une secousse de l’appareil</string>
+    <key>discount_offer_claim_button</key>
+    <string>Profitez de %1$@ de remise</string>
+    <key>discount_offer_description</key>
+    <string>%1$@ de remise pendant %2$@</string>
+    <key>discount_offer_limited_time_badge</key>
+    <string>Offre à durée limitée</string>
+    <key>discount_offer_period_price</key>
+    <string>~%1$@~ %2$@ pendant %3$@</string>
+    <key>discount_offer_product_badge</key>
+    <string>%1$@ de remise</string>
+    <key>discount_offer_upgrade_title</key>
+    <string>%1$@ de remise sur %2$@ pendant %3$@</string>
     <key>discover</key>
     <string>Découvrir</string>
     <key>discover_all_categories</key>
@@ -1637,6 +1649,8 @@ podcasts partout avec</string>
     <string>Aucun épisode trouvé</string>
     <key>loading</key>
     <string>Chargement en cours…</string>
+    <key>login_landing_continue_with_email</key>
+    <string>Continuer avec un e-mail</string>
     <key>login_landing_sign_up_with_email</key>
     <string>S’inscrire avec une adresse e-mail</string>
     <key>login_landing_subtitle</key>
@@ -1895,6 +1909,89 @@ podcasts partout avec</string>
     <string>Voici quelques super émissions pour commencer. Appuyez pour vous abonner, rechercher ou importer depuis d’autres applications.</string>
     <key>onboarding_recommendations_title</key>
     <string>Nous espérons que vous aimerez ces suggestions !</string>
+    <key>onboarding_setup_account_intro</key>
+    <string>Posez des questions sur ce que vous venez d’écouter, sans sortir votre téléphone.</string>
+    <key>onboarding_setup_account_no_account</key>
+    <string>Vous pouvez écouter et utiliser les commandes vocales de lecture sans compte.</string>
+    <key>onboarding_setup_account_quote</key>
+    <string>« Combien de temps faut-il pour prendre une habitude ? »</string>
+    <key>onboarding_setup_account_title</key>
+    <string>Connectez-vous pour demander</string>
+    <key>onboarding_setup_allow_microphone</key>
+    <string>Autoriser l’accès au micro</string>
+    <key>onboarding_setup_continue</key>
+    <string>Continuer</string>
+    <key>onboarding_setup_continue_apple</key>
+    <string>Continuer avec Apple</string>
+    <key>onboarding_setup_continue_email</key>
+    <string>Continuer avec un e-mail</string>
+    <key>onboarding_setup_continue_google</key>
+    <string>Continuer avec Google</string>
+    <key>onboarding_setup_continue_guest</key>
+    <string>Continuer en tant qu’invité</string>
+    <key>onboarding_setup_guided_later</key>
+    <string>Plus tard</string>
+    <key>onboarding_setup_guided_title</key>
+    <string>Essayez votre première commande</string>
+    <key>onboarding_setup_headset_body</key>
+    <string>Connectez un casque ou des écouteurs avec micro intégré, ou un autre micro externe.</string>
+    <key>onboarding_setup_headset_connected</key>
+    <string>Micro externe · Connecté</string>
+    <key>onboarding_setup_headset_connected_named</key>
+    <string>%@ · Connecté</string>
+    <key>onboarding_setup_headset_demo_body</key>
+    <string>Quand le micro est connecté, son nom s’affichera ici.</string>
+    <key>onboarding_setup_headset_no_mic_needed</key>
+    <string>Vous pouvez écouter sans micro.</string>
+    <key>onboarding_setup_headset_title</key>
+    <string>Vérifiez votre casque</string>
+    <key>onboarding_setup_headset_waiting</key>
+    <string>En attente d’un micro externe</string>
+    <key>onboarding_setup_heard_continue_body</key>
+    <string>Vous pouvez continuer ; la configuration vocale se termine en arrière-plan.</string>
+    <key>onboarding_setup_heard_demo_label</key>
+    <string>✓ Mot d’activation détecté</string>
+    <key>onboarding_setup_heard_works</key>
+    <string>Votre micro et le mot d’activation fonctionnent.</string>
+    <key>onboarding_setup_heard_you</key>
+    <string>Je vous ai entendu.</string>
+    <key>onboarding_setup_listen_without_voice</key>
+    <string>Ignorer les commandes vocales</string>
+    <key>onboarding_setup_mic_row_external_body</key>
+    <string>Les commandes vocales utilisent votre micro connecté.</string>
+    <key>onboarding_setup_mic_row_external_title</key>
+    <string>Micro externe requis</string>
+    <key>onboarding_setup_mic_row_on_device_body</key>
+    <string>Votre téléphone transforme la parole en texte.</string>
+    <key>onboarding_setup_mic_row_on_device_title</key>
+    <string>Reconnaissance sur l’appareil</string>
+    <key>onboarding_setup_mic_row_router_body</key>
+    <string>Auris envoie à ses serveurs le texte de chaque commande vocale et question détectée, ainsi que les détails de l’épisode en cours de lecture. Cela inclut « pause ».</string>
+    <key>onboarding_setup_mic_row_router_title</key>
+    <string>Pendant votre connexion</string>
+    <key>onboarding_setup_microphone_intro</key>
+    <string>Auris a besoin d’accéder au micro pour les commandes vocales.</string>
+    <key>onboarding_setup_microphone_title</key>
+    <string>Utilisez votre voix
+pendant que vous écoutez.</string>
+    <key>onboarding_setup_say_pause</key>
+    <string>Dites « Auris, pause »</string>
+    <key>onboarding_setup_say_play</key>
+    <string>Dites « Auris, play »</string>
+    <key>onboarding_setup_say_skip</key>
+    <string>Dites « Auris, avance de 30 secondes »</string>
+    <key>onboarding_setup_slogan</key>
+    <string>Écoutez pendant que la vie continue</string>
+    <key>onboarding_setup_step_of</key>
+    <string>Étape %1$d sur %2$d</string>
+    <key>onboarding_setup_wake_body</key>
+    <string>Juste le nom. Guettez l’onde quand Auris vous entend.</string>
+    <key>onboarding_setup_wake_demo_line</key>
+    <string>« Auris »</string>
+    <key>onboarding_setup_wake_hint</key>
+    <string>Rien encore ? Rapprochez le micro et réessayez.</string>
+    <key>onboarding_setup_wake_title</key>
+    <string>Dites « Auris »</string>
     <key>only_on_unmetered_wifi</key>
     <string>Uniquement en Wi-Fi illimité</string>
     <key>only_on_unmetered_wifi_details</key>
@@ -4537,7 +4634,7 @@ Vous pouvez donc avoir l’esprit tranquille, sachant que le dur labeur consacr�
     <key>onboarding_retry</key>
     <string>Réessayer</string>
     <key>onboarding_voice_offer_line</key>
-    <string>La voix n'est pas encore disponible dans votre langue. Vous pouvez utiliser la voix dans l'une de ces langues :</string>
+    <string>La commande vocale n’est pas disponible dans votre langue actuelle. Vous pouvez utiliser l’une de ces langues :</string>
     <key>voice_control_enable</key>
     <string>Activer le contrôle vocal</string>
     <key>voice_control_enable_footer</key>

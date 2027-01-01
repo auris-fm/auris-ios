@@ -7,7 +7,7 @@ struct SetupAdvance {
     var flow: SetupFlowModel
     var settings: VoiceSettings
 
-    /// Step 1's "Listen without voice" or step 2's denied microphone: voice is off from here on and
+    /// Step 1's "Skip voice control" or step 2's denied microphone: voice is off from here on and
     /// the flow lands on step 4, which still has to finish at the player.
     mutating func voiceTurnedOff() {
         settings.setVoiceEnabled(false)

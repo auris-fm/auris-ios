@@ -716,6 +716,18 @@ Pocket Casts Plus</string>
     <string>Apple TV に接続</string>
     <key>device_shake_sleep_timer</key>
     <string>端末がシェイクされたためスリープタイマーが再開しました</string>
+    <key>discount_offer_claim_button</key>
+    <string>%1$@オフを受け取る</string>
+    <key>discount_offer_description</key>
+    <string>%2$@が%1$@オフ</string>
+    <key>discount_offer_limited_time_badge</key>
+    <string>期間限定オファー</string>
+    <key>discount_offer_period_price</key>
+    <string>~%1$@~ %2$@ %3$@分</string>
+    <key>discount_offer_product_badge</key>
+    <string>%1$@オフ</string>
+    <key>discount_offer_upgrade_title</key>
+    <string>%2$@が%1$@オフ（%3$@）</string>
     <key>discover</key>
     <string>ディスカバー</string>
     <key>discover_all_categories</key>
@@ -1639,6 +1651,8 @@ Auris を最大限に活用しましょう。</string>
     <string>エピソードがありません</string>
     <key>loading</key>
     <string>読み込み中...</string>
+    <key>login_landing_continue_with_email</key>
+    <string>メールアドレスで続ける</string>
     <key>login_landing_sign_up_with_email</key>
     <string>メールアドレスでサインアップ</string>
     <key>login_landing_subtitle</key>
@@ -1897,6 +1911,89 @@ Auris を最大限に活用しましょう。</string>
     <string>初めてのご利用にぴったりの番組を紹介します。 タップしてフォロー、検索、他のアプリからインポートします。</string>
     <key>onboarding_recommendations_title</key>
     <string>おすすめの番組をぜひお楽しみください。</string>
+    <key>onboarding_setup_account_intro</key>
+    <string>聞いたばかりの内容について、スマホを手に取らずに質問できます。</string>
+    <key>onboarding_setup_account_no_account</key>
+    <string>アカウントがなくても、視聴と音声による再生操作は利用できます。</string>
+    <key>onboarding_setup_account_quote</key>
+    <string>「習慣が身につくまでどのくらいかかる？」</string>
+    <key>onboarding_setup_account_title</key>
+    <string>質問するにはサインイン</string>
+    <key>onboarding_setup_allow_microphone</key>
+    <string>マイクへのアクセスを許可</string>
+    <key>onboarding_setup_continue</key>
+    <string>続ける</string>
+    <key>onboarding_setup_continue_apple</key>
+    <string>Appleで続ける</string>
+    <key>onboarding_setup_continue_email</key>
+    <string>メールアドレスで続ける</string>
+    <key>onboarding_setup_continue_google</key>
+    <string>Googleで続ける</string>
+    <key>onboarding_setup_continue_guest</key>
+    <string>ゲストとして続ける</string>
+    <key>onboarding_setup_guided_later</key>
+    <string>後で</string>
+    <key>onboarding_setup_guided_title</key>
+    <string>最初のコマンドを試す</string>
+    <key>onboarding_setup_headset_body</key>
+    <string>マイク内蔵のヘッドセットやイヤホン、または別の外付けマイクを接続してください。</string>
+    <key>onboarding_setup_headset_connected</key>
+    <string>外部マイク · 接続済み</string>
+    <key>onboarding_setup_headset_connected_named</key>
+    <string>%@ · 接続済み</string>
+    <key>onboarding_setup_headset_demo_body</key>
+    <string>マイクが接続されると、ここに名前が表示されます。</string>
+    <key>onboarding_setup_headset_no_mic_needed</key>
+    <string>マイクがなくても視聴できます。</string>
+    <key>onboarding_setup_headset_title</key>
+    <string>ヘッドセットを確認</string>
+    <key>onboarding_setup_headset_waiting</key>
+    <string>外部マイクを待っています</string>
+    <key>onboarding_setup_heard_continue_body</key>
+    <string>このまま進められます。音声の準備はバックグラウンドで完了します。</string>
+    <key>onboarding_setup_heard_demo_label</key>
+    <string>✓ ウェイクワードを検出</string>
+    <key>onboarding_setup_heard_works</key>
+    <string>マイクとウェイクワードが動作しています。</string>
+    <key>onboarding_setup_heard_you</key>
+    <string>聞こえました。</string>
+    <key>onboarding_setup_listen_without_voice</key>
+    <string>音声コントロールをスキップ</string>
+    <key>onboarding_setup_mic_row_external_body</key>
+    <string>音声コントロールは接続されたマイクを使用します。</string>
+    <key>onboarding_setup_mic_row_external_title</key>
+    <string>外部マイクが必要</string>
+    <key>onboarding_setup_mic_row_on_device_body</key>
+    <string>スマホが音声をテキストに変換します。</string>
+    <key>onboarding_setup_mic_row_on_device_title</key>
+    <string>オンデバイス認識</string>
+    <key>onboarding_setup_mic_row_router_body</key>
+    <string>Aurisは、検出されたすべての音声コマンドと質問のテキストを、再生中のエピソードの情報とともにサーバーへ送信します。「一時停止」も含まれます。</string>
+    <key>onboarding_setup_mic_row_router_title</key>
+    <string>サインイン中</string>
+    <key>onboarding_setup_microphone_intro</key>
+    <string>音声コントロールにはマイクへのアクセスが必要です。</string>
+    <key>onboarding_setup_microphone_title</key>
+    <string>聴きながら、
+声で操作。</string>
+    <key>onboarding_setup_say_pause</key>
+    <string>「Auris、pause」と言う</string>
+    <key>onboarding_setup_say_play</key>
+    <string>「Auris、play」と言う</string>
+    <key>onboarding_setup_say_skip</key>
+    <string>「Auris、skip ahead 30 seconds」と言う</string>
+    <key>onboarding_setup_slogan</key>
+    <string>生活のそばで、聴く</string>
+    <key>onboarding_setup_step_of</key>
+    <string>ステップ %1$d / %2$d</string>
+    <key>onboarding_setup_wake_body</key>
+    <string>名前だけで大丈夫。Auris が聞いたら、波のアニメーションに注目してください。</string>
+    <key>onboarding_setup_wake_demo_line</key>
+    <string>「Auris」</string>
+    <key>onboarding_setup_wake_hint</key>
+    <string>まだ反応がない？マイクを近づけて、もう一度試してください。</string>
+    <key>onboarding_setup_wake_title</key>
+    <string>「Auris」と言う</string>
     <key>only_on_unmetered_wifi</key>
     <string>従量制課金が行われない Wi-Fi のみ</string>
     <key>only_on_unmetered_wifi_details</key>
@@ -4539,7 +4636,7 @@ Pocket Casts は間違いなく、ポッドキャストを聴くための最高�
     <key>onboarding_retry</key>
     <string>再試行</string>
     <key>onboarding_voice_offer_line</key>
-    <string>お使いの言語ではまだ音声を利用できません。以下の言語のいずれかで音声を使用できます：</string>
+    <string>音声コントロールは現在の言語では利用できません。以下のいずれかの言語でご利用いただけます：</string>
     <key>voice_control_enable</key>
     <string>音声コントロールを有効にする</string>
     <key>voice_control_enable_footer</key>

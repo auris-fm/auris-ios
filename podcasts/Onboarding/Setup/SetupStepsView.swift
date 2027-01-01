@@ -1,14 +1,14 @@
 import SwiftUI
 
 /// Step 1 — headset. Checks for an external microphone on its own and shows the
-/// name once one connects; without one, "Listen without voice" goes straight to
+/// name once one connects; without one, "Skip voice control" goes straight to
 /// the account step.
 struct SetupHeadsetStepView: View {
     @Binding var model: SetupHeadsetModel
     /// The unsupported-language offer. On a phone whose language has no voice support,
     /// step 1 says so in one line and offers the 8 supported languages instead of the
     /// headset check; choosing one writes the choice and starts its download, and the
-    /// offer hides so step 1 shows the headset check. "Listen without voice" goes to
+    /// offer hides so step 1 shows the headset check. "Skip voice control" goes to
     /// step 5 with voice off.
     var offer: VoiceLanguageOfferModel? = nil
     let onContinue: () -> Void

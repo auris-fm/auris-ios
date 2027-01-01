@@ -716,6 +716,18 @@ Pots desconnectar-te en qualsevol moment des d'Ajustos.</string>
     <string>Connecta a l'Apple TV</string>
     <key>device_shake_sleep_timer</key>
     <string>El temporitzador de son s'ha reiniciat perquè s'ha remenat el dispositiu</string>
+    <key>discount_offer_claim_button</key>
+    <string>Aprofita el %1$@ de descompte</string>
+    <key>discount_offer_description</key>
+    <string>%1$@ de descompte durant %2$@</string>
+    <key>discount_offer_limited_time_badge</key>
+    <string>Oferta per temps limitat</string>
+    <key>discount_offer_period_price</key>
+    <string>~%1$@~ %2$@ durant %3$@</string>
+    <key>discount_offer_product_badge</key>
+    <string>%1$@ de descompte</string>
+    <key>discount_offer_upgrade_title</key>
+    <string>%1$@ de descompte en %2$@ durant %3$@</string>
     <key>discover</key>
     <string>Descobreix</string>
     <key>discover_all_categories</key>
@@ -1633,6 +1645,8 @@ Nota: Potser necessitaràs enviar-te per correu electrònic el fitxer OPML, mant
     <string>No s'han trobat episodis</string>
     <key>loading</key>
     <string>Carregant...</string>
+    <key>login_landing_continue_with_email</key>
+    <string>Continua amb correu electrònic</string>
     <key>login_landing_sign_up_with_email</key>
     <string>Registra't amb el correu electrònic</string>
     <key>login_landing_subtitle</key>
@@ -1891,6 +1905,89 @@ Nota: Potser necessitaràs enviar-te per correu electrònic el fitxer OPML, mant
     <string>Aquí tens alguns programes fantàstics per a començar. Toca per a seguir-los, cercar-ne més o importar-ne des d’altres aplicacions.</string>
     <key>onboarding_recommendations_title</key>
     <string>Esperem que t'agradin aquests suggeriments!</string>
+    <key>onboarding_setup_account_intro</key>
+    <string>Pregunta pel que acabes d'escoltar sense agafar el telèfon.</string>
+    <key>onboarding_setup_account_no_account</key>
+    <string>Pots escoltar i fer servir els controls de veu de reproducció sense compte.</string>
+    <key>onboarding_setup_account_quote</key>
+    <string>«Quant de temps triga un hàbit a arrelar?»</string>
+    <key>onboarding_setup_account_title</key>
+    <string>Inicia la sessió per preguntar</string>
+    <key>onboarding_setup_allow_microphone</key>
+    <string>Permet l'accés al micròfon</string>
+    <key>onboarding_setup_continue</key>
+    <string>Continua</string>
+    <key>onboarding_setup_continue_apple</key>
+    <string>Continua amb Apple</string>
+    <key>onboarding_setup_continue_email</key>
+    <string>Continua amb correu electrònic</string>
+    <key>onboarding_setup_continue_google</key>
+    <string>Continua amb Google</string>
+    <key>onboarding_setup_continue_guest</key>
+    <string>Continua com a convidat</string>
+    <key>onboarding_setup_guided_later</key>
+    <string>Més tard</string>
+    <key>onboarding_setup_guided_title</key>
+    <string>Prova la teva primera ordre</string>
+    <key>onboarding_setup_headset_body</key>
+    <string>Connecta uns auriculars o un casc amb micròfon integrat, o utilitza un altre micròfon extern.</string>
+    <key>onboarding_setup_headset_connected</key>
+    <string>Micròfon extern · Connectat</string>
+    <key>onboarding_setup_headset_connected_named</key>
+    <string>%@ · Connectat</string>
+    <key>onboarding_setup_headset_demo_body</key>
+    <string>Quan el micròfon es connecti, en veuràs el nom aquí.</string>
+    <key>onboarding_setup_headset_no_mic_needed</key>
+    <string>Pots escoltar sense micròfon.</string>
+    <key>onboarding_setup_headset_title</key>
+    <string>Comprova els auriculars</string>
+    <key>onboarding_setup_headset_waiting</key>
+    <string>Esperant un micròfon extern</string>
+    <key>onboarding_setup_heard_continue_body</key>
+    <string>Pots continuar; la configuració de veu acaba en segon pla.</string>
+    <key>onboarding_setup_heard_demo_label</key>
+    <string>✓ Paraula d'activació detectada</string>
+    <key>onboarding_setup_heard_works</key>
+    <string>El teu micròfon i la paraula d'activació funcionen.</string>
+    <key>onboarding_setup_heard_you</key>
+    <string>T'he sentit.</string>
+    <key>onboarding_setup_listen_without_voice</key>
+    <string>Omet el control per veu</string>
+    <key>onboarding_setup_mic_row_external_body</key>
+    <string>El control per veu fa servir el micròfon connectat.</string>
+    <key>onboarding_setup_mic_row_external_title</key>
+    <string>Cal un micròfon extern</string>
+    <key>onboarding_setup_mic_row_on_device_body</key>
+    <string>El telèfon converteix la veu en text.</string>
+    <key>onboarding_setup_mic_row_on_device_title</key>
+    <string>Reconeixement al dispositiu</string>
+    <key>onboarding_setup_mic_row_router_body</key>
+    <string>Auris envia als seus servidors el text de cada ordre de veu i pregunta detectada, juntament amb els detalls de l’episodi que estàs escoltant. Inclou «pausa».</string>
+    <key>onboarding_setup_mic_row_router_title</key>
+    <string>Mentre la sessió és iniciada</string>
+    <key>onboarding_setup_microphone_intro</key>
+    <string>L'Auris necessita accés al micròfon per al control per veu.</string>
+    <key>onboarding_setup_microphone_title</key>
+    <string>Fes servir la veu
+mentre escoltes.</string>
+    <key>onboarding_setup_say_pause</key>
+    <string>Digues «Auris, pause»</string>
+    <key>onboarding_setup_say_play</key>
+    <string>Digues «Auris, play»</string>
+    <key>onboarding_setup_say_skip</key>
+    <string>Digues «Auris, skip ahead 30 seconds»</string>
+    <key>onboarding_setup_slogan</key>
+    <string>Escolta mentre vius</string>
+    <key>onboarding_setup_step_of</key>
+    <string>Pas %1$d de %2$d</string>
+    <key>onboarding_setup_wake_body</key>
+    <string>Només el nom. Fixa't en l'ona quan l'Auris et senti.</string>
+    <key>onboarding_setup_wake_demo_line</key>
+    <string>«Auris»</string>
+    <key>onboarding_setup_wake_hint</key>
+    <string>Encara res? Apropa el micròfon i torna-ho a provar.</string>
+    <key>onboarding_setup_wake_title</key>
+    <string>Digues «Auris»</string>
     <key>only_on_unmetered_wifi</key>
     <string>Només amb Wi-Fi sense restriccions de dades</string>
     <key>only_on_unmetered_wifi_details</key>
@@ -4531,7 +4628,7 @@ Amb aquesta funció, la feina que has fet per a organitzar la teva pàgina de p�
     <key>onboarding_retry</key>
     <string>Torna-hi</string>
     <key>onboarding_voice_offer_line</key>
-    <string>La veu encara no està disponible en el teu idioma. Pots fer servir la veu en una d'aquestes llengües:</string>
+    <string>El control per veu no està disponible en el teu idioma actual. Pots usar qualsevol d’aquests idiomes:</string>
     <key>voice_control_enable</key>
     <string>Activa el control per veu</string>
     <key>voice_control_enable_footer</key>
