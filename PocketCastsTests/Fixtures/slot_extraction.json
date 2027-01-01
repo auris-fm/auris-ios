@@ -2995,5 +2995,33 @@
       "delta_seconds": 30
     },
     "input": "en"
+  },
+  {
+    "rule": "negated fast forward states no direction; hyphen form reads forward",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip thirty seconds not fast-forward",
+    "params": null,
+    "input": "en"
+  },
+  {
+    "rule": "negated fast forward states no direction; hyphen form reads forward",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "rewind thirty seconds, not fast forward",
+    "params": {
+      "delta_seconds": -30
+    },
+    "input": "en"
+  },
+  {
+    "rule": "sleep timer minutes slot takes no negation check",
+    "tool": "sleep",
+    "action": "set",
+    "utterance": "sleep timer 10 minutes, not behind",
+    "params": {
+      "minutes": 10
+    },
+    "input": "en"
   }
 ]
