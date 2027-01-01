@@ -800,8 +800,7 @@ class VoiceControlAssembly {
         // (nil, empty, or one this OS cannot run) and no reported phone language there
         // is nothing to resolve to — fail closed, no backend.
         let chosen = chosenLanguageProvider()
-        let usableChoice = chosen != nil && !chosen!.isEmpty
-            && VoiceLanguages.isSupported(chosen!, canTranslate: canTranslate)
+        let usableChoice = chosen.map { !$0.isEmpty && VoiceLanguages.isSupported($0, canTranslate: canTranslate) } ?? false
         if !usableChoice, locale.language.languageCode == nil {
             return nil
         }
