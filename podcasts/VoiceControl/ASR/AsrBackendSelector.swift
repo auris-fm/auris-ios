@@ -21,7 +21,14 @@ class AsrBackendSelector {
     /// activation still fails closed on the same check.
     static func supports(locale: Locale, canTranslate: Bool = VoiceLanguages.platformCanTranslate) -> Bool {
         guard let languageCode = locale.language.languageCode?.identifier else { return false }
-        return matrix[languageCode] != nil && VoiceLanguages.isSupported(languageCode, canTranslate: canTranslate)
+        return hasBackend(forLanguage: languageCode) && VoiceLanguages.isSupported(languageCode, canTranslate: canTranslate)
+    }
+
+    /// Whether the matrix has ANY backend for this language, whatever the OS version. Pure.
+    /// The Settings row reads it to tell the two disabled reasons apart: no backend at all
+    /// versus a backend this OS version cannot run.
+    static func hasBackend(forLanguage languageCode: String) -> Bool {
+        matrix[VoiceLanguages.primary(languageCode)] != nil
     }
 
     /// Selects the ASR backend by the device's OS locale, per the spec's matrix

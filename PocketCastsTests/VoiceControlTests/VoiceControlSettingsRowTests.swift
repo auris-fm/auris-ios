@@ -89,27 +89,30 @@ final class VoiceControlSettingsRowTests: XCTestCase {
     }
 
     /// The settings row uses the effective language: enabled for a supported one, disabled with
-    /// the reason for an unsupported one.
+    /// the reason for an unsupported one. The choice and the OS capability are injected — the
+    /// device's store and iOS version must not decide the outcome.
     @MainActor
     func test_theRowIsDisabledForAnUnsupportedSystemLanguage() {
         let disabled = SettingsViewController.TableRow.voiceControl.rowState(locale: Locale(identifier: "ar"),
-                                                                           chosenVoiceLanguage: nil)
+                                                                           chosenVoiceLanguage: nil,
+                                                                           canTranslate: true)
         XCTAssertEqual(disabled, .disabled(reasonLanguage: "ar", needsNewerOS: false))
         let enabled = SettingsViewController.TableRow.voiceControl.rowState(locale: Locale(identifier: "en"),
-                                                                          chosenVoiceLanguage: nil)
+                                                                          chosenVoiceLanguage: nil,
+                                                                          canTranslate: false)
         XCTAssertEqual(enabled, .enabled)
     }
 
     // MARK: The disabled line's copy
 
-    /// The line names the language, in the app's language, and (only when the language needs a
-    /// newer OS) says which.
+    /// The line names the language, in the app's UI language (injected, so the test does not
+    /// depend on the machine), and (only when the language needs a newer OS) says which.
     func test_theDisabledLineNamesTheLanguageAndTheRequirement() {
-        let needsOS = VoiceControlRowState.disabled(reasonLanguage: "zh", needsNewerOS: true).line
+        let needsOS = VoiceControlRowState.disabled(reasonLanguage: "zh", needsNewerOS: true).line(uiLocale: Locale(identifier: "en"))
         XCTAssertTrue(needsOS.contains("Chinese"), needsOS)
         XCTAssertTrue(needsOS.contains("iOS 26"), needsOS)
 
-        let noOS = VoiceControlRowState.disabled(reasonLanguage: "it", needsNewerOS: false).line
+        let noOS = VoiceControlRowState.disabled(reasonLanguage: "it", needsNewerOS: false).line(uiLocale: Locale(identifier: "en"))
         XCTAssertTrue(noOS.contains("Italian"), noOS)
         XCTAssertFalse(noOS.contains("iOS 26"), "Italian has no speech recognition on any iOS version")
     }

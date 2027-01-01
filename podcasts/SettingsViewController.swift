@@ -168,7 +168,7 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
         // and does not open.
         let voiceRow = tableRow.rowState()
         if case .disabled = voiceRow {
-            cell.configureVoiceControlDisabled(reason: voiceRow.line)
+            cell.configureVoiceControlDisabled(reason: voiceRow.line(uiLocale: .current))
         } else {
             cell.configureEnabled()
         }

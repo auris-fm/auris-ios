@@ -65,4 +65,21 @@ enum VoiceLanguages {
                         appLanguage: String? = Locale.current.language.languageCode?.identifier) -> String {
         chosenVoiceLanguage ?? appLanguage ?? "en"
     }
+
+    /// The one effective-language resolution with the ASR's semantics: the onboarding choice
+    /// wins when THIS phone can run it (a choice this OS cannot run is ignored, not a blocker),
+    /// otherwise the system language; `"en"` when neither is reportable. The assembly's backend
+    /// resolution and the Settings row's disabled state both read this, so they cannot drift.
+    static func effective(chosenVoiceLanguage: String?,
+                          systemLanguage: String?,
+                          canTranslate: Bool = platformCanTranslate) -> String {
+        if let chosen = chosenVoiceLanguage, !chosen.isEmpty,
+           isSupported(chosen, canTranslate: canTranslate) {
+            return primary(chosen)
+        }
+        if let system = systemLanguage, !system.isEmpty {
+            return primary(system)
+        }
+        return "en"
+    }
 }

@@ -2,7 +2,7 @@ import UIKit
 
 class TopLevelSettingsCell: ThemeableCell {
     @IBOutlet var settingsImage: UIImageView!
-    @IBOutlet var settingsLabel: UILabel! {
+    @IBOutlet var settingsLabel: ThemeableLabel! {
         didSet {
             settingsLabel.font = UIFont.font(ofSize: 16.0, scalingWith: .callout)
             settingsLabel.adjustsFontForContentSizeCategory = true
@@ -13,8 +13,9 @@ class TopLevelSettingsCell: ThemeableCell {
     /// One line under the title, shown only on the disabled Voice Control row
     /// (voice-control-core.md): names why the row does not open. The row is self-sizing
     /// (`UITableView.automaticDimension`), so the height follows the text.
-    private let reasonLabel: UILabel = {
-        let label = UILabel()
+    private lazy var reasonLabel: ThemeableLabel = {
+        let label = ThemeableLabel(frame: .zero)
+        label.style = .primaryText02
         label.font = UIFont.font(ofSize: 13.0, scalingWith: .footnote)
         label.adjustsFontForContentSizeCategory = true
         label.numberOfLines = 0
@@ -81,11 +82,11 @@ class TopLevelSettingsCell: ThemeableCell {
     func configureVoiceControlDisabled(reason: String) {
         reasonLabel.text = reason
         reasonLabel.isHidden = false
-        reasonLabel.textColor = ThemeColor.primaryText02()
         titleLabelBottomPin?.isActive = false
         titleToReasonConstraint?.isActive = true
+        settingsLabel.style = .primaryText02
         settingsLabel.isEnabled = false
-        settingsLabel.textColor = ThemeColor.primaryText02()
+        accessibilityTraits = accessibilityTraits.union(.notEnabled)
         showsDisclosureIndicator = false
         selectionStyle = .none
     }
@@ -97,13 +98,13 @@ class TopLevelSettingsCell: ThemeableCell {
         reasonLabel.text = nil
         titleToReasonConstraint?.isActive = false
         titleLabelBottomPin?.isActive = true
+        settingsLabel.style = .primaryText01
         settingsLabel.isEnabled = true
-        settingsLabel.textColor = ThemeColor.primaryText01()
+        accessibilityTraits = accessibilityTraits.subtracting(.notEnabled)
         if showsDisclosureIndicator == false {
             showsDisclosureIndicator = true
         }
         selectionStyle = .default
-        updateColor()
     }
 
     override func prepareForReuse() {
