@@ -20,6 +20,8 @@ class LoginCoordinator: NSObject, OnboardingModel {
     private let setupDefaults: UserDefaults
     /// Builds the provider sign-in.
     private let makeSocialLogin: (SocialAuthProvider, UIViewController) -> SocialLogin
+    /// The account client the email sign-in uses.
+    private let accountClient: AccountApiClient
 
     private var progressAlert: ShiftyLoadingAlert?
 
@@ -27,9 +29,11 @@ class LoginCoordinator: NSObject, OnboardingModel {
     private var newAccountCreated = false
 
     init(setupDefaults: UserDefaults = .standard,
-         makeSocialLogin: @escaping (SocialAuthProvider, UIViewController) -> SocialLogin = { SocialLoginFactory.provider(for: $0, from: $1) }) {
+         makeSocialLogin: @escaping (SocialAuthProvider, UIViewController) -> SocialLogin = { SocialLoginFactory.provider(for: $0, from: $1) },
+         accountClient: AccountApiClient = AccountApiClient()) {
         self.setupDefaults = setupDefaults
         self.makeSocialLogin = makeSocialLogin
+        self.accountClient = accountClient
         let maxCount = bundledImages.count
         let bundledImages = bundledImages
 
@@ -76,13 +80,19 @@ class LoginCoordinator: NSObject, OnboardingModel {
 
     /// Runs the email-code sign-in through AuthenticationHelper and finishes
     /// like the social paths do (progress alert, then the sync-listen handoff).
+    /// Everything here touches UIKit (the alert is presented and dismissed) and
+    /// runs to the caller-visible `completion`, so the whole task is pinned to
+    /// the main actor: a background resumption presenting the alert crashed
+    /// iOS 17 with `NSInternalInconsistencyException: Call must be made on
+    /// main thread`.
+    @MainActor
     func signInWithEmail(email: String, code: String, completion: @escaping (Error?) -> Void) {
         guard let navigationController else {
             completion(nil)
             return
         }
 
-        Task {
+        Task { @MainActor in
             progressAlert = SyncLoadingAlert()
             await withUnsafeContinuation { continuation in
                 progressAlert?.showAlert(navigationController, hasProgress: false) {
@@ -91,7 +101,7 @@ class LoginCoordinator: NSObject, OnboardingModel {
             }
 
             do {
-                _ = try await AuthenticationHelper.signInWithAurisEmail(email: email, code: code)
+                _ = try await AuthenticationHelper.signInWithAurisEmail(email: email, code: code, client: accountClient)
                 Analytics.track(.userSignedIn, properties: ["source": "email"])
                 completion(nil)
                 listenToSync()

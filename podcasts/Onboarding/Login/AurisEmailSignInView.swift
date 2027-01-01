@@ -115,6 +115,17 @@ final class AurisEmailSignInModel: ObservableObject {
 
     func sendCode() {
         guard !email.isEmpty else { return }
+        // The server answers the same for bad, unknown and real addresses so
+        // it never reveals whether an account exists; an address that could
+        // never receive mail is refused here, on the device, before any
+        // request. (Deliberately loose: one @, a dot in the domain, no
+        // spaces — a stricter rule would reject addresses that are valid.)
+        let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.isPlausibleEmail(trimmed) else {
+            errorMessage = L10n.aurisEmailInvalidAddress
+            return
+        }
+        email = trimmed
         isBusy = true
         errorMessage = nil
         Task {
@@ -128,6 +139,16 @@ final class AurisEmailSignInModel: ObservableObject {
             }
             isBusy = false
         }
+    }
+
+    /// Loose format check: something before the @, a domain with a dot, and
+    /// no whitespace anywhere.
+    static func isPlausibleEmail(_ candidate: String) -> Bool {
+        let parts = candidate.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty else { return false }
+        let domain = parts[1]
+        guard let dot = domain.lastIndex(of: "."), dot != domain.startIndex, domain.index(after: dot) < domain.endIndex else { return false }
+        return !candidate.contains(where: { $0.isWhitespace })
     }
 
     func signIn() {
