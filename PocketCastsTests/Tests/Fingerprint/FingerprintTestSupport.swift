@@ -133,32 +133,4 @@ extension XCTestCase {
         }
     }
 
-    /// Waits for a fingerprint pass to run itself out.
-    ///
-    /// The manager reports no completion — `.active` lands as soon as the first
-    /// couple of anchors commit, with most of the file still to decode. So a pass
-    /// is finished once its decode stream has ended. (Judging from mapping
-    /// growth alone misfires under host load: window batches can pause for
-    /// seconds while the stream is healthy.) The stream-idle flag is cleared
-    /// via the same serial queue that commits mappings, so once it reads idle
-    /// every batch has landed.
-    @MainActor
-    func waitForPass(
-        _ manager: FingerprintTimingManager,
-        timeout: TimeInterval = 120,
-        file: StaticString = #filePath,
-        line: UInt = #line
-    ) async {
-        await waitUntil("the pass to start", timeout: timeout, file: file, line: line) {
-            manager.state.analyticsName != "idle"
-        }
-
-        // Idle can also be read in the gap between one stream ending and its
-        // restart beginning (e.g. the bounded-wait deadline fires, then the
-        // mapping is adopted and the stream restarts), so a settled non-idle
-        // state is required too.
-        await waitUntil("the pass to settle", timeout: timeout, file: file, line: line) {
-            manager.debugStreamIdle() && manager.state.analyticsName != "preparing"
-        }
-    }
 }

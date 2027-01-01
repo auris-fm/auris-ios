@@ -191,15 +191,24 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
     /// Opens the episode audio for the decode loops. Injected so a test can hand
     /// back a reader that fails transiently; production opens a plain AVAudioFile.
     private let audioFileOpener: (URL) throws -> any FingerprintAudioReading
+    /// Called when a continuous stream's decode loop has ended, with that
+    /// stream's generation. Invoked on `queue` — after every mapping commit the
+    /// stream queued before it — so a caller that observes the current
+    /// generation's callback knows both the decode and the matching are done.
+    /// Injected for the tests that wait for a pass to finish; production
+    /// ignores it.
+    private let onPassFinished: (Int) -> Void
 
     init(
         aurisReferenceWaitSeconds: Double = FingerprintConstants.aurisReferenceWaitSeconds,
         cloudReferenceFetcher: any CloudReferenceFetching = CloudFingerprintReferenceFetcher.shared,
-        audioFileOpener: @escaping (URL) throws -> any FingerprintAudioReading = { try AVAudioFileReading(url: $0) }
+        audioFileOpener: @escaping (URL) throws -> any FingerprintAudioReading = { try AVAudioFileReading(url: $0) },
+        onPassFinished: @escaping (Int) -> Void = { _ in }
     ) {
         self.aurisReferenceWaitSeconds = aurisReferenceWaitSeconds
         self.cloudReferenceFetcher = cloudReferenceFetcher
         self.audioFileOpener = audioFileOpener
+        self.onPassFinished = onPassFinished
         super.init()
         NotificationCenter.default.addObserver(
             self,
@@ -937,29 +946,19 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
         return queue.sync { context?.duration }
     }
 
+    /// The generation of the pass preparation has armed (or is running). `-1`
+    /// when no pass is armed.
+    func debugCurrentGeneration() -> Int {
+        dispatchPrecondition(condition: .notOnQueue(queue))
+        return queue.sync { context?.generation ?? -1 }
+    }
+
     func debugMappingSnapshot() -> [TimeMappingEntry] {
         dispatchPrecondition(condition: .notOnQueue(queue))
         return queue.sync { main.playbackToReference }
     }
 
-    /// True while a stream's decode loop is still feeding windows. Tests wait
-    /// on this rather than guessing from mapping growth: under host load the
-    /// mapping can pause for seconds between window batches while the stream
-    /// is healthy, which a quiet-period heuristic misreads as "pass finished".
-    private let debugStreamLock = NSLock()
-    private var debugStreamActive = false
-
-    func debugStreamIdle() -> Bool {
-        debugStreamLock.lock()
-        defer { debugStreamLock.unlock() }
-        return !debugStreamActive
-    }
-
-    private func debugSetStreamActive(_ active: Bool) {
-        debugStreamLock.lock()
-        debugStreamActive = active
-        debugStreamLock.unlock()
-    }
+    /// True while a stream's decode loop is still feeding windows. Removed — pass completion is now signalled via the injected `onPassFinished` callback.
 
     /// Candidates that reached the continuous mapping's drift filter but were
     /// rejected. The debug overlay uses this to distinguish "matcher never fired
@@ -1349,6 +1348,10 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
         main.filterLastTrusted = cached.entries.last
         let coverage = cached.entries.count
         updateState(.active(coverage: coverage))
+        // No stream runs for an adopted pass, so signal completion here — on
+        // `queue`, with the mapping already committed — for the same contract
+        // `startStream` honours when a pass ends by decoding.
+        onPassFinished(ctx.generation)
         if !hasReachedActive {
             hasReachedActive = true
             track(.syncedTranscriptsPreparationCompleted, properties: [
@@ -1414,15 +1417,13 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
     /// actually hearing — without waiting for the entire file to be processed.
     private func startStream(context ctx: GenerationContext, fromPosition position: Double) {
         let aligned = Self.alignToWindowGrid(position)
-        #if DEBUG
-        self.debugSetStreamActive(true)
-        #endif
         generationQueue.async { [weak self] in
             guard let self else { return }
             defer {
-                #if DEBUG
-                self.debugSetStreamActive(false)
-                #endif
+                // On `queue`, so it lands after every mapping commit this
+                // stream queued — observing it means decode and matching are
+                // both finished for `ctx.generation`.
+                self.queue.async { self.onPassFinished(ctx.generation) }
             }
             do {
                 if ctx.isStreaming {
@@ -1469,6 +1470,7 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
         let retryDelaySeconds: TimeInterval = 0.2
         for attempt in 1...maxAttempts {
             if isCancelled() { throw StreamError.cancelled }
+            let framePosition = file.framePosition
             do {
                 try file.read(into: buffer, frameCount: frameCount)
                 return
@@ -1480,6 +1482,9 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
                     "FingerprintTimingManager: chunk read failed (attempt \(attempt)/\(maxAttempts)) — \(error.localizedDescription); retrying"
                 )
                 buffer.frameLength = 0
+                // AVAudioFile does not promise where a failed read leaves the
+                // position; pin the retry to the same range.
+                file.framePosition = framePosition
                 Thread.sleep(forTimeInterval: retryDelaySeconds)
             }
         }

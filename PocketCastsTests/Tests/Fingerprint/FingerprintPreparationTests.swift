@@ -26,11 +26,50 @@ final class FingerprintPreparationTests: XCTestCase {
 
     private let featureFlags = FeatureFlagMock()
     private var manager: FingerprintTimingManager!
+    /// Generations whose pass has fully finished: the manager invokes its
+    /// pass-finished callback on its serial queue after the last mapping
+    /// commit, and the test records it on the main queue.
+    private var passFinishedGenerations: [Int] = []
     private var fixture: FingerprintEpisodeFixture!
     private var currentEpisode: CurrentEpisodeOverride!
     /// Scratch space for a publisher's copy of an episode — audio the listener
     /// never has, which only exists to be fingerprinted into a reference.
     private var directory: URL!
+
+    /// Every manager in this suite records pass completions so `waitForPass`
+    /// can wait on the real end of a pass instead of a growth heuristic.
+    private func makeManager(
+        aurisReferenceWaitSeconds: Double = FingerprintConstants.aurisReferenceWaitSeconds,
+        cloudReferenceFetcher: any CloudReferenceFetching = CloudFingerprintReferenceFetcher.shared,
+        audioFileOpener: @escaping (URL) throws -> any FingerprintAudioReading = { try AVAudioFileReading(url: $0) }
+    ) -> FingerprintTimingManager {
+        FingerprintTimingManager(
+            aurisReferenceWaitSeconds: aurisReferenceWaitSeconds,
+            cloudReferenceFetcher: cloudReferenceFetcher,
+            audioFileOpener: audioFileOpener
+        ) { generation in
+            DispatchQueue.main.async { self.passFinishedGenerations.append(generation) }
+        }
+    }
+
+    /// A pass is finished once its generation's pass-finished callback has
+    /// fired (decode ended, matching committed). Idling between one stream
+    /// ending and a restart beginning is not completion — only the current
+    /// generation's callback counts.
+    @MainActor
+    private func waitForPass(
+        _ manager: FingerprintTimingManager,
+        timeout: TimeInterval = 120,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async {
+        await waitUntil("the pass to start", timeout: timeout, file: file, line: line) {
+            manager.state.analyticsName != "idle"
+        }
+        await waitUntil("the pass to finish", timeout: timeout, file: file, line: line) {
+            self.passFinishedGenerations.contains(manager.debugCurrentGeneration())
+        }
+    }
 
     override func setUpWithError() throws {
         try super.setUpWithError()
@@ -63,7 +102,7 @@ final class FingerprintPreparationTests: XCTestCase {
         }
 
         let flakyReader = try FlakyOnceReader(url: fixture!.audioURL)
-        manager = FingerprintTimingManager(audioFileOpener: { _ in flakyReader })
+        manager = makeManager(audioFileOpener: { _ in flakyReader })
 
         manager.prepareForCurrentEpisode()
         await waitForPass(manager)
@@ -76,6 +115,14 @@ final class FingerprintPreparationTests: XCTestCase {
         let gridEnd = Self.episodeDuration - Double(FingerprintFixtures.checkpointDurationSeconds)
         XCTAssertGreaterThanOrEqual(entries.count, 15, "the pass aborted instead of retrying")
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(entries.last).playbackTime, gridEnd - 4)
+        // The audio is the reference itself, so a retry that resumed at the
+        // wrong frame would map windows onto shifted reference times. The tail
+        // checkpoint gets the same edge tolerance as the full-coverage test.
+        for entry in entries {
+            let accuracy = entry.playbackTime < gridEnd ? 0.5 : Double(FingerprintFixtures.checkpointIntervalSeconds)
+            XCTAssertEqual(entry.referenceTime, entry.playbackTime, accuracy: accuracy,
+                           "a retry resumed at the wrong frame (anchor \(entry.playbackTime)s → \(entry.referenceTime)s)")
+        }
         XCTAssertEqual(flakyReader.failuresThrown, 1)
     }
 
@@ -371,7 +418,7 @@ final class FingerprintPreparationTests: XCTestCase {
         )
         let fetcher = CountingHeldFetcher()
         manager?.stop()
-        manager = FingerprintTimingManager(cloudReferenceFetcher: fetcher)
+        manager = makeManager(cloudReferenceFetcher: fetcher)
         let observerFetcher = CountingHeldFetcher()
         let observer = FingerprintTimingManager(cloudReferenceFetcher: observerFetcher)
         defer {
@@ -700,7 +747,7 @@ final class FingerprintPreparationTests: XCTestCase {
             }
         }
 
-        manager = FingerprintTimingManager(
+        manager = makeManager(
             aurisReferenceWaitSeconds: 0.5,
             cloudReferenceFetcher: NeverReturningFetcher()
         )
@@ -745,7 +792,7 @@ final class FingerprintPreparationTests: XCTestCase {
             ReferenceServingURLProtocol.body = nil
         }
 
-        manager = FingerprintTimingManager(aurisReferenceWaitSeconds: 600)
+        manager = makeManager(aurisReferenceWaitSeconds: 600)
         manager.prepareForCurrentEpisode()
         await waitForPass(manager)
 
@@ -846,7 +893,7 @@ final class FingerprintPreparationTests: XCTestCase {
         try writeFiles(fixture)
         self.fixture = fixture
         currentEpisode = CurrentEpisodeOverride(episode: fixture.episode)
-        manager = FingerprintTimingManager()
+        manager = makeManager()
     }
 }
 
@@ -897,6 +944,9 @@ private final class FlakyOnceReader: FingerprintAudioReading {
     func read(into buffer: AVAudioPCMBuffer, frameCount: AVAudioFrameCount) throws {
         if failuresThrown == 0 {
             failuresThrown += 1
+            // A failed read must not be assumed to leave the position where it
+            // was: move it, so the retry's restore is actually exercised.
+            framePosition += 1234
             throw NSError(domain: NSPOSIXErrorDomain, code: 0, userInfo: nil)
         }
         try file.read(into: buffer, frameCount: frameCount)
