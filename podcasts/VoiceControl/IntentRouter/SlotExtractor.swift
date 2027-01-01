@@ -637,7 +637,13 @@ enum SlotExtractor {
     /// minutes ("a minute and a half", "90 seconds") is a slot failure, not
     /// a truncation.
     private static func extractMinutes(_ utterance: String) -> Int? {
-        let normalized = normalizedAmountText(durationClause(utterance.lowercased()))
+        // Same negation rule as the delta path: mask before the clause cut,
+        // fail a negated-only sentence outright.
+        let full = utterance.lowercased()
+        if negatedOnlyDirection(full) {
+            return nil
+        }
+        let normalized = normalizedAmountText(durationClause(maskNegatedDirections(full)))
         let pairs = durationPairs(normalized)
         guard !pairs.isEmpty else { return nil }
         var total = 0.0
@@ -963,30 +969,12 @@ enum SlotExtractor {
         return seconds >= -3600 && seconds <= 3600
     }
 
-    /// A sentence whose only direction words are negated ("30 seconds not
-    /// forward", "skip 30 seconds not back") states no usable direction, so
-    /// the seek fails instead of guessing (core 0905574d1).
-    private static let negatedDirectionRegex = try! NSRegularExpression(
-        pattern: "\\b(?:not|never)\\s+(?:to\\s+)?(?:" + seekForwardPattern + "|" + seekBackwardPattern + ")\\b",
-        options: [.caseInsensitive])
-
-    private static func negatedOnlyDirection(_ utterance: String) -> Bool {
-        let range = NSRange(utterance.startIndex..., in: utterance)
-        guard negatedDirectionRegex.firstMatch(in: utterance, options: [], range: range) != nil else {
-            return false
-        }
-        return backRegex.firstMatch(in: utterance, options: [], range: range) == nil
-            && aheadRegex.firstMatch(in: utterance, options: [], range: range) == nil
-    }
-
     /// Extract direction from utterance text.
     /// Returns "backward" for backward cues, "forward" for forward cues.
     private static func extractDirection(_ utterance: String) -> String? {
-        let lower = utterance.lowercased()
+        // Negated direction words state nothing: match on the masked text.
+        let lower = maskNegatedDirections(utterance.lowercased())
         let range = NSRange(lower.startIndex..., in: lower)
-        if negatedOnlyDirection(lower) {
-            return nil
-        }
         if seekCorrectionRegex.firstMatch(in: lower, options: [], range: range) != nil {
             return "forward"
         }
@@ -1050,7 +1038,15 @@ enum SlotExtractor {
     }
 
     private static func extractDeltaSeconds(_ utterance: String) -> Int? {
-        let lower = utterance.lowercased()
+        // Mask negated direction words on the FULL utterance before the clause
+        // cut, and fail a negated-only sentence outright: "skip thirty
+        // seconds, not forward" must not reach the skip-verb fallback with
+        // its negated direction hidden by the cut.
+        let full = utterance.lowercased()
+        if negatedOnlyDirection(full) {
+            return nil
+        }
+        let lower = maskNegatedDirections(full)
         let normalized = normalizedAmountText(durationClause(lower))
         var pairs = durationPairs(normalized)
 
@@ -1101,11 +1097,8 @@ enum SlotExtractor {
         case "forward":
             return seconds
         default:
-            // The seek-verb fallback keeps the negated-only rule: "skip thirty
-            // seconds not forward" states no usable direction either.
             let range = NSRange(lower.startIndex..., in: lower)
-            let hasSeekVerb = seekVerbRegex.firstMatch(in: lower, options: [], range: range) != nil
-            return hasSeekVerb && !negatedOnlyDirection(lower) ? seconds : nil
+            return seekVerbRegex.firstMatch(in: lower, options: [], range: range) != nil ? seconds : nil
         }
     }
 
@@ -1835,36 +1828,55 @@ enum SlotExtractor {
         #"back(?:ward|wards)?|rewind\w*|revers\w*|retreat|behind|ago|off\s+the\s+(?:current\s+)?(?:spot|position|place|moment)"#
     private static let seekForwardPattern =
         #"forward|forwards|ahead|advance|fast\s*forward"#
-    // A direction word that directly follows a negator ("not forward", "never
-    // back") states nothing; the lookbehind drops it before matching (the
-    // "negated direction word states nothing" fixtures: "go back thirty
-    // seconds not forward" falls through to "back").
-    private static let negatorLookbehind = #"(?<!not )(?<!never )"#
-    private static func directionRegex(_ wordPattern: String) -> NSRegularExpression {
-        try! NSRegularExpression(
-            pattern: "\\b" + negatorLookbehind + "(?:" + wordPattern + ")\\b",
-            options: [.caseInsensitive])
+    // Negated direction words ("not forward", "never (to) back", any
+    // whitespace between) state nothing: they are masked out of the text so
+    // no later step reads them as a stated direction or a directional verb.
+    // The mask runs on the FULL utterance before any clause cut: ASR often
+    // emits a comma before "not", and the cut would otherwise hide it
+    // (", not forward" would otherwise read +30 through the skip verb).
+    private static let negatedDirectionRegex = try! NSRegularExpression(
+        pattern: "\\b(?:not|never)\\s+(?:to\\s+)?(?:" + seekForwardPattern + "|" + seekBackwardPattern + ")\\b",
+        options: [.caseInsensitive])
+
+    private static func maskNegatedDirections(_ utterance: String) -> String {
+        let range = NSRange(utterance.startIndex..., in: utterance)
+        return negatedDirectionRegex.stringByReplacingMatches(
+            in: utterance, options: [], range: range, withTemplate: " ")
     }
+
+    /// True when every direction word in the utterance is negated ("skip 30
+    /// seconds not back"): such a sentence states no usable direction, so the
+    /// seek fails instead of guessing.
+    private static func negatedOnlyDirection(_ utterance: String) -> Bool {
+        let range = NSRange(utterance.startIndex..., in: utterance)
+        guard negatedDirectionRegex.firstMatch(in: utterance, options: [], range: range) != nil else {
+            return false
+        }
+        let masked = maskNegatedDirections(utterance)
+        return backRegex.firstMatch(in: masked, options: [], range: NSRange(masked.startIndex..., in: masked)) == nil
+            && aheadRegex.firstMatch(in: masked, options: [], range: NSRange(masked.startIndex..., in: masked)) == nil
+    }
+
     // Include backward/backwards — `\bback\b` does not match inside those words.
-    private static let backRegex = directionRegex(seekBackwardPattern)
+    private static let backRegex = try! NSRegularExpression(
+        pattern: "\\b(?:" + seekBackwardPattern + ")\\b", options: [.caseInsensitive])
     // Forward direction cues — ahead, forward, skip ahead, next.
-    private static let aheadRegex = directionRegex(#"ahead|forward|skip\s*ahead|next|advance"#)
+    private static let aheadRegex = try! NSRegularExpression(
+        pattern: "\\b(?:ahead|forward|skip\\s*ahead|next|advance)\\b", options: [.caseInsensitive])
     // Directional verbs: a bare amount ("30 seconds") next to one of these
-    // reads forward; without any direction cue it refuses. The direction
-    // words keep the negator lookbehind: "not forward" neither names a
-    // direction nor counts as a directional verb.
+    // reads forward; without any direction cue it refuses. Negated direction
+    // words are masked out of the text before this runs, so "not forward"
+    // neither names a direction nor counts as a directional verb.
     private static let seekVerbRegex = try! NSRegularExpression(
-        pattern: "\\b(?:skip|jump)\\b"
-            + "|" + "\\b" + negatorLookbehind + "(?:" + seekBackwardPattern + ")\\b"
-            + "|" + "\\b" + negatorLookbehind + "(?:" + seekForwardPattern + ")\\b",
+        pattern: "\\b(?:skip|jump|" + seekBackwardPattern + "|" + seekForwardPattern + ")\\b",
         options: [.caseInsensitive])
     // A correction that names the other direction wins ("back—sorry, forward
-    // twenty seconds"): the later stated direction is the user's. The forward
-    // word keeps the negator lookbehind, so "not back; not forward" states
-    // nothing.
+    // twenty seconds"; the negated form is already blanked by the masking):
+    // the later stated direction is the user's. Runs on the masked text, so
+    // no negator guard is needed here.
     private static let seekCorrectionRegex = try! NSRegularExpression(
-        pattern: "(?:sorry|no|not|actually|never\\s+mind)\\b\\s+(?:to\\s+)?(?:" + seekBackwardPattern + ")[^.!?]{0,40}?" + "\\b" + negatorLookbehind + "(?:" + seekForwardPattern + ")\\b"
-            + "|(?:" + seekBackwardPattern + ")[^.!?]{0,40}?(?:sorry|no|actually|never\\s+mind)\\b[^.!?]{0,40}?" + "\\b" + negatorLookbehind + "(?:" + seekForwardPattern + ")\\b",
+        pattern: "\\b(?:(?:sorry|no|actually|never\\s+mind)\\b\\s+(?:to\\s+)?(?:" + seekBackwardPattern + ")\\b[^.!?]{0,40}?\\b(?:" + seekForwardPattern + ")\\b"
+            + "|(?:" + seekBackwardPattern + ")\\b[^.!?]{0,40}?\\b(?:sorry|no|actually|never\\s+mind)\\b[^.!?]{0,40}?\\b(?:" + seekForwardPattern + ")\\b)",
         options: [.caseInsensitive])
     private static let upRegex = try! NSRegularExpression(pattern: #"\b(up|increase|louder|raise|higher|faster|speed\s*it\s*up|speed\s*up)\b"#)
     private static let downRegex = try! NSRegularExpression(pattern: #"\b(down|decrease|lower|quieter|reduce|slower|slow\s*(it\s*)?down)\b"#)

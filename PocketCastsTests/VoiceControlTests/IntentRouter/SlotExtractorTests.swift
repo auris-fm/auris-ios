@@ -186,14 +186,22 @@ final class SlotExtractorTests: XCTestCase {
         let negatedBack = extract("playback", "seek_relative", "go forward thirty seconds not back")
         XCTAssertEqual(negatedBack?.arguments["delta_seconds"] as? Int, 30)
         // A sentence whose only direction words are negated states no usable direction, so the
-        // seek fails (core 0905574d1, guru's rule) — even with a skip verb present.
+        // seek fails (core 0905574d1, guru's rule) — even with a skip verb present, and even
+        // when a comma puts the negation outside the clause cut (core f558c13e7: the mask runs
+        // on the full utterance before the cut).
         let negatedOnly = extract("playback", "seek_relative", "not forward thirty seconds")
         XCTAssertNil(negatedOnly)
         let negatedWithVerb = extract("playback", "seek_relative", "skip thirty seconds not forward")
         XCTAssertNil(negatedWithVerb)
+        let negatedWithComma = extract("playback", "seek_relative", "jump thirty seconds, not forward")
+        XCTAssertNil(negatedWithComma)
         // But an un-negated direction word keeps the sentence usable, and wins when it comes last.
         let negatedThenLive = extract("playback", "seek_relative", "skip thirty seconds not forward; forward please")
         XCTAssertEqual(negatedThenLive?.arguments["delta_seconds"] as? Int, 30)
+        let correction = extract("playback", "seek_relative", "not back; forward twenty seconds")
+        XCTAssertEqual(correction?.arguments["delta_seconds"] as? Int, 20)
+        let guardPair = extract("playback", "seek_relative", "skip forward 30 seconds, not 40")
+        XCTAssertEqual(guardPair?.arguments["delta_seconds"] as? Int, 30)
     }
 
     func test_extract_relativeSeek_compoundDurationIsOneAmount() {

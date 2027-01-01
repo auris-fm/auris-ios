@@ -2945,5 +2945,29 @@
     "utterance": "skip 30 seconds not back",
     "params": null,
     "input": "en"
+  },
+  {
+    "rule": "negated-only direction fails (ASR comma before \"not\" is still seen)",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip thirty seconds, not forward",
+    "params": null,
+    "input": "en"
+  },
+  {
+    "rule": "negated-only direction fails (ASR comma before \"not\" is still seen)",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip thirty seconds, not back",
+    "params": null,
+    "input": "en"
+  },
+  {
+    "rule": "negated-only direction fails (ASR comma before \"not\" is still seen)",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip thirty seconds, no, not forward",
+    "params": null,
+    "input": "en"
   }
 ]
