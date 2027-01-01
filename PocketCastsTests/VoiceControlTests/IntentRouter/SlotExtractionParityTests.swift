@@ -3,7 +3,7 @@ import XCTest
 
 /// Parity against the shared slot-extraction fixture
 /// (core `training/function-call/tests/fixtures/slot_extraction.json`,
-/// copied byte-identical from core main `e8be9768c0`, 109 cases).
+/// copied from core PR 476 fixture head, 311 cases; native rows carry an `input` gate (en/native) and only en rows assert here).
 /// Every case must behave identically:
 /// `params: null` is a slot failure, any object must match key for key.
 final class SlotExtractionParityTests: XCTestCase {
@@ -17,11 +17,12 @@ final class SlotExtractionParityTests: XCTestCase {
 
     func test_fixtureCasesMatch() throws {
         let cases = try loadFixture()
-        XCTAssertEqual(cases.count, 109)
+        XCTAssertEqual(cases.count, 311)
         for (index, entry) in cases.enumerated() {
             let tool = try XCTUnwrap(entry["tool"] as? String, "case \(index)")
             let action = try XCTUnwrap(entry["action"] as? String, "case \(index)")
             let utterance = try XCTUnwrap(entry["utterance"] as? String, "case \(index)")
+            guard (entry["input"] as? String ?? "en") == "en" else { continue }
             let call = SlotExtractor.extract(tool: tool, action: action, transcript: utterance)
             if entry["params"] == nil || entry["params"] is NSNull {
                 XCTAssertNil(call, "case \(index) expected a slot failure: \(utterance)")

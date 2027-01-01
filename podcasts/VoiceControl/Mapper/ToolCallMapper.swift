@@ -36,9 +36,11 @@ class ToolCallMapper {
             let direction: SeekDirection
             if let delta {
                 direction = delta < 0 ? .backward : .forward
-            } else if let str = args["direction"] as? String {
+            } else if let str = args["direction"] as? String,
+                      str == "forward" || str == "backward" {
                 direction = str == "backward" ? .backward : .forward
             } else {
+                // An unknown direction value must not default to forward.
                 return nil
             }
             return .seekRelative(deltaSeconds: delta, direction: direction)

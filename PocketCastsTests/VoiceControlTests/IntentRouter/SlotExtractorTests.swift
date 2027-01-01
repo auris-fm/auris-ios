@@ -348,7 +348,9 @@ final class SlotExtractorTests: XCTestCase {
     func test_extract_markPositions_leadWithMinutes() {
         XCTAssertEqual(extract("playback", "seek_to", "the ten minute thirty mark")?.arguments["position_seconds"] as? Int, 630)
         XCTAssertEqual(extract("playback", "seek_to", "go to the ten minutes thirty seconds mark")?.arguments["position_seconds"] as? Int, 630)
-        XCTAssertEqual(extract("playback", "seek_to", "go to the ten minutes thirty second mark")?.arguments["position_seconds"] as? Int, 630)
+        // An ordinal tens+second before a position noun ("thirty second
+        // mark") is not a duration: core PR 476 reads it as a slot failure.
+        XCTAssertNil(extract("playback", "seek_to", "go to the ten minutes thirty second mark"))
         XCTAssertEqual(extract("playback", "seek_to", "the ten minute mark")?.arguments["position_seconds"] as? Int, 600)
     }
 

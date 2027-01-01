@@ -15,6 +15,56 @@ enum SlotExtractor {
         if isDeferredCondition(transcript: transcript, tool: tool, action: action) {
             return nil
         }
+        // Negated commands ("don't skip 30 seconds") and context-referencing
+        // amounts ("Alice's speaking duration", "the same amount") need
+        // state the extractor does not have: they refuse, never execute.
+        if negationRegex.firstMatch(
+            in: transcript, options: [],
+            range: NSRange(transcript.startIndex..., in: transcript)
+        ) != nil || dialogReferenceRegex.firstMatch(
+            in: transcript, options: [],
+            range: NSRange(transcript.startIndex..., in: transcript)
+        ) != nil {
+            return nil
+        }
+        // An ordinal tens+second before a position noun ("the thirty second
+        // minute") is not a duration: no action reads it as 30 s.
+        if ordinalPositionRegex.firstMatch(
+            in: transcript, options: [],
+            range: NSRange(transcript.startIndex..., in: transcript)
+        ) != nil {
+            return nil
+        }
+        // A bare "again"/"once more" repeats the previous call: dialog state
+        // the extractor does not have. With a stated direction ("skip ahead
+        // once again") the direction still reads normally.
+        if let m = bareAgainRegex.firstMatch(
+            in: transcript, options: [],
+            range: NSRange(transcript.startIndex..., in: transcript)
+        ), m.range == NSRange(transcript.startIndex..., in: transcript) {
+            return nil
+        }
+        // A scale word on a duration action composes only through the
+        // number tables; a scale word after a scale word ("five hundred
+        // thousand") is bigger than the reader composes: fail, never the
+        // partial (Python reads the same rule in extract_call).
+        if readsDurations(tool: tool, action: action),
+           scaleAfterScaleRegex.firstMatch(
+               in: transcript, options: [],
+               range: NSRange(transcript.startIndex..., in: transcript)
+           ) != nil
+        {
+            return nil
+        }
+        // A second step — a "then" after a stated duration that introduces
+        // another amount ("skip thirty seconds then two minutes") — has no
+        // summing rule and acting on the first amount alone is not what was
+        // said: refuse, so the request defers to the cloud.
+        if readsDurations(tool: tool, action: action),
+           statesASecondStep(transcript, tool: tool, action: action)
+        {
+            return nil
+        }
 
         // Corrections take the last stated amount: one central rewrite of
         // the amount spans before any extractor reads the text.
@@ -137,6 +187,86 @@ enum SlotExtractor {
         return ToolCall(name: tool, arguments: arguments)
     }
 
+    /// True when the action's slots include a duration ("delta_seconds" for
+    /// the seeks, "minutes" for the sleep timer): only those actions can hit
+    /// a second-step utterance.
+    private static func readsDurations(tool: String, action: String) -> Bool {
+        let allowed = allowedParams(tool: tool, action: action)
+        return allowed.contains("delta_seconds") || allowed.contains("minutes")
+    }
+
+    /// True for a second step: a "then" (with or without "and", after a
+    /// comma or a period, or bare) that comes after a stated duration and
+    /// introduces another amount. A "then" before the first duration ("ok,
+    /// then skip thirty seconds") or one that leads a command for a
+    /// different slot ("then play episode two", "then turn the volume to 5")
+    /// is not a second step: the first command stands.
+    private static func statesASecondStep(
+        _ transcript: String,
+        tool: String,
+        action: String
+    ) -> Bool {
+        let text = transcript
+        let range = NSRange(text.startIndex..., in: text)
+        var matches: [NSTextCheckingResult] = []
+        thenRegex.enumerateMatches(in: text, options: [], range: range) { match, _, _ in
+            if let match { matches.append(match) }
+        }
+        for match in matches {
+            guard let thenRange = Range(match.range, in: text) else { continue }
+            let before = String(text[..<thenRange.lowerBound])
+            let after = String(text[thenRange.upperBound...])
+            // A seek after "then" is a command of the seek's slot. When this
+            // call is not a seek, whatever follows the "then" is that seek's
+            // business, not more amount for this slot.
+            let afterHasSeekVerb = seekVerbRegex.firstMatch(
+                in: after, options: [],
+                range: NSRange(after.startIndex..., in: after)
+            ) != nil
+            // Only a stated duration before the "then" makes this a second
+            // step; a lead-in number ("ok so 3 things, then skip thirty
+            // seconds") is not an amount.
+            guard statesDuration(before) else { continue }
+            if !allowedParams(tool: tool, action: action).contains("delta_seconds"), afterHasSeekVerb {
+                continue
+            }
+            if hasDurationPairs(after) || continuesAmount(after) {
+                return true
+            }
+            // A "then" leading another same-slot command with a bare amount
+            // ("skip thirty, then go back ten") is also a second step.
+            if allowedParams(tool: tool, action: action).contains("delta_seconds"),
+               afterHasSeekVerb, hasBareAmount(after)
+            {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// True when the text states an amount: a duration with a unit, or a
+    /// bare amount on a seek command ("skip ten then twenty").
+    private static func statesDuration(_ text: String) -> Bool {
+        !durationPairs(text).isEmpty || statesBareAmount(text)
+    }
+
+    private static func hasDurationPairs(_ text: String) -> Bool {
+        !durationPairs(text).isEmpty
+    }
+
+    /// True when the text is just a bare amount ("then twenty", "then
+    /// another twenty seconds"); a number inside a different command ("then
+    /// play episode two") is not a second step.
+    private static func continuesAmount(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".,!?"))
+        return continuesAmountRegex.firstMatch(
+            in: trimmed, options: [],
+            range: NSRange(trimmed.startIndex..., in: trimmed)
+        ) != nil
+    }
+
+
     // MARK: Conditions on when to act
 
     /// A command conditioned on when to act is a slot failure, with or
@@ -151,8 +281,56 @@ enum SlotExtractor {
         pattern: #"\b(when|once(?!\s+(?:more|again|twice))|after|as\s+soon\s+as|until|if)\b"#,
         options: [.caseInsensitive]
     )
+    // Negated commands: "don't skip 30 seconds" must not execute as +30.
+    private static let negationRegex = try! NSRegularExpression(
+        pattern: #"\b(?:don't|do not|no need to|never)\b[^,!.?]{0,30}?\b(?:skip|jump|rewind|back|forward|ahead)\b|\bstop\s+(?:\w+\s+){0,1}(?:skip|jump|rewind|seek|advanc|go|back|fast[- ]?forward)\w*ing\b"#,
+        options: [.caseInsensitive]
+    )
+    // Context-referencing amounts need dialog state the extractor lacks.
+    private static let dialogReferenceRegex = try! NSRegularExpression(
+        pattern: #"\b(?:whichever|combined|median|strictly between|speaking duration|the shorter of|the longer of|half the length of|my (?:first|last|most recent|previous|earlier) (?:request|movement|skip|command)|that movement|the same|use my)\b"#,
+        options: [.caseInsensitive]
+    )
+    // Scale words repeated ("hundred thousand") do not compose.
+    private static let scaleAfterScaleRegex = try! NSRegularExpression(
+        pattern: #"\b(?:hundred|thousand|million)\s+(?:hundred|thousand|million)\b"#,
+        options: [.caseInsensitive]
+    )
+    // Ordinal tens+second before a position noun.
+    private static let ordinalPositionRegex = try! NSRegularExpression(
+        pattern: #"\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\s+second\s+(?:minute|mark|episode|chapter|track|part)\b"#,
+        options: [.caseInsensitive]
+    )
+    // A bare repeat request, anchored to the whole utterance.
+    private static let bareAgainRegex = try! NSRegularExpression(
+        pattern: #"^\s*(?:once\s+more|one\s+more\s+time|again)[!.?\s]*$"#,
+        options: [.caseInsensitive]
+    )
+    // A "then" with an optional leading comma/period and "and".
+    private static let thenRegex = try! NSRegularExpression(
+        pattern: #"(?:[,.]?\s*(?:and\s+)?)\bthen\b"#,
+        options: [.caseInsensitive]
+    )
+    // A bare amount that continues a prior amount after "then": an optional
+    // "another", the number, an optional unit, an optional "more", nothing
+    // else ("then twenty", "then another twenty seconds").
+    private static let continuesAmountRegex = try! NSRegularExpression(
+        pattern: #"^(?:another\s+)?(?:\d+(?:\.\d+)?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|zero|oh|hundred)(?:\s+hundred)?)(?:\s+(?:seconds?|minutes?|hours?))?(?:\s+more)?$"#,
+        options: [.caseInsensitive]
+    )
     private static let inDurationRegex = try! NSRegularExpression(
         pattern: #"\bin\s+(?:(?:about|roughly|around|approximately|some|or\s+so)\s+)?(?:half(?:\s+an?)?|a|an|\d+|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s](?:one|two|three|four|five|six|seven|eight|nine))?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|oh))\b.{0,16}?\b(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b"#,
+        options: [.caseInsensitive]
+    )
+    // "start of minute twelve" / "beginning of the minute five".
+    private static let startOfMinuteRegex = try! NSRegularExpression(
+        pattern: #"\b(?:start|beginning)\s+of\s+(?:the\s+)?minute\s+((?:\d+(?:\.\d+)?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s](?:one|two|three|four|five|six|seven|eight|nine))?))\b"#,
+        options: [.caseInsensitive]
+    )
+    // An hour quantity directly before the mark phrase ("go to the 1-hour
+    // 10-minute mark").
+    private static let hourPrefixRegex = try! NSRegularExpression(
+        pattern: #"\b((?:\d+|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)))\s*(?:hours?|hrs?)\s*(?:and\s+)?$"#,
         options: [.caseInsensitive]
     )
     private static let seekTargetRegex = try! NSRegularExpression(
@@ -410,19 +588,42 @@ enum SlotExtractor {
     /// An optional trailing seconds word after a minute mark ("minute ten
     /// thirty"); bounded so "minute ten" stops at ten.
     private static let secondsWordRegex = try! NSRegularExpression(
-        pattern: #"^\s+((?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)(?:\s+(?:one|two|three|four|five|six|seven|eight|nine))?)\b"#,
+        pattern: #"^\s+((?:(?:oh|zero)\s+)?(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)(?:\s+(?:one|two|three|four|five|six|seven|eight|nine))?)\b"#,
         options: [.caseInsensitive]
     )
 
     private static func extractPositionSeconds(_ utterance: String) -> Int? {
         let lower = utterance.lowercased()
         let lowerRange = NSRange(lower.startIndex..., in: lower)
+        // "the start of minute twelve" is 12:00 elapsed: the gold convention
+        // reads minute N as N minutes (720 for twelve).
+        if let startMatch = startOfMinuteRegex.firstMatch(in: lower, options: [], range: lowerRange),
+           let numberRange = Range(startMatch.range(at: 1), in: lower),
+           let value = parseNumberPhrase(String(lower[numberRange]))?.doubleValue
+        {
+            return Int(value * 60)
+        }
         if restartRegex.firstMatch(in: lower, options: [], range: lowerRange) != nil {
             return 0
         }
         let normalized = normalizedAmountText(lower)
         if let mark = leadingMarkSeconds(normalized) ?? minuteMarkSeconds(normalized) {
-            return mark
+            // "the 1-hour 10-minute mark": an hour part before the minute
+            // phrase counts too, or 1:10 reads as 600 (missing the hour).
+            var total = mark
+            let markStart = normalized.range(of: "(?:the\\s+)?\\d", options: .regularExpression)?.lowerBound
+            if let markStart {
+                let before = String(normalized[..<markStart])
+                if let hourMatch = hourPrefixRegex.firstMatch(
+                    in: before, options: [],
+                    range: NSRange(before.startIndex..., in: before)
+                ), let hourRange = Range(hourMatch.range(at: 1), in: before),
+                   let hours = parseNumberPhrase(String(before[hourRange]))?.doubleValue
+                {
+                    total += Int(hours * 3600)
+                }
+            }
+            return total
         }
         guard let seconds = durationSeconds(normalized) else { return nil }
         if beforeEndRegex.firstMatch(in: lower, options: [], range: lowerRange) != nil {
@@ -436,7 +637,7 @@ enum SlotExtractor {
     /// minutes ("a minute and a half", "90 seconds") is a slot failure, not
     /// a truncation.
     private static func extractMinutes(_ utterance: String) -> Int? {
-        let normalized = normalizedAmountText(utterance.lowercased())
+        let normalized = normalizedAmountText(durationClause(utterance.lowercased()))
         let pairs = durationPairs(normalized)
         guard !pairs.isEmpty else { return nil }
         var total = 0.0
@@ -527,7 +728,7 @@ enum SlotExtractor {
     /// The noun AFTER the number ("rewind two chapters"): a count, not a
     /// number of seconds or a level.
     private static let countingNounAfterRegex = try! NSRegularExpression(
-        pattern: #"^\s+(?:episodes?|chapters?|books?|shows?|podcasts?|parts?|tracks?)\b"#,
+        pattern: #"^[\s-]+(?:episodes?|chapters?|books?|shows?|podcasts?|parts?|tracks?)\b"#,
         options: [.caseInsensitive]
     )
 
@@ -548,19 +749,78 @@ enum SlotExtractor {
         ) != nil
     }
 
+    /// The alternatives chain ("A or B" between amount spans) reduces to its
+    /// last member, mirroring Python's _alternatives_reduction for the slot
+    /// readers that scan first-wins. Bounded: a hedge separator ("ten or so
+    /// seconds") is not an alternative.
+    private static func alternativesChainReduction(_ utterance: String) -> String {
+        let nsText = utterance as NSString
+        var matches: [NSTextCheckingResult] = []
+        numberRegex.enumerateMatches(in: utterance, options: [], range: NSRange(location: 0, length: nsText.length)) { match, _, _ in
+            if let match { matches.append(match) }
+        }
+        guard matches.count >= 2 else { return utterance }
+        var lastOfChain: (match: NSTextCheckingResult, start: Int)?
+        for i in 1..<matches.count {
+            let gapStart = NSMaxRange(matches[i - 1].range)
+            let gapEnd = matches[i].range.location
+            guard gapEnd > gapStart else { continue }
+            let gap = nsText.substring(with: NSRange(location: gapStart, length: gapEnd - gapStart))
+            // Only an alternative join (plus percent wording) between the
+            // two amounts.
+            let cleaned = gap.replacingOccurrences(
+                of: #"[\s%]|percent(?:age)?"#, with: "",
+                options: .regularExpression
+            )
+            if cleaned == "or" {
+                let firstStart: Int
+                if let prev = lastOfChain, prev.match == matches[i - 1] {
+                    firstStart = prev.start  // contiguous chain: keep its start
+                } else {
+                    firstStart = matches[i - 1].range.location
+                }
+                lastOfChain = (matches[i], firstStart)
+            }
+        }
+        guard let chain = lastOfChain else { return utterance }
+        // Replace the chain region with the last member (+ any unit riding it).
+        let afterStart = NSMaxRange(chain.match.range)
+        var unitEnd = afterStart
+        if let unit = hedgeUnitRegex.firstMatch(
+            in: utterance, options: [],
+            range: NSRange(location: afterStart, length: nsText.length - afterStart)
+        ), unit.range.location - afterStart <= 1 {
+            unitEnd = NSMaxRange(unit.range)
+        }
+        let prefix = nsText.substring(to: chain.start)
+        let lastStart = chain.match.range.location
+        let winner = nsText.substring(with: NSRange(location: lastStart, length: unitEnd - lastStart))
+        let suffix = nsText.substring(from: unitEnd)
+        return prefix + winner + suffix
+    }
+
     private static func extractVolume(_ utterance: String) -> Int? {
         let lower = utterance.lowercased()
         let range = NSRange(lower.startIndex..., in: lower)
+        // The FIRST stated level wins (Python reads the first number in
+        // 0..100): "volume to 5 then skip ten" is 5 — the "ten" belongs to
+        // the seek after "then". An alternatives chain is reduced first
+        // (Python's _alternatives_reduction): "40 percent or 50 percent"
+        // keeps the chain's last member before the first-win read.
+        let reduced = alternativesChainReduction(lower)
+        let scanTarget = reduced
+        let scanRange = NSRange(scanTarget.startIndex..., in: scanTarget)
         var candidate: Int?
-        numberRegex.enumerateMatches(in: lower, options: [], range: range) { match, _, _ in
-            guard let match, let span = Range(match.range, in: lower),
-                  let value = parseNumberPhrase(String(lower[span]))?.doubleValue
+        numberRegex.enumerateMatches(in: scanTarget, options: [], range: scanRange) { match, _, stop in
+            guard let match, let span = Range(match.range, in: scanTarget),
+                  let value = parseNumberPhrase(String(scanTarget[span]))?.doubleValue
             else { return }
-            if quantityContext(lower, after: span) == "duration" { return }
-            if countsANoun(lower, span: span) { return }
+            if quantityContext(scanTarget, after: span) == "duration" { return }
+            if countsANoun(scanTarget, span: span) { return }
             // A percent is the volume's own unit ("volume 40 percent").
             if value >= 0, value <= 100, value.truncatingRemainder(dividingBy: 1) == 0 {
                 candidate = Int(value)
+                stop.pointee = true
             }
         }
         return candidate
@@ -707,7 +967,11 @@ enum SlotExtractor {
     /// Returns "backward" for backward cues, "forward" for forward cues.
     private static func extractDirection(_ utterance: String) -> String? {
         let lower = utterance.lowercased()
-        if backRegex.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)) != nil {
+        let range = NSRange(lower.startIndex..., in: lower)
+        if seekCorrectionRegex.firstMatch(in: lower, options: [], range: range) != nil {
+            return "forward"
+        }
+        if backRegex.firstMatch(in: lower, range: range) != nil {
             return "backward"
         }
         if aheadRegex.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)) != nil {
@@ -768,7 +1032,7 @@ enum SlotExtractor {
 
     private static func extractDeltaSeconds(_ utterance: String) -> Int? {
         let lower = utterance.lowercased()
-        let normalized = normalizedAmountText(lower)
+        let normalized = normalizedAmountText(durationClause(lower))
         var pairs = durationPairs(normalized)
 
         // Alternatives and self-corrections take the last stated amount:
@@ -809,10 +1073,118 @@ enum SlotExtractor {
         guard statedSeconds.truncatingRemainder(dividingBy: 1) == 0 else { return nil }
         let seconds = Int(statedSeconds)
         guard seconds != 0, isValidDelta(seconds) else { return nil }
-        if backRegex.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)) != nil {
+        // The direction the utterance states decides the sign. With neither
+        // a direction word nor a directional verb, a bare amount states no
+        // direction ("30 seconds"): forward is a guess, so the seek fails.
+        switch extractDirection(lower) {
+        case "backward":
             return -seconds
+        case "forward":
+            return seconds
+        default:
+            return seekVerbRegex.firstMatch(
+                in: lower, options: [],
+                range: NSRange(lower.startIndex..., in: lower)
+            ) != nil ? seconds : nil
         }
-        return seconds
+    }
+
+    /// The command's duration clause: the comma-separated segments up to and
+    /// including the first one that states a duration (or a seek's bare
+    /// amount). A later segment is a different statement, not part of the
+    /// amount ("rewind two minutes or thirty seconds, the intro is one
+    /// minute long" seeks thirty seconds). Clauses before the amount still
+    /// count ("when you get a chance, skip thirty seconds"). A "then" that
+    /// leads a seek command starts that seek's clause even without a comma
+    /// ("sleep in 30 minutes then skip ahead 2 minutes" cuts at "then").
+    private static func durationClause(_ utterance: String) -> String {
+        var text = utterance
+        let range = { NSRange(text.startIndex..., in: text) }
+        if let then = thenRegex.firstMatch(in: text, options: [], range: range()),
+           let thenRange = Range(then.range, in: text) {
+            let before = String(text[..<thenRange.lowerBound])
+            let after = String(text[thenRange.upperBound...])
+            let beforeHasDuration = !durationPairs(before).isEmpty
+            let afterHasSeekVerb = seekVerbRegex.firstMatch(
+                in: after, options: [],
+                range: NSRange(after.startIndex..., in: after)
+            ) != nil
+            if beforeHasDuration && afterHasSeekVerb {
+                text = before
+            }
+        }
+        let segments = text.components(separatedBy: ",").filter {
+            !$0.trimmingCharacters(in: .whitespaces).isEmpty
+        }
+        guard segments.count > 1 else { return text }
+        var kept: [String] = []
+        var rank = ["h": 2, "m": 1, "s": 0]
+        var index = 0
+        while index < segments.count {
+            let segment = segments[index]
+            kept.append(segment)
+            let pairs = durationPairs(segment)
+            let statesAmount = !pairs.isEmpty || statesBareAmount(segment)
+            guard statesAmount else { index += 1; continue }
+            var lastRank = pairs.last.map { rank[String($0.1.prefix(1))] ?? 0 } ?? 0
+            var cursor = index
+            while cursor + 1 < segments.count {
+                guard let continuation = durationContinuation(segments[cursor + 1]),
+                      (rank[String(continuation.unit.prefix(1))] ?? 0) < lastRank
+                else { break }
+                kept.append(segments[cursor + 1])
+                lastRank = rank[String(continuation.unit.prefix(1))] ?? 0
+                cursor += 1
+            }
+            break
+        }
+        return kept.joined(separator: ",")
+    }
+
+    /// A segment that opens with just a duration in a smaller unit continues
+    /// the previous amount ("skip one minute, thirty seconds" is 90 — ASR
+    /// commas split compounds).
+    private static func durationContinuation(_ segment: String) -> (value: NSNumber, unit: String)? {
+        let trimmed = segment.trimmingCharacters(in: .whitespaces)
+        guard let andRange = trimmed.range(of: #"^and\s+"#, options: .regularExpression) else {
+            guard let pair = durationPairs(trimmed).first,
+                  let firstMatch = numberRegex.firstMatch(
+                    in: trimmed, options: [],
+                    range: NSRange(trimmed.startIndex..., in: trimmed)
+                  ),
+                  let span = Range(firstMatch.range, in: trimmed)
+            else { return nil }
+            _ = span
+            return pair
+        }
+        let rest = String(trimmed[andRange.upperBound...])
+        return durationPairs(rest).first
+    }
+
+    /// True when the segment holds a seek verb and states a bare amount:
+    /// a seek's bare number is seconds, so it ends the clause.
+    private static func statesBareAmount(_ segment: String) -> Bool {
+        let range = NSRange(segment.startIndex..., in: segment)
+        guard seekVerbRegex.firstMatch(in: segment, options: [], range: range) != nil else {
+            return false
+        }
+        return hasBareAmount(segment)
+    }
+
+    /// True when the segment states a number that is an amount, not a count
+    /// ("skip ten" yes, "episode five" no).
+    private static func hasBareAmount(_ segment: String) -> Bool {
+        var found = false
+        numberRegex.enumerateMatches(
+            in: segment, options: [],
+            range: NSRange(segment.startIndex..., in: segment)
+        ) { match, _, _ in
+            guard let match, !found, let span = Range(match.range, in: segment),
+                  !countsANoun(segment, span: span)
+            else { return }
+            found = true
+        }
+        return found
     }
 
     /// The last bare number phrase in the text, as seconds — a number with
@@ -836,14 +1208,80 @@ enum SlotExtractor {
     /// bare number that an alternative join ties to an earlier stated unit
     /// borrows that unit ("skip ten seconds or twenty" reads "twenty
     /// seconds"), so the pair logic sees every stated span.
+    /// A bare number right after a stated unit is the next smaller unit
+    /// ("two minutes ten" is two minutes ten seconds, "one hour ten" is one
+    /// hour ten minutes). A number that already carries a unit is not bare,
+    /// seconds have no smaller unit to lend, and a number that counts
+    /// something ("30 minutes 2 episodes") is not bare either. One pass,
+    /// like the Python reader's _BARE_TAIL_RE.sub.
+    private static func lendBareTailUnits(_ text: String) -> String {
+        var replacements: [(NSRange, String)] = []
+        let nsText = text as NSString
+        numberRegex.enumerateMatches(in: text, options: [], range: NSRange(location: 0, length: nsText.length)) { match, _, _ in
+            guard let match else { return }
+            let numberRange = match.range
+            // The unit directly after the number ("two minutes").
+            let unitSearch = NSRange(location: NSMaxRange(numberRange),
+                                     length: nsText.length - NSMaxRange(numberRange))
+            guard let unitMatch = hedgeUnitRegex.firstMatch(in: text, options: [], range: unitSearch),
+                  (unitMatch.range.location - NSMaxRange(numberRange)) <= hedgeWindow,
+                  let unitRange = Range(unitMatch.range(at: unitMatch.numberOfRanges - 1), in: text),
+                  let unit = String(text[unitRange]).lowercased().first,
+                  ["h", "m"].contains(unit)
+            else { return }
+            // A bare number right after the unit (an optional "and" in
+            // between), inside a bounded window.
+            let afterStart = NSMaxRange(unitMatch.range)
+            let window = NSRange(location: afterStart, length: min(48, nsText.length - afterStart))
+            let windowText = nsText.substring(with: window)
+            guard let gap = windowText.range(
+                of: #"^\s+(?:and\s+)?"#,
+                options: .regularExpression
+            ) else { return }
+            let rest = windowText[gap.upperBound...]
+            guard let next = numberRegex.firstMatch(
+                in: String(rest), options: [],
+                range: NSRange(rest.startIndex..., in: rest)
+            ), next.range.location == 0 else { return }
+            let numberText = String(rest[Range(next.range, in: rest)!])
+            guard parseNumberPhrase(numberText) != nil else { return }
+            let restNS = rest as NSString
+            let afterNumber = NSRange(location: next.range.location + next.range.length,
+                                      length: restNS.length - next.range.location - next.range.length)
+            if afterNumber.length > 0 {
+                let afterText = restNS.substring(with: afterNumber)
+                // Not bare when a unit follows, it counts a noun, or a
+                // fraction word rides it.
+                if afterText.range(
+                    of: #"[\s-]*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\b"#,
+                    options: .regularExpression
+                ) != nil { return }
+                if afterText.range(of: #"^[\s-]*(?:episodes?|chapters?|books?|shows?|podcasts?|parts?|tracks?)\b"#, options: .regularExpression) != nil { return }
+                if afterText.contains("half") || afterText.contains("quarter") || afterText.contains("third") { return }
+            }
+            let insertionUTF16 = afterStart
+                + windowText.distance(from: windowText.startIndex, to: gap.upperBound)
+                + next.range.location + next.range.length
+            replacements.append((NSRange(location: insertionUTF16, length: 0), unit == "h" ? " minutes" : " seconds"))
+        }
+        guard !replacements.isEmpty else { return text }
+        var out = text
+        for (range, unit) in replacements.reversed() {
+            if let idx = Range(range, in: out)?.lowerBound {
+                out.insert(contentsOf: unit, at: idx)
+            }
+        }
+        return out
+    }
+
     private static func normalizedAmountText(_ text: String) -> String {
         let range = NSRange(text.startIndex..., in: text)
         // "half a minute" is a fraction of the unit; fold it before the
         // article rule claims the "a" as the number one.
         let withFractions = replace(fractionArticleRegex, in: text, with: "$1 $3")
         let withArticles = replace(articleUnitRegex, in: withFractions, with: "one$2")
-        var out = withArticles
-        if let folded = foldAndAHalf(out) {
+        var out = lendBareTailUnits(withArticles)
+        if let folded = foldAndAHalf(out) ?? foldFractionCompound(out) {
             out = folded
         }
         var borrowed: [(NSRange, String)] = []
@@ -978,16 +1416,78 @@ enum SlotExtractor {
         if let int = Int(raw) { return NSNumber(value: int) }
         if let double = Double(raw) { return NSNumber(value: double) }
         let parts = raw.split(whereSeparator: \.isWhitespace).map(String.init)
-        if parts.count == 3, parts[1] == "point",
-           let whole = onesMap[parts[0]], let fractionWord = onesMap[parts[2]]
+        // Spoken decimals chain fraction digits: "one point two five" is
+        // 1.25, not 1.2 followed by a stray five.
+        if parts.count >= 3, parts[1] == "point",
+           let whole = onesMap[parts[0]],
+           let digits = fractionDigits(from: Array(parts.dropFirst(2)))
         {
-            return NSNumber(value: Double(whole) + Double(fractionWord) / pow(10, Double(String(fractionWord).count)))
+            return NSNumber(value: Double(whole) + digits)
+        }
+        // A bare fraction compound states a precise quantity without a unit
+        // ("one and a half pace" is 1.5).
+        if parts.count == 4, parts[1] == "and", parts[2] == "a", parts[3] == "half",
+           let whole = onesMap[parts[0]] ?? tensMap[parts[0]]
+        {
+            return NSNumber(value: Double(whole) + 0.5)
+        }
+        // "oh five"/"zero five" is a two-digit reading with a leading zero
+        // ("go to minute one oh five" is 1:05).
+        if parts.count == 2, parts[0] == "oh" || parts[0] == "zero",
+           let ones = ones1to9[parts[1]]
+        {
+            return NSNumber(value: ones)
         }
         if parts.count == 2, let tens = tensMap[parts[0]], let ones = ones1to9[parts[1]] {
             return NSNumber(value: tens + ones)
         }
-        if parts.count == 2, parts[1] == "hundred", let hundreds = onesMap[parts[0]] {
-            return NSNumber(value: hundreds * 100)
+        // Scale words compose left-to-right: "five hundred thousand" is
+        // 500000, "two thousand five hundred" is 2500.
+        if parts.contains("hundred") || parts.contains("thousand") {
+            var total = 0.0
+            var rest = parts
+            var scale = 1
+            var ok = true
+            while ok, !rest.isEmpty,
+                  rest.contains("thousand") || rest.contains("hundred")
+            {
+                if let idx = rest.firstIndex(of: "thousand") {
+                    let left = rest[..<idx]
+                    let multiplier = left.isEmpty
+                        ? 1
+                        : (left.count == 1 ? onesMap[left[0]] ?? tensMap[left[0]] : nil)
+                    guard let multiplier else { ok = false; break }
+                    total += Double(multiplier) * 1000 * Double(scale)
+                    scale = 1
+                    rest = Array(rest[(rest.index(after: idx))...])
+                } else if let idx = rest.firstIndex(of: "hundred") {
+                    let left = rest[..<idx]
+                    let multiplier = left.isEmpty
+                        ? 1
+                        : (left.count == 1 ? onesMap[left[0]] ?? tensMap[left[0]] : nil)
+                    guard let multiplier else { ok = false; break }
+                    total += Double(multiplier) * 100 * Double(scale)
+                    rest = Array(rest[(rest.index(after: idx))...])
+                } else {
+                    break
+                }
+                // A scale word directly after another scale word without a
+                // number is out of the tables ("hundred thousand" composed
+                // here is fine: multiplier default 1).
+            }
+            if ok {
+                let tailWords = rest.filter { $0 != "and" }
+                var tail = 0.0
+                if tailWords.count == 1, let v = onesMap[tailWords[0]] ?? tensMap[tailWords[0]] {
+                    tail = Double(v)
+                } else if tailWords.count == 2, let tens = tensMap[tailWords[0]], let ones = ones1to9[tailWords[1]] {
+                    tail = Double(tens + ones)
+                } else if !tailWords.isEmpty {
+                    return nil
+                }
+                return NSNumber(value: total + tail)
+            }
+            return nil
         }
         if parts.count == 1, raw == "half" { return NSNumber(value: 0.5) }
         if parts.count == 1, raw == "quarter" { return NSNumber(value: 0.25) }
@@ -998,6 +1498,18 @@ enum SlotExtractor {
         if let ones = onesMap[parts[0]] { return NSNumber(value: ones) }
         if let tens = tensMap[parts[0]] { return NSNumber(value: tens) }
         return nil
+    }
+
+    /// Fraction digits after "point": each following word is one decimal
+    /// digit ("two five" is 0.25). Nil when any word is not a digit.
+    private static func fractionDigits(from words: [String]) -> Double? {
+        guard !words.isEmpty else { return nil }
+        var value = 0.0
+        for (offset, word) in words.enumerated() {
+            guard let digit = onesMap[word] else { return nil }
+            value += Double(digit) / pow(10, Double(offset + 1))
+        }
+        return value
     }
 
     private static let onesMap: [String: Int] = [
@@ -1234,6 +1746,38 @@ enum SlotExtractor {
     private static let andAHalfRegex = try! NSRegularExpression(
         pattern: #"\band\s+a\s+half\b"#, options: [.caseInsensitive]
     )
+    // "… and three quarters"/"… and two thirds": a fraction compound of the
+    // stated unit, read whole ("a minute and three quarters" is 105 s).
+    private static func foldFractionCompound(_ text: String) -> String? {
+        let range = NSRange(text.startIndex..., in: text)
+        guard let match = fractionCompoundRegex.firstMatch(in: text, options: [], range: range),
+              let matchRange = Range(match.range, in: text)
+        else { return nil }
+        let prefix = String(text[..<matchRange.lowerBound])
+        let suffix = String(text[matchRange.upperBound...])
+        guard let number = numberRegex.matches(in: prefix, options: [], range: NSRange(prefix.startIndex..., in: prefix)).last,
+              let numberRange = Range(number.range, in: prefix),
+              let value = parseNumberPhrase(String(prefix[numberRange]))?.doubleValue
+        else { return nil }
+        guard let numeratorRange = Range(match.range(at: 1), in: text),
+              let numerator = onesMap[String(text[numeratorRange])],
+              let denominatorRange = Range(match.range(at: 2), in: text)
+        else { return nil }
+        let denominatorWord = String(text[denominatorRange])
+        let fraction: Double
+        if denominatorWord.hasPrefix("quarter") { fraction = Double(numerator) * 0.25 }
+        else if denominatorWord.hasPrefix("third") { fraction = Double(numerator) / 3.0 }
+        else { return nil }
+        // The unit rides the number.
+        let unitWord = String(prefix[numberRange.upperBound...]).trimmingCharacters(in: .whitespaces)
+        guard !unitWord.isEmpty else { return nil }
+        return String(prefix[..<numberRange.lowerBound])
+            + "\(value + fraction) " + unitWord + suffix
+    }
+    private static let fractionCompoundRegex = try! NSRegularExpression(
+        pattern: #"\band\s+(one|two|three)\s+(quarters?|thirds?)\b"#,
+        options: [.caseInsensitive]
+    )
     // Alternatives ("or") and corrections ("no"): the last amount wins.
     private static let alternativeJoinRegex = try! NSRegularExpression(
         pattern: #"\b(or|no|actually|rather|instead|sorry)\b"#, options: [.caseInsensitive]
@@ -1263,14 +1807,34 @@ enum SlotExtractor {
         return NSRange(location: start, length: end - start)
     }
 
+    // Shared seek direction vocabulary, mirroring the Python reader's
+    // _SEEK_BACKWARD/_SEEK_FORWARD. "rewind\w*" catches "rewinding";
+    // "revers\w*" catches "reverse"/"reversing"; "ago" and removal wording
+    // ("take fifteen seconds off the current spot") read backward.
+    private static let seekBackwardPattern =
+        #"back(?:ward|wards)?|rewind\w*|revers\w*|retreat|behind|ago|off\s+the\s+(?:current\s+)?(?:spot|position|place|moment)"#
+    private static let seekForwardPattern =
+        #"forward|forwards|ahead|advance|fast\s*forward"#
     // Include backward/backwards — `\bback\b` does not match inside those words.
-    private static let backRegex = try! NSRegularExpression(pattern: #"\b(back|backward|backwards|rewind|behind)\b"#)
+    private static let backRegex = try! NSRegularExpression(
+        pattern: "\\b(" + seekBackwardPattern + ")\\b", options: [.caseInsensitive])
     // Forward direction cues — ahead, forward, skip ahead, next.
     private static let aheadRegex = try! NSRegularExpression(pattern: #"\b(ahead|forward|skip\s*ahead|next|advance)\b"#)
+    // Directional verbs: a bare amount ("30 seconds") next to one of these
+    // reads forward; without any direction cue it refuses.
+    private static let seekVerbRegex = try! NSRegularExpression(
+        pattern: "\\b(?:skip|jump|" + seekBackwardPattern + "|" + seekForwardPattern + ")\\b",
+        options: [.caseInsensitive])
+    // A correction that names the other direction wins ("back—sorry, forward
+    // twenty seconds"): the later stated direction is the user's.
+    private static let seekCorrectionRegex = try! NSRegularExpression(
+        pattern: "\\b(?:(?:sorry|no|not|actually|never\\s+mind)\\b\\s+(?:to\\s+)?(?:" + seekBackwardPattern + ")\\b[^.!?]{0,40}?\\b(?:" + seekForwardPattern + ")\\b"
+            + "|(?:" + seekBackwardPattern + ")\\b[^.!?]{0,40}?\\b(?:sorry|no|actually|never\\s+mind)\\b[^.!?]{0,40}?\\b(?:" + seekForwardPattern + ")\\b)",
+        options: [.caseInsensitive])
     private static let upRegex = try! NSRegularExpression(pattern: #"\b(up|increase|louder|raise|higher|faster|speed\s*it\s*up|speed\s*up)\b"#)
     private static let downRegex = try! NSRegularExpression(pattern: #"\b(down|decrease|lower|quieter|reduce|slower|slow\s*(it\s*)?down)\b"#)
     private static let numberRegex = try! NSRegularExpression(
-        pattern: #"(?<![A-Za-z])(?:\d+(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s](?:one|two|three|four|five|six|seven|eight|nine))?(?:\s+hundred)?|(?:\w+\s+point\s+\w+|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|oh|hundred)(?:\s+hundred)?(?!\s+quarters)|half|quarter|(?:one|two|three)\s+quarters))(?![A-Za-z])"#,
+        pattern: #"(?<![A-Za-z])((?:\d+|(?:one|two|three|four|five|six|seven|eight|nine)|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety))\s+and\s+a\s+half|(?:\d+(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s](?:one|two|three|four|five|six|seven|eight|nine))?)|\w+(?:\s+\w+){0,3}\s+point\s+\w+(?:\s+\w+){0,2}|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|oh|hundred)(?:\s+(?:hundred|thousand))?(?:\s+(?:hundred|thousand))?(?!\s+quarters)|half|quarter|(?:one|two|three)\s+quarters)(?![A-Za-z])"#,
         options: [.caseInsensitive]
     )
     private static let doubleQuoteRegex = try! NSRegularExpression(pattern: #""([^"]{1,80})""#)

@@ -47,6 +47,22 @@ final class ToolCallMapperTests: XCTestCase {
         XCTAssertNil(ToolCallMapper().map(call))
     }
 
+    func test_map_playbackSeekRelative_directionOnly_unknownValueRefuses() {
+        // With no amount, `direction` must be exactly "forward" or
+        // "backward"; an unknown value must not default to forward.
+        for value in ["back", "rewind", "", "BACKWARD", "ahead"] {
+            let call = ToolCall(name: "playback", arguments: ["action": "seek_relative", "direction": value])
+            XCTAssertNil(ToolCallMapper().map(call), "direction \(value) must refuse")
+        }
+    }
+
+    func test_map_playbackSeekRelative_directionOnly_forwardAccepted() {
+        let call = ToolCall(name: "playback", arguments: ["action": "seek_relative", "direction": "forward"])
+        let intent = ToolCallMapper().map(call)
+        guard let playbackIntent = intent as? PlaybackIntent else { XCTFail(); return }
+        XCTAssertEqual(playbackIntent, .seekRelative(deltaSeconds: nil, direction: .forward))
+    }
+
     func test_map_playbackSeekRelative_zeroDeltaWithNoDirection_refuses() {
         // Zero delta normalizes to "no stated amount"; with no direction
         // stated either, there is nothing to act on — refuse rather than
