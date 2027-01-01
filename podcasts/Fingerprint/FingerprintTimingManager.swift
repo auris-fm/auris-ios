@@ -958,7 +958,6 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
         return queue.sync { main.playbackToReference }
     }
 
-
     /// Candidates that reached the continuous mapping's drift filter but were
     /// rejected. The debug overlay uses this to distinguish "matcher never fired
     /// here" from "matcher fired but everything was filtered out as noise".
