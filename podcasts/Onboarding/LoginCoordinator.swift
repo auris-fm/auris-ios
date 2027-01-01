@@ -20,6 +20,8 @@ class LoginCoordinator: NSObject, OnboardingModel {
     private let setupDefaults: UserDefaults
     /// Builds the provider sign-in.
     private let makeSocialLogin: (SocialAuthProvider, UIViewController) -> SocialLogin
+    /// The account client the email sign-in uses.
+    private let accountClient: AccountApiClient
 
     private var progressAlert: ShiftyLoadingAlert?
 
@@ -27,9 +29,11 @@ class LoginCoordinator: NSObject, OnboardingModel {
     private var newAccountCreated = false
 
     init(setupDefaults: UserDefaults = .standard,
-         makeSocialLogin: @escaping (SocialAuthProvider, UIViewController) -> SocialLogin = { SocialLoginFactory.provider(for: $0, from: $1) }) {
+         makeSocialLogin: @escaping (SocialAuthProvider, UIViewController) -> SocialLogin = { SocialLoginFactory.provider(for: $0, from: $1) },
+         accountClient: AccountApiClient = AccountApiClient()) {
         self.setupDefaults = setupDefaults
         self.makeSocialLogin = makeSocialLogin
+        self.accountClient = accountClient
         let maxCount = bundledImages.count
         let bundledImages = bundledImages
 
@@ -81,7 +85,8 @@ class LoginCoordinator: NSObject, OnboardingModel {
     /// the main actor: a background resumption presenting the alert crashed
     /// iOS 17 with `NSInternalInconsistencyException: Call must be made on
     /// main thread`.
-    func signInWithEmail(email: String, code: String, completion: @escaping (Error?) -> Void, client: AccountApiClient = AccountApiClient()) {
+    @MainActor
+    func signInWithEmail(email: String, code: String, completion: @escaping (Error?) -> Void) {
         guard let navigationController else {
             completion(nil)
             return
@@ -96,7 +101,7 @@ class LoginCoordinator: NSObject, OnboardingModel {
             }
 
             do {
-                _ = try await AuthenticationHelper.signInWithAurisEmail(email: email, code: code, client: client)
+                _ = try await AuthenticationHelper.signInWithAurisEmail(email: email, code: code, client: accountClient)
                 Analytics.track(.userSignedIn, properties: ["source": "email"])
                 completion(nil)
                 listenToSync()
