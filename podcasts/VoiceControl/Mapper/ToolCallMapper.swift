@@ -25,10 +25,13 @@ class ToolCallMapper {
             // Per the recovery contract (PR 59, cloud-seek-relative):
             // The mapper no longer manufactures a default interval for a
             // direction-only call — the sink owns the app's seek interval
-            // and applies it in the request's direction. A request that
-            // stated neither amount nor direction maps to FORWARD.
-            // Zero delta is treated as "no stated amount" — the sink
-            // applies its interval in the request's direction.
+            // and applies it in the request's direction. Zero delta is
+            // treated as "no stated amount".
+            //
+            // A request that stated neither amount nor direction is refused:
+            // defaulting it to FORWARD would turn an extractor gap that
+            // dropped the direction into a skip the wrong way. Refusing it
+            // sends the request to the cloud instead.
             let delta = (args["delta_seconds"] as? Int).flatMap { $0 == 0 ? nil : $0 }
             let direction: SeekDirection
             if let delta {
@@ -36,7 +39,7 @@ class ToolCallMapper {
             } else if let str = args["direction"] as? String {
                 direction = str == "backward" ? .backward : .forward
             } else {
-                direction = .forward
+                return nil
             }
             return .seekRelative(deltaSeconds: delta, direction: direction)
         case "seek_to":

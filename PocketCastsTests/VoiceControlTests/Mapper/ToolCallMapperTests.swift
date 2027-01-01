@@ -39,22 +39,20 @@ final class ToolCallMapperTests: XCTestCase {
         XCTAssertEqual(playbackIntent, .seekRelative(deltaSeconds: nil, direction: .backward))
     }
 
-    func test_map_playbackSeekRelative_neitherDeltaNorDirection() {
+    func test_map_playbackSeekRelative_neitherDeltaNorDirection_refusesToForward() {
         let call = ToolCall(name: "playback", arguments: ["action": "seek_relative"])
-        let intent = ToolCallMapper().map(call)
-        guard let playbackIntent = intent as? PlaybackIntent else { XCTFail(); return }
-        // Neither stated → (nil, FORWARD) so the sink applies its default.
-        XCTAssertEqual(playbackIntent, .seekRelative(deltaSeconds: nil, direction: .forward))
+        // A relative seek with no direction must never default to forward: an
+        // extractor gap that dropped the direction would become a skip the
+        // wrong way. Refuse it so the request goes to the cloud instead.
+        XCTAssertNil(ToolCallMapper().map(call))
     }
 
-    func test_map_playbackSeekRelative_zeroDeltaNormalizedToNil() {
-        // Zero delta is treated as "no stated amount" — normalizes to nil
-        // so the sink applies its interval in the request's direction.
+    func test_map_playbackSeekRelative_zeroDeltaWithNoDirection_refuses() {
+        // Zero delta normalizes to "no stated amount"; with no direction
+        // stated either, there is nothing to act on — refuse rather than
+        // default to forward.
         let call = ToolCall(name: "playback", arguments: ["action": "seek_relative", "delta_seconds": 0])
-        let intent = ToolCallMapper().map(call)
-        guard let playbackIntent = intent as? PlaybackIntent else { XCTFail(); return }
-        XCTAssertEqual(playbackIntent, .seekRelative(deltaSeconds: nil, direction: .forward),
-                       "zero delta normalizes to nil")
+        XCTAssertNil(ToolCallMapper().map(call))
     }
 
     func test_map_playbackSeekRelative_zeroDeltaWithDirectionPreservesDirection() {
