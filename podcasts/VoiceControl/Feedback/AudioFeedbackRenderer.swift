@@ -40,8 +40,10 @@ class AudioFeedbackRenderer {
             // hear it to the end.
             if !lineFinished || Task.isCancelled {
                 onResponseInterrupted?(response)
-            } else {
-                // A completed render is the current one: nothing is playing any more.
+            }
+            // A finished render IS the current one until superseded: nothing is playing any more.
+            // A superseded task leaves the flag to the response that displaced it.
+            if !Task.isCancelled {
                 renderInFlight = false
             }
         }

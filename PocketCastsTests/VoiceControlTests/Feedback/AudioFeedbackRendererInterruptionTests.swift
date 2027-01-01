@@ -144,6 +144,24 @@ final class AudioFeedbackRendererInterruptionTests: XCTestCase {
                       "a line the engine did not finish is reported interrupted; got \(interrupted)")
     }
 
+    /// AFTER AN UNFINISHED, UNCANCELLED LINE NOTHING IS RENDERING ANY MORE: `renderInFlight` is
+    /// reset for any current task, so the next wake cue ducks again instead of playing straight
+    /// on the earcon player for ever.
+    func test_aCueAfterAnUnfinishedLine_ducksAgain() {
+        let player = InterruptionEarconPlayer()
+        let ducker = RecordingDucker()
+        let renderer = AudioFeedbackRenderer(earconPlayer: player, ttsEngine: UnfinishedTtsEngine(), ducker: ducker)
+
+        renderer.render(.spoken(SpokenLine(text: "read back", language: "en")))
+        XCTAssertTrue(pumpUntil { ducker.unduckCount == 1 }, "premise: the rendered line finished rendering")
+
+        renderer.playEarcon(.wakeWord)
+        XCTAssertTrue(pumpUntil { player.played.withLock { $0 } == [.wakeWord] }, "the cue is heard")
+        XCTAssertTrue(pumpUntil { ducker.unduckCount == 2 },
+                      "the cue after an unfinished line ducks and unducks; ducks=\(ducker.duckCount) unducks=\(ducker.unduckCount)")
+        XCTAssertEqual(ducker.duckCount, 2, "a cue after an unfinished line ducks again")
+    }
+
     private static func spokenText(of response: VoiceResponse) -> String? {
         switch response {
         case .spoken(let line): return line.text
