@@ -270,7 +270,7 @@
     <key>auris_signin_agreement_privacy</key>
     <string>[Политика конфиденциальности](%@)</string>
     <key>auris_signin_google_unavailable</key>
-    <string>Вход через Google недоступен на этом устройстве</string>
+    <string>Вход через Google недоступен на этом устройстве.</string>
     <key>auris_terms_notice_agree</key>
     <string>Принять обновлённые условия</string>
     <key>auris_terms_notice_failed_message</key>

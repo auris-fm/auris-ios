@@ -22,9 +22,11 @@ enum SetupSignInProvider: String, CaseIterable {
         SocialLoginAvailability.isAvailable(socialProvider, googleClientId: googleClientId)
     }
 
-    /// The disabled button's reason, mirroring the login landing screen. Nil when enabled.
+    /// The disabled button's reason, mirroring the login landing screen. Nil when the button is
+    /// enabled, and always nil for Apple — only Google has an unavailable state.
     func unavailableMessage(googleClientId: String) -> String? {
-        SocialLoginAvailability.googleButtonDisplay(googleClientId: googleClientId).unavailableMessage
+        guard self == .google else { return nil }
+        return SocialLoginAvailability.googleButtonDisplay(googleClientId: googleClientId).unavailableMessage
     }
 }
 

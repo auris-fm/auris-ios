@@ -270,7 +270,7 @@ Descarga la aplicación para disfrutar de la experiencia completa.</string>
     <key>auris_signin_agreement_privacy</key>
     <string>[Política de privacidad](%@)</string>
     <key>auris_signin_google_unavailable</key>
-    <string>El inicio de sesión con Google no está disponible en este dispositivo</string>
+    <string>El inicio de sesión con Google no está disponible en este dispositivo.</string>
     <key>auris_terms_notice_agree</key>
     <string>Aceptar las Condiciones actualizadas</string>
     <key>auris_terms_notice_failed_message</key>

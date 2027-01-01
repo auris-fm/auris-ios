@@ -268,7 +268,7 @@ Téléchargez l’application pour vivre pleinement l’expérience !</string>
     <key>auris_signin_agreement_privacy</key>
     <string>[Politique de confidentialité](%@)</string>
     <key>auris_signin_google_unavailable</key>
-    <string>La connexion avec Google n’est pas disponible sur cet appareil</string>
+    <string>La connexion avec Google n’est pas disponible sur cet appareil.</string>
     <key>auris_terms_notice_agree</key>
     <string>Accepter les Conditions mises à jour</string>
     <key>auris_terms_notice_failed_message</key>

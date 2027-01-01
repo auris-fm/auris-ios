@@ -270,7 +270,7 @@ Ladda ner appen för att få den fullständiga upplevelsen.</string>
     <key>auris_signin_agreement_privacy</key>
     <string>[Integritetspolicy](%@)</string>
     <key>auris_signin_google_unavailable</key>
-    <string>Google-inloggning är inte tillgänglig på den här enheten</string>
+    <string>Google-inloggning är inte tillgänglig på den här enheten.</string>
     <key>auris_terms_notice_agree</key>
     <string>Godkänn uppdaterade villkor</string>
     <key>auris_terms_notice_failed_message</key>

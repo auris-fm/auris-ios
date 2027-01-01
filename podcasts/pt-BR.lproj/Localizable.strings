@@ -270,7 +270,7 @@ Faça download do aplicativo para ter uma experiência completa!</string>
     <key>auris_signin_agreement_privacy</key>
     <string>[Política de privacidade](%@)</string>
     <key>auris_signin_google_unavailable</key>
-    <string>O login com o Google não está disponível neste dispositivo</string>
+    <string>O login com o Google não está disponível neste dispositivo.</string>
     <key>auris_terms_notice_agree</key>
     <string>Aceitar os Termos atualizados</string>
     <key>auris_terms_notice_failed_message</key>

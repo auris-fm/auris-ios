@@ -314,23 +314,17 @@ struct SetupAccountStepView: View {
                         .disabled(!isEnabled)
                         .opacity(isEnabled ? 1 : 0.5)
                         .accessibilityIdentifier("setup.signin.provider.\(provider.rawValue)")
-                    if let note = provider.unavailableMessage(googleClientId: SetupAccountModel.googleClientId) {
-                        Text(note)
-                            .font(SetupDesign.bodyFont)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .foregroundColor(SetupDesign.muted)
-                    }
                 } else {
                     SetupProviderButton(title: title) { onProvider(provider) }
                         .disabled(!isEnabled)
                         .opacity(isEnabled ? 1 : 0.5)
                         .accessibilityIdentifier("setup.signin.provider.\(provider.rawValue)")
-                    if let note = provider.unavailableMessage(googleClientId: SetupAccountModel.googleClientId) {
-                        Text(note)
-                            .font(SetupDesign.bodyFont)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .foregroundColor(SetupDesign.muted)
-                    }
+                }
+                if let note = provider.unavailableMessage(googleClientId: SetupAccountModel.googleClientId) {
+                    Text(note)
+                        .font(SetupDesign.bodyFont)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .foregroundColor(SetupDesign.muted)
                 }
             }
 

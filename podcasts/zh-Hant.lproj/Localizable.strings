@@ -270,7 +270,7 @@ Tap the button below to sign into your Auris account again.</string>
     <key>auris_signin_agreement_privacy</key>
     <string>[隱私權政策](%@)</string>
     <key>auris_signin_google_unavailable</key>
-    <string>此裝置不支援 Google 登入</string>
+    <string>此裝置上無法使用 Google 登入。</string>
     <key>auris_terms_notice_agree</key>
     <string>同意更新後的條款</string>
     <key>auris_terms_notice_failed_message</key>

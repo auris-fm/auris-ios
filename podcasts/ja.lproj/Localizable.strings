@@ -270,7 +270,7 @@
     <key>auris_signin_agreement_privacy</key>
     <string>[プライバシーポリシー](%@)</string>
     <key>auris_signin_google_unavailable</key>
-    <string>このデバイスではGoogleでサインインできません</string>
+    <string>この端末では Google ログインは利用できません。</string>
     <key>auris_terms_notice_agree</key>
     <string>更新後の利用規約に同意</string>
     <key>auris_terms_notice_failed_message</key>

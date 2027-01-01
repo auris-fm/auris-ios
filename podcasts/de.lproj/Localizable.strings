@@ -270,7 +270,7 @@ Lade die App herunter, um das bestmögliche Erlebnis zu erhalten!</string>
     <key>auris_signin_agreement_privacy</key>
     <string>[Datenschutzerklärung](%@)</string>
     <key>auris_signin_google_unavailable</key>
-    <string>Die Google-Anmeldung ist auf diesem Gerät nicht verfügbar</string>
+    <string>Die Google-Anmeldung ist auf diesem Gerät nicht verfügbar.</string>
     <key>auris_terms_notice_agree</key>
     <string>Aktualisierten Bedingungen zustimmen</string>
     <key>auris_terms_notice_failed_message</key>

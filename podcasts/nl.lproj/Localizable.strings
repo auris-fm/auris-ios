@@ -268,7 +268,7 @@ Download de app voor de volledige ervaring!</string>
     <key>auris_signin_agreement_privacy</key>
     <string>[Privacybeleid](%@)</string>
     <key>auris_signin_google_unavailable</key>
-    <string>Inloggen met Google is niet beschikbaar op dit apparaat</string>
+    <string>Inloggen met Google is niet beschikbaar op dit apparaat.</string>
     <key>auris_terms_notice_agree</key>
     <string>Akkoord met bijgewerkte voorwaarden</string>
     <key>auris_terms_notice_failed_message</key>

@@ -69,6 +69,16 @@ final class SetupAccountSignInTests: XCTestCase {
             SocialLoginAvailability.googleButtonDisplay(googleClientId: "").isEnabled,
             "the shown button must be the disabled one, driven by the same rule as the login screen"
         )
+        XCTAssertNil(
+            SetupSignInProvider.apple.unavailableMessage(googleClientId: ""),
+            "Apple has no unavailable state, so its button must carry no note"
+        )
+        XCTAssertEqual(
+            SetupSignInProvider.google.unavailableMessage(googleClientId: ""),
+            L10n.aurisSigninGoogleUnavailable,
+            "the note sits under the Google button only"
+        )
+        XCTAssertTrue(SetupSignInProvider.apple.isEnabled(googleClientId: ""))
     }
 
     func testTheClientIdComesFromTheSameSourceTheLoginScreenUses() {
