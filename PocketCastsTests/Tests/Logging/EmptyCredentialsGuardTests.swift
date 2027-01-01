@@ -27,9 +27,8 @@ final class EmptyCredentialsGuardTests: XCTestCase {
     }
 
     /// The view iterates this selection, so it — not just the predicate — must drop Google when
-    /// there is no client ID. Pins the list the buttons are actually built from.
-    ///
-    /// Red: `providers` returning `allCases` unfiltered fails here even with the predicate intact.
+    /// there is no client ID. Pins the list the buttons are actually built from — the enabled
+    /// selection, not the shown one.
     func test_providerSelectionDropsGoogleWithoutAClientId() {
         let offered = SocialLoginAvailability.enabledProviders(googleClientId: "")
         XCTAssertFalse(offered.contains(.google), "the button list must not offer Google")

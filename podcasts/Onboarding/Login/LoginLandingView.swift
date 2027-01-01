@@ -356,6 +356,9 @@ struct SocialLoginButtons: View {
                     .buttonStyle(SocialButtonStyle(imageName: AppTheme.socialIconGoogleImageName(), maxContentSizeCategory: .accessibilityMedium))
                     .disabled(!display.isEnabled)
                     .opacity(display.isEnabled ? 1 : 0.5)
+                    // VoiceOver reads the reason line for a sighted user only; the hint gives
+                    // the button itself the explanation.
+                    .accessibilityHint(display.unavailableMessage ?? "")
                     if let unavailableMessage = display.unavailableMessage {
                         Text(unavailableMessage)
                             .font(.footnote)

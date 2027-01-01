@@ -42,8 +42,6 @@ enum SocialLoginAvailability {
         SocialAuthProvider.allCases
     }
 
-    /// The providers this build should show, in the enum's own order. Takes the client ID so a
-    /// control can drive the same selection the view uses without real credentials.
     /// The providers that can actually sign in on this build, in the enum's order — the same
     /// selection the buttons' enabled state uses. Takes the client ID so a control can drive
     /// it without real credentials.

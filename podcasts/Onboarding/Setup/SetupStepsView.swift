@@ -309,16 +309,21 @@ struct SetupAccountStepView: View {
                     ? L10n.onboardingSetupContinueApple
                     : L10n.onboardingSetupContinueGoogle
                 let isEnabled = provider.isEnabled(googleClientId: SetupAccountModel.googleClientId)
+                // VoiceOver reads the reason line for a sighted user only; the hint gives the
+                // button itself the explanation.
+                let hint = provider.unavailableMessage(googleClientId: SetupAccountModel.googleClientId) ?? ""
                 if index == 0 {
                     SetupPrimaryButton(title: title) { onProvider(provider) }
                         .disabled(!isEnabled)
                         .opacity(isEnabled ? 1 : 0.5)
                         .accessibilityIdentifier("setup.signin.provider.\(provider.rawValue)")
+                        .accessibilityHint(hint)
                 } else {
                     SetupProviderButton(title: title) { onProvider(provider) }
                         .disabled(!isEnabled)
                         .opacity(isEnabled ? 1 : 0.5)
                         .accessibilityIdentifier("setup.signin.provider.\(provider.rawValue)")
+                        .accessibilityHint(hint)
                 }
                 if let note = provider.unavailableMessage(googleClientId: SetupAccountModel.googleClientId) {
                     Text(note)
