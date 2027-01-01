@@ -56,7 +56,11 @@ class TopLevelSettingsCell: ThemeableCell {
         super.awakeFromNib()
 
         contentView.addSubview(reasonLabel)
-        titleToReasonConstraint = settingsLabel.bottomAnchor.constraint(equalTo: reasonLabel.topAnchor, constant: -2)
+        // `lessThanOrEqualTo`: the xib's 70 pt minimum height leaves slack the title and
+        // reason labels must not absorb (hugging is equal on both) — a required equality
+        // would stretch them and make the -2 gap solver-dependent. With `<=`, the labels
+        // keep their intrinsic heights and the slack falls below the reason line.
+        titleToReasonConstraint = settingsLabel.bottomAnchor.constraint(lessThanOrEqualTo: reasonLabel.topAnchor, constant: -2)
         for constraint in contentView.constraints where constraint.firstItem === settingsLabel && constraint.firstAttribute == .bottom {
             titleLabelBottomPin = constraint
         }
@@ -86,7 +90,11 @@ class TopLevelSettingsCell: ThemeableCell {
         titleToReasonConstraint?.isActive = true
         settingsLabel.style = .primaryText02
         settingsLabel.isEnabled = false
-        accessibilityTraits = accessibilityTraits.union(.notEnabled)
+        // The cell is a container (not an accessibility element on its own), so the trait
+        // lands on a combined element: VoiceOver reads title + reason as one dimmed row.
+        isAccessibilityElement = true
+        accessibilityLabel = [settingsLabel.text, reason].compactMap { $0 }.joined(separator: ", ")
+        accessibilityTraits = .button.union(.notEnabled)
         showsDisclosureIndicator = false
         selectionStyle = .none
     }
@@ -100,6 +108,8 @@ class TopLevelSettingsCell: ThemeableCell {
         titleLabelBottomPin?.isActive = true
         settingsLabel.style = .primaryText01
         settingsLabel.isEnabled = true
+        isAccessibilityElement = false
+        accessibilityLabel = nil
         accessibilityTraits = accessibilityTraits.subtracting(.notEnabled)
         if showsDisclosureIndicator == false {
             showsDisclosureIndicator = true
