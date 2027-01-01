@@ -26,15 +26,11 @@ class TopLevelSettingsCell: ThemeableCell {
 
     /// The xib pins `settingsLabel` to the content view's top and bottom. While the reason
     /// line is shown both pins come off and the title→reason block is centred vertically
-    /// in the row via `blockGuide`; on the plain row the pins are restored unless a
-    /// reason line is shown.
+    /// in the row via `blockGuide`; on the plain row the pins are restored.
     private var titleLabelBottomPin: NSLayoutConstraint?
     private var titleLabelTopPin: NSLayoutConstraint?
     private var titleToReasonConstraint: NSLayoutConstraint?
-    private lazy var blockGuide: UILayoutGuide = {
-        let guide = UILayoutGuide()
-        return guide
-    }()
+    private let blockGuide = UILayoutGuide()
     private var blockConstraints: [NSLayoutConstraint] = []
 
     var showsPlusIndicator = false {
@@ -90,8 +86,7 @@ class TopLevelSettingsCell: ThemeableCell {
             blockGuide.topAnchor.constraint(greaterThanOrEqualTo: contentView.layoutMarginsGuide.topAnchor, constant: 4),
             blockGuide.bottomAnchor.constraint(lessThanOrEqualTo: contentView.layoutMarginsGuide.bottomAnchor, constant: -4),
         ]
-        NSLayoutConstraint.activate(blockConstraints)
-        blockConstraints.forEach { $0.isActive = false }
+        // Inactive until the reason line is shown (configureVoiceControlDisabled).
 
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: TopLevelSettingsCell, _) in
             view.updateSize()
