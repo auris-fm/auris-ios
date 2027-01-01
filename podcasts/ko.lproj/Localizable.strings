@@ -18,6 +18,7 @@
 "auris_signin_agreement_email" = "로그인하려면 만 18세 이상이어야 합니다. 신규 사용자는 이메일로 계속하면 계정이 생성되며 [이용약관](%@)에 동의하는 것으로 간주됩니다.";
 "auris_signin_agreement_google_email" = "로그인하려면 만 18세 이상이어야 합니다. 신규 사용자는 Google 또는 이메일로 계속하면 계정이 생성되며 [이용약관](%@)에 동의하는 것으로 간주됩니다.";
 "auris_signin_agreement_privacy" = "[개인정보 처리방침](%@)";
+"auris_signin_google_unavailable" = "이 기기에서는 Google 로그인을 사용할 수 없습니다";
 "auris_terms_notice_agree" = "업데이트된 약관에 동의";
 "auris_terms_notice_failed_message" = "동의를 저장할 수 없습니다. 다시 시도해 주세요.";
 "auris_terms_notice_failed_title" = "약관에 동의할 수 없습니다";

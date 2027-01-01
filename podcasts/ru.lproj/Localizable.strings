@@ -269,6 +269,8 @@
     <string>Войти могут пользователи не младше 18 лет. Если вы здесь впервые, вход через Google или email создаёт аккаунт и означает согласие с [Условиями использования](%@).</string>
     <key>auris_signin_agreement_privacy</key>
     <string>[Политика конфиденциальности](%@)</string>
+    <key>auris_signin_google_unavailable</key>
+    <string>Вход через Google недоступен на этом устройстве</string>
     <key>auris_terms_notice_agree</key>
     <string>Принять обновлённые условия</string>
     <key>auris_terms_notice_failed_message</key>

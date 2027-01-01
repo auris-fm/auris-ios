@@ -269,6 +269,8 @@ Descarrega l'app per a una experiència completa!</string>
     <string>Has de tenir 18 anys o més per iniciar sessió. Si ets nou, continuar amb Google o correu electrònic crea un compte i significa que acceptes les [Condicions del servei](%@).</string>
     <key>auris_signin_agreement_privacy</key>
     <string>[Política de privadesa](%@)</string>
+    <key>auris_signin_google_unavailable</key>
+    <string>L’inici de sessió amb Google no està disponible en aquest dispositiu</string>
     <key>auris_terms_notice_agree</key>
     <string>Accepta les Condicions actualitzades</string>
     <key>auris_terms_notice_failed_message</key>

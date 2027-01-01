@@ -18,6 +18,7 @@
 "auris_signin_agreement_email" = "要登入就要滿 18 歲。如果你係新用戶，用電郵繼續就會建立帳戶，並代表你同意[服務條款](%@)。";
 "auris_signin_agreement_google_email" = "要登入就要滿 18 歲。如果你係新用戶，用 Google 或者電郵繼續就會建立帳戶，並代表你同意[服務條款](%@)。";
 "auris_signin_agreement_privacy" = "[私隱政策](%@)";
+"auris_signin_google_unavailable" = "呢部裝置用唔到 Google 登入";
 "auris_terms_notice_agree" = "同意更新咗嘅條款";
 "auris_terms_notice_failed_message" = "記錄唔到你嘅同意。唔該再試一次。";
 "auris_terms_notice_failed_title" = "同意唔到條款";

@@ -269,6 +269,8 @@ Tap the button below to sign into your Auris account again.</string>
     <string>您必須年滿18歲才能登入。如果您是新使用者，透過 Google 或電子郵件繼續將建立帳號，即表示您同意[服務條款](%@)。</string>
     <key>auris_signin_agreement_privacy</key>
     <string>[隱私權政策](%@)</string>
+    <key>auris_signin_google_unavailable</key>
+    <string>此裝置不支援 Google 登入</string>
     <key>auris_terms_notice_agree</key>
     <string>同意更新後的條款</string>
     <key>auris_terms_notice_failed_message</key>

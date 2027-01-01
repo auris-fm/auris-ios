@@ -339,16 +339,29 @@ struct SocialLoginButtons: View {
     let coordinator: LoginCoordinator
 
     var body: some View {
-        ForEach(SocialLoginAvailability.availableProviders, id: \.self) { provider in
+        ForEach(SocialAuthProvider.allCases, id: \.self) { provider in
             switch provider {
             case .apple:
                 Button(L10n.socialSignInContinueWithApple) {
                     coordinator.signIn(with: provider)
                 }.buttonStyle(SocialButtonStyle(imageName: AppTheme.socialIconAppleImageName(theme: theme), maxContentSizeCategory: .accessibilityMedium))
             case .google:
-                Button(L10n.socialSignInContinueWithGoogle) {
-                    coordinator.signIn(with: provider)
-                }.buttonStyle(SocialButtonStyle(imageName: AppTheme.socialIconGoogleImageName(), maxContentSizeCategory: .accessibilityMedium))
+                // Offered even when this build can't sign in with Google: the
+                // button disables with the reason rather than disappearing.
+                let display = SocialLoginAvailability.googleButtonDisplay(googleClientId: ApiCredentials.googleSignInSecret)
+                VStack(spacing: 6) {
+                    Button(L10n.socialSignInContinueWithGoogle) {
+                        coordinator.signIn(with: provider)
+                    }
+                    .buttonStyle(SocialButtonStyle(imageName: AppTheme.socialIconGoogleImageName(), maxContentSizeCategory: .accessibilityMedium))
+                    .disabled(!display.isEnabled)
+                    .opacity(display.isEnabled ? 1 : 0.5)
+                    if let unavailableMessage = display.unavailableMessage {
+                        Text(unavailableMessage)
+                            .font(.footnote)
+                            .foregroundColor(theme.primaryText02)
+                    }
+                }
             }
         }
     }

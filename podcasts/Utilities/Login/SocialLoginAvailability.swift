@@ -9,6 +9,22 @@ import PocketCastsServer
 /// with Google". Hiding the button when there is no client ID keeps that tap from existing.
 enum SocialLoginAvailability {
 
+    /// What the sign-in screen shows for one provider in this build.
+    struct ButtonDisplay: Equatable {
+        let isEnabled: Bool
+        /// Why the button is disabled — shown beside it. Nil when enabled.
+        let unavailableMessage: String?
+    }
+
+    /// Apple's button needs no credentials; the Google button stays visible but
+    /// disabled with its reason when no client ID is configured — a hidden
+    /// button reads as if the app dropped Google sign-in entirely.
+    static func googleButtonDisplay(googleClientId: String) -> ButtonDisplay {
+        googleClientId.isEmpty
+            ? ButtonDisplay(isEnabled: false, unavailableMessage: L10n.aurisSigninGoogleUnavailable)
+            : ButtonDisplay(isEnabled: true, unavailableMessage: nil)
+    }
+
     static func isAvailable(_ provider: SocialAuthProvider, googleClientId: String) -> Bool {
         switch provider {
         case .apple:
