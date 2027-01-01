@@ -2897,5 +2897,53 @@
       "delta_seconds": 30
     },
     "input": "en"
+  },
+  {
+    "rule": "negated-only direction fails (spec pin: no usable direction, no guess)",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "30 seconds not forward",
+    "params": null,
+    "input": "en"
+  },
+  {
+    "rule": "negated-only direction fails (spec pin: no usable direction, no guess)",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "not forward thirty seconds",
+    "params": null,
+    "input": "en"
+  },
+  {
+    "rule": "negated-only direction fails (spec pin: no usable direction, no guess)",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip thirty seconds not forward",
+    "params": null,
+    "input": "en"
+  },
+  {
+    "rule": "negated-only direction fails (spec pin: no usable direction, no guess)",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "30 seconds not back",
+    "params": null,
+    "input": "en"
+  },
+  {
+    "rule": "negated-only direction fails (spec pin: no usable direction, no guess)",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "move thirty seconds not back",
+    "params": null,
+    "input": "en"
+  },
+  {
+    "rule": "negated-only direction fails (spec pin: no usable direction, no guess)",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip 30 seconds not back",
+    "params": null,
+    "input": "en"
   }
 ]
