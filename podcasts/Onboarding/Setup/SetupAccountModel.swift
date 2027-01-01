@@ -1,8 +1,9 @@
 import Foundation
 import PocketCastsServer
 
-/// Step 4 — the optional account. Providers come first (Apple, then Google when a client ID is
-/// configured), email second, "Continue as guest" last, with the agreement line above the choices.
+/// Step 4 — the optional account. Providers come first (Apple, then Google — always shown,
+/// disabled with its note when no client ID is configured), email second, "Continue as guest"
+/// last, with the agreement line above the choices.
 enum SetupSignInProvider: String, CaseIterable {
     case apple
     case google
@@ -15,12 +16,15 @@ enum SetupSignInProvider: String, CaseIterable {
         }
     }
 
-    static func configured(googleClientId: String?) -> [SetupSignInProvider] {
-        var providers: [SetupSignInProvider] = [.apple]
-        if let googleClientId, !googleClientId.isEmpty {
-            providers.append(.google)
-        }
-        return providers
+    /// Whether this build's button is enabled. Apple always is; Google follows the one rule in
+    /// `SocialLoginAvailability` — the same rule that disables the login landing screen's button.
+    func isEnabled(googleClientId: String) -> Bool {
+        SocialLoginAvailability.isAvailable(socialProvider, googleClientId: googleClientId)
+    }
+
+    /// The disabled button's reason, mirroring the login landing screen. Nil when enabled.
+    func unavailableMessage(googleClientId: String) -> String? {
+        SocialLoginAvailability.googleButtonDisplay(googleClientId: googleClientId).unavailableMessage
     }
 }
 
@@ -39,15 +43,9 @@ struct SetupAccountModel {
         self.providers = providers
     }
 
-    /// The providers this build can really offer: Google only where a client ID is configured,
-    /// because Google Sign-In raises (and crashes) with an empty one.
-    static func configuredProviders(googleClientId: String) -> [SetupSignInProvider] {
-        var result: [SetupSignInProvider] = [.apple]
-        if !googleClientId.isEmpty {
-            result.append(.google)
-        }
-        return result
-    }
+    /// The providers step 4 shows: both buttons always, since a build without a Google client ID
+    /// disables its Google button (with the note) rather than hiding it, like the login screen.
+    static var configuredProviders: [SetupSignInProvider] { SetupSignInProvider.allCases }
 
     /// Google's client ID, from the one source the login screen uses.
     static var googleClientId: String { ApiCredentials.googleSignInSecret }

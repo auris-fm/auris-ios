@@ -11,7 +11,7 @@ final class SetupAccountSignInTests: XCTestCase {
     }
 
     func testGoogleReachesGoogleSignInWhenABuildHasAClientId() {
-        var model = SetupAccountModel(providers: SetupAccountModel.configuredProviders(googleClientId: "a-client-id"))
+        var model = SetupAccountModel(providers: SetupAccountModel.configuredProviders)
         XCTAssertEqual(model.providerTapped(.google), .signIn(.google))
         XCTAssertEqual(model.providerTapped(.google).providerArgument?.socialProvider, .google)
     }
@@ -55,15 +55,29 @@ final class SetupAccountSignInTests: XCTestCase {
         XCTAssertTrue(SetupFlowModel(defaults: defaults).isDone)
     }
 
-    func testGoogleIsNotOfferedWithoutAClientId() {
-        XCTAssertEqual(SetupAccountModel.configuredProviders(googleClientId: ""), [.apple],
-                       "Google Sign-In crashes on an empty client ID, so the button must not exist")
+    /// Step 4 offers Google the same way the login landing screen does: the button stays
+    /// visible and disabled with its reason when no client ID is configured, instead of
+    /// disappearing — a missing button reads as if Auris dropped Google sign-in.
+    /// Red: `configuredProviders` used to hide Google entirely.
+    func testGoogleIsAlwaysOfferedWithoutAClientId() {
+        XCTAssertEqual(
+            SetupAccountModel.configuredProviders,
+            [.apple, .google],
+            "step 4 must keep showing the Google button; it disables with the note instead"
+        )
+        XCTAssertFalse(
+            SocialLoginAvailability.googleButtonDisplay(googleClientId: "").isEnabled,
+            "the shown button must be the disabled one, driven by the same rule as the login screen"
+        )
     }
 
     func testTheClientIdComesFromTheSameSourceTheLoginScreenUses() {
         XCTAssertEqual(SetupAccountModel.googleClientId, ApiCredentials.googleSignInSecret)
-        XCTAssertEqual(SetupAccountModel.configuredProviders(googleClientId: ApiCredentials.googleSignInSecret).contains(.google),
-                       !ApiCredentials.googleSignInSecret.isEmpty)
+        XCTAssertEqual(
+            SetupSignInProvider.google.isEnabled(googleClientId: ApiCredentials.googleSignInSecret),
+            !ApiCredentials.googleSignInSecret.isEmpty,
+            "the Google button's enabled state follows the same client ID the login screen uses"
+        )
     }
 
     func testEmailReachesTheEmailPath() {

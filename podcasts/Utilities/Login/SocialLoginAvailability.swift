@@ -5,8 +5,9 @@ import PocketCastsServer
 ///
 /// `GIDSignIn` raises `NSInvalidArgumentException` when its configured client ID is empty, and an
 /// Objective-C exception crossing the Swift continuation in `GoogleSocialLogin` crashes rather than
-/// throwing. A build archived with empty credentials would therefore crash on tapping "Continue
-/// with Google". Hiding the button when there is no client ID keeps that tap from existing.
+/// throwing. A build archived with empty credentials must never reach that tap: its Google button
+/// is disabled with a note instead — on every sign-in screen, not hidden, which would read as if
+/// the app dropped Google sign-in.
 enum SocialLoginAvailability {
 
     /// What the sign-in screen shows for one provider in this build.
@@ -20,9 +21,9 @@ enum SocialLoginAvailability {
     /// disabled with its reason when no client ID is configured — a hidden
     /// button reads as if the app dropped Google sign-in entirely.
     static func googleButtonDisplay(googleClientId: String) -> ButtonDisplay {
-        googleClientId.isEmpty
-            ? ButtonDisplay(isEnabled: false, unavailableMessage: L10n.aurisSigninGoogleUnavailable)
-            : ButtonDisplay(isEnabled: true, unavailableMessage: nil)
+        isAvailable(.google, googleClientId: googleClientId)
+            ? ButtonDisplay(isEnabled: true, unavailableMessage: nil)
+            : ButtonDisplay(isEnabled: false, unavailableMessage: L10n.aurisSigninGoogleUnavailable)
     }
 
     static func isAvailable(_ provider: SocialAuthProvider, googleClientId: String) -> Bool {
