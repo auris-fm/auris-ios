@@ -1954,7 +1954,7 @@ podcasts partout avec</string>
     <key>onboarding_setup_heard_you</key>
     <string>Je vous ai entendu.</string>
     <key>onboarding_setup_listen_without_voice</key>
-    <string>Écouter sans commandes vocales</string>
+    <string>Ignorer les commandes vocales</string>
     <key>onboarding_setup_mic_row_external_body</key>
     <string>Les commandes vocales utilisent votre micro connecté.</string>
     <key>onboarding_setup_mic_row_external_title</key>
