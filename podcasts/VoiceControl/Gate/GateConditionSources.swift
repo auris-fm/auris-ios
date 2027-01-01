@@ -196,9 +196,16 @@ class LiveConditionMonitor: ObservableObject {
         return .none
     }
 
+    /// The screen-owned mic yield request (`MicYieldRequest`, voice-control-core.md
+    /// `NotYieldingMic`): while Help & feedback is open the conflicts rule blocks and the
+    /// mic is released to keyboard dictation.
+    private let micYieldRequest: MicYieldRequest
+
     init(gracePeriodSignal: GracePeriodSignal,
          playbackContextPublisher: AnyPublisher<Bool, Never>? = nil,
-         setupListening: SetupListening = .finished) {
+         setupListening: SetupListening = .finished,
+         micYieldRequest: MicYieldRequest = .shared) {
+        self.micYieldRequest = micYieldRequest
         self.foregroundSource = ForegroundConditionSource(gracePeriodSignal: gracePeriodSignal)
         self.gracePeriodSignal = gracePeriodSignal
         self.playbackContextSource = playbackContextPublisher.map { PlaybackContextConditionSource(publisher: $0) }
@@ -218,6 +225,20 @@ class LiveConditionMonitor: ObservableObject {
         // its change event), so `notOnCall` is permanently `.allowed` and the `.onCall` off
         // reason was unreachable. Deleted per monthly review; restoring a call check means
         // wiring a real observer and re-introducing the case.
+        micYieldRequest.$open
+            .sink { [weak self] open in
+                guard let self else { return }
+                FileLog.shared.addMessage("[VoicePipeline] MicYield: \(open)")
+                self.conflicts = GateConflicts(
+                    notOnCall: self.conflicts.notOnCall,
+                    notCasting: self.conflicts.notCasting,
+                    batteryOk: self.conflicts.batteryOk,
+                    otherAppPlaying: self.conflicts.otherAppPlaying,
+                    notYieldingMic: open ? .blocked(reason: "NotYieldingMic") : .allowed
+                )
+            }
+            .store(in: &cancellables)
+
         batterySource.publisher
             .sink { [weak self] in
                 guard let self else { return }

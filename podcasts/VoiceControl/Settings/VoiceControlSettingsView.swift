@@ -46,7 +46,7 @@ struct VoiceControlSettingsView: View {
             // microphone is required" is deliberately not reproduced here — it would state
             // something false about this build.
             Section {
-                statusRow(label: L10n.voiceControlStatus, value: primaryStatusText(service.gatePosture))
+                statusRow(label: L10n.voiceControlStatus, value: voiceControlStatusText(posture: service.gatePosture, isListening: service.isListening))
             }
 
             // The sharing rows embed as PLAIN sections in this single List (reviewer on
@@ -126,7 +126,12 @@ struct VoiceControlSettingsView: View {
         }
     }
 
-    private func primaryStatusText(_ posture: GatePosture) -> String {
+}
+
+
+/// The settings status mapping (voice-control-core.md "Settings show current status"): the
+/// blocked-condition detail, active while capture actually runs, otherwise Off.
+func voiceControlStatusText(posture: GatePosture, isListening: Bool) -> String {
         // Per the spec's settings status mapping:
         // Check specific blocked conditions with per-field detail
         if posture.offReason == .setupNotReady {
@@ -151,6 +156,13 @@ struct VoiceControlSettingsView: View {
             if case .blocked = posture.conflicts.notCasting {
                 return L10n.voiceControlStatusBlockedAirplay
             }
+            // `NotYieldingMic` has no status of its own (voice-control-core.md): the request
+            // lasts only while Help & feedback is open, so the row behind the sheet reads as
+            // if voice control were off — capture is not running — and returns to its usual
+            // status when the sheet closes.
+            if case .blocked = posture.conflicts.notYieldingMic {
+                return L10n.off
+            }
             return L10n.voiceControlStatusBlocked
         }
         if posture.offReason == .noContext {
@@ -164,16 +176,14 @@ struct VoiceControlSettingsView: View {
         }
         // "Active" requires actual capture: the posture stays `listening` whenever the route is
         // eligible, including when a start failed, so eligibility alone must not read as listening.
-        if service.isListening, posture.listeningMode == .continuous {
+        if isListening, posture.listeningMode == .continuous {
             return L10n.voiceControlStatusActiveGrace
         }
-        if service.isListening, posture.listeningMode == .wakeWord {
+        if isListening, posture.listeningMode == .wakeWord {
             return L10n.voiceControlStatusActiveWakeWord
         }
         return L10n.off
     }
-}
-
 
 /// Owns the sharing account model for the lifetime of the Voice Control screen and renders the
 /// sharing rows as plain sections (no List of its own) inside the screen's single List.
