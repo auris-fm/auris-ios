@@ -24,10 +24,18 @@ class TopLevelSettingsCell: ThemeableCell {
         return label
     }()
 
-    /// The xib pins `settingsLabel`'s bottom to the content view; when the reason line is
-    /// shown that pin is swapped for the title→reason→margin chain.
+    /// The xib pins `settingsLabel` to the content view's top and bottom. While the reason
+    /// line is shown both pins come off and the title→reason block is centred vertically
+    /// in the row via `blockGuide`; on the plain row the pins are restored unless a
+    /// reason line is shown.
     private var titleLabelBottomPin: NSLayoutConstraint?
+    private var titleLabelTopPin: NSLayoutConstraint?
     private var titleToReasonConstraint: NSLayoutConstraint?
+    private lazy var blockGuide: UILayoutGuide = {
+        let guide = UILayoutGuide()
+        return guide
+    }()
+    private var blockConstraints: [NSLayoutConstraint] = []
 
     var showsPlusIndicator = false {
         didSet {
@@ -56,19 +64,34 @@ class TopLevelSettingsCell: ThemeableCell {
         super.awakeFromNib()
 
         contentView.addSubview(reasonLabel)
-        // `lessThanOrEqualTo`: the xib's 70 pt minimum height leaves slack the title and
-        // reason labels must not absorb (hugging is equal on both) — a required equality
-        // would stretch them and make the -2 gap solver-dependent. With `<=`, the labels
-        // keep their intrinsic heights and the slack falls below the reason line.
-        titleToReasonConstraint = settingsLabel.bottomAnchor.constraint(lessThanOrEqualTo: reasonLabel.topAnchor, constant: -2)
-        for constraint in contentView.constraints where constraint.firstItem === settingsLabel && constraint.firstAttribute == .bottom {
-            titleLabelBottomPin = constraint
+        // The disabled row's two-line block: a required 2 pt gap, the reason label does
+        // not stretch, and the block (title + reason) is centred vertically in the row by
+        // `blockGuide` (title top → reason bottom, midpoint at the content's centre).
+        // Without that the 70 pt minimum would leave the slack between the labels
+        // (title at the top edge, reason at the bottom edge) instead of around the block.
+        contentView.addLayoutGuide(blockGuide)
+        titleToReasonConstraint = settingsLabel.bottomAnchor.constraint(equalTo: reasonLabel.topAnchor, constant: -2)
+        reasonLabel.setContentHuggingPriority(.required, for: .vertical)
+        reasonLabel.setContentCompressionResistancePriority(.required, for: .vertical)
+        for constraint in contentView.constraints where constraint.firstItem === settingsLabel {
+            if constraint.firstAttribute == .bottom { titleLabelBottomPin = constraint }
+            if constraint.firstAttribute == .top { titleLabelTopPin = constraint }
         }
         NSLayoutConstraint.activate([
             reasonLabel.leadingAnchor.constraint(equalTo: settingsLabel.leadingAnchor),
             reasonLabel.trailingAnchor.constraint(lessThanOrEqualTo: contentView.layoutMarginsGuide.trailingAnchor),
-            reasonLabel.bottomAnchor.constraint(equalTo: contentView.layoutMarginsGuide.bottomAnchor, constant: -6),
         ])
+        // The centring constraints activate only while the reason line is shown; the
+        // plain one-line row keeps the xib's title→top/bottom pins.
+        blockConstraints = [
+            blockGuide.topAnchor.constraint(equalTo: settingsLabel.topAnchor),
+            blockGuide.bottomAnchor.constraint(equalTo: reasonLabel.bottomAnchor),
+            blockGuide.centerYAnchor.constraint(equalTo: contentView.layoutMarginsGuide.centerYAnchor),
+            blockGuide.topAnchor.constraint(greaterThanOrEqualTo: contentView.layoutMarginsGuide.topAnchor, constant: 4),
+            blockGuide.bottomAnchor.constraint(lessThanOrEqualTo: contentView.layoutMarginsGuide.bottomAnchor, constant: -4),
+        ]
+        NSLayoutConstraint.activate(blockConstraints)
+        blockConstraints.forEach { $0.isActive = false }
 
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: TopLevelSettingsCell, _) in
             view.updateSize()
@@ -87,7 +110,9 @@ class TopLevelSettingsCell: ThemeableCell {
         reasonLabel.text = reason
         reasonLabel.isHidden = false
         titleLabelBottomPin?.isActive = false
+        titleLabelTopPin?.isActive = false
         titleToReasonConstraint?.isActive = true
+        blockConstraints.forEach { $0.isActive = true }
         settingsLabel.style = .primaryText02
         settingsLabel.isEnabled = false
         // The cell is a container (not an accessibility element on its own), so the trait
@@ -105,6 +130,8 @@ class TopLevelSettingsCell: ThemeableCell {
         reasonLabel.isHidden = true
         reasonLabel.text = nil
         titleToReasonConstraint?.isActive = false
+        blockConstraints.forEach { $0.isActive = false }
+        titleLabelTopPin?.isActive = true
         titleLabelBottomPin?.isActive = true
         settingsLabel.style = .primaryText01
         settingsLabel.isEnabled = true
