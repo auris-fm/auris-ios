@@ -31,7 +31,7 @@ final class EmptyCredentialsGuardTests: XCTestCase {
     ///
     /// Red: `providers` returning `allCases` unfiltered fails here even with the predicate intact.
     func test_providerSelectionDropsGoogleWithoutAClientId() {
-        let offered = SocialLoginAvailability.providers(googleClientId: "")
+        let offered = SocialLoginAvailability.enabledProviders(googleClientId: "")
         XCTAssertFalse(offered.contains(.google), "the button list must not offer Google")
         XCTAssertEqual(offered, [.apple], "Apple must remain the offered provider")
     }
@@ -40,7 +40,7 @@ final class EmptyCredentialsGuardTests: XCTestCase {
     ///
     /// Red: filtering Google out unconditionally fails here.
     func test_providerSelectionKeepsBothWhenConfigured() {
-        XCTAssertEqual(SocialLoginAvailability.providers(googleClientId: "abc"), [.apple, .google])
+        XCTAssertEqual(SocialLoginAvailability.enabledProviders(googleClientId: "abc"), [.apple, .google])
     }
 
     /// Apple sign-in needs none of these credentials and must never be hidden by this rule.

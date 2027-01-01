@@ -26,10 +26,11 @@ final class GoogleSignInAvailabilityTests: XCTestCase {
         XCTAssertNil(display.unavailableMessage)
     }
 
-    /// Red: the agreement line must keep leaving Google out of the age/terms
-    /// sentence on a build whose Google button is disabled-but-visible.
-    func test_agreementLineLeavesGoogleOutWhenUnavailable() {
-        let providers = SocialLoginAvailability.providers(googleClientId: "")
-        XCTAssertEqual(providers, [.apple], "the disabled Google button is not a sign-in choice the line should name")
+    /// The agreement line names the methods shown: a disabled-but-visible Google button is
+    /// still named (accounts spec, core 478).
+    func test_agreementLineNamesGoogleWhenShownEvenDisabled() {
+        XCTAssertEqual(SocialLoginAvailability.shownProviders, [.apple, .google])
+        let plain = String(SignInAgreement.text().characters)
+        XCTAssertTrue(plain.contains("continuing with Apple, Google or email creates an account"), plain)
     }
 }
