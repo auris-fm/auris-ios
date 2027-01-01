@@ -7,7 +7,7 @@ import Foundation
 /// the message and ends in `.failed`, and the user can send again.
 ///
 /// A local build has no Sentry DSN, so `FeedbackReporter.send` can only refuse. The model
-/// knows that up front (`unavailable`): the form says so above the button, Send stays off and
+/// knows that up front (`unavailable`): the form says so above the message field, Send stays off and
 /// the field is locked, instead of letting a report be typed and then refused. The note is
 /// English only because these builds never ship.
 @MainActor
@@ -32,7 +32,7 @@ final class FeedbackFormModel: ObservableObject {
     /// The build has no Sentry DSN, so no report can be sent from it.
     let unavailable: Bool
 
-    /// The reason shown above the button when `unavailable`. English only: a build without a
+    /// The reason shown above the message field when `unavailable`. English only: a build without a
     /// Sentry DSN is a local developer build and never ships.
     var unavailableNote: String? {
         unavailable ? "Feedback isn't available in this build." : nil
