@@ -1538,7 +1538,7 @@ Auris。</string>
 1. 点击下面的“安装快捷指令”按钮。
 2. 当出现提示时，点击“添加快捷指令”按钮。
 3. 点击“快捷指令”选项卡。
-4. 在列表中找到“Apple Podcasts 到 Pocket Casts”快捷指令。
+4. 在列表中找到“Apple Podcasts to Pocket Casts”快捷指令。
 5. 点击以开始导入流程。
 6. 快捷指令运行完毕后，Auris 将重新打开并完成导入流程。</string>
     <key>import_instructions_breaker</key>

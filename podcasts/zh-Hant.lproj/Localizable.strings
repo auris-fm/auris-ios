@@ -1568,7 +1568,7 @@ Pocket Casts Plus</string>
     <key>import_instructions_import_from</key>
     <string>從 %1$@ 匯入</string>
     <key>import_instructions_install_shortcut</key>
-    <string>安裝「捷徑」應用程式</string>
+    <string>安裝捷徑</string>
     <key>import_instructions_open_in</key>
     <string>開啟 %1$@</string>
     <key>import_instructions_other_apps_title</key>
