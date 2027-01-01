@@ -115,8 +115,9 @@ final class PendingConfirmationStore: @unchecked Sendable {
     /// was interrupted — a read-back that did not finish playing cancels the pending flow
     /// (voice-intents.md > feedback: "If the read-back is interrupted ... the pending send is
     /// cancelled and nothing is sent"). Matching on the question means an interruption of some
-    /// OTHER spoken line never cancels the confirmation, and an old read-back's interruption can
-    /// never cancel a successor's.
+    /// OTHER spoken line never cancels the confirmation. A successor reading back the SAME text
+    /// (the same message proposed again) matches too: it is the same read-back question, and the
+    /// listener heard it cut off.
     @discardableResult
     func cancelIfQuestion(_ question: String) -> PendingConfirmation? {
         lock.lock()

@@ -31,6 +31,11 @@ class VoiceControlService: ObservableObject {
     private let intentRouter: any IntentClassifying
     private let executor: any VoiceIntentExecuting
     private let audioRenderer: AudioFeedbackRenderer
+    /// The app's live app-owned confirmation (voice-intents.md > Multi-turn and Confirmation): the
+    /// SAME store the sink begins and settles — the assembly passes it to both. The routing path
+    /// reads it, and the conversation's grace period closing cancels it. Lock-guarded and
+    /// nonisolated, so the recognition path reads it on whatever thread it runs on.
+    private let pendingConfirmations: PendingConfirmationStore
     private let gracePeriodSignal: GracePeriodSignal
     /// Whether the platform's translation model for a language is installed right now. A phone
     /// whose speech is not English (zh/ja/ko/yue) needs it to translate before routing, so voice
@@ -91,7 +96,7 @@ class VoiceControlService: ObservableObject {
     /// (never the pending message: only tool and action names). The read-back's own interruption
     /// is the other direction: see `AudioFeedbackRenderer.onResponseInterrupted`.
     func cancelPendingConfirmation(reason: String) {
-        guard let cancelled = pendingConfirmations?.cancel() else { return }
+        guard let cancelled = pendingConfirmations.cancel() else { return }
         FileLog.shared.addMessage(
             "[VoicePipeline] pending confirmation cancelled (\(reason)) tool=\(cancelled.tool) action=\(cancelled.action)"
         )
@@ -111,12 +116,7 @@ class VoiceControlService: ObservableObject {
             .dropFirst()
             .filter { !$0 }
             .sink { [weak self] _ in
-                guard let self else { return }
-                if Thread.isMainThread {
-                    self.cancelPendingConfirmation(reason: "conversation_ended")
-                } else {
-                    DispatchQueue.main.sync { self.cancelPendingConfirmation(reason: "conversation_ended") }
-                }
+                self?.cancelPendingConfirmation(reason: "conversation_ended")
             }
             .store(in: &cancellables)
         // The manager's prepare fence must admit a claimed-but-expired origin too, or the granted
@@ -195,18 +195,6 @@ class VoiceControlService: ObservableObject {
     /// Production paths read this instead of force-downcasting, so an unexpected executor skips the
     /// cloud-specific step rather than crashing.
     var cloudRouteSink: CloudRouteSink? { executor.cloudRouteSinkAccess }
-
-    /// The app's live app-owned confirmation (voice-intents.md > Multi-turn and Confirmation):
-    /// the sink's own store. Read here by the routing path and by the cancellation of the flow
-    /// when the conversation's grace period closes. The sink is main-actor
-    /// isolated and the routes that read it here can run on the serial capture queue, so the
-    /// store is reached on the main thread (inline when already there, a synchronous hop
-    /// otherwise — the store itself is lock-guarded and nonisolated, so the hop only reads the
-    /// sink's reference).
-    private var pendingConfirmations: PendingConfirmationStore? {
-        if Thread.isMainThread { return MainActor.assumeIsolated { cloudRouteSink?.pendingConfirmations } }
-        return DispatchQueue.main.sync { MainActor.assumeIsolated { cloudRouteSink?.pendingConfirmations } }
-    }
 
     /// Whether the intent router has its model, so a test can wait for the real sequencing rather
     /// than dispatching into a router that is not ready and asserting about a dropped turn.
@@ -442,6 +430,7 @@ class VoiceControlService: ObservableObject {
         intentRouter: any IntentClassifying,
         executor: any VoiceIntentExecuting,
         audioRenderer: AudioFeedbackRenderer,
+        pendingConfirmations: PendingConfirmationStore,
         gracePeriodSignal: GracePeriodSignal,
         liveOriginManager: CloudConversationManager,
         analytics: VoiceAnalytics,
@@ -490,6 +479,7 @@ class VoiceControlService: ObservableObject {
         self.intentRouter = intentRouter
         self.executor = executor
         self.audioRenderer = audioRenderer
+        self.pendingConfirmations = pendingConfirmations
         self.gracePeriodSignal = gracePeriodSignal
         self.translationReady = translationReady
         self.voiceLanguage = voiceLanguage
@@ -1729,7 +1719,7 @@ class VoiceControlService: ObservableObject {
         // below keys on it (a preempting local control cancels the flow), so it is read once here
         // rather than after classification, which awaits MainActor.run and could interleave. The
         // store is read-only state guarded by its own lock; no sink hop is needed.
-        let pendingConfirmationsAtEntry = pendingConfirmations?.current()
+        let pendingConfirmationsAtEntry = pendingConfirmations.current()
 
         let capturedOrigin = origin
         // The per-speech identity this utterance's speech ran under: the identity the sink uses
@@ -1800,7 +1790,7 @@ class VoiceControlService: ObservableObject {
             // cloud decides whether it confirms, denies, cancels or is a new command. A cloud
             // route intent is not a local control either, so it goes to the cloud as usual.
             //
-            // ADDRESSED ONLY (reviewer 099e02a9): the rule applies to speech that is addressed
+            // ADDRESSED ONLY: the rule applies to speech that is addressed
             // to the app — a wake, or a follow-up inside the window — which the gate records as
             // the input's `selection`. Unaddressed room speech is never dispatched just because
             // a confirmation is pending, and never preempts it: with no captured selection the

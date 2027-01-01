@@ -25,15 +25,6 @@ enum FeedbackReporter {
         case refused
     }
 
-    /// What a VOICE feedback send reports back (voice-intents.md > feedback): the SDK accepted
-    /// it, refused it (not running), or the send did not complete. All but `accepted` speak the
-    /// couldn't-be-sent line; none is retried.
-    enum VoiceOutcome: Equatable {
-        case accepted
-        case refused
-        case failed
-    }
-
     /// The app language as BCP 47 (`en-US`, `zh-Hant-TW`), the `app_language` tag's value.
     static func appLanguage() -> String {
         Locale.current.identifier(.bcp47)
@@ -44,34 +35,6 @@ enum FeedbackReporter {
     static func send(message: String) async -> Outcome {
         let log = await FileLog.shared.mainLogFileAsString()
         return send(message: message, log: log)
-    }
-
-    /// Sends one VOICE feedback report confirmed in the assistant: the same path the form uses
-    /// with the redacted log attached, tagged `source: voice_feedback` instead of
-    /// `help_feedback`. Never retried; the message is not logged.
-    @MainActor
-    static func sendVoiceFeedback(message: String) async -> VoiceOutcome {
-        let log = await FileLog.shared.mainLogFileAsString()
-        return sendVoiceFeedback(message: message, log: log)
-    }
-
-    /// The voice feedback send with the log text supplied (tests, and the async entry above).
-    /// `.refused` when the SDK cannot run (never started); `.failed` is for a send that did not
-    /// complete — the SDK's capture API is non-throwing, so nothing else is observable here.
-    @MainActor
-    static func sendVoiceFeedback(
-        message: String,
-        log: String,
-        now: Date = Date(),
-        accountUserId: String? = CrashLoggingAdapter.dataProvider.sentryUserId,
-        configureStart: ((Options) -> Void)? = nil,
-        startSDK: (@escaping (Options) -> Void) -> Void = { SentrySDK.start(configureOptions: $0) }
-    ) -> VoiceOutcome {
-        let outcome = send(
-            message: message, log: log, now: now, accountUserId: accountUserId,
-            configureStart: configureStart, startSDK: startSDK, source: voiceSourceValue
-        )
-        return outcome == .accepted ? .accepted : .refused
     }
 
     /// Sends one report with the given log text. Returns `.refused` when the SDK is not running

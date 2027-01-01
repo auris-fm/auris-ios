@@ -2014,8 +2014,9 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         let speaking = await waitUntil(timeout: 5) { tts.started.withLock { $0 == [pending.question] } }
         XCTAssertTrue(speaking, "premise: the read-back is being spoken")
 
-        // Interrupted — a session end stops the renderer mid-line. No listener's reply involved.
-        renderer.cancel()
+        // Interrupted — an error earcon supersedes the line mid-read-back. No listener's reply
+        // involved.
+        renderer.playEarcon(.error)
 
         let cancelled = await waitUntil(timeout: 15) { store.current() == nil }
         XCTAssertTrue(cancelled, "an interrupted read-back cancels the pending confirmation it belongs to")
@@ -2066,7 +2067,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         renderer.render(.spoken(SpokenLine(text: "Playing at 1.5x", language: "en")))
         let speaking = await waitUntil(timeout: 5) { tts.started.withLock { !$0.isEmpty } }
         XCTAssertTrue(speaking, "premise: some other line is being spoken")
-        renderer.cancel()
+        renderer.playEarcon(.error)
 
         // The interruption is reported for that line; the pending confirmation is untouched.
         let stillThere = await waitUntil(timeout: 5) { store.current()?.pendingId == live?.pendingId }

@@ -524,7 +524,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     private let pendingConfirmationsStore: PendingConfirmationStore
     /// The feedback send path used on `confirm` of `feedback.send` — the form's own reporter,
     /// with `source: voice_feedback`.
-    private let feedbackSender: (@MainActor (String, String) async -> FeedbackReporter.VoiceOutcome)?
+    private let feedbackSender: (@MainActor (String, String) async -> FeedbackReporter.Outcome)?
     /// The app's UI language (primary subtag) for `ui_language` on each turn; nil/unknown omits it.
     private let uiLanguageProvider: () -> String?
 
@@ -870,7 +870,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // (feedback-and-error-triage.md, What the apps send): a confirmed voice feedback goes
         // through here tagged `source: voice_feedback` instead of `help_feedback`. Returns the
         // Outcome; nil (the default) means no sender is wired and a confirmed send fails.
-        feedbackSender: (@MainActor (String, String) async -> FeedbackReporter.VoiceOutcome)? = nil,
+        feedbackSender: (@MainActor (String, String) async -> FeedbackReporter.Outcome)? = nil,
         // The app's UI language (the primary subtag of its current UI locale), sent as
         // `ui_language` when known (cloud-assistant.md > API, the language rule). Read per turn.
         uiLanguageProvider: @escaping () -> String? = { CloudRouteSink.uiLanguageFromLocale() }
@@ -3096,9 +3096,6 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             return spokenFeedbackResult(Self.feedbackSentKey, language: confirmed.languageTag)
         case .refused:
             FileLog.shared.addMessage("[VoicePipeline] voice feedback refused; not retried (chars=\(message.count))")
-            return spokenFeedbackResult(Self.feedbackFailedKey, language: confirmed.languageTag)
-        case .failed:
-            FileLog.shared.addMessage("[VoicePipeline] voice feedback send failed; not retried (chars=\(message.count))")
             return spokenFeedbackResult(Self.feedbackFailedKey, language: confirmed.languageTag)
         }
     }

@@ -25,21 +25,6 @@ final class AudioFeedbackRendererInterruptionTests: XCTestCase {
                       "the superseded read-back is reported interrupted; got \(interrupted)")
     }
 
-    /// `cancel()` stops an in-progress spoken line: it is reported interrupted.
-    func test_aCancelledSpokenResponse_isReportedInterrupted() {
-        let tts = ParkingTtsEngine()
-        let renderer = AudioFeedbackRenderer(earconPlayer: InterruptionEarconPlayer(), ttsEngine: tts, ducker: InterruptionNoOpDucker())
-        var interrupted: [String] = []
-        renderer.onResponseInterrupted = { response in
-            if let spoken = Self.spokenText(of: response) { interrupted.append(spoken) }
-        }
-
-        renderer.render(.combined(earcon: .confirmRequired, spoken: SpokenLine(text: "read back", language: "en")))
-        XCTAssertTrue(pumpUntil { tts.started == ["read back"] })
-        renderer.cancel()
-        XCTAssertTrue(pumpUntil { interrupted == ["read back"] }, "cancel reports the interrupted line; got \(interrupted)")
-    }
-
     /// `release()` (a session end) stops an in-progress spoken line too: it is reported interrupted.
     func test_aReleasedSpokenResponse_isReportedInterrupted() {
         let tts = ParkingTtsEngine()
@@ -91,6 +76,56 @@ final class AudioFeedbackRendererInterruptionTests: XCTestCase {
         XCTAssertTrue(player.played.withLock { $0 } == [.confirmRequired, .wakeWord], "the cue is heard")
         XCTAssertTrue(interrupted.isEmpty, "a cue does not supersede a spoken response; got \(interrupted)")
         XCTAssertEqual(tts.cancelCount, cancelsBefore, "the spoken line is not stopped by a cue")
+    }
+
+    /// THE ERROR EARCON IS A RESPONSE-SIDE CUE: it still renders, so it ducks and supersedes a
+    /// line in progress — the line it cut off is reported interrupted.
+    func test_theErrorEarcon_stillSupersedesASpokenResponse() {
+        let tts = ParkingTtsEngine()
+        let ducker = RecordingDucker()
+        let renderer = AudioFeedbackRenderer(earconPlayer: InterruptionEarconPlayer(), ttsEngine: tts, ducker: ducker)
+        var interrupted: [String] = []
+        renderer.onResponseInterrupted = { response in
+            if let spoken = Self.spokenText(of: response) { interrupted.append(spoken) }
+        }
+
+        renderer.render(.spoken(SpokenLine(text: "read back", language: "en")))
+        XCTAssertTrue(pumpUntil { tts.started == ["read back"] })
+        renderer.playEarcon(.error)
+        XCTAssertTrue(pumpUntil { interrupted == ["read back"] }, "the error earcon supersedes the line; got \(interrupted)")
+        XCTAssertTrue(ducker.duckCount >= 2, "the error earcon renders, and a rendered earcon ducks; ducks=\(ducker.duckCount)")
+    }
+
+    /// A CUE WITH NOTHING BEING RENDERED DUCKS AND UNDUCKS: the wake cue played on its own ducks
+    /// playback for its duration and restores it.
+    func test_aCueWithNothingRendering_ducksAndUnducks() {
+        let player = InterruptionEarconPlayer()
+        let ducker = RecordingDucker()
+        let renderer = AudioFeedbackRenderer(earconPlayer: player, ttsEngine: CompletingTtsEngine(), ducker: ducker)
+
+        renderer.playEarcon(.wakeWord)
+        XCTAssertTrue(pumpUntil { player.played.withLock { $0 } == [.wakeWord] }, "the cue is heard")
+        XCTAssertTrue(pumpUntil { ducker.unduckCount == 1 }, "the cue unducks after its window; ducks=\(ducker.duckCount) unducks=\(ducker.unduckCount)")
+        XCTAssertEqual(ducker.duckCount, 1, "a cue at rest ducks once")
+    }
+
+    /// A CUE OVER A SPOKEN RESPONSE DOES NOT DUCK: the ducker is a plain on/off flag, so a cue's
+    /// unduck during the read-back would restore the volume under it.
+    func test_aCueOverASpokenResponse_doesNotTouchTheDucker() {
+        let tts = ParkingTtsEngine()
+        let player = InterruptionEarconPlayer()
+        let ducker = RecordingDucker()
+        let renderer = AudioFeedbackRenderer(earconPlayer: player, ttsEngine: tts, ducker: ducker)
+
+        renderer.render(.spoken(SpokenLine(text: "read back", language: "en")))
+        XCTAssertTrue(pumpUntil { tts.started == ["read back"] })
+        let ducks = ducker.duckCount
+        let unducks = ducker.unduckCount
+        renderer.playEarcon(.wakeWord)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertTrue(player.played.withLock { $0 } == [.wakeWord], "the cue is heard")
+        XCTAssertEqual(ducker.duckCount, ducks, "a cue over a spoken response does not duck again")
+        XCTAssertEqual(ducker.unduckCount, unducks, "a cue over a spoken response does not unduck")
     }
 
     private static func spokenText(of response: VoiceResponse) -> String? {
@@ -156,4 +191,14 @@ private final class InterruptionEarconPlayer: EarconPlayer {
 private final class InterruptionNoOpDucker: AudioSessionDucking {
     func duck() {}
     func unduck() {}
+}
+
+/// Counts the ducker's two calls. The ducker is a plain on/off flag in production, so a cue
+/// over a response must not touch it at all.
+private final class RecordingDucker: AudioSessionDucking {
+    private let state = OSAllocatedUnfairLock(initialState: (duck: 0, unduck: 0))
+    var duckCount: Int { state.withLock { $0.duck } }
+    var unduckCount: Int { state.withLock { $0.unduck } }
+    func duck() { state.withLock { $0.duck += 1 } }
+    func unduck() { state.withLock { $0.unduck += 1 } }
 }

@@ -617,8 +617,9 @@ class VoiceControlAssembly {
                 // the voice feedback send: a confirmed `feedback.send` goes through the SAME
                 // reporter as the Settings form, tagged `source: voice_feedback`.
                 pendingConfirmations: pendingConfirmations,
-                feedbackSender: { message, _ in
-                    await FeedbackReporter.sendVoiceFeedback(message: message)
+                feedbackSender: { message, source in
+                    let log = await FileLog.shared.mainLogFileAsString()
+                    return FeedbackReporter.send(message: message, log: log, source: source)
                 },
                 uiLanguageProvider: { CloudRouteSink.uiLanguageFromLocale() }
             ),
@@ -680,6 +681,7 @@ class VoiceControlAssembly {
             intentRouter: intentRouter,
             executor: executor,
             audioRenderer: audioRenderer,
+            pendingConfirmations: pendingConfirmations,
             gracePeriodSignal: gracePeriodSignal,
             liveOriginManager: conversationManager,
             analytics: voiceAnalytics,

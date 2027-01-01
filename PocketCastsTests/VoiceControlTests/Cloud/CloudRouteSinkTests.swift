@@ -11563,7 +11563,7 @@ final class CloudRouteSinkFeedbackConfirmationTests: SocketCapturingTestCase {
     /// (message, source) it receives, UI language from the fixed English locale.
     private func makeSink(
         pendingConfirmations: PendingConfirmationStore,
-        sender: @escaping @MainActor (String, String) async -> FeedbackReporter.VoiceOutcome = { _, _ in .accepted },
+        sender: @escaping @MainActor (String, String) async -> FeedbackReporter.Outcome = { _, _ in .accepted },
         consumer: CloudOperationResultConsuming? = nil,
         uiLanguage: String? = "en"
     ) -> CloudRouteSink {
@@ -12010,37 +12010,6 @@ final class CloudRouteSinkFeedbackConfirmationTests: SocketCapturingTestCase {
         }
         XCTAssertEqual(line.text, "Sorry, your feedback couldn't be sent")
         XCTAssertNil(store.current(), "the message is not kept: no pending confirmation remains")
-    }
-
-    func testAFailedSendSpeaksTheFailedLineAndIsNotRetried() async {
-        let sends = SendRecorder()
-        let store = PendingConfirmationStore()
-        self.pendingFixture = feedbackAction() + "\n\n" + done()
-        let sink = makeSink(pendingConfirmations: store) { message, source in
-            await sends.record(message, source)
-            return .failed
-        }
-        _ = await sink.routeToCloud(
-            request: "tell the team the player stops after a while", tier: .free,
-            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-12")
-        let pendingId = store.current()!.pendingId
-
-        self.pendingFixture = """
-        event: pending_resolution
-        data: {"pending_id":"\(pendingId)","outcome":"confirm"}
-
-        """ + "\n\n" + done()
-        let result = await sink.routeToCloud(
-            request: "yes", tier: .free,
-            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-12b")
-
-        let sendsList = await sends.list
-        XCTAssertEqual(sendsList.count, 1, "one attempt, no retry")
-        guard case let .spoken(line) = result.response else {
-            return XCTFail("the failed line is spoken, got \(result.response)")
-        }
-        XCTAssertEqual(line.text, "Sorry, your feedback couldn't be sent")
-        XCTAssertNil(store.current())
     }
 
     // MARK: - Malformed proposal

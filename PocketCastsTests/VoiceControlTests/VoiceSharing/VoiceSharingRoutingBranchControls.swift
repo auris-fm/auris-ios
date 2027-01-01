@@ -282,6 +282,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
             executor: executor,
             audioRenderer: AudioFeedbackRenderer(
                 earconPlayer: EarconPlayer(engine: AVAudioEngine()), ttsEngine: SilentTts()),
+            pendingConfirmations: PendingConfirmationStore(),
             gracePeriodSignal: grace,
             liveOriginManager: CloudConversationManager(),
             analytics: VoiceAnalytics(analytics: BranchControlAnalytics()),

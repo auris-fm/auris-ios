@@ -107,8 +107,8 @@ final class PendingConfirmationStoreTests: XCTestCase {
         XCTAssertNil(store.cancelIfQuestion("Playing at 1.5x"))
         XCTAssertEqual(store.current()?.pendingId, live.pendingId)
 
-        // A successor's read-back replaced it; the OLD read-back's late interruption must not
-        // cancel the successor.
+        // A successor's read-back (a different question) replaced it; the OLD read-back's late
+        // interruption must not cancel the successor.
         let successor = store.begin(
             tool: "feedback", action: "send", arguments: [:],
             question: "I'll send this feedback: another thing. Send it?", languageTag: "en"
