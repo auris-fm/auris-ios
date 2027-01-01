@@ -202,6 +202,22 @@ final class SlotExtractorTests: XCTestCase {
         XCTAssertEqual(correction?.arguments["delta_seconds"] as? Int, 20)
         let guardPair = extract("playback", "seek_relative", "skip forward 30 seconds, not 40")
         XCTAssertEqual(guardPair?.arguments["delta_seconds"] as? Int, 30)
+        // Hyphen/space combos of "fast forward": a direction word, negatable.
+        let hyphen = extract("playback", "seek_relative", "fast-forward 30 seconds")
+        XCTAssertEqual(hyphen?.arguments["delta_seconds"] as? Int, 30)
+        // A direction-only seek whose only direction word is negated fails instead of returning an
+        // empty call (core 50ac8d10d); plain "skip" alone still yields the empty call.
+        XCTAssertNil(extract("playback", "seek_relative", "not fast forward"))
+        XCTAssertNil(extract("playback", "seek_relative", "not back"))
+        let skipAlone = extract("playback", "seek_relative", "skip")
+        XCTAssertEqual(skipAlone?.name, "playback")
+        XCTAssertNotNil(skipAlone, "a bare skip still yields a call (not the negated-only failure)")
+        // The minutes slot is the sleep timer, not a seek: a negated direction word does not fail it.
+        let sleepTimer = extract("sleep", "add_time", "sleep timer 10 minutes, not behind")
+        XCTAssertEqual((sleepTimer?.arguments["minutes"] as? NSNumber)?.intValue, 10)
+        // Gold: the negated fast forward after a stated back amount still reads −30.
+        let backNotFastForward = extract("playback", "seek_relative", "go back thirty seconds, not fast forward")
+        XCTAssertEqual(backNotFastForward?.arguments["delta_seconds"] as? Int, -30)
     }
 
     func test_extract_relativeSeek_compoundDurationIsOneAmount() {

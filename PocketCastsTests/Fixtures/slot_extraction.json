@@ -2969,5 +2969,31 @@
     "utterance": "skip thirty seconds, no, not forward",
     "params": null,
     "input": "en"
+  },
+  {
+    "rule": "negated fast forward states no direction; hyphen form reads forward",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "not fast forward",
+    "params": null,
+    "input": "en"
+  },
+  {
+    "rule": "negated fast forward states no direction; hyphen form reads forward",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "not  fast forward 30 seconds",
+    "params": null,
+    "input": "en"
+  },
+  {
+    "rule": "negated fast forward states no direction; hyphen form reads forward",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "fast-forward 30 seconds",
+    "params": {
+      "delta_seconds": 30
+    },
+    "input": "en"
   }
 ]

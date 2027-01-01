@@ -80,6 +80,13 @@ enum SlotExtractor {
         {
             return nil
         }
+        // A negated-only direction on a seek ("not fast forward") is a slot
+        // failure, never an empty call the mapper could default.
+        if tool == "playback", action == "seek_relative",
+           negatedOnlyDirection(utterance.lowercased())
+        {
+            return nil
+        }
 
         if action == "adjust_volume" || action == "adjust_speed" {
             guard let delta = extractAdjustDelta(action: action, utterance: utterance) else {
@@ -637,13 +644,10 @@ enum SlotExtractor {
     /// minutes ("a minute and a half", "90 seconds") is a slot failure, not
     /// a truncation.
     private static func extractMinutes(_ utterance: String) -> Int? {
-        // Same negation rule as the delta path: mask before the clause cut,
-        // fail a negated-only sentence outright.
-        let full = utterance.lowercased()
-        if negatedOnlyDirection(full) {
-            return nil
-        }
-        let normalized = normalizedAmountText(durationClause(maskNegatedDirections(full)))
+        // The minutes slot is the sleep timer, not a seek: a negated direction
+        // word ("sleep timer 10 minutes, not behind") says nothing about the
+        // amount, so no negation masking or failing here.
+        let normalized = normalizedAmountText(durationClause(utterance.lowercased()))
         let pairs = durationPairs(normalized)
         guard !pairs.isEmpty else { return nil }
         var total = 0.0
@@ -1827,7 +1831,7 @@ enum SlotExtractor {
     private static let seekBackwardPattern =
         #"back(?:ward|wards)?|rewind\w*|revers\w*|retreat|behind|ago|off\s+the\s+(?:current\s+)?(?:spot|position|place|moment)"#
     private static let seekForwardPattern =
-        #"forward|forwards|ahead|advance|fast\s*forward"#
+        #"forward|forwards|ahead|advance|fast[\s-]*forward"#
     // Negated direction words ("not forward", "never (to) back", any
     // whitespace between) state nothing: they are masked out of the text so
     // no later step reads them as a stated direction or a directional verb.
