@@ -1934,7 +1934,7 @@ pocast con te</string>
     <key>onboarding_setup_guided_title</key>
     <string>Prova il tuo primo comando</string>
     <key>onboarding_setup_headset_body</key>
-    <string>Collega cuffie, un auricolare con microfono o un altro microfono esterno.</string>
+    <string>Collega cuffie o auricolari con microfono integrato, oppure usa un altro microfono esterno.</string>
     <key>onboarding_setup_headset_connected</key>
     <string>Microfono esterno · Connesso</string>
     <key>onboarding_setup_headset_connected_named</key>
@@ -1966,9 +1966,9 @@ pocast con te</string>
     <key>onboarding_setup_mic_row_on_device_title</key>
     <string>Riconoscimento sul dispositivo</string>
     <key>onboarding_setup_mic_row_router_body</key>
-    <string>Un router locale sul telefono controlla se può gestire la tua richiesta. Se serve il cloud, Auris invia il testo e ciò che è in riproduzione.</string>
+    <string>Auris invia ai suoi server il testo di ogni comando vocale e domanda rilevati, insieme ai dettagli dell’episodio che stai ascoltando. Include «pausa».</string>
     <key>onboarding_setup_mic_row_router_title</key>
-    <string>Quando fai una domanda</string>
+    <string>Mentre hai effettuato l’accesso</string>
     <key>onboarding_setup_microphone_intro</key>
     <string>Auris ha bisogno dell’accesso al microfono per il controllo vocale.</string>
     <key>onboarding_setup_microphone_title</key>
@@ -4634,7 +4634,7 @@ Ciò significa che puoi stare più tranquillo sapendo che il duro lavoro che hai
     <key>onboarding_retry</key>
     <string>Riprova</string>
     <key>onboarding_voice_offer_line</key>
-    <string>La voce non è ancora disponibile nella tua lingua. Puoi usare la voce in una di queste lingue:</string>
+    <string>Il controllo vocale non è disponibile nella tua lingua attuale. Puoi usare una di queste lingue:</string>
     <key>voice_control_enable</key>
     <string>Attiva il controllo vocale</string>
     <key>voice_control_enable_footer</key>

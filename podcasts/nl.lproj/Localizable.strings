@@ -1932,7 +1932,7 @@ podcasts mee</string>
     <key>onboarding_setup_guided_title</key>
     <string>Probeer je eerste opdracht</string>
     <key>onboarding_setup_headset_body</key>
-    <string>Verbind oordopjes, een headset of een andere externe microfoon.</string>
+    <string>Verbind een koptelefoon of oordopjes met ingebouwde microfoon, of gebruik een andere externe microfoon.</string>
     <key>onboarding_setup_headset_connected</key>
     <string>Externe microfoon · Verbonden</string>
     <key>onboarding_setup_headset_connected_named</key>
@@ -1964,9 +1964,9 @@ podcasts mee</string>
     <key>onboarding_setup_mic_row_on_device_title</key>
     <string>Herkening op het apparaat</string>
     <key>onboarding_setup_mic_row_router_body</key>
-    <string>Een lokale router op je telefoon controleert of hij je verzoek zelf kan afhandelen. Als de cloud nodig is, stuurt Auris de tekst en wat er speelt.</string>
+    <string>Auris stuurt de tekst van elke gedetecteerde spraakopdracht en vraag naar zijn servers, samen met details van de aflevering die je hoort. Dat geldt ook voor „pauze”.</string>
     <key>onboarding_setup_mic_row_router_title</key>
-    <string>Als je een vraag stelt</string>
+    <string>Terwijl je bent ingelogd</string>
     <key>onboarding_setup_microphone_intro</key>
     <string>Auris heeft microfoontoegang nodig voor spraakbediening.</string>
     <key>onboarding_setup_microphone_title</key>
@@ -4630,7 +4630,7 @@ Je kan nu dus met een gerust hart de lay-out van de pagina podcasts gaan aanpass
     <key>onboarding_retry</key>
     <string>Opnieuw</string>
     <key>onboarding_voice_offer_line</key>
-    <string>Spraak wordt in jouw taal nog niet ondersteund. Je kunt spraak in een van deze talen gebruiken:</string>
+    <string>Spraakbediening is niet beschikbaar in je huidige taal. Je kunt een van deze talen gebruiken:</string>
     <key>voice_control_enable</key>
     <string>Spraakbesturing inschakelen</string>
     <key>voice_control_enable_footer</key>

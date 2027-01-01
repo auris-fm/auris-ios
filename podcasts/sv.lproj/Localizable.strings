@@ -1934,7 +1934,7 @@ podcasts med dig</string>
     <key>onboarding_setup_guided_title</key>
     <string>Testa ditt första kommando</string>
     <key>onboarding_setup_headset_body</key>
-    <string>Anslut hörlurar, ett headset eller en annan extern mikrofon.</string>
+    <string>Anslut en hörlur eller öronsnäckor med inbyggd mikrofon, eller använd en annan extern mikrofon.</string>
     <key>onboarding_setup_headset_connected</key>
     <string>Extern mikrofon · Ansluten</string>
     <key>onboarding_setup_headset_connected_named</key>
@@ -1966,9 +1966,9 @@ podcasts med dig</string>
     <key>onboarding_setup_mic_row_on_device_title</key>
     <string>Igenkänning på enheten</string>
     <key>onboarding_setup_mic_row_router_body</key>
-    <string>En lokal router i telefonen kontrollerar om den kan hantera din förfrågan. Om molnet behövs skickar Auris texten och det som spelas.</string>
+    <string>Auris skickar texten för varje upptäckt röstkommando och fråga till sina servrar, tillsammans med detaljer om avsnittet du lyssnar på. Det gäller även ”paus”.</string>
     <key>onboarding_setup_mic_row_router_title</key>
-    <string>När du ställer en fråga</string>
+    <string>Medan du är inloggad</string>
     <key>onboarding_setup_microphone_intro</key>
     <string>Auris behöver mikrofonåtkomst för röststyrning.</string>
     <key>onboarding_setup_microphone_title</key>
@@ -4634,7 +4634,7 @@ Detta innebär att du kan koppla av med vetskapen om att allt det hårda arbete 
     <key>onboarding_retry</key>
     <string>Försök igen</string>
     <key>onboarding_voice_offer_line</key>
-    <string>Rösten är ännu inte tillgänglig på ditt språk. Du kan använda rösten på något av dessa språk:</string>
+    <string>Röststyrning är inte tillgänglig på ditt nuvarande språk. Du kan använda något av dessa språk:</string>
     <key>voice_control_enable</key>
     <string>Aktivera röststyrning</string>
     <key>voice_control_enable_footer</key>

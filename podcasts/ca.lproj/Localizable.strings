@@ -1928,7 +1928,7 @@ Nota: Potser necessitaràs enviar-te per correu electrònic el fitxer OPML, mant
     <key>onboarding_setup_guided_title</key>
     <string>Prova la teva primera ordre</string>
     <key>onboarding_setup_headset_body</key>
-    <string>Connecta auriculars, un headset o un altre micròfon extern.</string>
+    <string>Connecta uns auriculars o un casc amb micròfon integrat, o utilitza un altre micròfon extern.</string>
     <key>onboarding_setup_headset_connected</key>
     <string>Micròfon extern · Connectat</string>
     <key>onboarding_setup_headset_connected_named</key>
@@ -1960,9 +1960,9 @@ Nota: Potser necessitaràs enviar-te per correu electrònic el fitxer OPML, mant
     <key>onboarding_setup_mic_row_on_device_title</key>
     <string>Reconeixement al dispositiu</string>
     <key>onboarding_setup_mic_row_router_body</key>
-    <string>Un encaminador local del telèfon comprova si pot atendre la teva petició. Si necessita el núvol, l'Auris envia el text i el que està sonant.</string>
+    <string>Auris envia als seus servidors el text de cada ordre de veu i pregunta detectada, juntament amb els detalls de l’episodi que estàs escoltant. Inclou «pausa».</string>
     <key>onboarding_setup_mic_row_router_title</key>
-    <string>Quan fas una pregunta</string>
+    <string>Mentre la sessió és iniciada</string>
     <key>onboarding_setup_microphone_intro</key>
     <string>L'Auris necessita accés al micròfon per al control per veu.</string>
     <key>onboarding_setup_microphone_title</key>
@@ -4626,7 +4626,7 @@ Amb aquesta funció, la feina que has fet per a organitzar la teva pàgina de p�
     <key>onboarding_retry</key>
     <string>Torna-hi</string>
     <key>onboarding_voice_offer_line</key>
-    <string>La veu encara no està disponible en el teu idioma. Pots fer servir la veu en una d'aquestes llengües:</string>
+    <string>El control per veu no està disponible en el teu idioma actual. Pots usar qualsevol d’aquests idiomes:</string>
     <key>voice_control_enable</key>
     <string>Activa el control per veu</string>
     <key>voice_control_enable_footer</key>

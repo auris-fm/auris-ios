@@ -1934,7 +1934,7 @@ Podcasts mit</string>
     <key>onboarding_setup_guided_title</key>
     <string>Probiere deinen ersten Befehl</string>
     <key>onboarding_setup_headset_body</key>
-    <string>Verbinde Kopfhörer, ein Headset oder ein anderes externes Mikrofon.</string>
+    <string>Verbinde ein Headset oder Earbuds mit integriertem Mikrofon oder ein anderes externes Mikrofon.</string>
     <key>onboarding_setup_headset_connected</key>
     <string>Externes Mikrofon · Verbunden</string>
     <key>onboarding_setup_headset_connected_named</key>
@@ -1966,9 +1966,9 @@ Podcasts mit</string>
     <key>onboarding_setup_mic_row_on_device_title</key>
     <string>Erkennung auf dem Gerät</string>
     <key>onboarding_setup_mic_row_router_body</key>
-    <string>Ein lokaler Router auf deinem Handy prüft, ob es deine Anfrage selbst beantworten kann. Wenn es die Cloud braucht, sendet Auris den Text und was gerade läuft.</string>
+    <string>Auris sendet den Text jedes erkannten Sprachbefehls und jeder Frage an seine Server, zusammen mit Details zur Folge, die du gerade hörst. Das gilt auch für „Pause”.</string>
     <key>onboarding_setup_mic_row_router_title</key>
-    <string>Wenn du eine Frage stellst</string>
+    <string>Solange du angemeldet bist</string>
     <key>onboarding_setup_microphone_intro</key>
     <string>Auris braucht Mikrofonzugriff für die Sprachsteuerung.</string>
     <key>onboarding_setup_microphone_title</key>
@@ -4634,7 +4634,7 @@ D. h., deine Podcasts-Seite mit allen Anordnungen, die du vorgenommen hast, wir
     <key>onboarding_retry</key>
     <string>Erneut versuchen</string>
     <key>onboarding_voice_offer_line</key>
-    <string>Die Sprachsteuerung ist in deiner Sprache noch nicht verfügbar. Du kannst sie in einer dieser Sprachen nutzen:</string>
+    <string>Sprachsteuerung ist in deiner aktuellen Sprache nicht verfügbar. Du kannst eine dieser Sprachen verwenden:</string>
     <key>voice_control_enable</key>
     <string>Sprachsteuerung aktivieren</string>
     <key>voice_control_enable_footer</key>

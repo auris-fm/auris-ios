@@ -1934,7 +1934,7 @@ Auris на полную мощность.</string>
     <key>onboarding_setup_guided_title</key>
     <string>Попробуйте первую команду</string>
     <key>onboarding_setup_headset_body</key>
-    <string>Подключите наушники, гарнитуру или другой внешний микрофон.</string>
+    <string>Подключите наушники или гарнитуру со встроенным микрофоном либо другой внешний микрофон.</string>
     <key>onboarding_setup_headset_connected</key>
     <string>Внешний микрофон · Подключён</string>
     <key>onboarding_setup_headset_connected_named</key>
@@ -1966,9 +1966,9 @@ Auris на полную мощность.</string>
     <key>onboarding_setup_mic_row_on_device_title</key>
     <string>Распознавание на устройстве</string>
     <key>onboarding_setup_mic_row_router_body</key>
-    <string>Локальный маршрутизатор на телефоне проверяет, может ли он сам обработать запрос. Если нужно облако, Auris отправляет текст и то, что играет.</string>
+    <string>Auris отправляет на свои серверы текст каждой распознанной голосовой команды и вопроса, а также данные эпизода, который вы слушаете. Это касается и команды «пауза».</string>
     <key>onboarding_setup_mic_row_router_title</key>
-    <string>Когда вы задаёте вопрос</string>
+    <string>Пока вы вошли в аккаунт</string>
     <key>onboarding_setup_microphone_intro</key>
     <string>Auris нужен доступ к микрофону для голосового управления.</string>
     <key>onboarding_setup_microphone_title</key>
@@ -4634,7 +4634,7 @@ Auris на полную мощность.</string>
     <key>onboarding_retry</key>
     <string>Повторить</string>
     <key>onboarding_voice_offer_line</key>
-    <string>Голосовое управление пока не поддерживается для вашего языка. Можно использовать голос на одном из этих языков:</string>
+    <string>Голосовое управление недоступно на вашем языке. Можно использовать любой из этих языков:</string>
     <key>voice_control_enable</key>
     <string>Включить голосовое управление</string>
     <key>voice_control_enable_footer</key>

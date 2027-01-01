@@ -1535,12 +1535,12 @@ Auris。</string>
     <string>我们可以通过使用内置的 Shortcuts 应用，从 Apple Podcasts 导入播客。
 注意：如果您之前删除了 Shortcuts 应用，系统将提示您重新安装此应用。
 
-1. 点击下面的“安装快捷键”按钮。
-2. 当出现提示时，点击“添加快捷键”按钮。
-3. 点击“快捷键”选项卡。
-4. 在列表中找到“Apple Podcasts 到 Pocket Casts”快捷键。
+1. 点击下面的“安装快捷指令”按钮。
+2. 当出现提示时，点击“添加快捷指令”按钮。
+3. 点击“快捷指令”选项卡。
+4. 在列表中找到“Apple Podcasts 到 Pocket Casts”快捷指令。
 5. 点击以开始导入流程。
-6. 快捷键运行完毕后，Auris 将重新打开并完成导入流程。</string>
+6. 快捷指令运行完毕后，Auris 将重新打开并完成导入流程。</string>
     <key>import_instructions_breaker</key>
     <string>1. 点击下面的“打开 Breaker”按钮
 2. 点击底部标签栏的“设置”
@@ -1568,7 +1568,7 @@ Auris。</string>
     <key>import_instructions_import_from</key>
     <string>从 %1$@ 导入</string>
     <key>import_instructions_install_shortcut</key>
-    <string>安装快捷键</string>
+    <string>安装快捷指令</string>
     <key>import_instructions_open_in</key>
     <string>打开 %1$@</string>
     <key>import_instructions_other_apps_title</key>
@@ -1934,7 +1934,7 @@ Auris。</string>
     <key>onboarding_setup_guided_title</key>
     <string>试试你的第一条指令</string>
     <key>onboarding_setup_headset_body</key>
-    <string>连接耳机、带麦克风的耳机或其他外接麦克风。</string>
+    <string>请连接带麦克风的耳机或其他外接麦克风。</string>
     <key>onboarding_setup_headset_connected</key>
     <string>外接麦克风 · 已连接</string>
     <key>onboarding_setup_headset_connected_named</key>
@@ -1966,9 +1966,9 @@ Auris。</string>
     <key>onboarding_setup_mic_row_on_device_title</key>
     <string>设备端识别</string>
     <key>onboarding_setup_mic_row_router_body</key>
-    <string>手机上的本地路由会先判断能否自行处理你的请求。如果需要云端，Auris 只会发送文字和正在播放的内容。</string>
+    <string>Auris 会将登录期间检测到的每条语音指令和问题的文字（包括“暂停”）以及当前播放的单集信息发送到服务器。</string>
     <key>onboarding_setup_mic_row_router_title</key>
-    <string>当你提问时</string>
+    <string>登录期间</string>
     <key>onboarding_setup_microphone_intro</key>
     <string>语音控制需要使用麦克风。</string>
     <key>onboarding_setup_microphone_title</key>
@@ -4624,7 +4624,7 @@ Auris。</string>
     <key>you_might_like</key>
     <string>您可能会喜欢</string>
     <key>onboarding_voice_offer_line</key>
-    <string>你的语言暂不支持语音。你可以使用以下任一语言使用语音：</string>
+    <string>语音控制暂不支持你当前使用的语言。你可以改用以下任一语言：</string>
     <key>onboarding_getting_voice_ready</key>
     <string>正在准备语音 · %d%%</string>
     <key>onboarding_needs_free_space</key>

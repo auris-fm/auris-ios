@@ -32,7 +32,7 @@
 "onboarding_needs_translation" = "%@ 번역 필요";
 "onboarding_download_failed" = "다운로드 실패";
 "onboarding_retry" = "재시도";
-"onboarding_voice_offer_line" = "사용 중인 언어로는 아직 음성 기능을 사용할 수 없어요. 다음 언어 중 하나로 음성을 사용할 수 있어요:";
+"onboarding_voice_offer_line" = "음성 제어는 현재 언어에서 지원되지 않습니다. 다음 언어 중 하나를 사용할 수 있습니다:";
 "voice_control_enable" = "음성 제어 켜기";
 "voice_control_enable_footer" = "재생 중에 음성 명령을 듣습니다";
 "voice_control_wake_word_model" = "웨이크 워드 모델";
@@ -153,7 +153,7 @@
 "onboarding_setup_continue_guest" = "게스트로 계속";
 "onboarding_setup_guided_later" = "나중에";
 "onboarding_setup_guided_title" = "첫 명령어를 시험해 보세요";
-"onboarding_setup_headset_body" = "이어폰, 헤드셋 또는 다른 외부 마이크를 연결해 주세요.";
+"onboarding_setup_headset_body" = "마이크가 내장된 헤드셋 또는 이어폰을 연결하거나 다른 외장 마이크를 사용해 주세요.";
 "onboarding_setup_headset_connected" = "외부 마이크 · 연결됨";
 "onboarding_setup_headset_demo_body" = "마이크가 연결되면 여기에 이름이 표시됩니다.";
 "onboarding_setup_headset_no_mic_needed" = "마이크 없이도 들을 수 있습니다.";
@@ -168,8 +168,8 @@
 "onboarding_setup_mic_row_external_title" = "외부 마이크 필요";
 "onboarding_setup_mic_row_on_device_body" = "휴대폰이 음성을 텍스트로 바꿔줍니다.";
 "onboarding_setup_mic_row_on_device_title" = "온디바이스 인식";
-"onboarding_setup_mic_row_router_body" = "휴대폰의 로컬 라우터가 요청을 직접 처리할 수 있는지 확인합니다. 클라우드가 필요하면 Auris가 텍스트와 재생 중인 내용만 보냅니다.";
-"onboarding_setup_mic_row_router_title" = "질문할 때";
+"onboarding_setup_mic_row_router_body" = "Auris는 감지된 모든 음성 명령과 질문의 텍스트를 재생 중인 에피소드 정보와 함께 서버로 보냅니다. ‘일시정지’도 포함됩니다.";
+"onboarding_setup_mic_row_router_title" = "로그인 중";
 "onboarding_setup_microphone_intro" = "음성 제어를 위해서는 마이크 접근 권한이 필요합니다.";
 "onboarding_setup_microphone_title" = "들을 때\n목소리로 조작하세요.";
 "onboarding_setup_say_pause" = "\"Auris, pause\"라고 말하기";

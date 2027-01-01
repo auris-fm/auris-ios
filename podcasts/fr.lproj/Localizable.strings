@@ -1932,7 +1932,7 @@ podcasts partout avec</string>
     <key>onboarding_setup_guided_title</key>
     <string>Essayez votre première commande</string>
     <key>onboarding_setup_headset_body</key>
-    <string>Connectez des écouteurs, un casque ou un autre micro externe.</string>
+    <string>Connectez un casque ou des écouteurs avec micro intégré, ou un autre micro externe.</string>
     <key>onboarding_setup_headset_connected</key>
     <string>Micro externe · Connecté</string>
     <key>onboarding_setup_headset_connected_named</key>
@@ -1964,9 +1964,9 @@ podcasts partout avec</string>
     <key>onboarding_setup_mic_row_on_device_title</key>
     <string>Reconnaissance sur l’appareil</string>
     <key>onboarding_setup_mic_row_router_body</key>
-    <string>Un routeur local sur votre téléphone vérifie s’il peut traiter votre demande. Si le cloud est nécessaire, Auris envoie le texte et ce qui est en lecture.</string>
+    <string>Auris envoie à ses serveurs le texte de chaque commande vocale et question détectée, ainsi que les détails de l’épisode en cours de lecture. Cela inclut « pause ».</string>
     <key>onboarding_setup_mic_row_router_title</key>
-    <string>Quand vous posez une question</string>
+    <string>Pendant votre connexion</string>
     <key>onboarding_setup_microphone_intro</key>
     <string>Auris a besoin d’accéder au micro pour les commandes vocales.</string>
     <key>onboarding_setup_microphone_title</key>
@@ -4632,7 +4632,7 @@ Vous pouvez donc avoir l’esprit tranquille, sachant que le dur labeur consacr�
     <key>onboarding_retry</key>
     <string>Réessayer</string>
     <key>onboarding_voice_offer_line</key>
-    <string>La voix n'est pas encore disponible dans votre langue. Vous pouvez utiliser la voix dans l'une de ces langues :</string>
+    <string>La commande vocale n’est pas disponible dans votre langue actuelle. Vous pouvez utiliser l’une de ces langues :</string>
     <key>voice_control_enable</key>
     <string>Activer le contrôle vocal</string>
     <key>voice_control_enable_footer</key>

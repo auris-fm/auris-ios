@@ -1934,7 +1934,7 @@ podcasts com você</string>
     <key>onboarding_setup_guided_title</key>
     <string>Experimente seu primeiro comando</string>
     <key>onboarding_setup_headset_body</key>
-    <string>Conecte fones, um headset ou outro microfone externo.</string>
+    <string>Conecte um fone de ouvido ou earbuds com microfone embutido, ou use outro microfone externo.</string>
     <key>onboarding_setup_headset_connected</key>
     <string>Microfone externo · Conectado</string>
     <key>onboarding_setup_headset_connected_named</key>
@@ -1966,9 +1966,9 @@ podcasts com você</string>
     <key>onboarding_setup_mic_row_on_device_title</key>
     <string>Reconhecimento no aparelho</string>
     <key>onboarding_setup_mic_row_router_body</key>
-    <string>Um roteador local no seu telefone verifica se consegue atender ao seu pedido. Se precisar da nuvem, o Auris envia o texto e o que está tocando.</string>
+    <string>Auris envia aos servidores o texto de cada comando de voz e pergunta detectados, junto com os detalhes do episódio que você está ouvindo. Isso inclui “pausa”.</string>
     <key>onboarding_setup_mic_row_router_title</key>
-    <string>Quando você faz uma pergunta</string>
+    <string>Enquanto você está com a sessão iniciada</string>
     <key>onboarding_setup_microphone_intro</key>
     <string>O Auris precisa de acesso ao microfone para o controle por voz.</string>
     <key>onboarding_setup_microphone_title</key>
@@ -4634,7 +4634,7 @@ Então, pode ficar tranquilo porque enquanto você organiza sua página de podca
     <key>onboarding_retry</key>
     <string>Tentar novamente</string>
     <key>onboarding_voice_offer_line</key>
-    <string>A voz ainda não está disponível no seu idioma. Você pode usar a voz em um destes idiomas:</string>
+    <string>O controle por voz não está disponível no seu idioma atual. Você pode usar qualquer um destes idiomas:</string>
     <key>voice_control_enable</key>
     <string>Ativar o controle por voz</string>
     <key>voice_control_enable_footer</key>
