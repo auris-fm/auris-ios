@@ -96,7 +96,19 @@ class VoiceControlService: ObservableObject {
     /// (never the pending message: only tool and action names). The read-back's own interruption
     /// is the other direction: see `AudioFeedbackRenderer.onResponseInterrupted`.
     func cancelPendingConfirmation(reason: String) {
-        guard let cancelled = pendingConfirmations.cancel() else { return }
+        logCancelled(pendingConfirmations.cancel(), reason: reason)
+    }
+
+    /// Cancels the pending confirmation only if it is still the record `pendingId` names — the
+    /// record an utterance read at entry. A confirmation begun while the utterance was being
+    /// classified is not that record and must not be cancelled by a control aimed at the older
+    /// flow.
+    private func cancelPendingConfirmation(matching pendingId: String, reason: String) {
+        logCancelled(pendingConfirmations.cancelIfMatching(pendingId), reason: reason)
+    }
+
+    private func logCancelled(_ cancelled: PendingConfirmation?, reason: String) {
+        guard let cancelled else { return }
         FileLog.shared.addMessage(
             "[VoicePipeline] pending confirmation cancelled (\(reason)) tool=\(cancelled.tool) action=\(cancelled.action)"
         )
@@ -1797,7 +1809,7 @@ class VoiceControlService: ObservableObject {
             // pending flow is left exactly as it was and the utterance routes as it would have.
             let addressedAtEntry = capturedSelection != nil
             var localIntent = rawIntent
-            if !(rawIntent is CloudRouteIntent), pendingConfirmationsAtEntry != nil, addressedAtEntry {
+            if !(rawIntent is CloudRouteIntent), let pendingAtEntry = pendingConfirmationsAtEntry, addressedAtEntry {
                 if PendingAnswerPhrases.isPendingAnswerPhrase(input.routerTranscript) {
                     // A pending answer phrase: the cloud coordinator resolves it. The router's
                     // local mapping for the phrase is NOT executed; the utterance goes to the
@@ -1818,7 +1830,7 @@ class VoiceControlService: ObservableObject {
                         latency: input.latency
                     )
                 } else {
-                    cancelPendingConfirmation(reason: "preempted_by_local_control")
+                    cancelPendingConfirmation(matching: pendingAtEntry.pendingId, reason: "preempted_by_local_control")
                     FileLog.shared.addMessage(
                         "[VoicePipeline] pending confirmation preempted by a local control; flow cancelled"
                     )

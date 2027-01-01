@@ -2210,7 +2210,23 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // outcome instead of staying silent (voice-intents.md > feedback).
         var pendingConfirmationFeedback: VoiceResponse?
         var carriedPendingConfirmationId: String? = turnPendingConfirmation?.pendingId
+        // A resolution that MATCHED the carried record settled it; any other resolution (a
+        // stale pending_id) leaves it for the end-of-turn cancel below.
+        var carriedResolved = false
+        // The pending confirmation THIS turn began (`feedback.send`). It is live only if its
+        // read-back is this turn's own spoken outcome: the terminal has to reach
+        // `done`/`completed` and speak it. Any other exit — an `error` terminal, an interrupted
+        // `done`, an early close, an owner cancel, a boundary refusal — drops the read-back, so
+        // the listener never heard the question and the record must not survive to be confirmed
+        // unheard.
+        var begunPendingConfirmationId: String?
+        var deliveredBegunReadback = false
         var receivedAudio = false
+        defer {
+            if !deliveredBegunReadback, let begun = begunPendingConfirmationId {
+                pendingConfirmations.cancelIfMatching(begun)
+            }
+        }
         await withTaskCancellationHandler {
             turnLoop: for await event in routed.stream {
                 // Snapshot the audible instant at every event: the terminals below cancel the
@@ -2296,7 +2312,13 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                             action: action, params: params, sourceLanguage: sourceLanguage,
                             operationId: operationId, capabilityVersion: capabilityVersion
                         )
-                        pendingConfirmationFeedback = begun ?? pendingConfirmationFeedback
+                        if let begun {
+                            begunPendingConfirmationId = begun.pendingId
+                            pendingConfirmationFeedback = .combined(
+                                earcon: .confirmRequired,
+                                spoken: SpokenLine(text: begun.question, language: begun.languageTag)
+                            )
+                        }
                         turnActionFacts.append(SinkActionFact(state: begun == nil ? "not_run" : "completed", reason: begun == nil ? "precondition_failed" : nil))
                     } else {
                         turnActionFacts.append(await executeAction(
@@ -2326,6 +2348,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                         // BOUND TO THE EXACT RECORD: a confirm naming another (stale) pending_id
                         // executes nothing and leaves the live one alone.
                         if let confirmed = pendingConfirmations.takeMatching(pendingId) {
+                            if pendingId == carriedPendingConfirmationId { carriedResolved = true }
                             pendingResolutionFeedback = await executeConfirmedOperation(confirmed)
                         } else {
                             FileLog.shared.addMessage(
@@ -2335,11 +2358,17 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     case .deny, .cancel:
                         // Cancelled without executing; the server adds no speech for deny/cancel,
                         // so the app speaks nothing.
-                        pendingConfirmations.cancelIfMatching(pendingId)
+                        if pendingConfirmations.cancelIfMatching(pendingId) != nil,
+                           pendingId == carriedPendingConfirmationId {
+                            carriedResolved = true
+                        }
                     case .newCommand:
                         // Cancel the pending flow without executing it, then handle the rest of
                         // the turn as an ordinary request (the turn's own audio and result line).
-                        pendingConfirmations.cancelIfMatching(pendingId)
+                        if pendingConfirmations.cancelIfMatching(pendingId) != nil,
+                           pendingId == carriedPendingConfirmationId {
+                            carriedResolved = true
+                        }
                     }
                 // .token is no longer accumulated — cloud answers are played as
                 // audio, not text (spec: "cloud answers are played, not spoken").
@@ -2392,7 +2421,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                         // The user took the answer back: a pending confirmation this turn carried
                         // that the server never resolved is cancelled with it (and the read-back
                         // was interrupted at its source).
-                        if let carried = carriedPendingConfirmationId, !pendingResolutionSeen {
+                        if let carried = carriedPendingConfirmationId, !carriedResolved {
                             pendingConfirmations.cancelIfMatching(carried)
                         }
                         analytics?.recordCloudAssistantTurn(
@@ -2516,6 +2545,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                         // whose resolution was `confirm` executed into the result line above.
                     } else if let pendingConfirmationFeedback {
                         turnResponse = pendingConfirmationFeedback
+                        deliveredBegunReadback = true
                     } else {
                         turnResponse = .silent
                     }
@@ -2748,7 +2778,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // cancellation or a truncated stream. Matching the exact record the turn named means a
         // late exit cannot cancel a successor's confirmation; a resolution that WAS seen has
         // already taken or kept its own outcome.
-        if let carried = carriedPendingConfirmationId, !pendingResolutionSeen {
+        if let carried = carriedPendingConfirmationId, !carriedResolved {
             pendingConfirmations.cancelIfMatching(carried)
         }
         // UNCOMMITTED AND FENCED, WITHOUT THE GATE'S REFUSAL: the stream
@@ -2994,9 +3024,10 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// `feedback.send {message}` is an app-confirmed operation: the app never executes it on
     /// arrival. It begins a pending confirmation for the EXACT operation and its arguments and
     /// speaks its own read-back question, in the app language (`ui_language`, else the
-    /// utterance's own language). Returns the CONFIRM_REQUIRED earcon + read-back the turn's
-    /// outcome carries, or nil when nothing was begun (wrong action, missing message, or no
-    /// template in that language — the app never sends without reading the message back).
+    /// utterance's own language). Returns the begun record (its `pending_id`, the question the
+    /// read-back speaks, its language) or nil when nothing was begun (wrong action, missing
+    /// message, or no template in that language — the app never sends without reading the
+    /// message back).
     ///
     /// The message is the user's own words: NOTHING written here names it — the log line
     /// carries its length only, and the questions/arguments travel to the pending store.
@@ -3007,7 +3038,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         sourceLanguage: String?,
         operationId: String?,
         capabilityVersion: String?
-    ) async -> VoiceResponse? {
+    ) async -> PendingConfirmation? {
         // THE APP TOOL ROUND TRIP (cloud-assistant.md > App Tool Round Trip): the outcome of
         // this app operation is reported to the server before the turn can end. "Awaiting
         // confirmation": the operation has NOT run — the server must not say it happened, and
@@ -3043,7 +3074,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         }
         // BEGIN the pending confirmation with the EXACT operation and arguments. A generic "yes"
         // resolves against THIS record; nothing is sent until a matching confirm arrives.
-        pendingConfirmations.begin(
+        let begun = pendingConfirmations.begin(
             tool: "feedback",
             action: "send",
             arguments: ["message": .string(message)],
@@ -3061,7 +3092,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // no speech about the operation. The result frame is a status report only; the app's own
         // read-back below is what the listener hears.
         await report(.nonSuccess(.refused, reason: OperationReason.awaitingConfirmation))
-        return .combined(earcon: .confirmRequired, spoken: readback)
+        return begun
     }
 
     /// Executes the confirmed operation through the record's OWN arguments — never a re-derived

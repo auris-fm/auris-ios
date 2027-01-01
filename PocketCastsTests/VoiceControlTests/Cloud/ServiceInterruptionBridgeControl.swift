@@ -1932,6 +1932,43 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
                       "the local control is not a cloud turn; frames=\(allFrames())")
     }
 
+    /// A PREEMPTING LOCAL CONTROL CANCELS ONLY THE RECORD THIS UTTERANCE SAW AT ENTRY: a
+    /// confirmation begun while the utterance was being classified (another turn's feedback
+    /// action) is not the flow the control preempts, so it stays live.
+    func testAPreemptingLocalControlCancelsOnlyTheRecordItSawAtEntry() async throws {
+        let service = try await readyService(fixture: { self.doneFixture })
+        bridgeInference?.classifyLabel = "playback:pause"
+        service.gracePeriodSignalForTesting.onWakeWordDetected()
+        let store = service.executorForTesting.cloudRouteSinkForTesting.pendingConfirmations
+        let seenAtEntry = beginPendingConfirmation(service)
+
+        // While this utterance is being classified, a concurrent turn begins a NEW confirmation.
+        var begunNewer: PendingConfirmation?
+        let once = OSAllocatedUnfairLock(initialState: false)
+        bridgeInference?.onTokenize = { [weak store] in
+            let first = once.withLock { value -> Bool in
+                defer { value = true }
+                return !value
+            }
+            guard first, let store else { return }
+            begunNewer = store.begin(
+                tool: "feedback", action: "send",
+                arguments: ["message": .string("a newer thing")],
+                question: "I'll send this feedback: a newer thing. Send it?",
+                languageTag: "en"
+            )
+        }
+
+        speak(service, "pause", "u-pending-pause-2", selection: .followUp)
+
+        let settled = await waitForTerminal("u-pending-pause-2")
+        XCTAssertTrue(settled, "the utterance runs to a terminal")
+        XCTAssertNotEqual(store.current()?.pendingId, seenAtEntry.pendingId,
+                          "the record the control saw at entry was cancelled")
+        XCTAssertEqual(store.current()?.pendingId, begunNewer?.pendingId,
+                       "a confirmation begun during classification is not cancelled by the preempt")
+    }
+
     /// UNADDRESSED SPEECH DOES NOT BECOME A CLOUD TURN JUST BECAUSE A CONFIRMATION IS PENDING: an
     /// utterance with no gate provenance (room speech the wake did not cover — the gate records
     /// a wake or a follow-up window as the input's `selection`) is not sent with

@@ -11792,8 +11792,56 @@ final class CloudRouteSinkFeedbackConfirmationTests: SocketCapturingTestCase {
 
         let sendsList = await sends.list
         XCTAssertTrue(sendsList.isEmpty, "a stale confirm sends nothing")
-        XCTAssertEqual(store.current()?.pendingId, live.pendingId, "the live confirmation is untouched")
+        XCTAssertNil(store.current(), "a resolution that did not match the carried record leaves it unresolved, so the end of the turn cancels it (live was \(live.pendingId))")
         XCTAssertEqual(result.response, .silent)
+    }
+
+    /// A FEEDBACK ACTION IN A TURN THAT FAILS LEAVES NOTHING LIVE: the read-back the turn
+    /// earned is dropped by the error terminal, so the listener never heard the question, and
+    /// the record must not survive to be confirmed unheard.
+    func testAFeedbackActionInATurnThatFailsDoesNotLeaveTheConfirmationLive() async {
+        let sends = SendRecorder()
+        let store = PendingConfirmationStore()
+        self.pendingFixture = feedbackAction() + "\n\n" + """
+        event: error
+        data: {"code":"internal_error","message":""}
+
+        """
+        let sink = makeSink(pendingConfirmations: store) { message, source in
+            await sends.record(message, source)
+            return .accepted
+        }
+        let result = await sink.routeToCloud(
+            request: "tell the team the player stops after a while", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-err")
+
+        XCTAssertNil(store.current(), "the read-back was never spoken: the begun confirmation is cancelled")
+        let sendsList = await sends.list
+        XCTAssertTrue(sendsList.isEmpty, "nothing sent")
+        XCTAssertNotEqual(result.response, .silent, "the failure line is spoken, not the read-back")
+    }
+
+    /// A FEEDBACK ACTION WHOSE `done` IS INTERRUPTED LEAVES NOTHING LIVE: the read-back is
+    /// dropped with the interrupted turn, so the record is cancelled too.
+    func testAFeedbackActionInATurnWhoseDoneIsInterruptedDoesNotLeaveTheConfirmationLive() async {
+        let sends = SendRecorder()
+        let store = PendingConfirmationStore()
+        self.pendingFixture = feedbackAction() + "\n\n" + """
+        event: done
+        data: {"usage":{"input_tokens":1,"output_tokens":0},"outcome":"interrupted"}
+
+        """
+        let sink = makeSink(pendingConfirmations: store) { message, source in
+            await sends.record(message, source)
+            return .accepted
+        }
+        _ = await sink.routeToCloud(
+            request: "tell the team the player stops after a while", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-int")
+
+        XCTAssertNil(store.current(), "the interrupted turn dropped the read-back: the begun confirmation is cancelled")
+        let sendsList = await sends.list
+        XCTAssertTrue(sendsList.isEmpty, "nothing sent")
     }
 
     /// `new_command` cancels the pending confirmation without sending and the rest of the turn

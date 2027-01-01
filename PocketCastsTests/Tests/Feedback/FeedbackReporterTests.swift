@@ -286,6 +286,14 @@ final class FeedbackReporterTests: XCTestCase {
         XCTAssertNil(stripped.tags?["app_language"])
         XCTAssertEqual(stripped.tags?["other"] as? String, "kept")
 
+        // The voice report's own source value is stripped too: an error captured while the
+        // voice-feedback scope was on must not read as feedback.
+        let voiceEvent = Event()
+        voiceEvent.tags = ["source": FeedbackReporter.voiceSourceValue, "app_language": "en-US"]
+        let voiceStripped = try XCTUnwrap(beforeSend(voiceEvent))
+        XCTAssertNil(voiceStripped.tags?["source"])
+        XCTAssertNil(voiceStripped.tags?["app_language"])
+
         // Watch's own `source` on an error event is not the feedback value: it stays.
         let watchEvent = Event()
         watchEvent.tags = ["source": "watch_upnext", "app_language": "en-US"]

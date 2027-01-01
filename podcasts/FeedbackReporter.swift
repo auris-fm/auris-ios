@@ -139,8 +139,9 @@ enum FeedbackReporter {
     /// error or crash event. It runs after the existing hook (Tracks' `beforeSend` sets the
     /// user and tags), and keeps that hook's verdict: nil stays nil.
     ///
-    /// Only the feedback `source` value is stripped: the app tags a few error events with a
-    /// `source` of their own (Watch's `watch_upnext`), and those keep it.
+    /// Only the feedback `source` values (the form's `help_feedback` and the voice report's
+    /// `voice_feedback`) are stripped: the app tags a few error events with a `source` of their
+    /// own (Watch's `watch_upnext`), and those keep it.
     static func installTagStrippingBeforeSend() {
         let options = PrivateSentrySDKOnly.options
         let previous = options.beforeSend
@@ -148,7 +149,8 @@ enum FeedbackReporter {
             guard let event = previous?(event) else { return nil }
             var tags = event.tags ?? [:]
             tags.removeValue(forKey: Self.appLanguageKey)
-            if (tags[Self.sourceKey] as? String) == Self.sourceValue {
+            if let source = tags[Self.sourceKey] as? String,
+               source == Self.sourceValue || source == Self.voiceSourceValue {
                 tags.removeValue(forKey: Self.sourceKey)
             }
             event.tags = tags
