@@ -137,12 +137,14 @@ extension XCTestCase {
     ///
     /// The manager reports no completion — `.active` lands as soon as the first
     /// couple of anchors commit, with most of the file still to decode. So a pass
-    /// is finished once it has left `.preparing` and its committed mapping has
-    /// stopped growing for `quiet`.
+    /// is finished once its decode stream has ended. (Judging from mapping
+    /// growth alone misfires under host load: window batches can pause for
+    /// seconds while the stream is healthy.) The stream-idle flag is cleared
+    /// via the same serial queue that commits mappings, so once it reads idle
+    /// every batch has landed.
     @MainActor
     func waitForPass(
         _ manager: FingerprintTimingManager,
-        quiet: TimeInterval = 1,
         timeout: TimeInterval = 120,
         file: StaticString = #filePath,
         line: UInt = #line
@@ -151,21 +153,12 @@ extension XCTestCase {
             manager.state.analyticsName != "idle"
         }
 
-        let deadline = Date().addingTimeInterval(timeout)
-        var lastCoverage = -1
-        var unchangedSince = Date()
-        while Date() < deadline {
-            let coverage = manager.debugMappingSnapshot().count
-            if coverage != lastCoverage {
-                lastCoverage = coverage
-                unchangedSince = Date()
-            }
-            if manager.state.analyticsName != "preparing",
-               Date().timeIntervalSince(unchangedSince) >= quiet {
-                return
-            }
-            try? await Task.sleep(nanoseconds: 50_000_000)
+        // Idle can also be read in the gap between one stream ending and its
+        // restart beginning (e.g. the bounded-wait deadline fires, then the
+        // mapping is adopted and the stream restarts), so a settled non-idle
+        // state is required too.
+        await waitUntil("the pass to settle", timeout: timeout, file: file, line: line) {
+            manager.debugStreamIdle() && manager.state.analyticsName != "preparing"
         }
-        XCTFail("Timed out waiting for the fingerprint pass to finish", file: file, line: line)
     }
 }

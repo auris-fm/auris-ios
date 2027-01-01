@@ -188,13 +188,18 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
     /// Where the Auris reference comes from. Injected so a test can hold the fetch open and reach
     /// the bounded wait; production uses the shared fetcher.
     private let cloudReferenceFetcher: any CloudReferenceFetching
+    /// Opens the episode audio for the decode loops. Injected so a test can hand
+    /// back a reader that fails transiently; production opens a plain AVAudioFile.
+    private let audioFileOpener: (URL) throws -> any FingerprintAudioReading
 
     init(
         aurisReferenceWaitSeconds: Double = FingerprintConstants.aurisReferenceWaitSeconds,
-        cloudReferenceFetcher: any CloudReferenceFetching = CloudFingerprintReferenceFetcher.shared
+        cloudReferenceFetcher: any CloudReferenceFetching = CloudFingerprintReferenceFetcher.shared,
+        audioFileOpener: @escaping (URL) throws -> any FingerprintAudioReading = { try AVAudioFileReading(url: $0) }
     ) {
         self.aurisReferenceWaitSeconds = aurisReferenceWaitSeconds
         self.cloudReferenceFetcher = cloudReferenceFetcher
+        self.audioFileOpener = audioFileOpener
         super.init()
         NotificationCenter.default.addObserver(
             self,
@@ -937,6 +942,25 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
         return queue.sync { main.playbackToReference }
     }
 
+    /// True while a stream's decode loop is still feeding windows. Tests wait
+    /// on this rather than guessing from mapping growth: under host load the
+    /// mapping can pause for seconds between window batches while the stream
+    /// is healthy, which a quiet-period heuristic misreads as "pass finished".
+    private let debugStreamLock = NSLock()
+    private var debugStreamActive = false
+
+    func debugStreamIdle() -> Bool {
+        debugStreamLock.lock()
+        defer { debugStreamLock.unlock() }
+        return !debugStreamActive
+    }
+
+    private func debugSetStreamActive(_ active: Bool) {
+        debugStreamLock.lock()
+        debugStreamActive = active
+        debugStreamLock.unlock()
+    }
+
     /// Candidates that reached the continuous mapping's drift filter but were
     /// rejected. The debug overlay uses this to distinguish "matcher never fired
     /// here" from "matcher fired but everything was filtered out as noise".
@@ -1390,8 +1414,16 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
     /// actually hearing — without waiting for the entire file to be processed.
     private func startStream(context ctx: GenerationContext, fromPosition position: Double) {
         let aligned = Self.alignToWindowGrid(position)
+        #if DEBUG
+        self.debugSetStreamActive(true)
+        #endif
         generationQueue.async { [weak self] in
             guard let self else { return }
+            defer {
+                #if DEBUG
+                self.debugSetStreamActive(false)
+                #endif
+            }
             do {
                 if ctx.isStreaming {
                     try self.streamFingerprintGrowing(context: ctx, startingAt: aligned)
@@ -1415,6 +1447,40 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
                     "FingerprintTimingManager: streaming fingerprint failed — \(error.localizedDescription)"
                 )
                 self.finishIfStillPreparing(terminalState: .failed(error), context: ctx)
+            }
+        }
+    }
+
+    /// Read one chunk, retrying the same frame range a bounded number of times
+    /// when the read throws transiently. A loaded host (or a busy device) can
+    /// make `AVAudioFile.read` fail mid-pass with a bare `error 0`; the frame
+    /// position is unchanged after a failed read, so retrying reads the same
+    /// range and one lost retry round-trip is far cheaper than aborting the
+    /// whole preparation and leaving the transcript unsynced for the rest of
+    /// the episode. Retries apply only to genuinely unexpected errors —
+    /// cancellation still propagates untouched.
+    private func readWithRetry(
+        _ file: any FingerprintAudioReading,
+        into buffer: AVAudioPCMBuffer,
+        frameCount: AVAudioFrameCount,
+        isCancelled: () -> Bool
+    ) throws {
+        let maxAttempts = 3
+        let retryDelaySeconds: TimeInterval = 0.2
+        for attempt in 1...maxAttempts {
+            if isCancelled() { throw StreamError.cancelled }
+            do {
+                try file.read(into: buffer, frameCount: frameCount)
+                return
+            } catch StreamError.cancelled {
+                throw StreamError.cancelled
+            } catch {
+                guard attempt < maxAttempts else { throw error }
+                FileLog.shared.addMessage(
+                    "FingerprintTimingManager: chunk read failed (attempt \(attempt)/\(maxAttempts)) — \(error.localizedDescription); retrying"
+                )
+                buffer.frameLength = 0
+                Thread.sleep(forTimeInterval: retryDelaySeconds)
             }
         }
     }
@@ -1486,11 +1552,7 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
     private func streamFingerprint(context ctx: GenerationContext, startingAt startSeconds: Double) throws {
         // Force the reader to hand us non-interleaved Float32 PCM so
         // `buffer.floatChannelData` is never nil regardless of the on-disk format.
-        let audioFile = try AVAudioFile(
-            forReading: ctx.audioFileURL,
-            commonFormat: .pcmFormatFloat32,
-            interleaved: false
-        )
+        let audioFile = try audioFileOpener(ctx.audioFileURL)
         let format = audioFile.processingFormat
         let sampleRate = UInt32(format.sampleRate)
         let channels = UInt16(format.channelCount)
@@ -1517,7 +1579,7 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
             if ctx.isCancelled() { throw StreamError.cancelled }
             let nextChunkStartSeconds = Double(audioFile.framePosition) / format.sampleRate
             try throttleIfBeyondLookahead(nextChunkStartSeconds: nextChunkStartSeconds, context: ctx)
-            try audioFile.read(into: buffer, frameCount: chunkFrames)
+            try readWithRetry(audioFile, into: buffer, frameCount: chunkFrames) { ctx.isCancelled() }
             if buffer.frameLength == 0 { break }
 
             Self.interleave(buffer, into: &interleaved)
@@ -1551,11 +1613,7 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
         flag: CancellationFlag,
         into acc: inout MappingAccumulator
     ) throws {
-        let audioFile = try AVAudioFile(
-            forReading: audioFileURL,
-            commonFormat: .pcmFormatFloat32,
-            interleaved: false
-        )
+        let audioFile = try audioFileOpener(audioFileURL)
         let format = audioFile.processingFormat
         let sampleRate = UInt32(format.sampleRate)
         let channels = UInt16(format.channelCount)
@@ -1584,7 +1642,7 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
             if flag.isCancelled { throw StreamError.cancelled }
             let framesRemaining = AVAudioFrameCount(endFrame - audioFile.framePosition)
             let framesToRead = min(framesRemaining, chunkFrames)
-            try audioFile.read(into: buffer, frameCount: framesToRead)
+            try readWithRetry(audioFile, into: buffer, frameCount: framesToRead) { flag.isCancelled }
             if buffer.frameLength == 0 { break }
 
             Self.interleave(buffer, into: &interleaved)

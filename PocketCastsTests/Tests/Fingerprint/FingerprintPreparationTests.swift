@@ -1,3 +1,4 @@
+import AVFoundation
 import PocketCastsServer
 import XCTest
 
@@ -50,6 +51,32 @@ final class FingerprintPreparationTests: XCTestCase {
         directory = nil
         featureFlags.reset()
         super.tearDown()
+    }
+
+    /// One transient decode error (the kind a loaded device or host produces
+    /// mid-pass) must not abort the whole preparation: the pass picks up at the
+    /// same position and still maps the rest of the episode.
+    func testAPassSurvivesATransientDecodeError() async throws {
+        try prepareFixture(duration: Self.episodeDuration) { fixture in
+            try fixture.writeAudio(seconds: Self.episodeDuration)
+            try fixture.writeReference()
+        }
+
+        let flakyReader = try FlakyOnceReader(url: fixture!.audioURL)
+        manager = FingerprintTimingManager(audioFileOpener: { _ in flakyReader })
+
+        manager.prepareForCurrentEpisode()
+        await waitForPass(manager)
+
+        guard case .active = manager.state else {
+            XCTFail("expected .active after surviving the transient error, got \(manager.state)")
+            return
+        }
+        let entries = manager.debugMappingSnapshot()
+        let gridEnd = Self.episodeDuration - Double(FingerprintFixtures.checkpointDurationSeconds)
+        XCTAssertGreaterThanOrEqual(entries.count, 15, "the pass aborted instead of retrying")
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(entries.last).playbackTime, gridEnd - 4)
+        XCTAssertEqual(flakyReader.failuresThrown, 1)
     }
 
     func testPreparationMapsDownloadedEpisodeOntoItsReference() async throws {
@@ -848,4 +875,30 @@ private final class ReferenceServingURLProtocol: URLProtocol {
     }
 
     override func stopLoading() {}
+}
+
+/// A real reader whose first read throws — the shape of a transient decode
+/// error on a loaded host. Counts how many failures it injected.
+private final class FlakyOnceReader: FingerprintAudioReading {
+    private let file: AVAudioFileReading
+    private(set) var failuresThrown = 0
+
+    init(url: URL) throws {
+        file = try AVAudioFileReading(url: url)
+    }
+
+    var length: AVAudioFramePosition { file.length }
+    var processingFormat: AVAudioFormat { file.processingFormat }
+    var framePosition: AVAudioFramePosition {
+        get { file.framePosition }
+        set { file.framePosition = newValue }
+    }
+
+    func read(into buffer: AVAudioPCMBuffer, frameCount: AVAudioFrameCount) throws {
+        if failuresThrown == 0 {
+            failuresThrown += 1
+            throw NSError(domain: NSPOSIXErrorDomain, code: 0, userInfo: nil)
+        }
+        try file.read(into: buffer, frameCount: frameCount)
+    }
 }
