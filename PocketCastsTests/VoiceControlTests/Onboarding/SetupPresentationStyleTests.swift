@@ -25,6 +25,18 @@ final class SetupPresentationStyleTests: XCTestCase {
         XCTAssertEqual(LoginCoordinator.presentationStyle(isOnboarding: true, traitCollection: phoneTraits), .fullScreen)
     }
 
+    func testMakePresentsOnboardingFullScreenOnIpad() {
+        // Guards the call site: make must apply the helper's choice to the presented controller,
+        // so nothing breaks if the wiring drifts.
+        let controller = LoginCoordinator.make(isOnboarding: true, traitCollection: ipadTraits)
+        XCTAssertEqual(controller.modalPresentationStyle, .fullScreen)
+    }
+
+    func testMakeKeepsLoginLandingFormSheetOnIpad() {
+        let controller = LoginCoordinator.make(isOnboarding: false, traitCollection: ipadTraits)
+        XCTAssertEqual(controller.modalPresentationStyle, .formSheet)
+    }
+
     func testLoginLandingKeepsItsIpadFormSheet() {
         XCTAssertEqual(LoginCoordinator.presentationStyle(isOnboarding: false, traitCollection: ipadTraits), .formSheet)
     }
