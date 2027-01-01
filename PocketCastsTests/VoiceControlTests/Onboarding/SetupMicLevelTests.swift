@@ -4,7 +4,8 @@ import XCTest
 
 /// Step 3 follows the mic's real input level the way it follows capture state:
 /// the current service's level now, the new service's level when one appears,
-/// and 0 whenever capture is not running.
+/// normalised against full scale and eased fast-attack / slow-decay, and 0
+/// whenever capture is not running.
 @MainActor
 final class SetupMicLevelTests: XCTestCase {
     private final class FakeLevelService: CaptureLevelReporting, CaptureRunningReporting {
@@ -23,41 +24,68 @@ final class SetupMicLevelTests: XCTestCase {
         func setRunning(_ running: Bool) { runningSubject.send(running) }
     }
 
-    func test_levelsFromTheRunningServiceReachTheStep() {
-        let service = FakeLevelService()
-        let listening = SetupWakeWordListening(service: { service })
-        var levels: [Double] = []
-        listening.startLevel { levels.append($0) }
+    /// Holds the service the listening's closure reads, so a test can swap it after start.
+    private final class ServiceBox {
+        var service: (CaptureRunningReporting & CaptureLevelReporting)?
+    }
 
-        service.emit(0.25)
-        service.emit(0.75)
-        XCTAssertEqual(levels.count, 2)
-        XCTAssertEqual(levels[0], 0.25, accuracy: 0.0001)
-        XCTAssertEqual(levels[1], 0.75, accuracy: 0.0001)
+    private func makeListening(box: ServiceBox) -> (SetupWakeWordListening, PassthroughSubject<Void, Never>) {
+        let appears = PassthroughSubject<Void, Never>()
+        let listening = SetupWakeWordListening(
+            service: { box.service },
+            serviceAppears: appears.eraseToAnyPublisher()
+        )
+        return (listening, appears)
+    }
+
+    func test_levelsAreNormalisedAndSmoothed() {
+        let box = ServiceBox()
+        box.service = FakeLevelService()
+        let (listening, _) = makeListening(box: box)
+        let fake = box.service as! FakeLevelService
+        var levels: [Double] = []
+        listening.start(onLevel: { levels.append($0) })
+
+        // Capture running, then a quiet frame (1500 int16, the energy gate's speech bar):
+        // normalised to 0.375 against full scale, the first tick eases half the way there.
+        fake.setRunning(true)
+        fake.emit(1500.0 / 32768.0)
+        XCTAssertEqual(levels.last ?? -1, 0.1875, accuracy: 0.001)
+
+        // Loud input clips at full scale and the level keeps rising towards 1.
+        fake.emit(1.0)
+        XCTAssertEqual(levels.last ?? -1, 0.59375, accuracy: 0.001)
     }
 
     func test_captureStoppedForcesZero() {
-        let service = FakeLevelService()
-        let listening = SetupWakeWordListening(service: { service })
+        let box = ServiceBox()
+        box.service = FakeLevelService()
+        let (listening, _) = makeListening(box: box)
+        let fake = box.service as! FakeLevelService
         var levels: [Double] = []
-        listening.startLevel { levels.append($0) }
+        listening.start(onLevel: { levels.append($0) })
 
-        service.setRunning(true)
-        service.emit(0.9)
-        service.setRunning(false)
+        fake.setRunning(true)
+        fake.emit(1500.0 / 32768.0)
+        fake.setRunning(false)
+        XCTAssertEqual(levels.last ?? -1, 0, accuracy: 0.0001)
+        // A frame after the stop cannot lift the level back up.
+        fake.emit(1.0)
         XCTAssertEqual(levels.last ?? -1, 0, accuracy: 0.0001)
     }
 
     func test_aServiceThatAppearsLaterFeedsTheStep() {
-        let listening = SetupWakeWordListening(service: { nil })
+        let box = ServiceBox()
+        let (listening, appears) = makeListening(box: box)
         var levels: [Double] = []
-        listening.startLevel { levels.append($0) }
+        listening.start(onLevel: { levels.append($0) })
 
-        let service = FakeLevelService()
-        listening.handleServiceAppearance()
-        listening.adopt(service)
-        service.emit(0.5)
+        box.service = FakeLevelService()
+        appears.send()
+        let fake = box.service as! FakeLevelService
+        fake.setRunning(true)
+        fake.emit(1500.0 / 32768.0)
         XCTAssertEqual(levels.count, 1)
-        XCTAssertEqual(levels[0], 0.5, accuracy: 0.0001)
+        XCTAssertEqual(levels[0], 0.1875, accuracy: 0.001)
     }
 }

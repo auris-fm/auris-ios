@@ -9,7 +9,8 @@ class VoiceControlService: ObservableObject {
 
     @Published private(set) var isListening = false
     private let inputLevelSubject = PassthroughSubject<Float, Never>()
-    /// The live microphone input level (0…1, per capture buffer), for onboarding's wave.
+    /// The raw per-capture-buffer microphone RMS (float domain, not normalised), for
+    /// onboarding's wave, which normalises and smooths it.
     var inputLevel: AnyPublisher<Float, Never> { inputLevelSubject.eraseToAnyPublisher() }
     @Published private(set) var listeningMode: ListeningMode = .wakeWord
     @Published private(set) var gateState: GateState = .off(reason: .noContext)

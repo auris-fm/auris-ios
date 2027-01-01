@@ -169,14 +169,17 @@ struct SetupWakeWordStepView: View {
                         .foregroundColor(SetupDesign.muted)
                 }
             } else {
-                // Listening: the wave breathes with the microphone's real input level rather
-                // than a canned sine (onboarding.md: "The screen shows a wave while it
-                // listens").
+                // Listening: the "“Auris”" line stays, and the wave below it breathes with
+                // the microphone's real input level rather than a canned sine
+                // (onboarding.md: "The screen shows a wave while it listens").
                 SetupDemoPanel {
                     Text(ExternalMicrophoneProbe.connectedTitle(for: ExternalMicrophoneProbe.currentRouteInputs))
                 } demo: {
-                    SetupListeningWave(level: micLevel)
-                        .accessibilityIdentifier("setup.wake.wave")
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(L10n.onboardingSetupWakeDemoLine)
+                        SetupListeningWave(level: micLevel)
+                            .accessibilityIdentifier("setup.wake.wave")
+                    }
                 }
             }
 
@@ -203,12 +206,14 @@ struct SetupWakeWordStepView: View {
         // A miss is 8 seconds of active listening with no detection: the model counts only while
         // capture is actually running, not while blocked.
         .onAppear {
-            listening.start { running in
-                model.captureChanged(running: running)
-            }
-            listening.startLevel { level in
-                micLevel = level
-            }
+            listening.start(
+                onRunning: { running in
+                    model.captureChanged(running: running)
+                },
+                onLevel: { level in
+                    micLevel = level
+                }
+            )
         }
         .onReceive(Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()) { _ in
             model.tick()
