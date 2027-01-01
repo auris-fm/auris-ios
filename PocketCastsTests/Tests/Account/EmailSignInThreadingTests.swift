@@ -5,7 +5,7 @@ import PocketCastsServer
 
 /// The email sign-in flow presents and dismisses UIKit (the sync-progress
 /// alert) and then runs its completion — which mutates the sign-in sheet's
-/// published state — all from the coordinator's sign-in task. `LoginCoordinator`
+/// published state — all from the coordinator's sign-in task. `signInWithEmail`
 /// is @MainActor, so its task inherits the main actor and every step of the
 /// flow, including the completion, runs there: a background resumption
 /// presenting the alert crashed iOS 17 with
