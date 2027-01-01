@@ -23,22 +23,31 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
                 return WCSession.isSupported()
 
             case .voiceControl:
-                // The screen can only work where the ASR language matrix has a backend;
-                // hide the row otherwise instead of showing one that taps through to a
-                // silent return. Same check `AsrBackendSelector.select` applies, so the
-                // two cannot drift apart.
-                return AsrBackendSelector.supports(locale: locale)
+                // Always listed (voice-control-core.md: the destination is always shown). Where
+                // the voice language has no supported speech recognition on this OS version the
+                // row is disabled with a line naming why and does not open — never hidden.
+                return true
 
             case .pocketCastsPlus:
                 return !SubscriptionHelper.hasActiveSubscription()
 
-            // The Voice Control row opens the whole Voice Control screen (enable, models,
-            // status), so it shows in every build. Voice sharing keeps its own consent and
-            // server-side eligibility checks inside the screen.
-
             default:
                 return true
             }
+        }
+
+        /// The Voice Control row's enabled/disabled state, read from the voice language in use
+        /// (the onboarding choice if one is made, else the system language) — the same
+        /// resolution the ASR runs in. Other rows are always enabled.
+        func rowState(locale: Locale = .current,
+                      chosenVoiceLanguage: String? = OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage,
+                      canTranslate: Bool = VoiceLanguages.platformCanTranslate) -> VoiceControlRowState {
+            guard self == .voiceControl else { return .enabled }
+            return VoiceControlRowState.resolve(
+                chosenVoiceLanguage: chosenVoiceLanguage,
+                appLanguage: locale.language.languageCode?.identifier,
+                canTranslate: canTranslate
+            )
         }
 
         var display: (text: String, image: UIImage?) {
@@ -154,6 +163,16 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
         cell.settingsLabel.accessibilityIdentifier = tableRow.rawValue
         cell.settingsImage.image = tableRow.display.image
 
+        // The Voice Control row when the voice language has no supported speech recognition on
+        // this OS version (voice-control-core.md): shown disabled with one line naming why,
+        // and does not open.
+        let voiceRow = tableRow.rowState()
+        if case .disabled = voiceRow {
+            cell.configureVoiceControlDisabled(reason: voiceRow.line)
+        } else {
+            cell.configureEnabled()
+        }
+
         switch tableRow {
         case .appearance, .watch:
             cell.showsPlusIndicator = !SubscriptionHelper.hasActiveSubscription()
@@ -168,6 +187,7 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
         tableView.deselectRow(at: indexPath, animated: true)
 
         let tableRow = tableData[indexPath.section][indexPath.row]
+        guard tableRow.rowState().isEnabled else { return }
         selectRow(tableRow)
     }
 

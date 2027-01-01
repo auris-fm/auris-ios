@@ -1155,18 +1155,25 @@ extension VoiceSharingAccountModelTests {
 }
 
 final class VoiceSharingAccountNavigationTests: XCTestCase {
-    /// The Settings row list omits `.voiceControl` where the ASR language matrix has no
-    /// backend and includes it where it does (zh/ja/ko/yue/en/de/es/fr). The locale is
-    /// injected: the device language must not decide the outcome.
+    /// The Settings row is ALWAYS listed now (voice-control-core.md): where the voice language
+    /// has no supported speech recognition the row is disabled with a line naming why, never
+    /// hidden. The enabled/disabled split follows the ASR language matrix via the same
+    /// resolution the ASR reads; the locale is injected so the device language cannot decide
+    /// the outcome.
     @MainActor
     func test_voiceControlSettingsRowFollowsTheAsrLanguageMatrix() {
         for supported in ["en", "zh", "ja", "ko", "yue", "de", "es", "fr", "zh_CN"] {
             XCTAssertTrue(SettingsViewController.TableRow.voiceControl.isVisible(locale: Locale(identifier: supported)),
                           "\(supported) has an ASR backend, so the row must be visible")
+            XCTAssertEqual(SettingsViewController.TableRow.voiceControl.rowState(locale: Locale(identifier: supported)),
+                           .enabled, "\(supported): enabled row")
         }
         for unsupported in ["ar", "ru", "pt", "nl"] {
-            XCTAssertFalse(SettingsViewController.TableRow.voiceControl.isVisible(locale: Locale(identifier: unsupported)),
-                           "\(unsupported) has no ASR backend, so the row must be hidden")
+            XCTAssertTrue(SettingsViewController.TableRow.voiceControl.isVisible(locale: Locale(identifier: unsupported)),
+                          "\(unsupported): the row is always listed")
+            XCTAssertEqual(SettingsViewController.TableRow.voiceControl.rowState(locale: Locale(identifier: unsupported)),
+                           .disabled(reasonLanguage: unsupported, needsNewerOS: false),
+                           "\(unsupported) has no ASR backend, so the row must be disabled with the reason")
         }
     }
 

@@ -10,6 +10,24 @@ class TopLevelSettingsCell: ThemeableCell {
     }
     @IBOutlet var plusIndicator: UIImageView!
 
+    /// One line under the title, shown only on the disabled Voice Control row
+    /// (voice-control-core.md): names why the row does not open. The row is self-sizing
+    /// (`UITableView.automaticDimension`), so the height follows the text.
+    private let reasonLabel: UILabel = {
+        let label = UILabel()
+        label.font = UIFont.font(ofSize: 13.0, scalingWith: .footnote)
+        label.adjustsFontForContentSizeCategory = true
+        label.numberOfLines = 0
+        label.isHidden = true
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
+    }()
+
+    /// The xib pins `settingsLabel`'s bottom to the content view; when the reason line is
+    /// shown that pin is swapped for the title→reason→margin chain.
+    private var titleLabelBottomPin: NSLayoutConstraint?
+    private var titleToReasonConstraint: NSLayoutConstraint?
+
     var showsPlusIndicator = false {
         didSet {
             plusIndicator.isHidden = !showsPlusIndicator
@@ -36,6 +54,17 @@ class TopLevelSettingsCell: ThemeableCell {
     override func awakeFromNib() {
         super.awakeFromNib()
 
+        contentView.addSubview(reasonLabel)
+        titleToReasonConstraint = settingsLabel.bottomAnchor.constraint(equalTo: reasonLabel.topAnchor, constant: -2)
+        for constraint in contentView.constraints where constraint.firstItem === settingsLabel && constraint.firstAttribute == .bottom {
+            titleLabelBottomPin = constraint
+        }
+        NSLayoutConstraint.activate([
+            reasonLabel.leadingAnchor.constraint(equalTo: settingsLabel.leadingAnchor),
+            reasonLabel.trailingAnchor.constraint(lessThanOrEqualTo: contentView.layoutMarginsGuide.trailingAnchor),
+            reasonLabel.bottomAnchor.constraint(equalTo: contentView.layoutMarginsGuide.bottomAnchor, constant: -6),
+        ])
+
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: TopLevelSettingsCell, _) in
             view.updateSize()
         }
@@ -44,6 +73,42 @@ class TopLevelSettingsCell: ThemeableCell {
         settingsLabel.setContentCompressionResistancePriority(.defaultHigh, for: .vertical)
         updateColor()
         updateSize()
+    }
+
+    /// Disabled Voice Control row (voice-control-core.md): one localized line under the title
+    /// naming why, no chevron, no selection, tap does nothing (the controller checks
+    /// `rowState().isEnabled` too, so this is the row's appearance half).
+    func configureVoiceControlDisabled(reason: String) {
+        reasonLabel.text = reason
+        reasonLabel.isHidden = false
+        reasonLabel.textColor = ThemeColor.primaryText02()
+        titleLabelBottomPin?.isActive = false
+        titleToReasonConstraint?.isActive = true
+        settingsLabel.isEnabled = false
+        settingsLabel.textColor = ThemeColor.primaryText02()
+        showsDisclosureIndicator = false
+        selectionStyle = .none
+    }
+
+    /// Restores the plain enabled row — cells are reused, so every setup must reverse the
+    /// disabled appearance.
+    func configureEnabled() {
+        reasonLabel.isHidden = true
+        reasonLabel.text = nil
+        titleToReasonConstraint?.isActive = false
+        titleLabelBottomPin?.isActive = true
+        settingsLabel.isEnabled = true
+        settingsLabel.textColor = ThemeColor.primaryText01()
+        if showsDisclosureIndicator == false {
+            showsDisclosureIndicator = true
+        }
+        selectionStyle = .default
+        updateColor()
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        configureEnabled()
     }
 
     private func setupDisclosureImageView() {

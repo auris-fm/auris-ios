@@ -1,0 +1,116 @@
+import XCTest
+@testable import podcasts
+
+/// Voice-control-core.md (core PR 480): Settings → Voice Control is always listed. Where the
+/// effective voice language (the onboarding choice if one is made, else the system language —
+/// the same resolution the ASR reads) has no supported speech recognition on this platform
+/// version, the row is shown disabled with one line saying why, and does not open.
+final class VoiceControlSettingsRowTests: XCTestCase {
+
+    // MARK: The effective-language check the row reads
+
+    /// Red: the row must read the same language the ASR does — the onboarding choice wins over
+    /// the system language, so a Chinese iOS 18 phone that chose English has working voice and
+    /// must get an enabled row.
+    func test_theRowReadsTheChosenLanguageNotJustTheSystemLanguage() {
+        let state = VoiceControlRowState.resolve(
+            chosenVoiceLanguage: "en",
+            appLanguage: "zh",
+            canTranslate: false
+        )
+        XCTAssertEqual(state, .enabled, "English was chosen in onboarding and works on iOS 18")
+    }
+
+    /// Red: no choice, unsupported system language on this OS → disabled with the reason.
+    func test_anUnsupportedLanguageOnThisOSIsDisabledWithTheReason() {
+        let state = VoiceControlRowState.resolve(
+            chosenVoiceLanguage: nil,
+            appLanguage: "zh",
+            canTranslate: false
+        )
+        XCTAssertEqual(state, .disabled(reasonLanguage: "zh", needsNewerOS: true))
+        XCTAssertFalse(state.isEnabled)
+    }
+
+    /// A language with no speech recognition at all on any OS (Italian) — disabled, and the
+    /// reason names the language rather than an OS requirement.
+    func test_aLanguageWithNoSpeechRecognitionAtAllIsDisabledWithoutAnOSRequirement() {
+        let state = VoiceControlRowState.resolve(
+            chosenVoiceLanguage: nil,
+            appLanguage: "it",
+            canTranslate: true
+        )
+        XCTAssertEqual(state, .disabled(reasonLanguage: "it", needsNewerOS: false))
+    }
+
+    /// Supported language on this OS — enabled, whatever the choice.
+    func test_aSupportedLanguageIsEnabled() {
+        for language in ["en", "de", "es", "fr"] {
+            XCTAssertEqual(
+                VoiceControlRowState.resolve(chosenVoiceLanguage: nil, appLanguage: language, canTranslate: false),
+                .enabled
+            )
+        }
+        XCTAssertEqual(
+            VoiceControlRowState.resolve(chosenVoiceLanguage: nil, appLanguage: "zh", canTranslate: true),
+            .enabled,
+            "zh on iOS 26 is supported"
+        )
+    }
+
+    /// A choice outside the matrix is ignored (the ASR does the same): the system language
+    /// decides.
+    func test_aChoiceOutsideTheMatrixIsIgnored() {
+        let state = VoiceControlRowState.resolve(
+            chosenVoiceLanguage: "it",
+            appLanguage: "zh",
+            canTranslate: false
+        )
+        XCTAssertEqual(state, .disabled(reasonLanguage: "zh", needsNewerOS: true))
+    }
+
+    /// No system language reported at all falls back to "en" — the same default the ASR uses.
+    func test_noReportedLanguageFallsBackToEnglish() {
+        XCTAssertEqual(
+            VoiceControlRowState.resolve(chosenVoiceLanguage: nil, appLanguage: nil, canTranslate: false),
+            .enabled
+        )
+    }
+
+    // MARK: The Settings row itself
+
+    /// Red: the row is always visible now, whatever the locale.
+    @MainActor
+    func test_theVoiceControlRowIsAlwaysVisible() {
+        for locale in ["en", "zh", "ar", "ru", "pt", "nl"] {
+            XCTAssertTrue(SettingsViewController.TableRow.voiceControl.isVisible(locale: Locale(identifier: locale)),
+                          "\(locale): the row is always listed")
+        }
+    }
+
+    /// The settings row uses the effective language: enabled for a supported one, disabled with
+    /// the reason for an unsupported one.
+    @MainActor
+    func test_theRowIsDisabledForAnUnsupportedSystemLanguage() {
+        let disabled = SettingsViewController.TableRow.voiceControl.rowState(locale: Locale(identifier: "ar"),
+                                                                           chosenVoiceLanguage: nil)
+        XCTAssertEqual(disabled, .disabled(reasonLanguage: "ar", needsNewerOS: false))
+        let enabled = SettingsViewController.TableRow.voiceControl.rowState(locale: Locale(identifier: "en"),
+                                                                          chosenVoiceLanguage: nil)
+        XCTAssertEqual(enabled, .enabled)
+    }
+
+    // MARK: The disabled line's copy
+
+    /// The line names the language, in the app's language, and (only when the language needs a
+    /// newer OS) says which.
+    func test_theDisabledLineNamesTheLanguageAndTheRequirement() {
+        let needsOS = VoiceControlRowState.disabled(reasonLanguage: "zh", needsNewerOS: true).line
+        XCTAssertTrue(needsOS.contains("Chinese"), needsOS)
+        XCTAssertTrue(needsOS.contains("iOS 26"), needsOS)
+
+        let noOS = VoiceControlRowState.disabled(reasonLanguage: "it", needsNewerOS: false).line
+        XCTAssertTrue(noOS.contains("Italian"), noOS)
+        XCTAssertFalse(noOS.contains("iOS 26"), "Italian has no speech recognition on any iOS version")
+    }
+}

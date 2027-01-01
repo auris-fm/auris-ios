@@ -4615,5 +4615,9 @@ Então, pode ficar tranquilo porque enquanto você organiza sua página de podca
     <string>Obrigado, seu feedback será enviado</string>
     <key>feedback_form_send_failed</key>
     <string>Não foi possível enviar seu feedback. Tente novamente.</string>
+    <key>voice_control_not_available</key>
+    <string>Indisponível em %@ nesta versão do iOS.</string>
+    <key>voice_control_not_available_needs_os</key>
+    <string>Indisponível em %@ nesta versão do iOS. Requer iOS 26.</string>
   </dict>
 </plist>

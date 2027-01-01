@@ -4615,5 +4615,9 @@ Auris на полную мощность.</string>
     <string>Спасибо, ваш отзыв будет отправлен</string>
     <key>feedback_form_send_failed</key>
     <string>Не удалось отправить отзыв. Попробуйте ещё раз.</string>
+    <key>voice_control_not_available</key>
+    <string>Недоступно на %@ в этой версии iOS.</string>
+    <key>voice_control_not_available_needs_os</key>
+    <string>Недоступно на %@ в этой версии iOS. Требуется iOS 26.</string>
   </dict>
 </plist>

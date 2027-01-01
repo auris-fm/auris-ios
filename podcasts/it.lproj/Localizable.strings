@@ -4615,5 +4615,9 @@ Ciò significa che puoi stare più tranquillo sapendo che il duro lavoro che hai
     <string>Grazie, il tuo feedback verrà inviato</string>
     <key>feedback_form_send_failed</key>
     <string>Non è stato possibile inviare il tuo feedback. Riprova.</string>
+    <key>voice_control_not_available</key>
+    <string>Non disponibile in %@ in questa versione di iOS.</string>
+    <key>voice_control_not_available_needs_os</key>
+    <string>Non disponibile in %@ in questa versione di iOS. Richiede iOS 26.</string>
   </dict>
 </plist>
