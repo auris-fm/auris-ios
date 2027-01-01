@@ -1,4 +1,3 @@
-import Combine
 import Foundation
 
 /// One app-owned confirmation the app is holding: the exact operation the cloud proposed, the
@@ -49,32 +48,14 @@ struct PendingConfirmation: Equatable {
 ///
 /// Thread-safe by a lock: the sink settles it from the turn's task and the service/engine read it
 /// from the recognition path.
-///
-/// `hasPending` publishes every transition of the store (a confirmation began, or ended) so the
-/// recognition path can react to the END of a confirmation it did not itself settle — the
-/// conversation ending, a fresh wake, an interrupted read-back — without polling.
 final class PendingConfirmationStore: @unchecked Sendable {
     private let lock = NSLock()
     private var pending: PendingConfirmation?
-    private let hasPendingSubject = CurrentValueSubject<Bool, Never>(false)
-
-    /// Whether a pending confirmation is live, as a Combine publisher (main thread, like the
-    /// grace window it mirrors). Emits the current value at subscription time and on every change.
-    var hasPending: AnyPublisher<Bool, Never> {
-        hasPendingSubject.eraseToAnyPublisher()
-    }
 
     /// The live pending confirmation, or nil.
     func current() -> PendingConfirmation? {
         lock.lock(); defer { lock.unlock() }
         return pending
-    }
-
-    /// The store is lock-guarded and may settle from the turn's task, so the subject is sent
-    /// from whichever thread made the transition (Combine's `send` is thread-safe). Subscribers
-    /// hop to the main actor themselves where they touch main-actor state.
-    private func publish(_ isPending: Bool) {
-        hasPendingSubject.send(isPending)
     }
 
     /// Begins a pending confirmation for `tool`/`action` with the cloud's exact `arguments` and the
@@ -101,7 +82,6 @@ final class PendingConfirmationStore: @unchecked Sendable {
         lock.lock()
         pending = record
         lock.unlock()
-        publish(true)
         return record
     }
 
@@ -118,7 +98,6 @@ final class PendingConfirmationStore: @unchecked Sendable {
             live = nil
         }
         lock.unlock()
-        if live != nil { publish(false) }
         return live
     }
 
@@ -129,7 +108,26 @@ final class PendingConfirmationStore: @unchecked Sendable {
         let live = pending
         pending = nil
         lock.unlock()
-        if live != nil { publish(false) }
+        return live
+    }
+
+    /// Cancels the live pending confirmation IF its own read-back `question` is the line that
+    /// was interrupted — a read-back that did not finish playing cancels the pending flow
+    /// (voice-intents.md > feedback: "If the read-back is interrupted ... the pending send is
+    /// cancelled and nothing is sent"). Matching on the question means an interruption of some
+    /// OTHER spoken line never cancels the confirmation, and an old read-back's interruption can
+    /// never cancel a successor's.
+    @discardableResult
+    func cancelIfQuestion(_ question: String) -> PendingConfirmation? {
+        lock.lock()
+        let live: PendingConfirmation?
+        if let stored = pending, stored.question == question {
+            pending = nil
+            live = stored
+        } else {
+            live = nil
+        }
+        lock.unlock()
         return live
     }
 
@@ -146,7 +144,6 @@ final class PendingConfirmationStore: @unchecked Sendable {
             live = nil
         }
         lock.unlock()
-        if live != nil { publish(false) }
         return live
     }
 }

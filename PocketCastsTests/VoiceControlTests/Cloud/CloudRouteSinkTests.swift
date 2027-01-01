@@ -12112,17 +12112,6 @@ final class CloudRouteSinkFeedbackConfirmationTests: SocketCapturingTestCase {
         XCTAssertFalse(log.contains("the player stops after a while"), "the message text must never be written to FileLog")
     }
 
-    /// The pending store publishes its state: a subscription sees it become live and settle, which
-    /// is what stops the read-back when the flow ends without a turn resolving it.
-    func testTheStorePublishesLiveAndSettledStates() async {
-        let store = PendingConfirmationStore()
-        var seen: [Bool] = []
-        let token = store.hasPending.sink { seen.append($0) }
-        store.begin(tool: "feedback", action: "send", arguments: ["message": .string("x")], question: "q", languageTag: "en", sourceLanguage: nil)
-        store.cancel()
-        token.cancel()
-        XCTAssertEqual(seen, [false, true, false])
-    }
 }
 
 /// Thread-safe list of every (message, source) a confirmed feedback send handed the sender.

@@ -87,9 +87,9 @@ class VoiceControlService: ObservableObject {
     /// the service, so a subscription stored in the assembly's `cancellables` is cancelled as soon
     /// as the build call returns — the manager would then never learn a window opened, and every
     /// routed turn would be refused at the origin gate.
-    /// Cancels the pending confirmation flow, if one is live. The read-back stops through the
-    /// store's own publication (`hasPending` → false → `audioRenderer.cancel()`); the reason is
-    /// logged for diagnosis (never the pending message: only tool and action names).
+    /// Cancels the pending confirmation flow, if one is live. The reason is logged for diagnosis
+    /// (never the pending message: only tool and action names). The read-back's own interruption
+    /// is the other direction: see `AudioFeedbackRenderer.onResponseInterrupted`.
     func cancelPendingConfirmation(reason: String) {
         guard let cancelled = pendingConfirmations?.cancel() else { return }
         FileLog.shared.addMessage(
@@ -102,10 +102,11 @@ class VoiceControlService: ObservableObject {
         CloudConversationManager.bindLiveOrigin(to: gracePeriodSignal, on: liveOriginManager)
             .store(in: &cancellables)
         // PENDING CONFIRMATION LIFETIME = THE VOICE CONVERSATION (voice-intents.md > Multi-turn
-        // and Confirmation): a fresh wake starts a new one and the conversation ending ends it,
-        // so the pending flow is cancelled there. The wake handler below cancels directly (the
-        // window may already be active when the wake lands, in which case `$isActive` does not
-        // change); this covers the window closing without a wake.
+        // and Confirmation): the pending flow is cancelled when the conversation's grace period
+        // closes — the inactivity deadline, a route change, or capture becoming disallowed (the
+        // deactivation triggers of the window it belongs to). A wake word during the window only
+        // resets its timer and does NOT end the conversation, so it cancels nothing: "Auris, yes"
+        // answers the confirmation.
         gracePeriodSignal.$isActive
             .dropFirst()
             .filter { !$0 }
@@ -116,17 +117,6 @@ class VoiceControlService: ObservableObject {
                 } else {
                     DispatchQueue.main.sync { self.cancelPendingConfirmation(reason: "conversation_ended") }
                 }
-            }
-            .store(in: &cancellables)
-        // WHEN THE PENDING FLOW ENDS WITHOUT A TURN RESOLVING IT — cancelled by a local control, by
-        // the conversation ending, by a superseded turn — the read-back it spoke must stop
-        // ("if the read-back is interrupted, the pending send is cancelled and nothing is sent"):
-        // the renderer's own cancel stops the in-progress speech and nothing queued starts after.
-        pendingConfirmations?.hasPending
-            .dropFirst()
-            .filter { !$0 }
-            .sink { [weak self] _ in
-                Task { @MainActor in self?.audioRenderer.cancel() }
             }
             .store(in: &cancellables)
         // The manager's prepare fence must admit a claimed-but-expired origin too, or the granted
@@ -208,7 +198,7 @@ class VoiceControlService: ObservableObject {
 
     /// The app's live app-owned confirmation (voice-intents.md > Multi-turn and Confirmation):
     /// the sink's own store. Read here by the routing path and by the cancellation of the flow
-    /// when the conversation ends or a fresh wake starts a new one. The sink is main-actor
+    /// when the conversation's grace period closes. The sink is main-actor
     /// isolated and the routes that read it here can run on the serial capture queue, so the
     /// store is reached on the main thread (inline when already there, a synchronous hop
     /// otherwise — the store itself is lock-guarded and nonisolated, so the hop only reads the
@@ -1269,9 +1259,9 @@ class VoiceControlService: ObservableObject {
             }
         }
         asrEngine.onWakeWordDetected = { [weak self] in
-            // A FRESH WAKE STARTS A NEW CONVERSATION, ending the previous one: a pending
-            // confirmation belongs to the conversation that ended with it.
-            self?.cancelPendingConfirmation(reason: "new_wake")
+            // A WAKE WORD DURING THE GRACE WINDOW ONLY RESETS THE TIMER — it does not end the
+            // conversation, so it does NOT cancel a pending confirmation ("Auris, yes" answers it;
+            // voice-intents.md > Multi-turn and Confirmation). Only the grace period closing does.
             self?.gracePeriodSignal.onWakeWordDetected()
             Task { @MainActor in
                 self?.audioRenderer.playEarcon(.wakeWord)

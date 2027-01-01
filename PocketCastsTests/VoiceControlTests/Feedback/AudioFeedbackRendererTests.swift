@@ -46,7 +46,7 @@ final class AudioFeedbackRendererTests: XCTestCase {
         XCTAssertNil(ttsEngine.lastSpokenText)
     }
 
-    func test_playEarcon_delegatesToRender() {
+    func test_playEarcon_playsTheCue() {
         let earconPlayer = MockEarconPlayer()
         let renderer = AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: MockTtsEngine(), ducker: NoOpDucker())
         renderer.playEarcon(.listeningStart)

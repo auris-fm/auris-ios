@@ -93,4 +93,31 @@ final class PendingConfirmationStoreTests: XCTestCase {
         XCTAssertNotNil(store.cancel())
         XCTAssertNil(store.current())
     }
+
+    /// AN INTERRUPTED READ-BACK cancels the pending confirmation it belongs to — matched on the
+    /// read-back line it spoke, so an interruption of some OTHER line leaves the confirmation
+    /// alone, and an old read-back's late interruption can never cancel a successor's.
+    func test_cancelIfQuestion_cancelsOnlyTheLiveReadbackItNames() {
+        let store = PendingConfirmationStore()
+        let live = store.begin(
+            tool: "feedback", action: "send", arguments: [:],
+            question: "I'll send this feedback: the player stops. Send it?", languageTag: "en"
+        )
+        // Some other spoken line (the wake earcon, another answer) was interrupted: not ours.
+        XCTAssertNil(store.cancelIfQuestion("Playing at 1.5x"))
+        XCTAssertEqual(store.current()?.pendingId, live.pendingId)
+
+        // A successor's read-back replaced it; the OLD read-back's late interruption must not
+        // cancel the successor.
+        let successor = store.begin(
+            tool: "feedback", action: "send", arguments: [:],
+            question: "I'll send this feedback: another thing. Send it?", languageTag: "en"
+        )
+        XCTAssertNil(store.cancelIfQuestion(live.question))
+        XCTAssertEqual(store.current()?.pendingId, successor.pendingId)
+
+        // Its own read-back was interrupted: the pending flow is cancelled.
+        XCTAssertEqual(store.cancelIfQuestion(successor.question)?.pendingId, successor.pendingId)
+        XCTAssertNil(store.current())
+    }
 }

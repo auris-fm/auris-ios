@@ -638,6 +638,25 @@ class VoiceControlAssembly {
         earconPlayer.handoff = echoHandoff
         let audioRenderer = injectedAudioFeedbackRenderer
             ?? AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: injectedTtsEngine)
+        // AN INTERRUPTED READ-BACK CANCELS ITS PENDING CONFIRMATION (voice-intents.md > feedback):
+        // the confirmation lasts only while the listener hears the read-back; cut off mid-line by
+        // anything other than the listener's own reply (a reply is answered by its own turn, which
+        // settles the pending record before its response renders), nothing is left to say "yes"
+        // to. Matching on the question leaves every other line's interruption alone.
+        audioRenderer.onResponseInterrupted = { [weak pendingConfirmations] response in
+            let spoken: String?
+            switch response {
+            case .spoken(let line): spoken = line.text
+            case .combined(_, let line): spoken = line.text
+            default: spoken = nil
+            }
+            guard let spoken else { return }
+            if let cancelled = pendingConfirmations?.cancelIfQuestion(spoken) {
+                FileLog.shared.addMessage(
+                    "[VoicePipeline] pending confirmation cancelled (readback_interrupted) tool=\(cancelled.tool) action=\(cancelled.action)"
+                )
+            }
+        }
 
         // Pre-warm TTS engine so first speak has no init penalty.
         // Language is the spoken localization — the chosen voice language's bundle when it
