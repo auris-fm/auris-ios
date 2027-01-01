@@ -96,4 +96,40 @@ final class FeedbackFormModelTests: XCTestCase {
         XCTAssertEqual(calls, 0)
         XCTAssertEqual(model.state, .editing)
     }
+
+    /// A local build has no Sentry DSN (`ApiCredentials.sentryDSN` is empty), so the reporter
+    /// can never send. The form says so up front instead of letting a report be typed and then
+    /// refused: Send stays off and the field is locked.
+    func testABuildWithoutSentryDsnIsUnavailable() async {
+        var calls = 0
+        let model = FeedbackFormModel(sentryDsn: "") { _ in
+            calls += 1
+            return .accepted
+        }
+        XCTAssertTrue(model.unavailable, "the build has no DSN to send with")
+        XCTAssertEqual(model.unavailableNote, "Feedback isn't available in this build.")
+        XCTAssertFalse(model.canSend, "Send is off however much text is typed")
+        XCTAssertFalse(model.isEditable, "the field is locked so no report is typed only to be refused")
+
+        model.message = "Playback stops after a call"
+        XCTAssertFalse(model.canSend)
+        await model.send()
+        XCTAssertEqual(calls, 0, "an unavailable build never reaches the reporter")
+    }
+
+    func testABuildWithSentryDsnIsEditableAndOffersNoUnavailableNote() {
+        let model = FeedbackFormModel(sentryDsn: "https://key@sentry.example/1") { _ in .accepted }
+        XCTAssertFalse(model.unavailable)
+        XCTAssertNil(model.unavailableNote)
+        XCTAssertTrue(model.isEditable)
+        model.message = "hello"
+        XCTAssertTrue(model.canSend)
+    }
+
+    /// The default initializer reads the build's real DSN through the same `FeedbackReporter`
+    /// source every other Sentry path uses.
+    func testTheDefaultReadsTheBuildsSentryDsn() {
+        let model = FeedbackFormModel()
+        XCTAssertEqual(model.unavailable, ApiCredentials.sentryDSN.isEmpty)
+    }
 }

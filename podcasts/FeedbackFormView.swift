@@ -16,6 +16,12 @@ struct FeedbackFormView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                if let note = model.unavailableNote {
+                    Text(note)
+                        .font(.footnote)
+                        .foregroundColor(theme.primaryText02)
+                        .accessibilityIdentifier("feedback_form_unavailable")
+                }
                 messageField
                 if model.state == .failed {
                     Text(L10n.feedbackFormSendFailed)
@@ -50,7 +56,7 @@ struct FeedbackFormView: View {
                     RoundedRectangle(cornerRadius: 8)
                         .stroke(theme.primaryUi05, lineWidth: 1)
                 )
-                .disabled(model.state == .sending || model.state == .sent)
+                .disabled(!model.isEditable)
                 .accessibilityIdentifier("feedback_form_message")
             if model.message.isEmpty {
                 Text(L10n.feedbackFormMessagePlaceholder)
