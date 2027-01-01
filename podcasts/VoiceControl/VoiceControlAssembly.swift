@@ -796,10 +796,13 @@ class VoiceControlAssembly {
         if let override { return override() }
         // The voice language in use is the ONE resolution
         // (`VoiceLanguages.current`, the ASR's semantics): the onboarding choice wins
-        // when this phone can run it, otherwise the phone locale. A phone that reports
-        // no language at all and made no choice fails closed — no backend.
+        // when this phone can run it, otherwise the phone locale. With no usable choice
+        // (nil, empty, or one this OS cannot run) and no reported phone language there
+        // is nothing to resolve to — fail closed, no backend.
         let chosen = chosenLanguageProvider()
-        if chosen == nil, locale.language.languageCode == nil {
+        let usableChoice = chosen != nil && !chosen!.isEmpty
+            && VoiceLanguages.isSupported(chosen!, canTranslate: canTranslate)
+        if !usableChoice, locale.language.languageCode == nil {
             return nil
         }
         let effective = Locale(identifier: VoiceLanguages.current(

@@ -69,6 +69,11 @@ final class AsrBackendSelectorTests: XCTestCase {
         let locale = Locale(identifier: "")
         XCTAssertNil(locale.language.languageCode, "precondition: empty Locale has no language code")
         XCTAssertNil(VoiceControlAssembly().resolveAsrBackend(locale: locale, chosenLanguageProvider: { nil }))
+        // A stored choice this OS cannot run is NOT a usable choice: still no language to
+        // resolve to, so still fail closed rather than fall back to English.
+        XCTAssertNil(VoiceControlAssembly().resolveAsrBackend(locale: locale,
+                                                            chosenLanguageProvider: { "ja" },
+                                                            canTranslate: false))
     }
 
     func test_assembly_resolveAsrBackend_unsupportedFailsClosed() {
