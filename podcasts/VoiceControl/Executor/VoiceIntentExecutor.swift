@@ -232,22 +232,19 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
         (cloudRouteSink as? CloudRouteSink)?.claimEarlyConnection(tag: tag, utteranceId: utteranceId)
     }
 
-    /// Closes the connection owned by `utteranceId`. Fenced: a drop for any other utterance is
-    /// ignored, so a predecessor's late drop cannot close a successor's socket.
     /// Closes the connection identified by `tag`, when the owning utterance's identity may not
     /// exist yet — a turn that died before admission.
     @MainActor func discardEarlyCloudConnection(tag: String, reason: String) {
         (cloudRouteSink as? CloudRouteSink)?.discardEarlyConnection(tag: tag, reason: reason)
     }
 
+    /// Closes the connection owned by `utteranceId`. Fenced: a drop for any other utterance is
+    /// ignored, so a predecessor's late drop cannot close a successor's socket.
     @MainActor func discardEarlyCloudConnection(openedBy utteranceId: String, reason: String) {
         (cloudRouteSink as? CloudRouteSink)?
             .discardEarlyConnection(openedBy: utteranceId, reason: reason)
     }
 
-    /// Retires the sink's retained dispatches on the window boundary (production wiring). The
-    /// sink transition is lock-guarded and nonisolated, so this stays synchronous — the window
-    /// transition is atomic with the manager's origin clear (reviewer a2723c92).
     /// The follow-up an interruption acknowledgement released, waiting to be submitted on its own
     /// socket (cloud-assistant.md → Interruption, spec c5fe3416). Read-and-clear: the submitter
     /// takes it once, so a follow-up can never be submitted twice.
@@ -256,6 +253,9 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
         (cloudRouteSink as? CloudRouteSink)?.takeReleasedInterruptionFollowUp()
     }
 
+    /// Retires the sink's retained dispatches on the window boundary (production wiring). The
+    /// sink transition is lock-guarded and nonisolated, so this stays synchronous — the window
+    /// transition is atomic with the manager's origin clear (reviewer a2723c92).
     @MainActor
     func retireRetainedDispatchesIfWindowChanged(to origin: Int?) {
         (cloudRouteSink as? CloudRouteSink)?.retireRetainedDispatchesIfWindowChanged(to: origin)
@@ -272,8 +272,6 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
         )
     }
 
-    /// TEST-only: forwarded to the sink for the NEXT dispatch, so a case observes the identity
-    /// prepared for ITS turn rather than a sink-wide "last prepared" value.
     private let playbackContextProvider: PlaybackContextProvider
     private let gracePeriodSignal: GracePeriodSignal
     private let analytics: VoiceAnalytics?
@@ -312,6 +310,8 @@ class VoiceIntentExecutor: VoiceIntentExecuting {
         await executeCollectingFact(intent).response
     }
 
+    /// TEST-only: the observer is forwarded to the sink for the NEXT dispatch, so a case observes
+    /// the identity prepared for ITS turn rather than a sink-wide "last prepared" value.
     func execute(_ intent: any VoiceIntent, preparedObserver: CloudRouteSink.PreparedObserver?) async -> VoiceResponse {
         await executeCollectingFact(intent, preparedObserver: preparedObserver).response
     }

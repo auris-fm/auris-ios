@@ -1,7 +1,8 @@
 import AVFoundation
 
-/// Whether an external microphone is available to capture from right now, read the same way the
-/// voice gate reads it: an external input listed, or an external output that could carry one.
+/// Whether an external microphone is available to capture from right now: an external input
+/// listed, or an external output that could carry one. Step 1's own read, NOT the voice gate's —
+/// the gate's output hint also counts `.airPlay` (IOSAudioRouteMonitor), so the two can disagree.
 enum ExternalMicrophoneProbe {
     static var isConnected: Bool {
         let session = AVAudioSession.sharedInstance()

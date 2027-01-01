@@ -1,4 +1,3 @@
-import MessageUI
 import SwiftUI
 import PocketCastsServer
 import PocketCastsUtils

@@ -43,7 +43,7 @@ FAST_ENV = SKIP_LINT=1
 # behind instead of being swallowed by a `| grep | tail` pipeline.
 LOG_DIR = artifacts
 
-.PHONY: help build clean test lint lint_changed lint_lenient format install_dependencies build_mac launch_mac debug debug_all build_fast test_fast
+.PHONY: help build clean test lint lint_changed lint_lenient format install_dependencies build_mac launch_mac debug debug_all build_fast test_fast swift_percentage generate_colors generate_code test_device build_staging test_staging upload_dsyms update_proto external_contributor ensure_llama_ios
 
 
 define run_in_buildtools

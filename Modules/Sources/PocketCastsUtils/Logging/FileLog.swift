@@ -89,7 +89,7 @@ public final class FileLog {
         return await logBuffer.loadLogFileAsString()
     }
 
-    /// The main log file's text alone — the rotating file every `FileLog` line reaches — with
+    /// The main log file's text alone — the rotating file every `addMessage` line reaches — with
     /// the buffer flushed first. Empty when the file does not exist yet. This is what a feedback
     /// report attaches; the backup file and the "Main log is empty" placeholder of
     /// `loadLogFileAsString` are not part of it.

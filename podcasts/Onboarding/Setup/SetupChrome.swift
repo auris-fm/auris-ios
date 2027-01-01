@@ -3,7 +3,8 @@ import PocketCastsUtils
 
 /// The shared chrome of every setup screen: the step inside the design's cream
 /// card, the progress meter ("Step N of 4") and the brand row beneath it, in
-/// the design's order. No Skip or Not now exists anywhere in setup.
+/// the design's order. No step-skipping control exists anywhere in setup — the
+/// one opt-out ("Skip voice control" on step 1) leaves the flow's step order alone.
 struct SetupChrome<Content: View>: View {
     let stepNumber: Int
     let stepCount: Int

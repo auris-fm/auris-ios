@@ -82,8 +82,8 @@ enum MicrophonePermission {
     case denied
 }
 
-/// Step 3 — the wake word. Setup sits in a listening state, shows the wave while receiving input
-/// and has confirmation when "Auris" was heard. Nothing past the wake word runs during setup.
+/// Step 3 — the wake word. Setup listens actively for "Auris" (with a hint after 8 s of silence)
+/// and confirms the detection. Nothing past the wake word runs during setup.
 struct SetupWakeWordModel {
     private(set) var isListening = true
     private(set) var didHearYou = false

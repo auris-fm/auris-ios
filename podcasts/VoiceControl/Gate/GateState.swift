@@ -20,7 +20,7 @@ struct GateSetup: Equatable {
 
     /// The setup question with the onboarding rules applied (voice-control-core.md): on step 3
     /// `ModelsReady` is `Allowed` without the downloaded models (only the bundled wake-word
-    /// stage runs), and setup allows listening only when it is finished or on steps 3 and 4.
+    /// stage runs), and setup allows listening only when it is finished or on step 3.
     static func resolved(enabledByUser: GateCondition,
                          deviceSupported: GateCondition,
                          modelsReady: GateCondition,

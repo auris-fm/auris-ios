@@ -5,10 +5,10 @@ Format all code using the linter formatter:
 make format
 ```
 
-Both SwiftLint build phases (`PreBuildActions/SwiftLint` and the app target's lenient phase) are
-unconditional and run on *every* build. Set `SKIP_LINT=1` to short-circuit them for a local
-iteration — `make build_fast` / `make test_fast` already do. `make lint` and CI still enforce the
-rules, so nothing reaches review unlinted.
+The app target's `SwiftLint` build phase runs `make lint` on every build. Set `SKIP_LINT=1` to
+short-circuit it for a local iteration — `make build_fast` / `make test_fast` already do. `make
+lint` and CI still enforce the rules, so nothing reaches review unlinted. (The `make
+lint_lenient` shell script exists in the project but is attached to no target.)
 
 ## Building and Running
 
@@ -60,17 +60,6 @@ make test_staging ONLY_TESTING=PocketCastsDataModelTests  # or PocketCastsServer
 ```
 
 ## Formatting
-
-```bash
-# DataModel module tests
-make test ONLY_TESTING=PocketCastsDataModelTests
-
-# Server module tests
-make test ONLY_TESTING=PocketCastsServerTests
-
-# Utils module tests
-make test ONLY_TESTING=PocketCastsUtilsTests
-```
 
 In Claude Code, a hook (`.claude/hooks/swiftlint.sh`) autocorrects each edited Swift file and reports the violations it can't fix. Otherwise, run `make lint_changed` to lint the branch's changes, or `make format` to autocorrect. `make format` covers the whole repo, so it can also change unrelated files.
 

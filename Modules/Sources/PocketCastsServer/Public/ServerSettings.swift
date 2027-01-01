@@ -616,10 +616,6 @@ public extension ServerSettings {
         return true
     }
 
-    static func committedAuthenticationID() -> UUID? {
-        authenticationLock.withLock { committedAuthentication }
-    }
-
     /// A completion hook for "a credential commit has finished and its lock is released".
     ///
     /// This is the only completion a PASSIVE restoration has: `TokenHelper.acquireToken` commits on
@@ -644,7 +640,7 @@ public extension ServerSettings {
     /// so a renewal (which re-commits the same account on every token expiry) is a no-op, while a
     /// genuinely different account is never deduped away.
     ///
-    /// Deliberately NOT `committedAuthenticationID()`: that id is re-minted by every commit,
+    /// Deliberately NOT the raw commit id: that id is re-minted by every commit,
     /// renewals included, so on its own it would read each renewal as a new account.
     /// A same-account RE-LOGIN is told apart from a renewal by the signed-out transition between
     /// them (which drops this to nil), not by a generation here.
@@ -699,15 +695,6 @@ public extension ServerSettings {
                            digest[4], digest[5], digest[6], digest[7],
                            digest[8], digest[9], digest[10], digest[11],
                            digest[12], digest[13], digest[14], digest[15]))
-    }
-
-    @discardableResult
-    static func withCommittedAuthenticationID(_ id: UUID?, _ action: () -> Void) -> Bool {
-        authenticationLock.withLock {
-            guard let id, committedAuthentication == id else { return false }
-            action()
-            return true
-        }
     }
 
     /// Delayed success/UI effects must still belong to this exact committed login.

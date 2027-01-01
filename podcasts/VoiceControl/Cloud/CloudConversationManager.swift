@@ -75,9 +75,6 @@ final class CloudConversationManager {
     private struct OpenConversation {
         let id: String
         let origin: Int
-        /// The logical request that created this conversation. A same-owner retry of that
-        /// request reuses the conversation rather than opening a second one.
-        let creationRequestId: String
         /// Whether the server has acknowledged a turn in this conversation.
         var acknowledged: Bool
     }
@@ -146,7 +143,6 @@ final class CloudConversationManager {
             let opened = OpenConversation(
                 id: UUID().uuidString,
                 origin: origin,
-                creationRequestId: utteranceId,
                 acknowledged: false
             )
             // The window's own conversation, unacknowledged. A later create of the same window
@@ -243,7 +239,6 @@ final class CloudConversationManager {
         let opened = OpenConversation(
             id: UUID().uuidString,
             origin: origin ?? liveOrigin ?? 0,
-            creationRequestId: prepared.requestId,
             acknowledged: false
         )
         if opened.origin == liveOrigin { current = opened } else { byOrigin[opened.origin] = opened }
@@ -268,13 +263,13 @@ final class CloudConversationManager {
         // earlier window's handle both survive. An id this client is not holding matches nothing.
         if let live = current, live.id == conversationId {
             current = OpenConversation(
-                id: live.id, origin: live.origin, creationRequestId: live.creationRequestId,
+                id: live.id, origin: live.origin,
                 acknowledged: true
             )
         } else if let key = byOrigin.first(where: { $0.value.id == conversationId })?.key {
             let held = byOrigin[key]!
             byOrigin[key] = OpenConversation(
-                id: held.id, origin: held.origin, creationRequestId: held.creationRequestId,
+                id: held.id, origin: held.origin,
                 acknowledged: true
             )
         }

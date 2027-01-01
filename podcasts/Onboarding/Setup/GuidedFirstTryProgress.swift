@@ -5,8 +5,6 @@ enum GuidedCommand: CaseIterable {
     case pause
     case play
     case skipAhead
-
-    var skipSeconds: Int? { self == .skipAhead ? 30 : nil }
 }
 
 /// The guided first try's ticks: all three lines are shown at once and ticked in order. A line

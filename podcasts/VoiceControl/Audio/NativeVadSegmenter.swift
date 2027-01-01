@@ -135,7 +135,7 @@ class NativeVadSegmenter {
     /// definitively, so detection can run while the user is still speaking.
     ///
     /// The detector only scores classifier windows that end within the eligible span after onset —
-    /// about 1.96s. Once that much speech has been captured, every window that could contribute
+    /// 2 seconds (32,000 samples at the capture rate). Once that much speech has been captured, every window that could contribute
     /// exists, so scoring this prefix yields exactly the maximum the finished segment would. This
     /// callback carries exactly that prefix: onset through the eligible span, including the
     /// retained pre-speech context that `onUtterance` would have carried.

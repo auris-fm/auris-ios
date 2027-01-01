@@ -30,7 +30,7 @@ struct SetupRootView: View {
     /// Whether an external microphone is connected right now — step 2 is shown only with one. Held
     /// as state so a headset plugged in or unplugged while setup is up moves the step with it.
     @State private var externalMicrophoneConnected: Bool
-    /// Where step 5's sign-in choices go. In the app this is the `LoginCoordinator`, so Apple,
+    /// Where step 4's sign-in choices go. In the app this is the `LoginCoordinator`, so Apple,
     /// Google and email reach the same paths the login landing screen uses.
     private let onSignIn: (SetupAccountModel.Action) -> Void
     /// Where "no voice" is written down, so the choice outlives the process.

@@ -130,8 +130,8 @@ enum FeedbackReporter {
     }
 
     /// Wraps the SDK's `beforeSend` so `source` and `app_language` never reach Sentry on an
-    /// error or crash event. It runs after the existing hook (Tracks' `beforeSend` sets the
-    /// user and tags), and keeps that hook's verdict: nil stays nil.
+    /// error or crash event. It chains onto whatever hook is installed at that point and keeps
+    /// its verdict: a nil from the previous hook stays nil.
     ///
     /// Only the feedback `source` value is stripped: the app tags a few error events with a
     /// `source` of their own (Watch's `watch_upnext`), and those keep it.
