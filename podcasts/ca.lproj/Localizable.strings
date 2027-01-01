@@ -1944,7 +1944,7 @@ Nota: Potser necessitaràs enviar-te per correu electrònic el fitxer OPML, mant
     <key>onboarding_setup_heard_continue_body</key>
     <string>Pots continuar; la configuració de veu acaba en segon pla.</string>
     <key>onboarding_setup_heard_demo_label</key>
-    <string>✓ Parula d'activació detectada</string>
+    <string>✓ Paraula d'activació detectada</string>
     <key>onboarding_setup_heard_works</key>
     <string>El teu micròfon i la paraula d'activació funcionen.</string>
     <key>onboarding_setup_heard_you</key>
@@ -1983,7 +1983,7 @@ mentre escoltes.</string>
     <key>onboarding_setup_wake_demo_line</key>
     <string>«Auris»</string>
     <key>onboarding_setup_wake_hint</key>
-    <string>Encara res? Apropa el micròfon i ho torna a provar.</string>
+    <string>Encara res? Apropa el micròfon i torna-ho a provar.</string>
     <key>onboarding_setup_wake_title</key>
     <string>Digues «Auris»</string>
     <key>only_on_unmetered_wifi</key>
