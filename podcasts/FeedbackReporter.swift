@@ -12,6 +12,9 @@ import Sentry
 enum FeedbackReporter {
     /// The tag value that marks a report as feedback from this form.
     static let sourceValue = "help_feedback"
+    /// The tag value that marks a report as voice feedback confirmed in the assistant
+    /// (voice-intents.md > feedback: tagged `source: voice_feedback` instead of `help_feedback`).
+    static let voiceSourceValue = "voice_feedback"
     static let sourceKey = "source"
     static let appLanguageKey = "app_language"
 
@@ -20,6 +23,15 @@ enum FeedbackReporter {
         case accepted
         /// The SDK is not running, so nothing was sent.
         case refused
+    }
+
+    /// What a VOICE feedback send reports back (voice-intents.md > feedback): the SDK accepted
+    /// it, refused it (not running), or the send did not complete. All but `accepted` speak the
+    /// couldn't-be-sent line; none is retried.
+    enum VoiceOutcome: Equatable {
+        case accepted
+        case refused
+        case failed
     }
 
     /// The app language as BCP 47 (`en-US`, `zh-Hant-TW`), the `app_language` tag's value.
@@ -34,6 +46,34 @@ enum FeedbackReporter {
         return send(message: message, log: log)
     }
 
+    /// Sends one VOICE feedback report confirmed in the assistant: the same path the form uses
+    /// with the redacted log attached, tagged `source: voice_feedback` instead of
+    /// `help_feedback`. Never retried; the message is not logged.
+    @MainActor
+    static func sendVoiceFeedback(message: String) async -> VoiceOutcome {
+        let log = await FileLog.shared.mainLogFileAsString()
+        return sendVoiceFeedback(message: message, log: log)
+    }
+
+    /// The voice feedback send with the log text supplied (tests, and the async entry above).
+    /// `.refused` when the SDK cannot run (never started); `.failed` is for a send that did not
+    /// complete — the SDK's capture API is non-throwing, so nothing else is observable here.
+    @MainActor
+    static func sendVoiceFeedback(
+        message: String,
+        log: String,
+        now: Date = Date(),
+        accountUserId: String? = CrashLoggingAdapter.dataProvider.sentryUserId,
+        configureStart: ((Options) -> Void)? = nil,
+        startSDK: (@escaping (Options) -> Void) -> Void = { SentrySDK.start(configureOptions: $0) }
+    ) -> VoiceOutcome {
+        let outcome = send(
+            message: message, log: log, now: now, accountUserId: accountUserId,
+            configureStart: configureStart, startSDK: startSDK, source: voiceSourceValue
+        )
+        return outcome == .accepted ? .accepted : .refused
+    }
+
     /// Sends one report with the given log text. Returns `.refused` when the SDK is not running
     /// and cannot be started — the form then keeps the message and says so.
     @MainActor
@@ -43,7 +83,8 @@ enum FeedbackReporter {
                      now: Date = Date(),
                      accountUserId: String? = CrashLoggingAdapter.dataProvider.sentryUserId,
                      configureStart: ((Options) -> Void)? = nil,
-                     startSDK: (@escaping (Options) -> Void) -> Void = { SentrySDK.start(configureOptions: $0) }) -> Outcome {
+                     startSDK: (@escaping (Options) -> Void) -> Void = { SentrySDK.start(configureOptions: $0) },
+                     source: String = FeedbackReporter.sourceValue) -> Outcome {
         if !SentrySDK.isEnabled {
             startSDK { options in
                 Self.configureFeedbackOnly(options)
@@ -72,22 +113,24 @@ enum FeedbackReporter {
                 previousBreadcrumbs = breadcrumbs.map { PrivateSentrySDKOnly.breadcrumb(with: $0) }
             }
             scope.clearBreadcrumbs()
-            scope.setTag(value: Self.sourceValue, key: Self.sourceKey)
+            scope.setTag(value: source, key: Self.sourceKey)
             scope.setTag(value: Self.appLanguage(), key: Self.appLanguageKey)
             // The report's user is the Auris account ID, and nothing else. Signed out, the user
             // is empty: the SDK would otherwise put its own installation ID in `user.id`, which
             // is not the Auris user ID and not a field a report carries.
             scope.setUser(Self.reportUser(accountUserId: accountUserId))
         }
-        SentrySDK.capture(feedback: feedback)
-        SentrySDK.configureScope { scope in
-            scope.removeTag(key: Self.sourceKey)
-            scope.removeTag(key: Self.appLanguageKey)
-            scope.setUser(previousUser)
-            for breadcrumb in previousBreadcrumbs {
-                scope.addBreadcrumb(breadcrumb)
+        defer {
+            SentrySDK.configureScope { scope in
+                scope.removeTag(key: Self.sourceKey)
+                scope.removeTag(key: Self.appLanguageKey)
+                scope.setUser(previousUser)
+                for breadcrumb in previousBreadcrumbs {
+                    scope.addBreadcrumb(breadcrumb)
+                }
             }
         }
+        SentrySDK.capture(feedback: feedback)
         return .accepted
     }
 

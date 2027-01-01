@@ -154,6 +154,13 @@ enum OperationReason {
     static let turnBudgetExhausted = "turn_budget_exhausted"
     /// The mutation was interrupted in flight: it may or may not have happened.
     static let interruptedInFlight = "interrupted_in_flight"
+    /// The app began a pending confirmation instead of executing: the operation has NOT run
+    /// and nothing succeeded. `app_operation_result` has no `awaiting_confirmation` outcome, so
+    /// the status rides a `refused` result with this reason, and the turn ends `done`
+    /// (cloud-assistant.md > App Tool Round Trip, Awaiting confirmation).
+    static let awaitingConfirmation = "awaiting_confirmation"
+    /// A feedback proposal carried no message to read back or send: nothing was begun.
+    static let missingFeedbackMessage = "missing_message"
 }
 
 /// The result of claiming an operation for execution.

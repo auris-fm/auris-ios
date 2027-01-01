@@ -516,6 +516,17 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// Spoken templates for client-authored codes. Injectable so the locale rule
     /// (speak only in the user's own language; earcon otherwise) is testable.
     private let spokenTemplates: SpokenTemplateResolver
+    /// The app's live, app-owned confirmation (`pending_confirmation` / `pending_resolution`).
+    /// Read at prepare, settled by a matching resolution or by the turn's end. Exposed read-only
+    /// so the service's routing path and the conversation-lifetime cancellation reach the SAME
+    /// store (the sink owns it, like the interruption state).
+    var pendingConfirmations: PendingConfirmationStore { pendingConfirmationsStore }
+    private let pendingConfirmationsStore: PendingConfirmationStore
+    /// The feedback send path used on `confirm` of `feedback.send` — the form's own reporter,
+    /// with `source: voice_feedback`.
+    private let feedbackSender: (@MainActor (String, String) async -> FeedbackReporter.VoiceOutcome)?
+    /// The app's UI language (primary subtag) for `ui_language` on each turn; nil/unknown omits it.
+    private let uiLanguageProvider: () -> String?
 
     /// Audio player for cloud-delivered speech.
     private let audioPlayer: CloudAudioPlayer
@@ -848,7 +859,21 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // Host pause events while the turn's hold is active (cloud-assistant.md → playback
         // hold). Required: production passes the playbackPaused notification observer, tests
         // a no-op or a fake — no sink may silently lose the rule.
-        hostPauseObserver: HostPauseObserving
+        hostPauseObserver: HostPauseObserving,
+        // The app's live app-owned confirmation (voice-intents.md > Multi-Turn and Confirmation).
+        // The sink begins one when a cloud `action` names an operation that requires confirmation,
+        // carries it on every turn while it lives, and executes it only on a matching
+        // `pending_resolution`. Production passes the shared store; a direct-constructed sink
+        // gets its own.
+        pendingConfirmations: PendingConfirmationStore = PendingConfirmationStore(),
+        // The crash-reporting SDK's feedback send path, the SAME one the form uses
+        // (feedback-and-error-triage.md, What the apps send): a confirmed voice feedback goes
+        // through here tagged `source: voice_feedback` instead of `help_feedback`. Returns the
+        // Outcome; nil (the default) means no sender is wired and a confirmed send fails.
+        feedbackSender: (@MainActor (String, String) async -> FeedbackReporter.VoiceOutcome)? = nil,
+        // The app's UI language (the primary subtag of its current UI locale), sent as
+        // `ui_language` when known (cloud-assistant.md > API, the language rule). Read per turn.
+        uiLanguageProvider: @escaping () -> String? = { CloudRouteSink.uiLanguageFromLocale() }
     ) {
         self.onGracePlaybackHoldBegin = onGracePlaybackHoldBegin
         self.onGracePlaybackHoldEnd = onGracePlaybackHoldEnd
@@ -856,6 +881,9 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         self.dispatchAdmissionBoundary = dispatchAdmissionBoundary
         self.speechEpochOfSpeechInFlight = speechEpochOfSpeechInFlight
         self.hostPauseObserver = hostPauseObserver
+        self.pendingConfirmationsStore = pendingConfirmations
+        self.feedbackSender = feedbackSender
+        self.uiLanguageProvider = uiLanguageProvider
         self.clientFactory = clientFactory
         self.accountBlock = accountBlock ?? { nil }
         self.onAccountBlocked = onAccountBlocked
@@ -1326,6 +1354,9 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         guard let utteranceId else {
             return CloudRouteResult(response: .silent, outcome: .refused)
         }
+        // REFUSED BEFORE A TURN IS BUILT (signed out, terms not current, cloud not configured, or
+        // the origin not live): the reply could not reach the cloud coordinator, so the pending
+        // flow is cancelled and nothing executes (voice-intents.md > Multi-Turn and Confirmation).
         // ONE ACCOUNT-STATE GATE: a question needs a signed-in account with current Terms,
         // so an unready turn is refused here — BEFORE prepare and before the wire — with the
         // block's line spoken in the user's own locale (untranslated locales keep the error
@@ -1333,6 +1364,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // or updated-terms notice). Local playback commands never reach this sink, so only
         // questions are gated.
         if let block = accountBlock() {
+            pendingConfirmations.cancel()
             let line = spokenTemplates.resolveForUserLocale(block.spokenTemplateKey)
             onAccountBlocked?(block)
             return CloudRouteResult(
@@ -1341,6 +1373,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             )
         }
         guard isConfigured() else {
+            pendingConfirmations.cancel()
             // Same rule as the error path: a client-authored message is spoken
             // only in the user's own locale (spec ruling 2026-09-24).
             let comingSoon = spokenTemplates.resolveForUserLocale("general.cloud_coming_soon")
@@ -1369,6 +1402,9 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 // already-prepared wire identity instead of minting another request.
                 utteranceId: utteranceId
             ) else {
+                // The origin is not live: no turn will be built, so the reply cannot reach the
+                // cloud coordinator. The pending flow is cancelled and nothing executes.
+                pendingConfirmations.cancel()
                 return CloudRouteResult(response: .silent, outcome: .refused)
             }
             conversation = prepared
@@ -1988,6 +2024,11 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             )
         }
         let pendingInterruptReport = interruptionState.takePendingReport()
+        // READ ONCE, AT PREPARE, like the language: the turn carries the confirmation the app
+        // held when it was built (`pending_confirmation`, cloud-assistant.md > Turn control
+        // fields). A transport retry re-carries the same record; a confirmation that ended before
+        // this turn prepared is not sent, and the server answers nothing about it.
+        let turnPendingConfirmation = pendingConfirmations.current()?.wireValue
         let boundaryRefusal = BoundaryRefusalFlag()
         // The transport's COMMITMENT flag: set only when the authentication-send gate allowed
         // the frame. "Not committed" — not the error code — is what a fenced turn keys on (S7).
@@ -2002,6 +2043,8 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             turn: turn,
             sourceTranscript: sourceTranscript,
             sourceLanguage: sourceLanguage,
+            uiLanguage: uiLanguageProvider(),
+            pendingConfirmation: turnPendingConfirmation,
             pendingInterruptReport: pendingInterruptReport,
             // The send's own instant, reported by the transport once the authenticated frame is
             // out — NOT inferred from the first reply frame, which would fold the server's
@@ -2158,6 +2201,15 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         }
         var turnResult: CloudRouteOutcome?
         var turnResponse: VoiceResponse = .silent
+        // The app-owned confirmation this turn carried, and what the server resolved it to.
+        // `pendingResolutionSeen` makes a second `pending_resolution` in one turn a refusal:
+        // the contract sends at most one, and a duplicate must never execute twice.
+        var pendingResolutionSeen = false
+        var pendingResolutionFeedback: VoiceResponse?
+        // The read-back a confirmed-required operation earns: the turn speaks it as its own
+        // outcome instead of staying silent (voice-intents.md > feedback).
+        var pendingConfirmationFeedback: VoiceResponse?
+        var carriedPendingConfirmationId: String? = turnPendingConfirmation?.pendingId
         var receivedAudio = false
         await withTaskCancellationHandler {
             turnLoop: for await event in routed.stream {
@@ -2236,10 +2288,59 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                         )
                         continue
                     }
-                    turnActionFacts.append(await executeAction(
-                        tool: tool, action: action, params: params,
-                        operationId: operationId, capabilityVersion: capabilityVersion
-                    ))
+                    if tool == "feedback" {
+                        // An app-confirmed operation: never executed on arrival. It plays the
+                        // CONFIRM_REQUIRED earcon, begins the pending confirmation for the EXACT
+                        // operation and its arguments, and speaks the app's own read-back.
+                        let begun = await beginFeedbackConfirmation(
+                            action: action, params: params, sourceLanguage: sourceLanguage,
+                            operationId: operationId, capabilityVersion: capabilityVersion
+                        )
+                        pendingConfirmationFeedback = begun ?? pendingConfirmationFeedback
+                        turnActionFacts.append(SinkActionFact(state: begun == nil ? "not_run" : "completed", reason: begun == nil ? "precondition_failed" : nil))
+                    } else {
+                        turnActionFacts.append(await executeAction(
+                            tool: tool, action: action, params: params,
+                            operationId: operationId, capabilityVersion: capabilityVersion
+                        ))
+                    }
+                case let .pendingResolution(pendingId, outcome):
+                    // THE SERVER'S ANSWER TO THIS TURN'S `pending_confirmation`
+                    // (cloud-assistant.md > Confirmation and clarification ownership). It
+                    // authorizes nothing by itself: `confirm` executes only when its pending_id
+                    // matches the app's own live record, and every other outcome cancels the flow
+                    // without executing anything. A late frame of an interrupted turn must not
+                    // execute either — the interrupt took that turn back.
+                    if ownerCancelledFlag.isSet || Task.isCancelled { break turnLoop }
+                    if turnToken.effectsClosed { continue }
+                    if pendingResolutionSeen {
+                        // at most once per turn: a duplicate never executes a second time
+                        FileLog.shared.addMessage(
+                            "[VoicePipeline] duplicate pending_resolution refused (turn \(turnRequestId))"
+                        )
+                        continue
+                    }
+                    pendingResolutionSeen = true
+                    switch outcome {
+                    case .confirm:
+                        // BOUND TO THE EXACT RECORD: a confirm naming another (stale) pending_id
+                        // executes nothing and leaves the live one alone.
+                        if let confirmed = pendingConfirmations.takeMatching(pendingId) {
+                            pendingResolutionFeedback = await executeConfirmedOperation(confirmed)
+                        } else {
+                            FileLog.shared.addMessage(
+                                "[VoicePipeline] pending_resolution confirm ignored: no live pending record for this id"
+                            )
+                        }
+                    case .deny, .cancel:
+                        // Cancelled without executing; the server adds no speech for deny/cancel,
+                        // so the app speaks nothing.
+                        pendingConfirmations.cancelIfMatching(pendingId)
+                    case .newCommand:
+                        // Cancel the pending flow without executing it, then handle the rest of
+                        // the turn as an ordinary request (the turn's own audio and result line).
+                        pendingConfirmations.cancelIfMatching(pendingId)
+                    }
                 // .token is no longer accumulated — cloud answers are played as
                 // audio, not text (spec: "cloud answers are played, not spoken").
                 case .token:
@@ -2288,6 +2389,12 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     // wait for the ACTUAL stop before releasing the window, on the same identity
                     // rules as every other terminal. The turn is not a completion either.
                     if outcome == .interrupted {
+                        // The user took the answer back: a pending confirmation this turn carried
+                        // that the server never resolved is cancelled with it (and the read-back
+                        // was interrupted at its source).
+                        if let carried = carriedPendingConfirmationId, !pendingResolutionSeen {
+                            pendingConfirmations.cancelIfMatching(carried)
+                        }
                         analytics?.recordCloudAssistantTurn(
                             outcome: "interrupted",
                             inputTokens: usage.inputTokens,
@@ -2398,7 +2505,20 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                         }
                     }
                     turnResult = .completed
-                    turnResponse = .silent
+                    // A `pending_resolution` this turn carried decides what the app says itself:
+                    // the result line on `confirm`, silence on deny/cancel, and the ordinary
+                    // outcome on new_command. A confirmation the app just BEGAN: the
+                    // CONFIRM_REQUIRED earcon + read-back (voice-intents.md > feedback).
+                    if let pendingResolutionFeedback {
+                        turnResponse = pendingResolutionFeedback
+                        // A pending the app began THIS turn (the same turn cannot also resolve
+                        // it) is not affected by its own resolution feedback. A carried pending
+                        // whose resolution was `confirm` executed into the result line above.
+                    } else if let pendingConfirmationFeedback {
+                        turnResponse = pendingConfirmationFeedback
+                    } else {
+                        turnResponse = .silent
+                    }
                     break turnLoop
                 case .admittedOnRetry:
                     // THE SERVER HOLDS THIS CONVERSATION even though this turn's answer went to a
@@ -2622,6 +2742,14 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             )
             turnToken.markAcknowledgement(.failed)
             return CloudRouteResult(response: .silent, outcome: .earlyClose, fact: Self.aggregateActionFact(turnActionFacts))
+        }
+        // A TURN THAT CARRIED A PENDING CONFIRMATION AND ENDED WITHOUT A MATCHING RESOLUTION
+        // CANCELS IT AND EXECUTES NOTHING (cloud-assistant.md), including when it ended in error,
+        // cancellation or a truncated stream. Matching the exact record the turn named means a
+        // late exit cannot cancel a successor's confirmation; a resolution that WAS seen has
+        // already taken or kept its own outcome.
+        if let carried = carriedPendingConfirmationId, !pendingResolutionSeen {
+            pendingConfirmations.cancelIfMatching(carried)
         }
         // UNCOMMITTED AND FENCED, WITHOUT THE GATE'S REFUSAL: the stream
         // ended eventlessly — abandoned before its bind, or the commitment lost to a winning
@@ -2851,6 +2979,180 @@ final class CloudRouteSink: VoiceCloudRouteSink,
             return SinkActionFact(state: "completed", reason: nil)
         }
         return SinkActionFact(state: "unknown", reason: "observation_unavailable")
+    }
+
+    // MARK: - App-owned confirmation and voice feedback (voice-intents.md > feedback,
+    // cloud-assistant.md > Confirmation and clarification ownership)
+
+    /// The template keys the app itself speaks for the feedback flow. All 11 VoiceTemplates
+    /// locales carry them; a locale without one stays silent (the earcon says "that didn't work")
+    /// rather than falling back to English.
+    static let feedbackReadbackKey = "feedback.readback"
+    static let feedbackSentKey = "feedback.sent"
+    static let feedbackFailedKey = "feedback.failed"
+
+    /// `feedback.send {message}` is an app-confirmed operation: the app never executes it on
+    /// arrival. It begins a pending confirmation for the EXACT operation and its arguments and
+    /// speaks its own read-back question, in the app language (`ui_language`, else the
+    /// utterance's own language). Returns the CONFIRM_REQUIRED earcon + read-back the turn's
+    /// outcome carries, or nil when nothing was begun (wrong action, missing message, or no
+    /// template in that language — the app never sends without reading the message back).
+    ///
+    /// The message is the user's own words: NOTHING written here names it — the log line
+    /// carries its length only, and the questions/arguments travel to the pending store.
+    @MainActor
+    private func beginFeedbackConfirmation(
+        action: String,
+        params: [String: CloudRouteJSONValue],
+        sourceLanguage: String?,
+        operationId: String?,
+        capabilityVersion: String?
+    ) async -> VoiceResponse? {
+        // THE APP TOOL ROUND TRIP (cloud-assistant.md > App Tool Round Trip): the outcome of
+        // this app operation is reported to the server before the turn can end. "Awaiting
+        // confirmation": the operation has NOT run — the server must not say it happened, and
+        // the app speaks its own confirmation question.
+        func report(_ result: OperationResult) async {
+            await reportResult(result, operationId: operationId, capabilityVersion: capabilityVersion)
+        }
+        // A refused proposal is a DECISION, reported as a typed refusal (nothing ran, nothing
+        // pending) — never a silent drop that leaves the server waiting on its result deadline.
+        guard action == "send" else {
+            FileLog.shared.addMessage("[VoicePipeline] feedback action unsupported; nothing begun")
+            await report(.nonSuccess(.refused, reason: OperationReason.unsupportedOperation))
+            return nil
+        }
+        guard let message = params["message"]?.stringValue,
+              !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            FileLog.shared.addMessage("[VoicePipeline] feedback action without a message; nothing begun")
+            await report(.nonSuccess(.refused, reason: OperationReason.missingFeedbackMessage))
+            return nil
+        }
+        // The READ-BACK is spoken in the APP language (voice-intents.md > feedback: "it speaks
+        // ... in the app language"), the turn's ui_language; the utterance's own language is kept
+        // on the pending record for the result line.
+        let language = uiLanguageProvider() ?? sourceLanguage
+        let readback = resolvedTemplate(Self.feedbackReadbackKey, language: language, args: [message])
+        guard !readback.text.isEmpty else {
+            FileLog.shared.addMessage(
+                "[VoicePipeline] feedback read-back unavailable for language=\(language ?? "?") chars=\(message.count); nothing begun"
+            )
+            await report(.nonSuccess(.refused, reason: OperationReason.clientPolicy))
+            return nil
+        }
+        // BEGIN the pending confirmation with the EXACT operation and arguments. A generic "yes"
+        // resolves against THIS record; nothing is sent until a matching confirm arrives.
+        pendingConfirmations.begin(
+            tool: "feedback",
+            action: "send",
+            arguments: ["message": .string(message)],
+            question: readback.text,
+            languageTag: readback.language,
+            sourceLanguage: sourceLanguage
+        )
+        FileLog.shared.addMessage(
+            "[VoicePipeline] feedback confirm required (chars=\(message.count) language=\(readback.language))"
+        )
+        // AWAITING CONFIRMATION: the app began a pending confirmation instead of executing. This
+        // is not a refusal — an `app_operation_result` can only carry `refused`/`failed`/
+        // `cancelled`/`unknown`/`succeeded`, so the status is reported as one: the operation has
+        // NOT run, nothing succeeded. The turn then ends `done`/`completed` and the server adds
+        // no speech about the operation. The result frame is a status report only; the app's own
+        // read-back below is what the listener hears.
+        await report(.nonSuccess(.refused, reason: OperationReason.awaitingConfirmation))
+        return .combined(earcon: .confirmRequired, spoken: readback)
+    }
+
+    /// Executes the confirmed operation through the record's OWN arguments — never a re-derived
+    /// value. Only `feedback.send` exists today; anything else executes nothing (and its pending
+    /// record is already taken, so nothing can later execute it).
+    ///
+    /// The report is the form's: `FeedbackReporter` attaches the redacted log and tags it
+    /// `source: voice_feedback` instead of `help_feedback`. A refused report is not retried and
+    /// the message is not kept: the record is gone, and nothing logs the message.
+    @MainActor
+    private func executeConfirmedOperation(_ confirmed: PendingConfirmation) async -> VoiceResponse {
+        guard confirmed.tool == "feedback", confirmed.action == "send" else {
+            FileLog.shared.addMessage(
+                "[VoicePipeline] confirmed operation unsupported; nothing executed tool=\(confirmed.tool) action=\(confirmed.action)"
+            )
+            return .silent
+        }
+        guard let message = confirmed.arguments["message"]?.stringValue,
+              !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            FileLog.shared.addMessage("[VoicePipeline] confirmed feedback has no message; nothing sent")
+            return spokenFeedbackResult(Self.feedbackFailedKey, language: confirmed.languageTag)
+        }
+        guard let sender = feedbackSender else {
+            FileLog.shared.addMessage("[VoicePipeline] voice feedback sender unavailable; nothing sent")
+            return spokenFeedbackResult(Self.feedbackFailedKey, language: confirmed.languageTag)
+        }
+        let outcome = await sender(message, FeedbackReporter.voiceSourceValue)
+        switch outcome {
+        case .accepted:
+            FileLog.shared.addMessage("[VoicePipeline] voice feedback accepted (chars=\(message.count))")
+            return spokenFeedbackResult(Self.feedbackSentKey, language: confirmed.languageTag)
+        case .refused:
+            FileLog.shared.addMessage("[VoicePipeline] voice feedback refused; not retried (chars=\(message.count))")
+            return spokenFeedbackResult(Self.feedbackFailedKey, language: confirmed.languageTag)
+        case .failed:
+            FileLog.shared.addMessage("[VoicePipeline] voice feedback send failed; not retried (chars=\(message.count))")
+            return spokenFeedbackResult(Self.feedbackFailedKey, language: confirmed.languageTag)
+        }
+    }
+
+    /// The feedback result line in the language the read-back was spoken in. A locale without
+    /// the template stays silent — never English prose in its place.
+    @MainActor
+    private func spokenFeedbackResult(_ key: String, language: String) -> VoiceResponse {
+        let line = resolvedTemplate(key, language: language, args: [])
+        return line.text.isEmpty ? .silent : .spoken(line)
+    }
+
+    /// Resolves one template in an explicit language (a language tag such as `en`, `zh-Hans`,
+    /// `de`), using the app's own table: the bundle for that tag when the app carries one, and
+    /// never a fallback to English. An unknown or missing tag resolves against the user's own
+    /// locale, exactly as every other spoken template does.
+    @MainActor
+    private func resolvedTemplate(_ key: String, language: String?, args: [CVarArg]) -> SpokenLine {
+        guard let language, !language.isEmpty else {
+            return formatted(spokenTemplates.resolveForUserLocale(key), args: args)
+        }
+        let languageLocale = Locale(identifier: language)
+        for name in SpokenTemplateResolver.localizationCandidates(for: languageLocale) {
+            if let line = spokenTemplates.resolve(key, inLocalization: name) {
+                return formatted(line, args: args)
+            }
+        }
+        return formatted(spokenTemplates.resolveForUserLocale(key), args: args)
+    }
+
+    private func formatted(_ line: SpokenLine, args: [CVarArg]) -> SpokenLine {
+        guard !line.text.isEmpty, !args.isEmpty else { return line }
+        return SpokenLine(text: String(format: line.text, arguments: args), language: line.language)
+    }
+
+    /// The `ui_language` value for a turn: the primary language subtag of the app's current UI
+    /// locale (cloud-assistant.md > API, the language rule), bounded like `source_language`.
+    /// Nil when unknown, so the field is omitted rather than invented.
+    nonisolated static func uiLanguage(from identifier: String) -> String? {
+        let primary = identifier
+            .replacingOccurrences(of: "_", with: "-")
+            .split(separator: "-")
+            .first
+            .map(String.init)?
+            .lowercased()
+        guard let primary, (2...8).contains(primary.count),
+              primary.allSatisfy({ $0.isASCII && $0.isLetter })
+        else { return nil }
+        return primary
+    }
+
+    /// The app's current UI language as `ui_language` would carry it.
+    nonisolated static func uiLanguageFromLocale(_ locale: Locale = .current) -> String? {
+        uiLanguage(from: locale.identifier)
     }
 
     private func executeAction(

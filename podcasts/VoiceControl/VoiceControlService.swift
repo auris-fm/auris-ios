@@ -87,9 +87,47 @@ class VoiceControlService: ObservableObject {
     /// the service, so a subscription stored in the assembly's `cancellables` is cancelled as soon
     /// as the build call returns — the manager would then never learn a window opened, and every
     /// routed turn would be refused at the origin gate.
+    /// Cancels the pending confirmation flow, if one is live. The read-back stops through the
+    /// store's own publication (`hasPending` → false → `audioRenderer.cancel()`); the reason is
+    /// logged for diagnosis (never the pending message: only tool and action names).
+    func cancelPendingConfirmation(reason: String) {
+        guard let cancelled = pendingConfirmations?.cancel() else { return }
+        FileLog.shared.addMessage(
+            "[VoicePipeline] pending confirmation cancelled (\(reason)) tool=\(cancelled.tool) action=\(cancelled.action)"
+        )
+    }
+
     private func wireLiveOriginBinding() {
         // The sink is main-actor-isolated, so reach its manager on the main actor.
         CloudConversationManager.bindLiveOrigin(to: gracePeriodSignal, on: liveOriginManager)
+            .store(in: &cancellables)
+        // PENDING CONFIRMATION LIFETIME = THE VOICE CONVERSATION (voice-intents.md > Multi-turn
+        // and Confirmation): a fresh wake starts a new one and the conversation ending ends it,
+        // so the pending flow is cancelled there. The wake handler below cancels directly (the
+        // window may already be active when the wake lands, in which case `$isActive` does not
+        // change); this covers the window closing without a wake.
+        gracePeriodSignal.$isActive
+            .dropFirst()
+            .filter { !$0 }
+            .sink { [weak self] _ in
+                guard let self else { return }
+                if Thread.isMainThread {
+                    self.cancelPendingConfirmation(reason: "conversation_ended")
+                } else {
+                    DispatchQueue.main.sync { self.cancelPendingConfirmation(reason: "conversation_ended") }
+                }
+            }
+            .store(in: &cancellables)
+        // WHEN THE PENDING FLOW ENDS WITHOUT A TURN RESOLVING IT — cancelled by a local control, by
+        // the conversation ending, by a superseded turn — the read-back it spoke must stop
+        // ("if the read-back is interrupted, the pending send is cancelled and nothing is sent"):
+        // the renderer's own cancel stops the in-progress speech and nothing queued starts after.
+        pendingConfirmations?.hasPending
+            .dropFirst()
+            .filter { !$0 }
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.audioRenderer.cancel() }
+            }
             .store(in: &cancellables)
         // The manager's prepare fence must admit a claimed-but-expired origin too, or the granted
         // claim is refused one step later at prepare.
@@ -167,6 +205,18 @@ class VoiceControlService: ObservableObject {
     /// Production paths read this instead of force-downcasting, so an unexpected executor skips the
     /// cloud-specific step rather than crashing.
     var cloudRouteSink: CloudRouteSink? { executor.cloudRouteSinkAccess }
+
+    /// The app's live app-owned confirmation (voice-intents.md > Multi-turn and Confirmation):
+    /// the sink's own store. Read here by the routing path and by the cancellation of the flow
+    /// when the conversation ends or a fresh wake starts a new one. The sink is main-actor
+    /// isolated and the routes that read it here can run on the serial capture queue, so the
+    /// store is reached on the main thread (inline when already there, a synchronous hop
+    /// otherwise — the store itself is lock-guarded and nonisolated, so the hop only reads the
+    /// sink's reference).
+    private var pendingConfirmations: PendingConfirmationStore? {
+        if Thread.isMainThread { return MainActor.assumeIsolated { cloudRouteSink?.pendingConfirmations } }
+        return DispatchQueue.main.sync { MainActor.assumeIsolated { cloudRouteSink?.pendingConfirmations } }
+    }
 
     /// Whether the intent router has its model, so a test can wait for the real sequencing rather
     /// than dispatching into a router that is not ready and asserting about a dropped turn.
@@ -1219,6 +1269,9 @@ class VoiceControlService: ObservableObject {
             }
         }
         asrEngine.onWakeWordDetected = { [weak self] in
+            // A FRESH WAKE STARTS A NEW CONVERSATION, ending the previous one: a pending
+            // confirmation belongs to the conversation that ended with it.
+            self?.cancelPendingConfirmation(reason: "new_wake")
             self?.gracePeriodSignal.onWakeWordDetected()
             Task { @MainActor in
                 self?.audioRenderer.playEarcon(.wakeWord)
@@ -1682,6 +1735,11 @@ class VoiceControlService: ObservableObject {
             return .suppressedByInterruption
         }
         let transcript = input.routerTranscript
+        // Whether a pending confirmation was live when this utterance arrived: the routing rule
+        // below keys on it (a preempting local control cancels the flow), so it is read once here
+        // rather than after classification, which awaits MainActor.run and could interleave. The
+        // store is read-only state guarded by its own lock; no sink hop is needed.
+        let pendingConfirmationsAtEntry = pendingConfirmations?.current()
 
         let capturedOrigin = origin
         // The per-speech identity this utterance's speech ran under: the identity the sink uses
@@ -1743,6 +1801,50 @@ class VoiceControlService: ObservableObject {
             // Firing this after the stamp would assert the reconstructed dispatch intent instead of
             // what the router actually classified, which is the point of the observation.
             await MainActor.run { parsedIntentObserver?(rawIntent) }
+            // A PENDING CONFIRMATION AND A CONFIDENT LOCAL CONTROL (voice-intents.md > Multi-turn
+            // and Confirmation): while a confirmation is pending, the router still classifies
+            // each utterance. A confidently-mapped local control that is NOT a pending answer
+            // phrase preempts the pending flow and CANCELS it — the cancelled flow cannot later
+            // execute from a stale reply. A pending answer phrase (in English routing text) is
+            // never a preemption: it goes to the cloud with `pending_confirmation`, where the
+            // cloud decides whether it confirms, denies, cancels or is a new command. A cloud
+            // route intent is not a local control either, so it goes to the cloud as usual.
+            //
+            // ADDRESSED ONLY (reviewer 099e02a9): the rule applies to speech that is addressed
+            // to the app — a wake, or a follow-up inside the window — which the gate records as
+            // the input's `selection`. Unaddressed room speech is never dispatched just because
+            // a confirmation is pending, and never preempts it: with no captured selection the
+            // pending flow is left exactly as it was and the utterance routes as it would have.
+            let addressedAtEntry = capturedSelection != nil
+            var localIntent = rawIntent
+            if !(rawIntent is CloudRouteIntent), pendingConfirmationsAtEntry != nil, addressedAtEntry {
+                if PendingAnswerPhrases.isPendingAnswerPhrase(input.routerTranscript) {
+                    // A pending answer phrase: the cloud coordinator resolves it. The router's
+                    // local mapping for the phrase is NOT executed; the utterance goes to the
+                    // cloud as a routing-failure escalation (its own origin, its own identity).
+                    FileLog.shared.addMessage(
+                        "[VoicePipeline] pending confirmation: utterance is a pending answer phrase; routing to cloud"
+                    )
+                    localIntent = CloudRouteIntent(
+                        request: input.sourceTranscript ?? input.routerTranscript,
+                        tier: .free,
+                        sourceTranscript: input.sourceTranscript,
+                        sourceLanguage: input.sourceLanguage,
+                        utteranceId: input.utteranceId,
+                        origin: .routingFailure,
+                        generation: capturedOrigin,
+                        selection: capturedSelection,
+                        captureEpoch: inputCaptureEpoch,
+                        latency: input.latency
+                    )
+                } else {
+                    cancelPendingConfirmation(reason: "preempted_by_local_control")
+                    FileLog.shared.addMessage(
+                        "[VoicePipeline] pending confirmation preempted by a local control; flow cancelled"
+                    )
+                }
+            }
+            let rawIntent = localIntent
             // Stamp a model-chosen cloud route with the window it runs under, so
             // its completion can be judged against that window rather than against
             // whatever is current when the network call returns.

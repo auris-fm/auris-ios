@@ -1845,4 +1845,94 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         // evidence — ASR ran, routing escalated, the cloud turn went out.
     }
 
+    // MARK: - PENDING CONFIRMATION ROUTING (voice-intents.md > Multi-turn and Confirmation)
+
+    /// Begins a pending feedback confirmation in the service's own store (the sink reads the
+    /// same store the routing path does).
+    @discardableResult
+    private func beginPendingConfirmation(_ service: VoiceControlService) -> PendingConfirmation {
+        service.executorForTesting.cloudRouteSinkForTesting.pendingConfirmations.begin(
+            tool: "feedback", action: "send",
+            arguments: ["message": .string("the player stops after a while")],
+            question: "I'll send this feedback: the player stops after a while. Send it?",
+            languageTag: "en"
+        )
+    }
+
+    /// The auth frame for `utteranceId` decoded as a dictionary, waiting (bounded) for it.
+    private func awaitAuthFrame(_ utteranceId: String, timeout: TimeInterval = 15) async -> [String: Any]? {
+        let reached = await waitUntil(timeout: timeout) { !self.authFrames(for: utteranceId).isEmpty }
+        guard reached, let text = authFrames(for: utteranceId).first,
+              let data = text.data(using: .utf8) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
+
+    /// ADDRESSED REPLY TO A PENDING CONFIRMATION: a pending answer phrase the router happens to
+    /// map locally ("yes" → a local control) is NOT executed locally while a confirmation is
+    /// pending — it goes to the cloud carrying `pending_confirmation`, and the cloud decides.
+    func testAPendingAnswerPhraseGoesToTheCloudCarryingThePendingConfirmation() async throws {
+        let service = try await readyService(fixture: { self.doneFixture })
+        // The router would map "yes" to a local control; the pending rule must override that.
+        bridgeInference?.classifyLabel = "playback:pause"
+        // A live follow-up window: the turn is addressed.
+        service.gracePeriodSignalForTesting.onWakeWordDetected()
+        let pending = beginPendingConfirmation(service)
+
+        speak(service, "yes", "u-pending-yes", selection: .followUp)
+
+        let frame = await awaitAuthFrame("u-pending-yes")
+        XCTAssertNotNil(frame, "an addressed pending answer phrase reaches the cloud; frames=\(allFrames())")
+        let carried = try XCTUnwrap(frame?["pending_confirmation"] as? [String: Any],
+                                    "the turn carries pending_confirmation: \(String(describing: frame))")
+        XCTAssertEqual(carried["pending_id"] as? String, pending.pendingId)
+        let operation = try XCTUnwrap(carried["operation"] as? [String: Any])
+        XCTAssertEqual(operation["tool"] as? String, "feedback")
+        XCTAssertEqual(operation["action"] as? String, "send")
+        XCTAssertEqual(carried["question"] as? String, pending.question)
+    }
+
+    /// A CONFIDENT LOCAL CONTROL THAT IS NOT A PENDING ANSWER PHRASE PREEMPTS AND CANCELS the
+    /// pending flow, and never becomes a cloud turn.
+    func testALocalControlPreemptsAndCancelsThePendingConfirmationWithoutACloudTurn() async throws {
+        let service = try await readyService(fixture: { self.doneFixture })
+        bridgeInference?.classifyLabel = "playback:pause"
+        service.gracePeriodSignalForTesting.onWakeWordDetected()
+        let store = service.executorForTesting.cloudRouteSinkForTesting.pendingConfirmations
+        beginPendingConfirmation(service)
+
+        speak(service, "pause", "u-pending-pause", selection: .followUp)
+
+        let cancelled = await waitUntil(timeout: 15) { store.current() == nil }
+        XCTAssertTrue(cancelled, "a local control that is not a pending answer phrase cancels the pending flow")
+        XCTAssertTrue(authFrames(for: "u-pending-pause").isEmpty,
+                      "the local control is not a cloud turn; frames=\(allFrames())")
+    }
+
+    /// UNADDRESSED SPEECH DOES NOT BECOME A CLOUD TURN JUST BECAUSE A CONFIRMATION IS PENDING: an
+    /// utterance with no gate provenance (room speech the wake did not cover — the gate records
+    /// a wake or a follow-up window as the input's `selection`) is not sent with
+    /// `pending_confirmation`, and does not cancel the pending flow either.
+    func testAnUnaddressedUtteranceWhileAConfirmationIsPendingIsNotDispatched() async throws {
+        let service = try await readyService(fixture: { self.doneFixture })
+        bridgeInference?.classifyLabel = "playback:pause"
+        service.gracePeriodSignalForTesting.onWakeWordDetected()
+        let store = service.executorForTesting.cloudRouteSinkForTesting.pendingConfirmations
+        beginPendingConfirmation(service)
+
+        // NOTE: no `speak` helper here — it opens a wake window. This is a routing input with
+        // no captured selection at all (an unaddressed utterance).
+        let input = IntentRoutingInput.english(transcript: "yes", selection: nil, utteranceId: "u-room-yes")
+        guard let routing = asr?.onRoutingInput else {
+            XCTFail("the service must install onRoutingInput")
+            return
+        }
+        XCTAssertTrue(routing(input))
+
+        let settled = await waitForTerminal("u-room-yes")
+        XCTAssertTrue(settled, "the utterance runs to a terminal")
+        XCTAssertTrue(authFrames(for: "u-room-yes").isEmpty,
+                      "unaddressed speech is not dispatched to the cloud because a confirmation is pending; frames=\(allFrames())")
+        XCTAssertNotNil(store.current(), "unaddressed speech does not preempt a pending confirmation either")
+    }
+
 }

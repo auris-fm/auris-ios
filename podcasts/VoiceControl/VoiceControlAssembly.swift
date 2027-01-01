@@ -516,6 +516,10 @@ class VoiceControlAssembly {
         // the router classified from an English utterance) supplies a recording sink. Nil in
         // production — the real manager-backed sink is used unchanged.
         let playbackSink = injectedPlaybackSink ?? PlaybackManagerSink(playbackManager: playbackManager)
+        // ONE pending confirmation store per service: the sink begins, carries and settles it,
+        // and the service's routing path reads it to decide whether an utterance answers a
+        // pending question or preempts the flow (voice-intents.md > Multi-turn and Confirmation).
+        let pendingConfirmations = PendingConfirmationStore()
         let baseExecutor = VoiceIntentExecutor(
             playbackSink: playbackSink,
             effectsSink: EffectsManagerSink(playbackManager: playbackManager),
@@ -608,7 +612,15 @@ class VoiceControlAssembly {
                 speechEpochOfSpeechInFlight: injectedSpeechEpochOfSpeechInFlight ?? { asrEngine.speechEpochOfSpeechInFlight },
                 // A pause the user makes while the answer hold is active must survive the
                 // hold's release (cloud-assistant.md → playback hold).
-                hostPauseObserver: HostPauseNotificationObserver()
+                hostPauseObserver: HostPauseNotificationObserver(),
+                // The app-owned confirmation (voice-intents.md > Multi-turn and Confirmation) and
+                // the voice feedback send: a confirmed `feedback.send` goes through the SAME
+                // reporter as the Settings form, tagged `source: voice_feedback`.
+                pendingConfirmations: pendingConfirmations,
+                feedbackSender: { message, _ in
+                    await FeedbackReporter.sendVoiceFeedback(message: message)
+                },
+                uiLanguageProvider: { CloudRouteSink.uiLanguageFromLocale() }
             ),
             playbackContextProvider: playbackContextProvider,
             gracePeriodSignal: gracePeriodSignal,

@@ -12,6 +12,20 @@ import Foundation
 /// - There is NO `context.recent_conversation`: the envelope never carried one on the wire
 ///   and the never-serialized field (with its provider plumbing) is deleted (monthly review
 ///   core#157). Conversation history stays server-side, reachable through the conversation id.
+/// One app-owned confirmation the app is holding, as the turn frame carries it
+/// (`pending_confirmation`, cloud-assistant.md > Turn control fields): `{pending_id, operation:
+/// {tool, action, arguments}, question}`. Typed CURRENT STATE, not conversation history: the
+/// operation is the exact one the app began, so the server resolves the listener's reply against
+/// it and never has to reconstruct what was pending. `question` is the app's own confirmation
+/// line (what it spoke).
+struct CloudPendingConfirmation: Equatable {
+    let pendingId: String
+    let tool: String
+    let action: String
+    let arguments: [String: CloudRouteJSONValue]
+    let question: String
+}
+
 struct CloudTurnEnvelope: Equatable {
     let requestId: String
     let capabilities: [String]
@@ -20,6 +34,9 @@ struct CloudTurnEnvelope: Equatable {
     /// every turn; nothing is sent when it is absent, so a caller that forgets it produces a
     /// frame the server must refuse rather than a silently stateless turn.
     let conversation: CloudPreparedConversation?
+    /// The app-owned confirmation this turn answers, while one is pending. Nil for an ordinary
+    /// turn, and then omitted from the frame (byte-identical to the frame before the field).
+    let pendingConfirmation: CloudPendingConfirmation?
 
     /// Builds the envelope for one logical turn. The prepared conversation is REQUIRED: the
     /// envelope's single identity IS the admitted utterance's `requestId` — the id the ASR
@@ -30,13 +47,15 @@ struct CloudTurnEnvelope: Equatable {
     static func make(
         capabilities: [String],
         routeHint: CloudRouteHint?,
-        conversation: CloudPreparedConversation
+        conversation: CloudPreparedConversation,
+        pendingConfirmation: CloudPendingConfirmation? = nil
     ) -> CloudTurnEnvelope {
         CloudTurnEnvelope(
             requestId: conversation.requestId,
             capabilities: capabilities,
             routeHint: routeHint,
-            conversation: conversation
+            conversation: conversation,
+            pendingConfirmation: pendingConfirmation
         )
     }
 }
@@ -79,7 +98,8 @@ enum CloudRouteRequestBuilder {
         context: CloudRouteContext,
         turn: CloudTurnEnvelope,
         sourceTranscript: String? = nil,
-        sourceLanguage: String? = nil
+        sourceLanguage: String? = nil,
+        uiLanguage: String? = nil
     ) -> [String: Any] {
         // SOURCE-FIRST RUNTIME REQUEST (core b6eafe25): the runtime `request` carries the complete
         // wake-trimmed SOURCE utterance when one is available — the English routing translation
@@ -141,6 +161,25 @@ enum CloudRouteRequestBuilder {
         if let sourceLanguage, !sourceLanguage.isEmpty {
             payload["source_language"] = sourceLanguage
         }
+        // OPTIONAL ui_language: the primary language subtag of the app's current UI locale
+        // (cloud-assistant.md > API). Omitted when unknown, never invented; the server treats a
+        // malformed value as absent. Checked with the same bounded-tag shape as source_language.
+        if let uiLanguage, !uiLanguage.isEmpty, Self.isBoundedLanguageTag(uiLanguage) {
+            payload["ui_language"] = uiLanguage
+        }
+        // PENDING CONFIRMATION: typed current state, sent on EVERY turn while the app holds one,
+        // and omitted entirely when it holds none.
+        if let pending = turn.pendingConfirmation {
+            payload["pending_confirmation"] = [
+                "pending_id": pending.pendingId,
+                "operation": [
+                    "tool": pending.tool,
+                    "action": pending.action,
+                    "arguments": encodeJSONValues(pending.arguments),
+                ],
+                "question": pending.question,
+            ]
+        }
         if let routeHint = turn.routeHint {
             payload["route_hint"] = [
                 "operation": routeHint.operation,
@@ -148,6 +187,20 @@ enum CloudRouteRequestBuilder {
             ]
         }
         return payload
+    }
+
+    /// The bounded language-tag shape `source_language` and `ui_language` share: a 2–8 letter
+    /// primary subtag followed by optional 1–8 character alphanumeric subtags, at most 35 ASCII
+    /// characters (cloud-assistant.md > API).
+    static func isBoundedLanguageTag(_ tag: String) -> Bool {
+        guard !tag.isEmpty, tag.count <= 35, tag.allSatisfy({ $0.isASCII }) else { return false }
+        let parts = tag.split(separator: "-", omittingEmptySubsequences: false)
+        guard let primary = parts.first, (2...8).contains(primary.count),
+              primary.allSatisfy({ $0.isASCII && $0.isLetter })
+        else { return false }
+        return parts.dropFirst().allSatisfy { part in
+            (1...8).contains(part.count) && part.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) })
+        }
     }
 
     private static func encodeJSONValues(_ values: [String: CloudRouteJSONValue]) -> [String: Any] {

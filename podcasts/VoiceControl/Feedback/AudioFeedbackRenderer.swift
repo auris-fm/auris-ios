@@ -16,6 +16,16 @@ class AudioFeedbackRenderer {
         self.ducker = ducker
     }
 
+    /// Cancels whatever is being rendered or about to be: no spoken line may start after this
+    /// returns, and an in-progress line is stopped. Used when a read-back is interrupted (the
+    /// pending confirmation it read back ends with it — voice-intents.md > Multi-turn and
+    /// Confirmation).
+    func cancel() {
+        renderTask?.cancel()
+        renderTask = nil
+        ttsEngine.cancel()
+    }
+
     func render(_ response: VoiceResponse) {
         // Cancel any in-progress render before starting a new one
         renderTask?.cancel()

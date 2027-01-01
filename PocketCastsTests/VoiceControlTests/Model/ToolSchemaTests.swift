@@ -3,9 +3,9 @@ import XCTest
 
 final class ToolSchemaTests: XCTestCase {
 
-    func test_tools_returnsElevenTools() {
+    func test_tools_returnsTwelveTools() {
         let tools = ToolSchema.tools()
-        XCTAssertEqual(tools.count, 11)
+        XCTAssertEqual(tools.count, 12)
     }
 
     func test_tools_containsPlayback() {
@@ -84,6 +84,17 @@ final class ToolSchemaTests: XCTestCase {
         XCTAssertNotNil(route)
     }
 
+    func test_tools_containsFeedback() {
+        let tools = ToolSchema.tools()
+        let feedback = tools.first { ($0["name"] as? String) == "feedback" }
+        XCTAssertNotNil(feedback)
+        let params = feedback?["parameters"] as? [[String: Any]] ?? []
+        XCTAssertEqual(params.map { $0["name"] as? String }, ["action", "message"])
+        let actionEnum = params.first { ($0["name"] as? String) == "action" }?["enum"] as? [String]
+        XCTAssertEqual(actionEnum, ["send"])
+        XCTAssertEqual(feedback?["required"] as? [String], ["action", "message"])
+    }
+
     func test_tools_containsNoMatch() {
         let tools = ToolSchema.tools()
         let noMatch = tools.first { ($0["name"] as? String) == "no_match" }
@@ -123,7 +134,13 @@ final class ToolSchemaTests: XCTestCase {
         let tools = ToolSchema.tools()
         for tool in tools where tool["name"] as? String != "no_match" {
             let required = tool["required"] as? [String]
-            XCTAssertEqual(required, ["action"])
+            if tool["name"] as? String == "feedback" {
+                // `feedback.send` carries the message the app reads back; it is required too
+                // (voice-intents.md > feedback: `required: ["action", "message"]`).
+                XCTAssertEqual(required, ["action", "message"])
+            } else {
+                XCTAssertEqual(required, ["action"])
+            }
         }
     }
 }

@@ -123,7 +123,8 @@ final class CloudRouteClient {
         context: CloudRouteContext,
         turn: CloudTurnEnvelope,
         sourceTranscript: String? = nil,
-        sourceLanguage: String? = nil
+        sourceLanguage: String? = nil,
+        uiLanguage: String? = nil
     ) -> AsyncStream<CloudRouteEvent> {
         route(
             request: request,
@@ -131,7 +132,8 @@ final class CloudRouteClient {
             turn: turn,
             resultSocket: nil,
             sourceTranscript: sourceTranscript,
-            sourceLanguage: sourceLanguage
+            sourceLanguage: sourceLanguage,
+            uiLanguage: uiLanguage
         )
     }
 
@@ -199,6 +201,12 @@ final class CloudRouteClient {
         turn: CloudTurnEnvelope,
         sourceTranscript: String? = nil,
         sourceLanguage: String? = nil,
+        // The app's UI language (cloud-assistant.md, the language rule): the primary
+        // subtag of the app's current UI locale, omitted when unknown.
+        uiLanguage: String? = nil,
+        // The app-owned confirmation this turn carries, when one is pending; feeds the
+        // envelope's `pending_confirmation` (read once at prepare).
+        pendingConfirmation: CloudPendingConfirmation? = nil,
         // The pending interruption report for this turn's AUTHENTICATION frame
         // (cloud-assistant.md → Interruption): the server applies it to already-settled history
         // BEFORE assembling model input, so it must ride the auth frame rather than the turn body.
@@ -231,6 +239,8 @@ final class CloudRouteClient {
             lifetime: lifetime,
             sourceTranscript: sourceTranscript,
             sourceLanguage: sourceLanguage,
+            uiLanguage: uiLanguage,
+            pendingConfirmation: pendingConfirmation,
             pendingInterruptReport: pendingInterruptReport,
             onRequestSent: onRequestSent,
             onReportAttached: onReportAttached,
@@ -417,6 +427,8 @@ final class CloudRouteClient {
         lifetime: TurnSocketLifetime? = nil,
         sourceTranscript: String? = nil,
         sourceLanguage: String? = nil,
+        uiLanguage: String? = nil,
+        pendingConfirmation: CloudPendingConfirmation? = nil,
         pendingInterruptReport: CloudInterruptionState.PendingReport? = nil,
         onRequestSent: (@Sendable (MonotonicTime) -> Void)? = nil,
         onReportAttached: (@Sendable (String) async -> Void)? = nil,
@@ -424,7 +436,7 @@ final class CloudRouteClient {
     ) -> AsyncStream<CloudRouteEvent> {
         AsyncStream { continuation in
             let task = Task {
-                await self.performWebSocket(request: request, context: context, turn: turn, continuation: continuation, resultSocket: resultSocket, lifetime: lifetime, sourceTranscript: sourceTranscript, sourceLanguage: sourceLanguage, pendingInterruptReport: pendingInterruptReport, onRequestSent: onRequestSent, onReportAttached: onReportAttached, onAuthenticationSend: onAuthenticationSend)
+                await self.performWebSocket(request: request, context: context, turn: turn, continuation: continuation, resultSocket: resultSocket, lifetime: lifetime, sourceTranscript: sourceTranscript, sourceLanguage: sourceLanguage, uiLanguage: uiLanguage, pendingConfirmation: pendingConfirmation, pendingInterruptReport: pendingInterruptReport, onRequestSent: onRequestSent, onReportAttached: onReportAttached, onAuthenticationSend: onAuthenticationSend)
             }
             continuation.onTermination = { [lifetime] reason in
                 task.cancel()
@@ -676,6 +688,8 @@ final class CloudRouteClient {
         lifetime: TurnSocketLifetime? = nil,
         sourceTranscript: String?,
         sourceLanguage: String?,
+        uiLanguage: String? = nil,
+        pendingConfirmation: CloudPendingConfirmation? = nil,
         pendingInterruptReport: CloudInterruptionState.PendingReport? = nil,
         onRequestSent: (@Sendable (MonotonicTime) -> Void)? = nil,
         onReportAttached: (@Sendable (String) async -> Void)? = nil,
@@ -702,7 +716,9 @@ final class CloudRouteClient {
             context: context,
             turn: turn,
             sourceTranscript: sourceTranscript,
-            sourceLanguage: sourceLanguage
+            sourceLanguage: sourceLanguage,
+            uiLanguage: uiLanguage,
+            pendingConfirmation: pendingConfirmation
         ) else {
             // No credential: fail closed with a terminal event, so the sink can
             // speak/earcon the failure. Finishing silently would leave the user
@@ -1097,7 +1113,9 @@ final class CloudRouteClient {
         context: CloudRouteContext,
         turn: CloudTurnEnvelope,
         sourceTranscript: String?,
-        sourceLanguage: String?
+        sourceLanguage: String?,
+        uiLanguage: String?,
+        pendingConfirmation: CloudPendingConfirmation?
     ) async -> [String: Any]? {
         guard let credential = await tokenProvider.token() else {
             // Name the failure. A missing credential surfaced only as a generic `unauthorized`
@@ -1107,12 +1125,31 @@ final class CloudRouteClient {
             FileLog.shared.addMessage("[CloudRoute] unauthorized: token provider \(type(of: tokenProvider)) returned no credential — the turn was not submitted")
             return nil
         }
+        // The pending confirmation rides the ENVELOPE (typed current state, read once at
+        // prepare): taken from the turn when it carries one, else from the per-call value.
+        var framedTurn = turn
+        if framedTurn.pendingConfirmation == nil, let pendingConfirmation {
+            framedTurn = CloudTurnEnvelope(
+                requestId: turn.requestId,
+                capabilities: turn.capabilities,
+                routeHint: turn.routeHint,
+                conversation: turn.conversation,
+                pendingConfirmation: pendingConfirmation
+            )
+        }
+        // A caller-supplied ui_language outside the bounded tag shape is omitted, not sent for
+        // the server to ignore — the envelope carries only what the contract admits. (The
+        // builder's own check guards the envelope path; this one guards the per-call value.)
+        let boundedUiLanguage = uiLanguage.flatMap {
+            CloudRouteRequestBuilder.isBoundedLanguageTag($0) ? $0 : nil
+        }
         var frame = CloudRouteRequestBuilder.envelope(
             request: request,
             context: context,
-            turn: turn,
+            turn: framedTurn,
             sourceTranscript: sourceTranscript,
-            sourceLanguage: sourceLanguage
+            sourceLanguage: sourceLanguage,
+            uiLanguage: boundedUiLanguage
         )
         // Transport-specific fields: the credential rides the first frame, and
         // the codecs are advertised here so the server negotiates the binary
@@ -1215,6 +1252,16 @@ final class CloudRouteClient {
             }
             guard let result = DiscoveryResult.parse(json: text) else { return [] }
             return [.result(result)]
+
+        case "pending_resolution":
+            // The server's answer to the `pending_confirmation` this turn carried
+            // (`{pending_id, outcome}`, cloud-assistant.md > Frames). It authorizes nothing by
+            // itself. A blank id or an unknown outcome decodes to NOTHING rather than a guess: a
+            // defaulted `confirm` would authorize an execution the listener may have refused.
+            guard let pendingId = json["pending_id"] as? String, !pendingId.isEmpty,
+                  let outcome = CloudRoutePendingResolutionOutcome(wireValue: json["outcome"] as? String)
+            else { return [] }
+            return [.pendingResolution(pendingId: pendingId, outcome: outcome)]
 
         case "done":
             let usage = parseDone(json: json)

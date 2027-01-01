@@ -108,6 +108,28 @@ enum CloudRouteErrorSource: String, Equatable {
     case server
 }
 
+/// What the listener's utterance resolved to for the pending app-owned confirmation a turn carried
+/// (`pending_resolution.outcome`, cloud-assistant.md > Confirmation and clarification ownership).
+enum CloudRoutePendingResolutionOutcome: String, Equatable {
+    /// Execute exactly the pending app-owned operation — only against the app's own live record
+    /// whose `pending_id` matches.
+    case confirm
+    /// Reject the pending confirmation; execute nothing.
+    case deny
+    /// Cancel the pending confirmation; execute nothing.
+    case cancel
+    /// Cancel the pending flow without executing it, then handle the rest of the turn as an
+    /// ordinary request.
+    case newCommand = "new_command"
+
+    init?(wireValue: String?) {
+        guard let wireValue, let value = CloudRoutePendingResolutionOutcome(rawValue: wireValue) else {
+            return nil
+        }
+        self = value
+    }
+}
+
 enum CloudRouteEvent: Equatable {
     /// Server handshake: the codec selected for this turn's audio frames.
     case connected(codec: CloudAudioCodec)
@@ -124,6 +146,12 @@ enum CloudRouteEvent: Equatable {
     /// Negotiated structured discovery result (only when client advertised
     /// `search_results_v1`).
     case result(DiscoveryResult)
+    /// The server's answer to the `pending_confirmation` a turn carried: what the utterance
+    /// resolved to for the app-owned confirmation. It authorizes nothing by itself; the app
+    /// executes only `confirm` whose `pendingId` matches its own live pending record, and cancels
+    /// the flow on every other outcome (cloud-assistant.md > Confirmation and clarification
+    /// ownership).
+    case pendingResolution(pendingId: String, outcome: CloudRoutePendingResolutionOutcome)
     /// Terminal `done`. The wire REQUIRES `outcome` (`cloud-assistant.md` → Completion, and the
     /// worker's `DoneFrame`): `completed` means the answer finished and its buffered audio drains;
     /// `interrupted` means the user took the turn back, so that audio is DISCARDED without draining.

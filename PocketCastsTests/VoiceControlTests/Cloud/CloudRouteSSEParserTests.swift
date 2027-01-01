@@ -163,6 +163,50 @@ final class CloudRouteClientTextParserTests: XCTestCase {
         )
     }
 
+    /// `pending_resolution` (cloud-assistant.md > Frames): the server's answer to the
+    /// `pending_confirmation` a turn carried. `{pending_id, outcome}`; the four outcomes are
+    /// `confirm`, `deny`, `cancel`, `new_command`. The event authorizes nothing by itself —
+    /// the sink binds `confirm` to its own live record.
+    func testParsesPendingResolutionOnTheSocket() {
+        XCTAssertEqual(
+            CloudRouteClient.parseTextFrame(#"{"type":"pending_resolution","pending_id":"p-1","outcome":"confirm"}"#),
+            [.pendingResolution(pendingId: "p-1", outcome: .confirm)]
+        )
+        XCTAssertEqual(
+            CloudRouteClient.parseTextFrame(#"{"type":"pending_resolution","pending_id":"p-1","outcome":"deny"}"#),
+            [.pendingResolution(pendingId: "p-1", outcome: .deny)]
+        )
+        XCTAssertEqual(
+            CloudRouteClient.parseTextFrame(#"{"type":"pending_resolution","pending_id":"p-1","outcome":"cancel"}"#),
+            [.pendingResolution(pendingId: "p-1", outcome: .cancel)]
+        )
+        XCTAssertEqual(
+            CloudRouteClient.parseTextFrame(#"{"type":"pending_resolution","pending_id":"p-1","outcome":"new_command"}"#),
+            [.pendingResolution(pendingId: "p-1", outcome: .newCommand)]
+        )
+    }
+
+    /// A malformed resolution decodes to NOTHING: a blank id or an unknown outcome must never be
+    /// guessed into `confirm` (which would authorize an execution the listener may have refused).
+    func testMalformedPendingResolutionDecodesToNothing() {
+        XCTAssertEqual(
+            CloudRouteClient.parseTextFrame(#"{"type":"pending_resolution","pending_id":"","outcome":"confirm"}"#),
+            []
+        )
+        XCTAssertEqual(
+            CloudRouteClient.parseTextFrame(#"{"type":"pending_resolution","outcome":"confirm"}"#),
+            []
+        )
+        XCTAssertEqual(
+            CloudRouteClient.parseTextFrame(#"{"type":"pending_resolution","pending_id":"p-1","outcome":"maybe"}"#),
+            []
+        )
+        XCTAssertEqual(
+            CloudRouteClient.parseTextFrame(#"{"type":"pending_resolution","pending_id":"p-1"}"#),
+            []
+        )
+    }
+
     func testParsesTokenOnTheSocket() {
         XCTAssertEqual(
             CloudRouteClient.parseTextFrame(#"{"type":"token","text":"forty-two"}"#),
