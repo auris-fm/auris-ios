@@ -135,8 +135,3 @@ enum SetupVoiceReadiness {
         return translationInstalled
     }
 }
-
-/// The setup step-4 agreement line is `SignInAgreement.text()` (accounts.md "Sign-in"): it
-/// names the providers this build offers and links `ServerConstants.Urls.termsOfUse` /
-/// `privacyPolicy`, the Auris pages, which go live with the accounts release.
-/// `SignInAgreementTests` covers that the links resolve to auris.fm.

@@ -29,8 +29,6 @@ struct CloudAcceptanceRecord: Equatable {
         case serverEvent
         /// The transport failed or the stream ended without a terminal event.
         case transport
-        /// The caller cancelled the turn.
-        case cancelled
     }
 
     enum Terminal: Equatable {
@@ -58,7 +56,6 @@ struct CloudAcceptanceRecord: Equatable {
         private let lock = NSLock()
         private var text = ""
         private var terminal: Terminal?
-        private var cancelled = false
         private let conversationId: String?
         private let requestId: String?
 

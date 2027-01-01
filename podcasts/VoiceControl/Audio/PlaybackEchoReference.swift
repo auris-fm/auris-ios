@@ -36,11 +36,6 @@ final class PlaybackEchoReference {
     /// addresses the right samples.
     private var totalAppended = 0
 
-    /// Stream index one past the last appended sample.
-    ///
-    /// Read before an append, this is the reference range a submitted block is about to
-    /// occupy. It is an origin, not a position: it says where a block's audio sits in the
-    /// shared timeline, not how much of it has been heard.
     /// The reference-stream index of the FIRST retained sample.
     ///
     /// The window trims from the front as it fills, so the retained audio does not begin at
@@ -53,6 +48,11 @@ final class PlaybackEchoReference {
         return totalAppended - samples.count
     }
 
+    /// Stream index one past the last appended sample.
+    ///
+    /// Read before an append, this is the reference range a submitted block is about to
+    /// occupy. It is an origin, not a position: it says where a block's audio sits in the
+    /// shared timeline, not how much of it has been heard.
     var streamIndex: Int {
         lock.lock()
         defer { lock.unlock() }

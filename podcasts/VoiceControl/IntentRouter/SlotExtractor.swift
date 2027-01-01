@@ -911,15 +911,6 @@ enum SlotExtractor {
         return seconds
     }
 
-    private static func firstMatchNumber(_ regex: NSRegularExpression, in text: String) -> Int? {
-        let range = NSRange(text.startIndex..., in: text)
-        guard let match = regex.firstMatch(in: text, options: [], range: range),
-              let numberRange = Range(match.range(at: 1), in: text),
-              let value = parseNumberPhrase(String(text[numberRange]))
-        else { return nil }
-        return Int(value.doubleValue)
-    }
-
     /// Sum of a compound duration, or nil when no number+unit pair appears.
     private static func durationSeconds(_ text: String) -> Int? {
         guard let total = secondsFromPairsAsDouble(durationPairs(text)) else { return nil }

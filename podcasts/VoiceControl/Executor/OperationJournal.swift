@@ -133,8 +133,9 @@ enum OperationReason {
     /// The sink cannot act because the mechanism it needs is unavailable — here, the system
     /// volume slider could not be resolved, so no volume was changed.
     ///
-    /// This is the honest name for the volume operation's failure: the operation could not be
-    /// carried out, and no session was denied.
+    /// **No producer today.** The volume operation's failure is reported as a spoken
+    /// `volume.unavailable` line, not as an `OperationResult`, so this code is reserved
+    /// for a producer rather than manufactured for the existing one.
     static let volumeControlUnavailable = "volume_control_unavailable"
     /// The sink had no implementation for this operation — an explicit unavailability.
     static let sinkUnimplemented = "sink_unimplemented"

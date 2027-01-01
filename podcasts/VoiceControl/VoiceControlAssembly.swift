@@ -36,13 +36,6 @@ class VoiceControlAssembly {
     /// service is built; production and tests both flow through it.
     private var acceptanceClientFactory: (() -> CloudRouteClient) = CloudRouteSink.productionClientFactory()
 
-    /// Returns nil when the wake-word deployment manifest is missing or
-    /// mismatched (fail closed): voice control must not start without a valid
-    /// deployment threshold and verified assets.
-/// - Parameter injectedCapture: the microphone source. `nil` keeps the real one; a test
-    /// substitutes it so the service can be driven through its REAL assembly and start path
-    /// without opening the microphone. This is the only injection point — everything else is
-    /// built as the app does.
     /// Records the factory the sink is built with, so the acceptance entry uses the same one. This is
     /// the point that WIRES the entry: the same call that builds the sink's client retains its factory
     /// for acceptance, so the two cannot diverge.
@@ -186,8 +179,8 @@ class VoiceControlAssembly {
             // than assuming a direction.
             playbackContextPublisher: PlaybackContextConditionSource
                 .production(provider: playbackContextAvailable).publisher,
-            // What first-run setup allows right now: the gate listens only on steps 3 and 4, and
-            // step 3 runs the bundled wake-word stage before the models (voice-control-core.md:
+            // What first-run setup allows right now: the gate listens only on step 3, which runs
+            // the bundled wake-word stage before the models (voice-control-core.md:
             // SetupAllowsListening, the step-3 ModelsReady exception).
             setupListening: SetupListening.current()
         )

@@ -28,14 +28,15 @@ struct LogEntry {
 /// that parses the current format keeps working.
 enum LogEntryFormat {
     /// The full timestamp field: the shared display format, then milliseconds. Both halves derive
-    /// from the one `Date` so they cannot disagree.
+    /// from the one `Date`; the milliseconds are rounded, so a carry is clamped to `.999` rather
+    /// than showing a sub-second part ahead of the printed second.
     static func timestampField(of timestamp: Date) -> String {
         DateFormatHelper.shared.localTimeJsonDateFormatter.string(from: timestamp)
             + millisecondSuffix(of: timestamp)
     }
 
-    /// `.SSS` for `timestamp`, derived from the same `Date` the prefix came from so the two can
-    /// never disagree.
+    /// `.SSS` for `timestamp`, derived from the same `Date` the prefix came from, rounded to the
+    /// nearest millisecond.
     static func millisecondSuffix(of timestamp: Date) -> String {
         let wholeSeconds = timestamp.timeIntervalSince1970.rounded(.down)
         let millis = Int(((timestamp.timeIntervalSince1970 - wholeSeconds) * 1000).rounded())

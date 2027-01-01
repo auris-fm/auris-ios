@@ -82,24 +82,4 @@ final class AppleTranslationTranslator: TranslationStage {
         return Locale.Language(identifier: code)
     }
     #endif
-
-    enum TranslationError: Error, LocalizedError {
-        case unsupportedSource(String)
-        case unavailable(String)
-        case sessionUnavailable
-        case translationUnavailable
-
-        var errorDescription: String? {
-            switch self {
-            case .unsupportedSource(let lang):
-                return "Unsupported translation source language: \(lang)"
-            case .unavailable(let lang):
-                return "Translation model unavailable for: \(lang)"
-            case .sessionUnavailable:
-                return "Translation not available on this OS — requires a SwiftUI translationTask host or iOS 26+"
-            case .translationUnavailable:
-                return "Apple Translation framework is not available (pre-iOS 17.4 or not linked)"
-            }
-        }
-    }
 }

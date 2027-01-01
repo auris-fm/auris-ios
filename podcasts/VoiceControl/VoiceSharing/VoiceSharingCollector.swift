@@ -25,7 +25,8 @@ import PocketCastsUtils
 /// refusal sets (pruned to a floor once they exceed maxTerminalHistoryIDs).
 final class VoiceSharingCollector {
 
-    /// Ceiling on retained contribution audio for ONE capture, enforced as samples arrive. 60 s at 16 kHz.
+    /// Ceiling on retained contribution audio for ONE capture: the five-second bound below,
+    /// enforced when a segment closes (an over-bound segment is dropped, never truncated).
     /// This is a compiled ceiling, not an approved activation value — activation limits stay an owner decision.
     /// THE five-second bound (spec §bounds): at most 5 seconds of 16 kHz mono PCM,
     /// i.e. 160,044 WAV bytes with the 44-byte header. A segment over the bound is
@@ -1022,10 +1023,10 @@ return }
         submit(event)
     }
 
-    /// The pipeline stopped. A partial owned by this collector is released — it can never complete. Completed
-    /// contributions are untouched: closing listening is not implicit withdrawal.
     func pipelineStarting() {}
 
+    /// The pipeline stopped. A partial owned by this collector is released — it can never complete. Completed
+    /// contributions are untouched: closing listening is not implicit withdrawal.
     func pipelineStopped() {
         speechCancelled()
     }

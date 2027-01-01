@@ -135,9 +135,6 @@ final class CloudRouteClient {
         )
     }
 
-    /// Routes a turn AND hands back the handle its `app_operation_result` sends must travel by:
-    /// the handle binds to the ORIGINAL socket registration, so late results from a retired turn
-    /// are undelivered rather than routed onto a successor that reused the request id.
     /// Opens a connection now, before a turn exists, so the handshake overlaps the tail of the
     /// utterance instead of following it.
     ///
@@ -145,7 +142,7 @@ final class CloudRouteClient {
     /// endpoint has not yet fired, and the connection will be needed either way. The socket is held
     /// with the instant it was requested, and the turn that follows either uses it or replaces it.
     ///
-    /// Returns nil when an early connection is already held. Opening a second would leak the first,
+    /// Returns false when an early connection is already held. Opening a second would leak the first,
     /// since only one can be handed to a turn.
     @discardableResult
     func openEarlyConnection() -> Bool {
@@ -193,6 +190,9 @@ final class CloudRouteClient {
         return now().timeIntervalSince(held.requestedAt)
     }
 
+    /// Routes a turn AND hands back the handle its `app_operation_result` sends must travel by:
+    /// the handle binds to the ORIGINAL socket registration, so late results from a retired turn
+    /// are undelivered rather than routed onto a successor that reused the request id.
     func routeWithResultSocket(
         request: String,
         context: CloudRouteContext,
@@ -649,9 +649,6 @@ final class CloudRouteClient {
         }
     }
 
-    /// Drives the turn over the WebSocket and always terminates the stream —
-    /// either with the turn's events or with a delivered error. The return value
-    /// is always `true`; it is kept for the caller's shape.
     /// Producer-side observation seam, set only by controls: called after EACH frame is received,
     /// on the producer's own task — just before the next `receive()`. Lets a control park the
     /// producer exactly where the turn needs to be held (after the frame carrying the action,
@@ -662,11 +659,10 @@ final class CloudRouteClient {
     /// the socket task and binding its registration. A deterministic bind-interleaving control
     /// uses it to settle (or inspect) the lifetime before the transport publishes its bind.
     var onBeforeBind: (@Sendable (String) -> Void)?
-    /// Control-only: parked transport latches to notify when THIS transport is retired. The
-    /// production `cancel(with:reason:)` path invokes it, so the parked receive wakes from the
-    /// same retirement that retires the registration — no polling, no race window.
 
-
+    /// Drives the turn over the WebSocket and always terminates the stream —
+    /// either with the turn's events or with a delivered error. The return value
+    /// is always `true`; it is kept for the caller's shape.
     private func performWebSocket(
         request: String,
         context: CloudRouteContext,
@@ -687,7 +683,7 @@ final class CloudRouteClient {
             // A distinguishable message, so a run's export says WHICH construction step failed rather
             // than reporting both under `invalid_request`.
             FileLog.shared.addMessage("[CloudRoute] invalid_request: websocket URL could not be built from baseURL='\(baseURL)'")
-            // The turn ends before the early connection is adopted (:745): close the held
+            // The turn ends before the early connection is adopted (:735): close the held
             // connection here, so no pre-adoption return leaks it.
             discardEarlyConnection(reason: "route producer failed before adoption: invalid_request")
             continuation.yield(.error(source: .requestConstruction, code: "invalid_request", message: "request could not be built"))

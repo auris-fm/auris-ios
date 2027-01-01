@@ -12,7 +12,7 @@ class LoginCoordinator: NSObject, OnboardingModel {
 
     private var socialLogin: SocialLogin?
     private var socialAuthProvider: SocialAuthProvider?
-    /// The sign-in in flight started on setup's step 5, so its success finishes setup rather than
+    /// The sign-in in flight started on setup's step 4 (the account step), so its success finishes setup rather than
     /// running the ordinary post-login path. Cleared whenever that sign-in fails or is cancelled,
     /// so a later sign-in from anywhere else cannot finish setup by accident.
     private var signInStartedFromSetup = false
@@ -250,7 +250,7 @@ extension LoginCoordinator: SyncSigninDelegate {
             return
         }
 
-        // A sign-in through setup's step 5 finishes setup; one started anywhere else in the app
+        // A sign-in through setup's step 4 (the account step) finishes setup; one started anywhere else in the app
         // must leave setup's state alone and follow the normal post-login path.
         if signInStartedFromSetup {
             signInStartedFromSetup = false
@@ -263,7 +263,7 @@ extension LoginCoordinator: SyncSigninDelegate {
         handleDismiss()
     }
 
-    /// Step 5 opened a sign-in — provider or email, either outcome. Its success finishes setup,
+    /// Step 4 (the account step) opened a sign-in — provider or email, either outcome. Its success finishes setup,
     /// so this is the one place the flag is raised, through the same entry the screen uses.
     @MainActor
     func startSignInFromSetup(_ action: SetupAccountModel.Action) {
@@ -286,7 +286,7 @@ extension LoginCoordinator: SyncSigninDelegate {
     }
 
     func handleAccountCreated() {
-        // An account created on step 5 is a successful sign-in through setup the same way.
+        // An account created on step 4 (the account step) is a successful sign-in through setup the same way.
         if signInStartedFromSetup {
             signInStartedFromSetup = false
             finishSetupAfterSignIn()
@@ -314,9 +314,9 @@ extension LoginCoordinator: SyncSigninDelegate {
         navigationController?.dismiss(animated: true)
     }
 
-    /// Step 5's sign-in succeeded. Setup is finished through the same model the screen uses, then
+    /// Step 4's sign-in succeeded. Setup is finished through the same model the screen uses, then
     /// onboarding is left. Reached from the real sign-in success callback, and only for a sign-in
-    /// that started on step 5.
+    /// that started on step 4.
     func finishSetupAfterSignIn() {
         SetupAccountModel.markSetupDone(defaults: setupDefaults)
         finishSetup()

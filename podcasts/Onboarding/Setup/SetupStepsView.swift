@@ -9,7 +9,7 @@ struct SetupHeadsetStepView: View {
     /// step 1 says so in one line and offers the 8 supported languages instead of the
     /// headset check; choosing one writes the choice and starts its download, and the
     /// offer hides so step 1 shows the headset check. "Skip voice control" goes to
-    /// step 5 with voice off.
+    /// step 4 with voice off.
     var offer: VoiceLanguageOfferModel? = nil
     let onContinue: () -> Void
     let onListenWithoutVoice: () -> Void
@@ -114,10 +114,10 @@ struct SetupMicrophoneStepView: View {
     }
 }
 
-/// Step 3 — wake word. A wave while listening, "I heard you" on detection; a
-/// miss keeps listening with a hint rather than moving on. "Continue" is the
-/// way forward after the name is heard; while the download still runs the
-/// screen says so and shows its progress.
+/// Step 3 — wake word. Listens for "Auris", then shows the wave with "I heard
+/// you"; a miss keeps listening with a hint rather than moving on. "Continue"
+/// is the way forward after the name is heard; while the download still runs
+/// the screen says so and shows its progress.
 struct SetupWakeWordStepView: View {
     @Binding var model: SetupWakeWordModel
     /// The download progress shown after the name is heard (nil when it is done).
@@ -228,10 +228,9 @@ struct SetupDownloadProgressStyle: ProgressViewStyle {
     }
 }
 
-/// The wave step 3 shows while it listens (onboarding.md: "The screen shows a wave while it
-/// listens"): a sine line that moves while the wake-word model is listening. It is not drawn once
-/// the name is heard — `SetupWakeWordModel.showsListeningWave` takes it away. With Reduce Motion
-/// on the wave stays still.
+/// The wave step 3 shows once it has heard the name: a sine line drawn inside the heard panel,
+/// where `SetupWakeWordModel.showsListeningWave` (= `didHearYou`) puts it. It is not drawn while
+/// step 3 is still listening. With Reduce Motion on the wave stays still.
 struct SetupListeningWave: View {
     var body: some View {
         TimelineView(.animation(paused: UIAccessibility.isReduceMotionEnabled)) { context in

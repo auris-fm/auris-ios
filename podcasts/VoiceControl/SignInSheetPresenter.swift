@@ -27,7 +27,7 @@ final class SignInSheetPresenter {
     }
 
     /// Main actor: reads SceneHelper and presents UIKit controllers; the sink's
-    /// onSignInRequired hook fires on the main actor, so this is always reached there.
+    /// `onAccountBlocked` hook fires on the main actor, so this is always reached there.
     @MainActor
     func presentSignInSheet() {
         guard let top = rootProvider() else { return }

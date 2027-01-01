@@ -33,24 +33,6 @@ enum AnalyticsHelper {
         logEvent("user_guide_opened", parameters: nil)
     }
 
-    static func userGuideEmail(feedback: Bool) {
-        if feedback {
-            userGuideEmailFeedback()
-            Analytics.track(.settingsLeaveFeedback)
-        } else {
-            userGuideEmailSupport()
-            Analytics.track(.settingsGetSupport)
-        }
-    }
-
-    static func userGuideEmailSupport() {
-        logEvent("user_guide_email", parameters: nil)
-    }
-
-    static func userGuideEmailFeedback() {
-        logEvent("user_guide_feedback", parameters: nil)
-    }
-
     static func downloadFromNotification() {
         logEvent("notification_download", parameters: nil)
     }

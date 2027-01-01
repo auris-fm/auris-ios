@@ -2080,18 +2080,9 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
             rule: .auris,
             into: &main
         )
-
-        let coverage = main.playbackToReference.count
-        if coverage >= FingerprintConstants.minimumCoverageForActive {
-            updateState(.active(coverage: coverage))
-            if !hasReachedActive {
-                hasReachedActive = true
-                track(.syncedTranscriptsPreparationCompleted, properties: [
-                    "duration_ms": preparationDurationMs,
-                    "is_streaming": context?.isStreaming ?? false
-                ])
-            }
-        }
+        // The active/coverage transition is NOT repeated here: `processMatches`, the only
+        // caller, applies it immediately after this returns against the same `main`, so a
+        // second copy would only re-set the same state.
     }
 
     // MARK: - Drift Filter

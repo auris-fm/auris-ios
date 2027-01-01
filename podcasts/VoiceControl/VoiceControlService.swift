@@ -127,10 +127,6 @@ class VoiceControlService: ObservableObject {
         // sink's retained dispatch results (and effect claims) retire on the SAME window boundary
         // the manager's prepared requests do. Driven by the real window state, not a counter.
         // Retire atomically with the authoritative origin: the manager path is synchronous, so
-        // the sink clear must be too — a queued MainActor Task would let a new-window
-        // preparation/effect claim land before the clear and then be erased (reviewer a2723c92).
-        // The signal publishes on the main thread, so the sink transition runs inline.
-        // Retire atomically with the authoritative origin: the manager path is synchronous, so
         // the sink clear must be too. The signal publishes on the main thread, so the transition
         // runs inline — no queued hop that could let a new-window claim land first (a2723c92).
         // The sink retirement itself is nonisolated (lock-guarded), so it needs no actor hop.
@@ -286,10 +282,6 @@ class VoiceControlService: ObservableObject {
     /// inspectable fault state, and a private stored value that never clears shows the user an
     /// interruption that has already ended (or hides one that has not).
     @Published private(set) var segmentationFault: VoiceAsrEngine.SegmentationFault?
-
-    /// True while speech classification cannot run. Listening is refused in this state rather
-    /// than presented as working: the pipeline has no trustworthy endpoint.
-    var isSpeechClassificationAvailable: Bool { !asrEngine.isClassifierUnavailable }
 
     /// Observer for earcon requests, for controls that assert the user-facing presentation rather
     /// than only the internal state change.
@@ -1289,7 +1281,7 @@ class VoiceControlService: ObservableObject {
         }
         // The segmentation fault must reach something outside the audio component. Recording it
         // here makes the interruption inspectable (a listener such as the UI can read
-        // `latestSegmentationFault`) and logs it alongside the other pipeline state, rather than
+        // `segmentationFault`) and logs it alongside the other pipeline state, rather than
         // leaving it as a flag private to the segmenter with no observer.
         asrEngine.onSegmentationFaultRecovered = { [weak self] in
             self?.segmentationFault = nil

@@ -2,9 +2,9 @@ import Foundation
 
 /// The log file a feedback report carries (feedback-and-error-triage.md, "What the apps send").
 ///
-/// Built from `FileLog`'s main log file: every `FileLog` line already reaches it, and every build
-/// writes it. The attachment is redacted first, then each line is cut to 2 KiB, then the newest
-/// 256 KiB is kept — so a report never exceeds Sentry's attachment limit.
+/// Built from `FileLog`'s main log file: every `addMessage` line already reaches it, and every
+/// build writes it. The attachment is redacted first, then each line is cut to 2 KiB, then the
+/// newest 256 KiB is kept — so a report never exceeds Sentry's attachment limit.
 enum FeedbackLogAttachment {
     /// The most a single line may carry in the attachment, in UTF-8 bytes.
     static let maxLineBytes = 2 * 1024

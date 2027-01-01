@@ -8,8 +8,7 @@ import Foundation
 ///
 /// A local build has no Sentry DSN, so `FeedbackReporter.send` can only refuse. The model
 /// knows that up front (`unavailable`): the form says so above the message field, Send stays off and
-/// the field is locked, instead of letting a report be typed and then refused. The note is
-/// English only because these builds never ship.
+/// the field is locked, instead of letting a report be typed and then refused.
 @MainActor
 final class FeedbackFormModel: ObservableObject {
     enum State: Equatable {

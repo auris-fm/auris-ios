@@ -2,10 +2,10 @@ import Foundation
 
 public enum FeatureFlag: String, CaseIterable {
 
-    /// Whether logging of Tracks events in console are enabled
+    /// Whether analytics events are logged to the console (AnalyticsLoggingAdapter; off by default)
     case tracksLogging
 
-    /// Whether logging the theme properties in the Tracks events
+    /// Whether the theme properties of analytics events are logged with them
     case appThemePropertiesLogging
 
     /// Whether logging of Firebase events in console are enabled
