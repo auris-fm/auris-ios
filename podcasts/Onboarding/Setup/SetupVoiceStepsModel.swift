@@ -105,9 +105,10 @@ struct SetupWakeWordModel {
         self.now = now
     }
 
-    /// The wave the screen shows: while step 3 listens there is no wave — just the panel with
-    /// "“Auris”". The wave appears only once the wake word is detected, inside the heard panel.
-    var showsListeningWave: Bool { didHearYou }
+    /// The wave the screen shows while it listens (onboarding.md: "The screen shows a wave while
+    /// it listens"), breathing with the real mic level. Hearing the name ends listening and takes
+    /// the wave away — the heard panel shows the download progress instead.
+    var showsListeningWave: Bool { isListening }
 
     /// The heard-state footnote under the panel ("You can go on; voice finishes getting ready in
     /// the background."). It belongs to the downloading state only.

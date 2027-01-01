@@ -126,6 +126,8 @@ struct SetupWakeWordStepView: View {
     let onContinue: () -> Void
     /// Where "capture is actually running" comes from: followed as the voice service appears.
     @State private var listening = SetupWakeWordListening()
+    /// The microphone's smoothed input level (0…1), which drives the wave's swing.
+    @State private var micLevel = 0.0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -144,17 +146,12 @@ struct SetupWakeWordStepView: View {
 
             if model.didHearYou {
                 // Heard: the dark panel stays at the listening size, the caption becomes the
-                // detection line top-left and the wave sits inside it, appearing on detection
-                // rather than while listening. While the download runs, the "Getting voice
-                // ready · N%" line and its bar sit inside the panel too.
+                // detection line top-left. While the download runs, the "Getting voice ready ·
+                // N%" line and its bar sit inside the panel.
                 SetupDemoPanel {
                     Text(L10n.onboardingSetupHeardDemoLabel)
                 } demo: {
                     VStack(alignment: .leading, spacing: 12) {
-                        if model.showsListeningWave {
-                            SetupListeningWave()
-                                .accessibilityIdentifier("setup.wake.wave")
-                        }
                         if let downloadPercent {
                             Text(L10n.onboardingGettingVoiceReady(downloadPercent))
                                 .font(SetupDesign.demoFont)
@@ -172,10 +169,14 @@ struct SetupWakeWordStepView: View {
                         .foregroundColor(SetupDesign.muted)
                 }
             } else {
+                // Listening: the wave breathes with the microphone's real input level rather
+                // than a canned sine (onboarding.md: "The screen shows a wave while it
+                // listens").
                 SetupDemoPanel {
                     Text(ExternalMicrophoneProbe.connectedTitle(for: ExternalMicrophoneProbe.currentRouteInputs))
                 } demo: {
-                    Text(L10n.onboardingSetupWakeDemoLine)
+                    SetupListeningWave(level: micLevel)
+                        .accessibilityIdentifier("setup.wake.wave")
                 }
             }
 
@@ -205,6 +206,9 @@ struct SetupWakeWordStepView: View {
             listening.start { running in
                 model.captureChanged(running: running)
             }
+            listening.startLevel { level in
+                micLevel = level
+            }
         }
         .onReceive(Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()) { _ in
             model.tick()
@@ -229,17 +233,21 @@ struct SetupDownloadProgressStyle: ProgressViewStyle {
 }
 
 /// The wave step 3 shows while it listens (onboarding.md: "The screen shows a wave while it
-/// listens"): a sine line that moves while the wake-word model is listening. It is not drawn once
-/// the name is heard — `SetupWakeWordModel.showsListeningWave` takes it away. With Reduce Motion
-/// on the wave stays still.
+/// listens"): a sine line that moves while the wake-word model is listening, breathing with the
+/// microphone's real input level (`level`, 0…1; a quiet floor keeps it visible when silent). It is
+/// not drawn once the name is heard — `SetupWakeWordModel.showsListeningWave` takes it away. With
+/// Reduce Motion on the wave stays still.
 struct SetupListeningWave: View {
+    /// The microphone's smoothed input level, 0…1. Drives the swing from a quiet floor.
+    var level: Double = 0
+
     var body: some View {
         TimelineView(.animation(paused: UIAccessibility.isReduceMotionEnabled)) { context in
             Canvas { canvas, size in
                 let time = context.date.timeIntervalSinceReferenceDate
                 var line = Path()
                 let mid = size.height / 2
-                let amplitude = size.height / 2 - 2
+                let amplitude = (size.height / 2 - 2) * setupWaveAmplitudeFraction(level: level)
                 let width = max(size.width, 1)
                 var x: CGFloat = 0
                 while x <= width {
