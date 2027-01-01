@@ -187,6 +187,21 @@ enum SlotExtractor {
         }
         params = finalParams
 
+        // A stated scale word must be part of what was read ("six hundred
+        // and five" -> 605): a ones-digit read beside it is the leftover-
+        // number failure, never a smaller amount. The magnitude counts —
+        // "skip back six hundred seconds" is −600 — and the minutes slot is
+        // checked too ("set a sleep timer for two hundred minutes").
+        if readsDurations(tool: tool, action: action),
+           scaleWordRegex.firstMatch(in: transcript, options: [], range: NSRange(transcript.startIndex..., in: transcript)) != nil
+        {
+            var v: Double?
+            for key in ["delta_seconds", "position_seconds", "minutes", "speed", "volume"] {
+                if let n = params[key] as? NSNumber { v = n.doubleValue; break }
+            }
+            guard let value = v, abs(value) >= 100 else { return nil }
+        }
+
         var arguments = params
         if !action.isEmpty {
             arguments["action"] = action
@@ -296,6 +311,12 @@ enum SlotExtractor {
     // Context-referencing amounts need dialog state the extractor lacks.
     private static let dialogReferenceRegex = try! NSRegularExpression(
         pattern: #"\b(?:whichever|combined|median|strictly between|speaking duration|the shorter of|the longer of|half the length of|my (?:first|last|most recent|previous|earlier) (?:request|movement|skip|command)|that movement|the same|use my)\b"#,
+        options: [.caseInsensitive]
+    )
+    // A stated scale word ("six hundred", "two thousand", "a hundred"): on
+    // a duration action it must be part of what was read, never left over.
+    private static let scaleWordRegex = try! NSRegularExpression(
+        pattern: #"\b(?:hundred|thousand|million|dozen)s?\b"#,
         options: [.caseInsensitive]
     )
     // Scale words repeated ("hundred thousand") do not compose.

@@ -3,7 +3,7 @@ import XCTest
 
 /// Parity against the shared slot-extraction fixture
 /// (core `training/function-call/tests/fixtures/slot_extraction.json`,
-/// copied from core PR 476 fixture head, 328 cases; native rows carry an `input` gate (en/native) and only en rows assert here).
+/// copied from core PR 476 fixture head, 330 cases; native rows carry an `input` gate (en/native) and only en rows assert here).
 /// Every case must behave identically:
 /// `params: null` is a slot failure, any object must match key for key.
 final class SlotExtractionParityTests: XCTestCase {
@@ -17,7 +17,7 @@ final class SlotExtractionParityTests: XCTestCase {
 
     func test_fixtureCasesMatch() throws {
         let cases = try loadFixture()
-        XCTAssertEqual(cases.count, 328)
+        XCTAssertEqual(cases.count, 330)
         for (index, entry) in cases.enumerated() {
             let tool = try XCTUnwrap(entry["tool"] as? String, "case \(index)")
             let action = try XCTUnwrap(entry["action"] as? String, "case \(index)")

@@ -220,6 +220,19 @@ final class SlotExtractorTests: XCTestCase {
         XCTAssertEqual(backNotFastForward?.arguments["delta_seconds"] as? Int, -30)
     }
 
+    func test_extract_scaleWordAmountsReadTheMagnitude() {
+        // A stated scale word must be part of what was read; the magnitude counts
+        // ("skip back six hundred seconds" is −600), and the minutes slot is checked too.
+        let back = extract("playback", "seek_relative", "skip back six hundred seconds")
+        XCTAssertEqual(back?.arguments["delta_seconds"] as? Int, -600)
+        let rewind = extract("playback", "seek_relative", "rewind six hundred seconds")
+        XCTAssertEqual(rewind?.arguments["delta_seconds"] as? Int, -600)
+        let sleepTimer = extract("sleep", "add_time", "set a sleep timer for two hundred minutes")
+        XCTAssertEqual((sleepTimer?.arguments["minutes"] as? NSNumber)?.intValue, 200)
+        XCTAssertNil(extract("playback", "seek_relative", "five hundred thousand seconds"),
+                     "a scale word after a scale word still fails")
+    }
+
     func test_extract_relativeSeek_compoundDurationIsOneAmount() {
         let compound = extract("playback", "seek_relative", "skip a minute and a half")
         XCTAssertEqual(compound?.arguments["delta_seconds"] as? Int, 90)

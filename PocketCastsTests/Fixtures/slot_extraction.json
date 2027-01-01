@@ -3023,5 +3023,25 @@
       "minutes": 10
     },
     "input": "en"
+  },
+  {
+    "rule": "scale words read whole (backward direction)",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "rewind six hundred seconds",
+    "params": {
+      "delta_seconds": -600
+    },
+    "input": "en"
+  },
+  {
+    "rule": "scale words read whole (minutes slot)",
+    "tool": "sleep",
+    "action": "set",
+    "utterance": "set a sleep timer for two hundred minutes",
+    "params": {
+      "minutes": 200
+    },
+    "input": "en"
   }
 ]
