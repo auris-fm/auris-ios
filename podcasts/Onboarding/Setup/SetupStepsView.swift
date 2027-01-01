@@ -309,8 +309,7 @@ struct SetupAccountStepView: View {
                     ? L10n.onboardingSetupContinueApple
                     : L10n.onboardingSetupContinueGoogle
                 let isEnabled = provider.isEnabled(googleClientId: SetupAccountModel.googleClientId)
-                // VoiceOver reads the reason line for a sighted user only; the hint gives the
-                // button itself the explanation.
+                // The reason line is a separate element; the hint attaches it to the button for VoiceOver.
                 let hint = provider.unavailableMessage(googleClientId: SetupAccountModel.googleClientId) ?? ""
                 if index == 0 {
                     SetupPrimaryButton(title: title) { onProvider(provider) }

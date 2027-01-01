@@ -26,13 +26,12 @@ final class EmptyCredentialsGuardTests: XCTestCase {
                       "a configured client ID must keep the Google button")
     }
 
-    /// The view iterates this selection, so it — not just the predicate — must drop Google when
-    /// there is no client ID. Pins the list the buttons are actually built from — the enabled
-    /// selection, not the shown one.
+    /// The providers that can sign in must drop Google when there is no client ID — the shown
+    /// buttons stay listed with Google disabled; this selection decides which can sign in.
     func test_providerSelectionDropsGoogleWithoutAClientId() {
         let offered = SocialLoginAvailability.enabledProviders(googleClientId: "")
-        XCTAssertFalse(offered.contains(.google), "the button list must not offer Google")
-        XCTAssertEqual(offered, [.apple], "Apple must remain the offered provider")
+        XCTAssertFalse(offered.contains(.google), "the sign-in-able selection must not offer Google")
+        XCTAssertEqual(offered, [.apple], "Apple must remain sign-in-able")
     }
 
     /// With a client ID the selection keeps both, in the enum's order.
