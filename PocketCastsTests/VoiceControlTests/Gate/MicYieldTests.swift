@@ -161,12 +161,25 @@ final class MicYieldTests: XCTestCase {
         XCTAssertTrue(request.open, "precondition: the form is on screen")
 
         driver = nil
-        // The teardown reset hops to the main actor; let it run.
-        let exp = expectation(description: "teardown reset")
-        DispatchQueue.main.async { exp.fulfill() }
-        wait(for: [exp], timeout: 1)
 
         XCTAssertFalse(request.open, "driver teardown must give the mic back")
+    }
+
+    /// A stale driver deallocating after a newer form opened the request must not close
+    /// the newer form's request: the reset only clears what that driver opened.
+    func test_aStaleDriverTeardownDoesNotCloseANewRequest() {
+        let request = MicYieldRequest()
+        let active = PassthroughSubject<Bool, Never>()
+        var driverA: MicYieldDriver? = MicYieldDriver(micYield: request, appActive: active.eraseToAnyPublisher())
+        driverA?.formVisibilityChanged(true)
+        let driverB = MicYieldDriver(micYield: request, appActive: active.eraseToAnyPublisher())
+        driverB.formVisibilityChanged(true)
+        XCTAssertTrue(request.open, "precondition: B holds the request open")
+
+        // A's hosting controller is torn down without `onDisappear` while B is the owner.
+        driverA = nil
+
+        XCTAssertTrue(request.open, "a stale driver's teardown must not close the newer form's request")
     }
 
     // MARK: Support

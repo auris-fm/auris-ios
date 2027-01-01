@@ -12,6 +12,10 @@ final class MicYieldRequest {
 
     /// The feedback form (or whichever screen needs the mic) sets this while it is visible.
     @Published var open = false
+
+    /// The driver that most recently opened the request. A stale driver releasing after a
+    /// newer one opened it must not close the newer driver's request.
+    var owner: ObjectIdentifier?
 }
 
 /// Drives the mic yield request from the feedback form's visibility and the app's active
@@ -55,19 +59,25 @@ final class MicYieldDriver {
     deinit {
         // Safety reset: if the hosting controller is torn down without `onDisappear`
         // (SwiftUI drops it on some hosting teardown paths), the request would latch open
-        // and wake-word listening would stay dead with no log line. Clearing on the
-        // driver's own teardown closes that hole: the form is gone, the mic is given back.
-        // `deinit` is nonisolated, so hop to the main actor before touching `@Published`.
-        let micYield = self.micYield
-        if micYield.open {
-            Task { @MainActor in
-                micYield.open = false
-                FileLog.shared.addMessage("[VoicePipeline] MicYield: teardown reset")
-            }
+        // and wake-word listening would stay dead with no log line. Only clear what this
+        // driver opened: a stale driver deallocating after a newly opened form set
+        // `open = true` must not close that form's request. The driver is a @State of a
+        // SwiftUI view, so deinit runs on the main actor.
+        MainActor.assumeIsolated {
+            guard visible && active, micYield.owner == ObjectIdentifier(self) else { return }
+            micYield.open = false
+            micYield.owner = nil
+            FileLog.shared.addMessage("[VoicePipeline] MicYield: teardown reset")
         }
     }
 
     private func resolve() {
-        micYield.open = visible && active
+        let resolved = visible && active
+        if resolved {
+            micYield.owner = ObjectIdentifier(self)
+        } else if micYield.owner == ObjectIdentifier(self) {
+            micYield.owner = nil
+        }
+        micYield.open = resolved
     }
 }
