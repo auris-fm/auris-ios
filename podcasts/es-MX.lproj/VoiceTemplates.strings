@@ -48,3 +48,14 @@
 
 /* The question needs an account: guest users hear this instead of the error earcon. */
 "general.sign_in_required" = "Necesitas iniciar sesión para preguntar eso.";
+
+/* Voice feedback (voice-intents.md > feedback): the read-back question with %@ being the
+   message restated by the cloud, spoken in the app language. The message is the user's own
+   words and is never logged. */
+"feedback.readback" = "Voy a enviar este comentario: %@. ¿Lo envío?";
+
+/* The feedback report was accepted by the SDK. */
+"feedback.sent" = "Gracias, tu comentario se enviará";
+
+/* The feedback report was refused, or could not be sent. Never retried. */
+"feedback.failed" = "Lo siento, no se pudo enviar tu comentario";

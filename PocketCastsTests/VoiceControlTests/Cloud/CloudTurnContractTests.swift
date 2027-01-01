@@ -206,7 +206,8 @@ final class CloudTurnContractTests: XCTestCase {
         turn: CloudTurnEnvelope,
         token: String? = "test_token",
         sourceTranscript: String? = nil,
-        sourceLanguage: String? = nil
+        sourceLanguage: String? = nil,
+        uiLanguage: String? = nil
     ) async throws -> [String: Any] {
         let task = StubWebSocketTask(textFrames: [#"{"type":"done","usage":{"input_tokens":1,"output_tokens":0}}"#])
         let client = CloudRouteClient(
@@ -221,9 +222,92 @@ final class CloudTurnContractTests: XCTestCase {
             context: sampleContext(),
             turn: turn,
             sourceTranscript: sourceTranscript,
-            sourceLanguage: sourceLanguage
+            sourceLanguage: sourceLanguage,
+            uiLanguage: uiLanguage
         ) {}
         return try XCTUnwrap(task.sentAuthFrame)
+    }
+
+    // MARK: - ui_language (cloud-assistant.md > API; voice feedback spec)
+
+    /// `ui_language` is the primary language subtag of the app's current UI locale, and the
+    /// server answers in it when the utterance's own language is unknown. It rides the frame
+    /// alongside `source_language` and never replaces it.
+    func testUiLanguageRidesTheAuthFrameInItsBoundedShape() async throws {
+        let turn = CloudTurnEnvelope.make(capabilities: [], routeHint: nil, conversation: testPreparedConversation())
+        let json = try await authFrame(
+            request: "tell the team the player stops",
+            turn: turn,
+            sourceLanguage: "yue",
+            uiLanguage: "de"
+        )
+        XCTAssertEqual(json["ui_language"] as? String, "de")
+        XCTAssertEqual(json["source_language"] as? String, "yue", "source_language keeps the utterance's language")
+    }
+
+    /// Unknown is OMITTED, never invented as the OS locale or "en".
+    func testUiLanguageIsOmittedWhenUnknown() async throws {
+        let turn = CloudTurnEnvelope.make(capabilities: [], routeHint: nil, conversation: testPreparedConversation())
+        let json = try await authFrame(request: "hello", turn: turn, uiLanguage: nil)
+        XCTAssertNil(json["ui_language"])
+    }
+
+    /// A malformed tag (outside the bounded shape `source_language` uses) is omitted rather than
+    /// sent for the server to ignore — the frame carries only what the contract admits.
+    func testMalformedUiLanguageIsNotSent() async throws {
+        let turn = CloudTurnEnvelope.make(capabilities: [], routeHint: nil, conversation: testPreparedConversation())
+        for bad in ["", "x", "123", "en_US", "en--US", "en-0123456789", "日"] {
+            let json = try await authFrame(request: "hello", turn: turn, uiLanguage: bad)
+            XCTAssertNil(json["ui_language"], "\(bad.debugDescription) must not reach the wire")
+        }
+        let ok = try await authFrame(request: "hello", turn: turn, uiLanguage: "zh-Hans")
+        XCTAssertEqual(ok["ui_language"] as? String, "zh-Hans")
+    }
+
+    /// The primary subtag derivation: from the app's locale identifier to the `ui_language` value.
+    func testUiLanguageDerivedFromLocaleIdentifierIsItsPrimarySubtag() {
+        XCTAssertEqual(CloudRouteSink.uiLanguage(from: "zh_Hans_CN"), "zh")
+        XCTAssertEqual(CloudRouteSink.uiLanguage(from: "pt-BR"), "pt")
+        XCTAssertEqual(CloudRouteSink.uiLanguage(from: "EN"), "en")
+        XCTAssertEqual(CloudRouteSink.uiLanguage(from: "yue"), "yue")
+        XCTAssertNil(CloudRouteSink.uiLanguage(from: ""))
+        XCTAssertNil(CloudRouteSink.uiLanguage(from: "123"))
+        XCTAssertNil(CloudRouteSink.uiLanguage(from: "e"))
+    }
+
+    // MARK: - pending_confirmation (cloud-assistant.md > Turn control fields)
+
+    /// While the app holds a pending confirmation, every turn carries it as typed CURRENT STATE:
+    /// `{pending_id, operation: {tool, action, arguments}, question}`. The exact operation and
+    /// arguments, so the server resolves the reply against what was proposed.
+    func testPendingConfirmationRidesTheAuthFrameWhilePending() async throws {
+        let pending = CloudPendingConfirmation(
+            pendingId: "3c5d8e0a-1111-4a0b-9f0e-2b1f0f3e4a5b",
+            tool: "feedback",
+            action: "send",
+            arguments: ["message": .string("the player stops after a while")],
+            question: "I'll send this feedback: the player stops after a while. Send it?"
+        )
+        let turn = CloudTurnEnvelope.make(
+            capabilities: [], routeHint: nil, conversation: testPreparedConversation(),
+            pendingConfirmation: pending
+        )
+        let json = try await authFrame(request: "yes", turn: turn)
+        let pc = try XCTUnwrap(json["pending_confirmation"] as? [String: Any])
+        XCTAssertEqual(pc["pending_id"] as? String, pending.pendingId)
+        XCTAssertEqual(pc["question"] as? String, pending.question)
+        let operation = try XCTUnwrap(pc["operation"] as? [String: Any])
+        XCTAssertEqual(operation["tool"] as? String, "feedback")
+        XCTAssertEqual(operation["action"] as? String, "send")
+        let arguments = try XCTUnwrap(operation["arguments"] as? [String: Any])
+        XCTAssertEqual(arguments["message"] as? String, "the player stops after a while")
+    }
+
+    /// No pending confirmation: the field is OMITTED (an ordinary turn's frame is unchanged).
+    func testPendingConfirmationIsOmittedWhenNothingIsPending() async throws {
+        let turn = CloudTurnEnvelope.make(capabilities: [], routeHint: nil, conversation: testPreparedConversation())
+        let json = try await authFrame(request: "hello", turn: turn)
+        XCTAssertNil(json["pending_confirmation"])
     }
 
     /// One entry per client built, so a case can assert the id the client *sent*

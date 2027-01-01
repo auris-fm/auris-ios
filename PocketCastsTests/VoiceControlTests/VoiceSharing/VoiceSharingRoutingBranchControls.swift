@@ -245,7 +245,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
     /// A TTS engine that makes no sound: branch controls must not speak.
     private final class SilentTts: TtsEngineProtocol {
         func warmUp(language: String) {}
-        func speak(text: String, language: String) async {}
+        func speak(text: String, language: String) async -> Bool { true }
         func cancel() {}
         func releaseEngine() {}
     }
@@ -282,6 +282,7 @@ final class VoiceSharingRoutingBranchControls: XCTestCase {
             executor: executor,
             audioRenderer: AudioFeedbackRenderer(
                 earconPlayer: EarconPlayer(engine: AVAudioEngine()), ttsEngine: SilentTts()),
+            pendingConfirmations: PendingConfirmationStore(),
             gracePeriodSignal: grace,
             liveOriginManager: CloudConversationManager(),
             analytics: VoiceAnalytics(analytics: BranchControlAnalytics()),

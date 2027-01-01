@@ -146,7 +146,7 @@ class AVSpeechTtsEngine: NSObject, TtsEngineProtocol {
     /// without this the waiter hangs forever. A long utterance that IS speaking
     /// keeps resetting the window, so it is never cut off mid-sentence.
     private let silenceTimeout: TimeInterval
-    private var continuation: CheckedContinuation<Void, Never>?
+    private var continuation: CheckedContinuation<Bool, Never>?
     /// The utterance the stored continuation waits on, so a late callback for
     /// an older utterance cannot resume the current waiter.
     private var awaitedUtterance: AVSpeechUtterance?
@@ -188,7 +188,7 @@ class AVSpeechTtsEngine: NSObject, TtsEngineProtocol {
         synthesizer.speak(utterance)
     }
 
-    func speak(text: String, language: String) async {
+    func speak(text: String, language: String) async -> Bool {
         FileLog.shared.addMessage("[VoicePipeline] Speaking (\(language)) chars=\(text.count)")
         startGeneration &+= 1
         let generation = startGeneration
@@ -203,10 +203,10 @@ class AVSpeechTtsEngine: NSObject, TtsEngineProtocol {
         // this call pending for ever, and the renderer would never unduck. Installed
         // first, a stuck lookup ends through the same timeout path as a silent
         // synthesizer, and cancel or release ends it immediately.
-        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+        return await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
             guard generation == startGeneration else {
                 FileLog.shared.addMessage("[VoicePipeline] TTS start superseded before it spoke")
-                cont.resume()
+                cont.resume(returning: false)
                 return
             }
             let displaced = takeWaiter()
@@ -215,7 +215,7 @@ class AVSpeechTtsEngine: NSObject, TtsEngineProtocol {
             armFallback(for: utterance)
             if let displaced {
                 FileLog.shared.addMessage("[VoicePipeline] TTS speak resumed (superseded)")
-                displaced.resume()
+                displaced.resume(returning: false)
             }
             // Resolving happens while the waiter is installed and its window armed.
             // Only the resolver and the synthesizer are held across the lookup:
@@ -262,7 +262,7 @@ class AVSpeechTtsEngine: NSObject, TtsEngineProtocol {
 
     // MARK: - Waiter state (main actor only)
 
-    private func takeWaiter() -> CheckedContinuation<Void, Never>? {
+    private func takeWaiter() -> CheckedContinuation<Bool, Never>? {
         let cont = continuation
         continuation = nil
         awaitedUtterance = nil
@@ -272,10 +272,13 @@ class AVSpeechTtsEngine: NSObject, TtsEngineProtocol {
         return cont
     }
 
+    /// Only `didFinish` means the line was spoken to its end: a cancel, a release, a displaced
+    /// start, `didCancel` and the silence window all end a line that did NOT finish.
     private func resumeCurrent(reason: String) {
         guard let cont = takeWaiter() else { return }
+        let finished = reason == "didFinish"
         FileLog.shared.addMessage("[VoicePipeline] TTS speak resumed (\(reason))")
-        cont.resume()
+        cont.resume(returning: finished)
     }
 
     private func resumeIfCurrent(_ utterance: AVSpeechUtterance, reason: String) {

@@ -347,14 +347,48 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         }
     }
 
+    /// A TTS engine that returns WITHOUT finishing the line — it stopped the utterance itself
+    /// (its synthesizer cancelled, the silence window elapsed).
+    private final class UnfinishedTtsEngine: TtsEngineProtocol {
+        func warmUp(language: String) {}
+        func speak(text: String, language: String) async -> Bool { false }
+        func cancel() {}
+        func releaseEngine() {}
+    }
+
     /// A TTS engine that RECORDS local speech the feedback channel actually rendered.
     private final class RecordingTtsEngine: TtsEngineProtocol {
         let spoken: OSAllocatedUnfairLock<[String]> = .init(initialState: [])
         func warmUp(language: String) {}
-        func speak(text: String, language: String) async {
+        func speak(text: String, language: String) async -> Bool {
             spoken.withLock { $0.append(text) }
+            return true
         }
         func cancel() {}
+        func releaseEngine() {}
+    }
+
+    /// A TTS engine that PARKS inside `speak` until cancelled — a line still being spoken. The
+    /// renderer's `cancel()`/`release()` (and a newer render) call `cancel()`, which resumes the
+    /// speaker exactly as `AVSpeechTtsEngine.cancel()` does; the speaker then observes its task
+    /// cancelled and reports the interruption.
+    private final class ParkingTtsEngine: TtsEngineProtocol {
+        let started: OSAllocatedUnfairLock<[String]> = .init(initialState: [])
+        let cancelCount: OSAllocatedUnfairLock<Int> = .init(initialState: 0)
+        private var waiters: [CheckedContinuation<Bool, Never>] = []
+        func warmUp(language: String) {}
+        func speak(text: String, language: String) async -> Bool {
+            started.withLock { $0.append(text) }
+            return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                waiters.append(continuation)
+            }
+        }
+        func cancel() {
+            cancelCount.withLock { $0 += 1 }
+            let pending = waiters
+            waiters.removeAll()
+            pending.forEach { $0.resume(returning: false) }
+        }
         func releaseEngine() {}
     }
 
@@ -1843,6 +1877,298 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         // The audible turn's render parks on the injected player's drain (as in the arc test),
         // so the turn's terminal is not awaited here: the auth frame IS the reachability
         // evidence — ASR ran, routing escalated, the cloud turn went out.
+    }
+
+    // MARK: - PENDING CONFIRMATION ROUTING (voice-intents.md > Multi-turn and Confirmation)
+
+    /// Begins a pending feedback confirmation in the service's own store (the sink reads the
+    /// same store the routing path does).
+    @discardableResult
+    private func beginPendingConfirmation(_ service: VoiceControlService) -> PendingConfirmation {
+        service.executorForTesting.cloudRouteSinkForTesting.pendingConfirmations.begin(
+            tool: "feedback", action: "send",
+            arguments: ["message": .string("the player stops after a while")],
+            question: "I'll send this feedback: the player stops after a while. Send it?",
+            languageTag: "en"
+        )
+    }
+
+    /// The auth frame for `utteranceId` decoded as a dictionary, waiting (bounded) for it.
+    private func awaitAuthFrame(_ utteranceId: String, timeout: TimeInterval = 15) async -> [String: Any]? {
+        let reached = await waitUntil(timeout: timeout) { !self.authFrames(for: utteranceId).isEmpty }
+        guard reached, let text = authFrames(for: utteranceId).first,
+              let data = text.data(using: .utf8) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
+
+    /// ADDRESSED REPLY TO A PENDING CONFIRMATION: a pending answer phrase the router happens to
+    /// map locally ("yes" → a local control) is NOT executed locally while a confirmation is
+    /// pending — it goes to the cloud carrying `pending_confirmation`, and the cloud decides.
+    func testAPendingAnswerPhraseGoesToTheCloudCarryingThePendingConfirmation() async throws {
+        let service = try await readyService(fixture: { self.doneFixture })
+        // The router would map "yes" to a local control; the pending rule must override that.
+        bridgeInference?.classifyLabel = "playback:pause"
+        // A live follow-up window: the turn is addressed.
+        service.gracePeriodSignalForTesting.onWakeWordDetected()
+        let pending = beginPendingConfirmation(service)
+
+        speak(service, "yes", "u-pending-yes", selection: .followUp)
+
+        let frame = await awaitAuthFrame("u-pending-yes")
+        XCTAssertNotNil(frame, "an addressed pending answer phrase reaches the cloud; frames=\(allFrames())")
+        let carried = try XCTUnwrap(frame?["pending_confirmation"] as? [String: Any],
+                                    "the turn carries pending_confirmation: \(String(describing: frame))")
+        XCTAssertEqual(carried["pending_id"] as? String, pending.pendingId)
+        let operation = try XCTUnwrap(carried["operation"] as? [String: Any])
+        XCTAssertEqual(operation["tool"] as? String, "feedback")
+        XCTAssertEqual(operation["action"] as? String, "send")
+        XCTAssertEqual(carried["question"] as? String, pending.question)
+    }
+
+    /// A CONFIDENT LOCAL CONTROL THAT IS NOT A PENDING ANSWER PHRASE PREEMPTS AND CANCELS the
+    /// pending flow, and never becomes a cloud turn.
+    func testALocalControlPreemptsAndCancelsThePendingConfirmationWithoutACloudTurn() async throws {
+        let service = try await readyService(fixture: { self.doneFixture })
+        bridgeInference?.classifyLabel = "playback:pause"
+        service.gracePeriodSignalForTesting.onWakeWordDetected()
+        let store = service.executorForTesting.cloudRouteSinkForTesting.pendingConfirmations
+        beginPendingConfirmation(service)
+
+        speak(service, "pause", "u-pending-pause", selection: .followUp)
+
+        let cancelled = await waitUntil(timeout: 15) { store.current() == nil }
+        XCTAssertTrue(cancelled, "a local control that is not a pending answer phrase cancels the pending flow")
+        XCTAssertTrue(authFrames(for: "u-pending-pause").isEmpty,
+                      "the local control is not a cloud turn; frames=\(allFrames())")
+    }
+
+    /// A PREEMPTING LOCAL CONTROL CANCELS ONLY THE RECORD THIS UTTERANCE SAW AT ENTRY: a
+    /// confirmation begun while the utterance was being classified (another turn's feedback
+    /// action) is not the flow the control preempts, so it stays live.
+    func testAPreemptingLocalControlCancelsOnlyTheRecordItSawAtEntry() async throws {
+        let service = try await readyService(fixture: { self.doneFixture })
+        bridgeInference?.classifyLabel = "playback:pause"
+        service.gracePeriodSignalForTesting.onWakeWordDetected()
+        let store = service.executorForTesting.cloudRouteSinkForTesting.pendingConfirmations
+        let seenAtEntry = beginPendingConfirmation(service)
+
+        // While this utterance is being classified, a concurrent turn begins a NEW confirmation.
+        var begunNewer: PendingConfirmation?
+        let once = OSAllocatedUnfairLock(initialState: false)
+        bridgeInference?.onTokenize = { [weak store] in
+            let first = once.withLock { value -> Bool in
+                defer { value = true }
+                return !value
+            }
+            guard first, let store else { return }
+            begunNewer = store.begin(
+                tool: "feedback", action: "send",
+                arguments: ["message": .string("a newer thing")],
+                question: "I'll send this feedback: a newer thing. Send it?",
+                languageTag: "en"
+            )
+        }
+
+        speak(service, "pause", "u-pending-pause-2", selection: .followUp)
+
+        let settled = await waitForTerminal("u-pending-pause-2")
+        XCTAssertTrue(settled, "the utterance runs to a terminal")
+        XCTAssertNotEqual(store.current()?.pendingId, seenAtEntry.pendingId,
+                          "the record the control saw at entry was cancelled")
+        XCTAssertEqual(store.current()?.pendingId, begunNewer?.pendingId,
+                       "a confirmation begun during classification is not cancelled by the preempt")
+    }
+
+    /// UNADDRESSED SPEECH DOES NOT BECOME A CLOUD TURN JUST BECAUSE A CONFIRMATION IS PENDING: an
+    /// utterance with no gate provenance (room speech the wake did not cover — the gate records
+    /// a wake or a follow-up window as the input's `selection`) is not sent with
+    /// `pending_confirmation`, and does not cancel the pending flow either.
+    func testAnUnaddressedUtteranceWhileAConfirmationIsPendingIsNotDispatched() async throws {
+        let service = try await readyService(fixture: { self.doneFixture })
+        bridgeInference?.classifyLabel = "playback:pause"
+        service.gracePeriodSignalForTesting.onWakeWordDetected()
+        let store = service.executorForTesting.cloudRouteSinkForTesting.pendingConfirmations
+        beginPendingConfirmation(service)
+
+        // NOTE: no `speak` helper here — it opens a wake window. This is a routing input with
+        // no captured selection at all (an unaddressed utterance).
+        let input = IntentRoutingInput.english(transcript: "yes", selection: nil, utteranceId: "u-room-yes")
+        guard let routing = asr?.onRoutingInput else {
+            XCTFail("the service must install onRoutingInput")
+            return
+        }
+        XCTAssertTrue(routing(input))
+
+        let settled = await waitForTerminal("u-room-yes")
+        XCTAssertTrue(settled, "the utterance runs to a terminal")
+        XCTAssertTrue(authFrames(for: "u-room-yes").isEmpty,
+                      "unaddressed speech is not dispatched to the cloud because a confirmation is pending; frames=\(allFrames())")
+        XCTAssertNotNil(store.current(), "unaddressed speech does not preempt a pending confirmation either")
+    }
+
+    // MARK: - PENDING CONFIRMATION LIFETIME (voice-intents.md > Multi-turn and Confirmation)
+
+    /// THE GRACE PERIOD CLOSING ENDS THE PENDING CONFIRMATION: a confirmation lasts only as long
+    /// as the voice conversation, so a later conversation's unrelated "yes" can never confirm it.
+    /// No timer of its own — the window is the lifetime.
+    func testTheConversationGraceClosingCancelsThePendingConfirmation() async throws {
+        let service = try await readyService(fixture: { self.doneFixture })
+        service.gracePeriodSignalForTesting.onWakeWordDetected()
+        let store = service.executorForTesting.cloudRouteSinkForTesting.pendingConfirmations
+        beginPendingConfirmation(service)
+        XCTAssertNotNil(store.current(), "premise: the pending confirmation is live")
+
+        service.gracePeriodSignalForTesting.expireForTesting()
+
+        let cancelled = await waitUntil(timeout: 15) { store.current() == nil }
+        XCTAssertTrue(cancelled, "the grace period closing ends the pending confirmation")
+    }
+
+    /// A WAKE WORD DURING THE GRACE WINDOW ONLY RESETS ITS TIMER: it does not end the
+    /// conversation, so it does NOT cancel the pending confirmation — "Auris, yes" answers it.
+    func testAWakeWordDuringTheGraceWindowLeavesThePendingConfirmationLiveAndAnswers() async throws {
+        let service = try await readyService(fixture: { self.doneFixture })
+        bridgeInference?.classifyLabel = "playback:pause"
+        service.gracePeriodSignalForTesting.onWakeWordDetected()
+        let store = service.executorForTesting.cloudRouteSinkForTesting.pendingConfirmations
+        let pending = beginPendingConfirmation(service)
+
+        // The wake word lands again, as "Auris, yes" does; the utterance that follows is
+        // addressed by that wake.
+        asr?.onWakeWordDetected?()
+        speak(service, "yes", "u-auris-yes", selection: .wakeWord)
+
+        let frame = await awaitAuthFrame("u-auris-yes")
+        let carried = frame?["pending_confirmation"] as? [String: Any]
+        XCTAssertEqual(carried?["pending_id"] as? String, pending.pendingId,
+                       "a wake during the window leaves the confirmation live, so the reply carries it; frames=\(allFrames())")
+        XCTAssertNotNil(store.current(), "the wake did not cancel the pending confirmation")
+    }
+
+    /// A READ-BACK INTERRUPTED BY SOMETHING OTHER THAN THE LISTENER'S REPLY cancels the pending
+    /// confirmation it belongs to: cut off mid-line, nothing is left to say "yes" to.
+    func testAnInterruptedReadbackCancelsThePendingConfirmation() async throws {
+        let tts = ParkingTtsEngine()
+        let renderer = AudioFeedbackRenderer(
+            earconPlayer: RecordingEarconPlayer(), ttsEngine: tts, ducker: NoOpDucker())
+        let service = try await readyService(fixture: { self.doneFixture }, feedbackRenderer: renderer)
+        service.gracePeriodSignalForTesting.onWakeWordDetected()
+        let store = service.executorForTesting.cloudRouteSinkForTesting.pendingConfirmations
+        let pending = beginPendingConfirmation(service)
+
+        // The read-back the sink spoke for the pending confirmation is playing.
+        renderer.render(.combined(earcon: .confirmRequired, spoken: SpokenLine(text: pending.question, language: "en", pendingId: pending.pendingId)))
+        let speaking = await waitUntil(timeout: 5) { tts.started.withLock { $0 == [pending.question] } }
+        XCTAssertTrue(speaking, "premise: the read-back is being spoken")
+
+        // Interrupted — an error earcon supersedes the line mid-read-back. No listener's reply
+        // involved.
+        renderer.playEarcon(.error)
+
+        let cancelled = await waitUntil(timeout: 15) { store.current() == nil }
+        XCTAssertTrue(cancelled, "an interrupted read-back cancels the pending confirmation it belongs to")
+    }
+
+    /// "AURIS, YES" OVER A PLAYING READ-BACK: the wake word is the listener STARTING THEIR REPLY,
+    /// not an interruption. Its cue plays over the read-back without stopping it, the pending
+    /// confirmation is not cancelled, and the reply that follows carries it to the cloud.
+    func testAWakeWordDuringAPlayingReadbackLeavesItPlayingAndTheReplyAnswers() async throws {
+        let tts = ParkingTtsEngine()
+        let renderer = AudioFeedbackRenderer(
+            earconPlayer: RecordingEarconPlayer(), ttsEngine: tts, ducker: NoOpDucker())
+        let service = try await readyService(fixture: { self.doneFixture }, feedbackRenderer: renderer)
+        bridgeInference?.classifyLabel = "playback:pause"
+        let store = service.executorForTesting.cloudRouteSinkForTesting.pendingConfirmations
+        let pending = beginPendingConfirmation(service)
+        renderer.render(.combined(earcon: .confirmRequired, spoken: SpokenLine(text: pending.question, language: "en", pendingId: pending.pendingId)))
+        let speaking = await waitUntil(timeout: 5) { tts.started.withLock { $0 == [pending.question] } }
+        XCTAssertTrue(speaking, "premise: the read-back is being spoken")
+
+        // The listener says "Auris": the wake word fires while the read-back still plays.
+        let cancelsBefore = tts.cancelCount.withLock { $0 }
+        asr?.onWakeWordDetected?()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(store.current()?.pendingId, pending.pendingId, "the wake word did not cancel the confirmation")
+        XCTAssertEqual(tts.cancelCount.withLock { $0 }, cancelsBefore, "the wake cue did not stop the read-back")
+
+        // ...and "yes": addressed by that wake, the reply carries the pending confirmation.
+        speak(service, "yes", "u-auris-yes", selection: .wakeWord)
+        let frame = await awaitAuthFrame("u-auris-yes")
+        let carried = frame?["pending_confirmation"] as? [String: Any]
+        XCTAssertEqual(carried?["pending_id"] as? String, pending.pendingId,
+                       "the reply carries the still-live confirmation; frames=\(allFrames())")
+    }
+
+    /// A READ-BACK THE ENGINE DID NOT FINISH CANCELS ITS CONFIRMATION even though no render was
+    /// superseded: `speak` answers that the line did not finish (its synthesizer cancelled, the
+    /// silence window elapsed), the renderer reports the interruption, and the confirmation the
+    /// read-back named is cancelled.
+    func testAReadbackTheEngineDidNotFinishCancelsThePendingConfirmation() async throws {
+        let tts = UnfinishedTtsEngine()
+        let renderer = AudioFeedbackRenderer(
+            earconPlayer: RecordingEarconPlayer(), ttsEngine: tts, ducker: NoOpDucker())
+        let service = try await readyService(fixture: { self.doneFixture }, feedbackRenderer: renderer)
+        service.gracePeriodSignalForTesting.onWakeWordDetected()
+        let store = service.executorForTesting.cloudRouteSinkForTesting.pendingConfirmations
+        let pending = beginPendingConfirmation(service)
+
+        renderer.render(.combined(earcon: .confirmRequired, spoken: SpokenLine(text: pending.question, language: "en", pendingId: pending.pendingId)))
+
+        let cancelled = await waitUntil(timeout: 15) { store.current() == nil }
+        XCTAssertTrue(cancelled, "a read-back the engine did not finish cancels the pending confirmation it names")
+    }
+
+    /// A SAME-TEXT SUCCESSOR SURVIVES THE OLD READ-BACK'S INTERRUPTION: the interruption cancels
+    /// the record its read-back names (`pending_id`), not whichever record shares its text.
+    func testASameTextSuccessorSurvivesAnInterruptedReadback() async throws {
+        let tts = ParkingTtsEngine()
+        let renderer = AudioFeedbackRenderer(
+            earconPlayer: RecordingEarconPlayer(), ttsEngine: tts, ducker: NoOpDucker())
+        let service = try await readyService(fixture: { self.doneFixture }, feedbackRenderer: renderer)
+        service.gracePeriodSignalForTesting.onWakeWordDetected()
+        let store = service.executorForTesting.cloudRouteSinkForTesting.pendingConfirmations
+        let older = beginPendingConfirmation(service)
+
+        renderer.render(.combined(earcon: .confirmRequired, spoken: SpokenLine(text: older.question, language: "en", pendingId: older.pendingId)))
+        let speaking = await waitUntil(timeout: 5) { tts.started.withLock { $0 == [older.question] } }
+        XCTAssertTrue(speaking, "premise: the old read-back is being spoken")
+
+        // The same message proposed AGAIN: a successor with the SAME question text, a new id.
+        let successor = store.begin(
+            tool: "feedback", action: "send",
+            arguments: ["message": .string("the player stops after a while")],
+            question: older.question,
+            languageTag: "en"
+        )
+        XCTAssertNotEqual(successor.pendingId, older.pendingId)
+
+        // The old read-back is interrupted now (an error earcon supersedes the line).
+        renderer.playEarcon(.error)
+
+        let interrupted = await waitUntil(timeout: 15) { store.current()?.pendingId == successor.pendingId }
+        XCTAssertTrue(interrupted, "the old read-back's interruption cancels only the record it named; the same-text successor stays")
+    }
+
+    /// AN INTERRUPTED LINE THAT IS NOT THE PENDING READ-BACK LEAVES THE CONFIRMATION ALONE: only
+    /// the read-back it spoke cancels it.
+    func testAnInterruptedOtherLineDoesNotCancelThePendingConfirmation() async throws {
+        let tts = ParkingTtsEngine()
+        let renderer = AudioFeedbackRenderer(
+            earconPlayer: RecordingEarconPlayer(), ttsEngine: tts, ducker: NoOpDucker())
+        let service = try await readyService(fixture: { self.doneFixture }, feedbackRenderer: renderer)
+        service.gracePeriodSignalForTesting.onWakeWordDetected()
+        let store = service.executorForTesting.cloudRouteSinkForTesting.pendingConfirmations
+        beginPendingConfirmation(service)
+        let live = store.current()
+
+        renderer.render(.spoken(SpokenLine(text: "Playing at 1.5x", language: "en")))
+        let speaking = await waitUntil(timeout: 5) { tts.started.withLock { !$0.isEmpty } }
+        XCTAssertTrue(speaking, "premise: some other line is being spoken")
+        renderer.playEarcon(.error)
+
+        // The interruption is reported for that line; the pending confirmation is untouched.
+        let stillThere = await waitUntil(timeout: 5) { store.current()?.pendingId == live?.pendingId }
+        XCTAssertTrue(stillThere, "an interrupted non-read-back line does not cancel the pending confirmation")
     }
 
 }

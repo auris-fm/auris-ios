@@ -12,6 +12,9 @@ import Sentry
 enum FeedbackReporter {
     /// The tag value that marks a report as feedback from this form.
     static let sourceValue = "help_feedback"
+    /// The tag value that marks a report as voice feedback confirmed in the assistant
+    /// (voice-intents.md > feedback: tagged `source: voice_feedback` instead of `help_feedback`).
+    static let voiceSourceValue = "voice_feedback"
     static let sourceKey = "source"
     static let appLanguageKey = "app_language"
 
@@ -43,7 +46,8 @@ enum FeedbackReporter {
                      now: Date = Date(),
                      accountUserId: String? = CrashLoggingAdapter.dataProvider.sentryUserId,
                      configureStart: ((Options) -> Void)? = nil,
-                     startSDK: (@escaping (Options) -> Void) -> Void = { SentrySDK.start(configureOptions: $0) }) -> Outcome {
+                     startSDK: (@escaping (Options) -> Void) -> Void = { SentrySDK.start(configureOptions: $0) },
+                     source: String = FeedbackReporter.sourceValue) -> Outcome {
         if !SentrySDK.isEnabled {
             startSDK { options in
                 Self.configureFeedbackOnly(options)
@@ -72,22 +76,24 @@ enum FeedbackReporter {
                 previousBreadcrumbs = breadcrumbs.map { PrivateSentrySDKOnly.breadcrumb(with: $0) }
             }
             scope.clearBreadcrumbs()
-            scope.setTag(value: Self.sourceValue, key: Self.sourceKey)
+            scope.setTag(value: source, key: Self.sourceKey)
             scope.setTag(value: Self.appLanguage(), key: Self.appLanguageKey)
             // The report's user is the Auris account ID, and nothing else. Signed out, the user
             // is empty: the SDK would otherwise put its own installation ID in `user.id`, which
             // is not the Auris user ID and not a field a report carries.
             scope.setUser(Self.reportUser(accountUserId: accountUserId))
         }
-        SentrySDK.capture(feedback: feedback)
-        SentrySDK.configureScope { scope in
-            scope.removeTag(key: Self.sourceKey)
-            scope.removeTag(key: Self.appLanguageKey)
-            scope.setUser(previousUser)
-            for breadcrumb in previousBreadcrumbs {
-                scope.addBreadcrumb(breadcrumb)
+        defer {
+            SentrySDK.configureScope { scope in
+                scope.removeTag(key: Self.sourceKey)
+                scope.removeTag(key: Self.appLanguageKey)
+                scope.setUser(previousUser)
+                for breadcrumb in previousBreadcrumbs {
+                    scope.addBreadcrumb(breadcrumb)
+                }
             }
         }
+        SentrySDK.capture(feedback: feedback)
         return .accepted
     }
 
@@ -133,8 +139,9 @@ enum FeedbackReporter {
     /// error or crash event. It runs after the existing hook (Tracks' `beforeSend` sets the
     /// user and tags), and keeps that hook's verdict: nil stays nil.
     ///
-    /// Only the feedback `source` value is stripped: the app tags a few error events with a
-    /// `source` of their own (Watch's `watch_upnext`), and those keep it.
+    /// Only the feedback `source` values (the form's `help_feedback` and the voice report's
+    /// `voice_feedback`) are stripped: the app tags a few error events with a `source` of their
+    /// own (Watch's `watch_upnext`), and those keep it.
     static func installTagStrippingBeforeSend() {
         let options = PrivateSentrySDKOnly.options
         let previous = options.beforeSend
@@ -142,7 +149,8 @@ enum FeedbackReporter {
             guard let event = previous?(event) else { return nil }
             var tags = event.tags ?? [:]
             tags.removeValue(forKey: Self.appLanguageKey)
-            if (tags[Self.sourceKey] as? String) == Self.sourceValue {
+            if let source = tags[Self.sourceKey] as? String,
+               source == Self.sourceValue || source == Self.voiceSourceValue {
                 tags.removeValue(forKey: Self.sourceKey)
             }
             event.tags = tags

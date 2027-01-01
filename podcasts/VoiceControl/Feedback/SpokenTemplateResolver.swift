@@ -92,6 +92,13 @@ class SpokenTemplateResolver {
     ///
     /// Revisit when translations are added: the moment a user's locale carries
     /// the key, this returns it and the earcon stops being used.
+    /// Resolves a template with format arguments, only when the user's own locale has it.
+    func resolveForUserLocale(_ key: String, args: [CVarArg]) -> SpokenLine {
+        let line = resolveForUserLocale(key)
+        guard !line.text.isEmpty, !args.isEmpty else { return line }
+        return SpokenLine(text: String(format: line.text, arguments: args), language: line.language)
+    }
+
     func resolveForUserLocale(_ key: String) -> SpokenLine {
         // The sinks keep one resolver for the app's lifetime, so the choice is
         // read (and its bundle built) when a line is resolved: a language chosen
@@ -215,6 +222,35 @@ class SpokenTemplateResolver {
         let (format, language) = resolvedTemplate(key)
         guard !format.isEmpty else { return SpokenLine(text: "", language: "") }
         return SpokenLine(text: format, language: language)
+    }
+
+    /// The `.lproj` candidates for an explicit language tag, in order: the full tag, then
+    /// language-script (for a script-tagged language), then the bare language — the same
+    /// narrowing `init` applies to the user's own locale (zh-Hant-TW → zh-Hant → zh). Drawn from
+    /// the tag itself, never from the app's preferred localizations.
+    static func localizationCandidates(for locale: Locale) -> [String] {
+        let tag = locale.identifier.replacingOccurrences(of: "_", with: "-")
+        let language = locale.language.languageCode?.identifier
+        let script = locale.language.script?.identifier
+        let scriptTag: String? = {
+            guard let language, let script else { return nil }
+            return "\(language)-\(script)"
+        }()
+        var names: [String] = []
+        for name in [tag, scriptTag, language].compactMap({ $0 }) where !names.contains(name) {
+            names.append(name)
+        }
+        return names
+    }
+
+    /// Resolves a template in an EXPLICIT language (e.g. the language a read-back was spoken in),
+    /// against that language's own `.lproj` table only. Nil when that bundle is absent or its
+    /// table has no entry for `key` — the caller decides what to do; this NEVER falls through to
+    /// another language here (no silent English).
+    func resolve(_ key: String, inLocalization name: String) -> SpokenLine? {
+        guard let bundle = Self.tableBundle(name, in: mainBundle) else { return nil }
+        let line = Self.line(key, in: bundle, table: tableName, language: name)
+        return line.text.isEmpty ? nil : line
     }
 
     private static func format(_ key: String, in bundle: Bundle, table: String) -> String {

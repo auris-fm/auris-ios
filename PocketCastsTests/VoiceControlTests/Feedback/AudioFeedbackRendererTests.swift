@@ -46,7 +46,7 @@ final class AudioFeedbackRendererTests: XCTestCase {
         XCTAssertNil(ttsEngine.lastSpokenText)
     }
 
-    func test_playEarcon_delegatesToRender() {
+    func test_playEarcon_playsTheCue() {
         let earconPlayer = MockEarconPlayer()
         let renderer = AudioFeedbackRenderer(earconPlayer: earconPlayer, ttsEngine: MockTtsEngine(), ducker: NoOpDucker())
         renderer.playEarcon(.listeningStart)
@@ -144,9 +144,10 @@ private final class MockTtsEngine: TtsEngineProtocol {
         wasWarmedUp = true
     }
 
-    func speak(text: String, language: String) async {
+    func speak(text: String, language: String) async -> Bool {
         lastSpokenText = text
         lastLanguage = language
+        return true
     }
 
     func cancel() {

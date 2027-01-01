@@ -11370,8 +11370,9 @@ final class SettlementFailingOperationRecordStore: OperationRecordStore {
 private final class CountingDailyLimitTtsEngine: TtsEngineProtocol {
     private(set) var dailyLimitUtterances = 0
     func warmUp(language: String) {}
-    func speak(text: String, language: String) async {
+    func speak(text: String, language: String) async -> Bool {
         if text.contains("Auris") && text.contains("daily limit") { dailyLimitUtterances += 1 }
+        return true
     }
     func cancel() {}
     func releaseEngine() {}
@@ -11511,6 +11512,641 @@ private final class ExpiredTurnAnalytics: AnalyticsService {
 /// that it ended, in their own language, and the next request opens a new conversation instead of
 /// resuming one the server no longer holds. Without the second half every later follow-up in the
 /// same window fails the same way until a wake word starts over.
+
+// MARK: - Voice feedback: an app-confirmed operation (voice-intents.md > feedback)
+//
+// The app never sends on the cloud action's arrival: it plays CONFIRM_REQUIRED, begins a
+// pending confirmation of the EXACT operation, reads the message back, carries the pending
+// state on the next turn, and sends only on a matching `pending_resolution` `confirm`.
+
+final class CloudRouteSinkFeedbackConfirmationTests: SocketCapturingTestCase {
+    private var playback: RecordingPlaybackSink!
+    private var suiteName: String!
+    private var defaults: UserDefaults!
+    private let fixedLocale = Locale(identifier: "en_US")
+
+    override func setUp() {
+        super.setUp()
+        playback = RecordingPlaybackSink()
+        suiteName = "cloud_feedback_confirmation_\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)!
+        defaults.set("https://cloud.test", forKey: CloudConfig.baseURLKey)
+    }
+
+    override func tearDown() {
+        CloudRouteTestURLProtocol.reset()
+        defaults.removePersistentDomain(forName: suiteName)
+        super.tearDown()
+    }
+
+    private final class RecordingResultConsumer: CloudOperationResultConsuming {
+        var consumed: [(result: OperationResult, context: String)] = []
+        func consume(_ result: OperationResult, context: String) {
+            consumed.append((result, context))
+        }
+    }
+
+    private func feedbackAction(_ message: String = "the player stops after a while") -> String {
+        """
+        event: action
+        data: {"operation_id":"op-feedback-1","capability_version":"v1","tool":"feedback","action":"send","params":{"message":"\(message)"}}
+        """
+    }
+
+    private func done() -> String {
+        """
+        event: done
+        data: {"usage":{"input_tokens":1,"output_tokens":0}}
+        """
+    }
+
+    /// A sink wired like production: shared pending store, fake feedback sender recording every
+    /// (message, source) it receives, UI language from the fixed English locale.
+    private func makeSink(
+        pendingConfirmations: PendingConfirmationStore,
+        sender: @escaping @MainActor (String, String) async -> FeedbackReporter.Outcome = { _, _ in .accepted },
+        consumer: CloudOperationResultConsuming? = nil,
+        uiLanguage: String? = "en"
+    ) -> CloudRouteSink {
+        let cloudConfig = CloudConfig(defaults: defaults)
+        return CloudRouteSink(
+            clientFactory: {
+                let built = CloudRouteClient.stubbed(
+                    baseURL: cloudConfig.baseUrl,
+                    fixture: self.nextFixture()
+                )
+                self.capturedTask = built.task
+                return built.client
+            },
+            isConfigured: { !cloudConfig.baseUrl.isEmpty },
+            playbackSink: playback,
+            fingerprintMapper: RecordingFingerprintMapper(),
+            playbackPositionMs: { 0 },
+            cloudPlaybackContextState: CloudPlaybackContextState(),
+            spokenTemplates: SpokenTemplateResolver(locale: self.fixedLocale),
+            operationResultConsumer: consumer,
+            conversationManager: testConversationManager(),
+            hostPauseObserver: NoHostPauseObserving(),
+            pendingConfirmations: pendingConfirmations,
+            feedbackSender: sender,
+            uiLanguageProvider: { uiLanguage }
+        )
+    }
+
+    private func sampleContext() -> PlaybackContext {
+        PlaybackContext(episodeId: "ep", podcastId: "pod", referencePositionMs: 1_000, clientPositionMs: 1_100, recentReferencePositions: [], previousReferencePositionMs: nil)
+    }
+
+    /// The `app_operation_result` frames the turn socket carried (the typed result reports).
+    private func sentResultFrames() -> [[String: Any]] {
+        (capturedTask?.sentTextFrames ?? []).compactMap { text -> [String: Any]? in
+            guard let data = text.data(using: .utf8) else { return nil }
+            return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        }.filter { ($0["type"] as? String) == "app_operation_result" }
+    }
+
+    // MARK: - Begin: the read-back, the earcon, the pending record
+
+    func testACloudFeedbackSendBeginsAPendingConfirmationPlaysConfirmRequiredAndReadsTheMessageBack() async {
+        let sends = SendRecorder()
+        let store = PendingConfirmationStore()
+        self.pendingFixture = feedbackAction() + "\n\n" + done()
+        let sink = makeSink(pendingConfirmations: store) { message, source in
+            await sends.record(message, source)
+            return .accepted
+        }
+
+        let result = await sink.routeToCloud(
+            request: "tell the team the player stops after a while", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-1")
+
+        let sendsList = await sends.list
+        XCTAssertTrue(sendsList.isEmpty, "no send before the listener confirms: \(sendsList)")
+        guard case let .combined(earcon, spoken) = result.response else {
+            return XCTFail("the outcome is the earcon plus the read-back; got \(result.response)")
+        }
+        XCTAssertEqual(earcon, .confirmRequired)
+        XCTAssertTrue(spoken.text.contains("the player stops after a while"), "read-back names the message: \(spoken.text)")
+        XCTAssertTrue(spoken.text.contains("Send it?"), "read-back asks the question: \(spoken.text)")
+        XCTAssertEqual(spoken.language, "en")
+        let pending = store.current()
+        XCTAssertNotNil(pending, "a pending confirmation is live")
+        XCTAssertEqual(pending?.tool, "feedback")
+        XCTAssertEqual(pending?.action, "send")
+        XCTAssertEqual(pending?.arguments["message"], .string("the player stops after a while"))
+        XCTAssertEqual(pending?.question, spoken.text)
+    }
+
+    /// The read-back is spoken in the APP language (`ui_language`), even when the utterance itself
+    /// was another language.
+    func testReadBackIsSpokenInTheAppLanguageNotTheUtteranceLanguage() async {
+        let store = PendingConfirmationStore()
+        self.pendingFixture = feedbackAction() + "\n\n" + done()
+        let sink = makeSink(pendingConfirmations: store, uiLanguage: "de")
+
+        let result = await sink.routeToCloud(
+            request: "tell the team the player stops after a while", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-de")
+
+        guard case let .combined(earcon, spoken) = result.response else {
+            return XCTFail("expected earcon + read-back, got \(result.response)")
+        }
+        XCTAssertEqual(earcon, .confirmRequired)
+        XCTAssertEqual(spoken.language, "de")
+        XCTAssertTrue(spoken.text.hasPrefix("Ich sende dieses Feedback: "), "German read-back: \(spoken.text)")
+        XCTAssertEqual(store.current()?.languageTag, "de")
+    }
+
+    /// The awaiting-confirmation status is reported as a typed result: the operation has NOT run,
+    /// nothing succeeded. `app_operation_result` has no `awaiting_confirmation` outcome, so the
+    /// status rides a `refused` result with the `awaiting_confirmation` reason.
+    func testBeginningAPendingConfirmationReportsATypedNonSuccessResult() async {
+        let store = PendingConfirmationStore()
+        self.pendingFixture = feedbackAction() + "\n\n" + done()
+        let sink = makeSink(pendingConfirmations: store)
+
+        _ = await sink.routeToCloud(
+            request: "tell the team the player stops after a while", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-report")
+
+        let frames = sentResultFrames()
+        XCTAssertEqual(frames.count, 1, "one typed result for the feedback operation; got \(frames)")
+        XCTAssertEqual(frames.first?["operation_id"] as? String, "op-feedback-1")
+        XCTAssertEqual(frames.first?["outcome"] as? String, "refused", "nothing ran; nothing succeeded")
+        XCTAssertEqual(frames.first?["reason"] as? String, OperationReason.awaitingConfirmation)
+    }
+
+    // MARK: - The next turn carries the live pending confirmation
+
+    func testTheNextTurnCarriesTheLivePendingConfirmationOnTheWire() async {
+        let store = PendingConfirmationStore()
+        self.pendingFixture = feedbackAction() + "\n\n" + done()
+        let sink = makeSink(pendingConfirmations: store)
+        _ = await sink.routeToCloud(
+            request: "tell the team the player stops after a while", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-2")
+        let pending = store.current()
+
+        self.pendingFixture = done()
+        _ = await sink.routeToCloud(
+            request: "yes", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-2b")
+
+        let frame = capturedTask?.sentAuthFrame
+        let pc = frame?["pending_confirmation"] as? [String: Any]
+        XCTAssertEqual(pc?["pending_id"] as? String, pending?.pendingId, "the turn carries the live pending confirmation")
+        let operation = pc?["operation"] as? [String: Any]
+        XCTAssertEqual(operation?["tool"] as? String, "feedback")
+        XCTAssertEqual(operation?["action"] as? String, "send")
+        XCTAssertEqual((operation?["arguments"] as? [String: Any])?["message"] as? String, "the player stops after a while")
+        XCTAssertEqual(pc?["question"] as? String, pending?.question)
+    }
+
+    // MARK: - Resolution: confirm, deny, cancel, new_command
+
+    func testAMatchingConfirmSendsThroughTheFeedbackPathTaggedVoiceFeedbackAndSpeaksTheSentLine() async {
+        let sends = SendRecorder()
+        let store = PendingConfirmationStore()
+        self.pendingFixture = feedbackAction() + "\n\n" + done()
+        let sink = makeSink(pendingConfirmations: store) { message, source in
+            await sends.record(message, source)
+            return .accepted
+        }
+        _ = await sink.routeToCloud(
+            request: "tell the team the player stops after a while", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-3")
+        let pendingId = store.current()!.pendingId
+
+        self.pendingFixture = """
+        event: pending_resolution
+        data: {"pending_id":"\(pendingId)","outcome":"confirm"}
+
+        """ + "\n\n" + done()
+        let result = await sink.routeToCloud(
+            request: "yes", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-3b")
+
+        let sendsList = await sends.list
+        XCTAssertEqual(sendsList.count, 1, "the confirmed message reaches the sender once")
+        XCTAssertEqual(sendsList.first?.message, "the player stops after a while")
+        XCTAssertEqual(sendsList.first?.source, FeedbackReporter.voiceSourceValue, "tagged voice_feedback, not help_feedback")
+        XCTAssertNil(store.current(), "the pending confirmation is settled")
+        guard case let .spoken(line) = result.response else {
+            return XCTFail("the sent line is spoken; got \(result.response)")
+        }
+        XCTAssertEqual(line.text, "Thanks, your feedback will be sent")
+    }
+
+    /// deny and cancel resolve the pending confirmation silently and send nothing.
+    func testDenyAndCancelResolveSilentlyAndSendNothing() async {
+        for outcome in ["deny", "cancel"] {
+            let sends = SendRecorder()
+            let store = PendingConfirmationStore()
+            self.pendingFixture = feedbackAction() + "\n\n" + done()
+            let sink = makeSink(pendingConfirmations: store) { message, source in
+                await sends.record(message, source)
+                return .accepted
+            }
+            _ = await sink.routeToCloud(
+                request: "tell the team the player stops after a while", tier: .free,
+                context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-\(outcome)")
+            let pendingId = store.current()!.pendingId
+
+            self.pendingFixture = """
+            event: pending_resolution
+            data: {"pending_id":"\(pendingId)","outcome":"\(outcome)"}
+
+            """ + "\n\n" + done()
+            let result = await sink.routeToCloud(
+                request: "no", tier: .free,
+                context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-\(outcome)b")
+
+            let sendsList = await sends.list
+            XCTAssertTrue(sendsList.isEmpty, "\(outcome): nothing sent")
+            XCTAssertNil(store.current(), "\(outcome): pending settled")
+            XCTAssertEqual(result.response, .silent, "\(outcome): the app speaks nothing")
+        }
+    }
+
+    /// A resolution naming a DIFFERENT pending_id executes nothing and leaves the live record alone.
+    func testAResolutionForADifferentPendingIdExecutesNothingAndLeavesTheLiveConfirmationAlone() async {
+        let sends = SendRecorder()
+        let store = PendingConfirmationStore()
+        self.pendingFixture = feedbackAction() + "\n\n" + done()
+        let sink = makeSink(pendingConfirmations: store) { message, source in
+            await sends.record(message, source)
+            return .accepted
+        }
+        _ = await sink.routeToCloud(
+            request: "tell the team the player stops after a while", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-4")
+        let live = store.current()!
+
+        self.pendingFixture = """
+        event: pending_resolution
+        data: {"pending_id":"someone-elses-id","outcome":"confirm"}
+
+        """ + "\n\n" + done()
+        let result = await sink.routeToCloud(
+            request: "yes", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-4b")
+
+        let sendsList = await sends.list
+        XCTAssertTrue(sendsList.isEmpty, "a stale confirm sends nothing")
+        XCTAssertNil(store.current(), "a resolution that did not match the carried record leaves it unresolved, so the end of the turn cancels it (live was \(live.pendingId))")
+        XCTAssertEqual(result.response, .silent)
+    }
+
+    /// A FEEDBACK ACTION IN A TURN THAT FAILS LEAVES NOTHING LIVE: the read-back the turn
+    /// earned is dropped by the error terminal, so the listener never heard the question, and
+    /// the record must not survive to be confirmed unheard.
+    func testAFeedbackActionInATurnThatFailsDoesNotLeaveTheConfirmationLive() async {
+        let sends = SendRecorder()
+        let store = PendingConfirmationStore()
+        self.pendingFixture = feedbackAction() + "\n\n" + """
+        event: error
+        data: {"code":"internal_error","message":""}
+
+        """
+        let sink = makeSink(pendingConfirmations: store) { message, source in
+            await sends.record(message, source)
+            return .accepted
+        }
+        let result = await sink.routeToCloud(
+            request: "tell the team the player stops after a while", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-err")
+
+        XCTAssertNil(store.current(), "the read-back was never spoken: the begun confirmation is cancelled")
+        let sendsList = await sends.list
+        XCTAssertTrue(sendsList.isEmpty, "nothing sent")
+        XCTAssertNotEqual(result.response, .silent, "the failure line is spoken, not the read-back")
+    }
+
+    /// A FEEDBACK ACTION WHOSE `done` IS INTERRUPTED LEAVES NOTHING LIVE: the read-back is
+    /// dropped with the interrupted turn, so the record is cancelled too.
+    func testAFeedbackActionInATurnWhoseDoneIsInterruptedDoesNotLeaveTheConfirmationLive() async {
+        let sends = SendRecorder()
+        let store = PendingConfirmationStore()
+        self.pendingFixture = feedbackAction() + "\n\n" + """
+        event: done
+        data: {"usage":{"input_tokens":1,"output_tokens":0},"outcome":"interrupted"}
+
+        """
+        let sink = makeSink(pendingConfirmations: store) { message, source in
+            await sends.record(message, source)
+            return .accepted
+        }
+        _ = await sink.routeToCloud(
+            request: "tell the team the player stops after a while", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-int")
+
+        XCTAssertNil(store.current(), "the interrupted turn dropped the read-back: the begun confirmation is cancelled")
+        let sendsList = await sends.list
+        XCTAssertTrue(sendsList.isEmpty, "nothing sent")
+    }
+
+    /// `new_command` cancels the pending confirmation without sending and the rest of the turn
+    /// is an ordinary request.
+    func testNewCommandCancelsThePendingConfirmationWithoutSendingAndTheTurnContinues() async {
+        let sends = SendRecorder()
+        let store = PendingConfirmationStore()
+        self.pendingFixture = feedbackAction() + "\n\n" + done()
+        let sink = makeSink(pendingConfirmations: store) { message, source in
+            await sends.record(message, source)
+            return .accepted
+        }
+        _ = await sink.routeToCloud(
+            request: "tell the team the player stops after a while", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-5")
+        let pendingId = store.current()!.pendingId
+
+        self.pendingFixture = """
+        event: pending_resolution
+        data: {"pending_id":"\(pendingId)","outcome":"new_command"}
+
+        event: action
+        data: {"operation_id":"op-pause-1","capability_version":"v1","tool":"playback","action":"pause","params":{}}
+
+        """ + "\n\n" + done()
+        let result = await sink.routeToCloud(
+            request: "actually pause", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-5b")
+
+        let sendsList = await sends.list
+        XCTAssertTrue(sendsList.isEmpty, "new_command sends nothing")
+        XCTAssertNil(store.current(), "the pending confirmation is cancelled")
+        XCTAssertTrue(playback.calls.contains(.pause), "the rest of the turn is handled as an ordinary request; calls=\(playback.calls)")
+        XCTAssertEqual(result.response, .silent)
+    }
+
+    /// A second pending_resolution in one turn is refused outright: the message is sent once.
+    func testASecondPendingResolutionInOneTurnIsRefusedOutright() async {
+        let sends = SendRecorder()
+        let store = PendingConfirmationStore()
+        self.pendingFixture = feedbackAction() + "\n\n" + done()
+        let sink = makeSink(pendingConfirmations: store) { message, source in
+            await sends.record(message, source)
+            return .accepted
+        }
+        _ = await sink.routeToCloud(
+            request: "tell the team the player stops after a while", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-6")
+        let pendingId = store.current()!.pendingId
+
+        self.pendingFixture = """
+        event: pending_resolution
+        data: {"pending_id":"\(pendingId)","outcome":"confirm"}
+
+        event: pending_resolution
+        data: {"pending_id":"\(pendingId)","outcome":"confirm"}
+
+        """ + "\n\n" + done()
+        _ = await sink.routeToCloud(
+            request: "yes", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-6b")
+
+        let sendsList = await sends.list
+        XCTAssertEqual(sendsList.count, 1, "the message is sent exactly once")
+    }
+
+    // MARK: - Turn end without a resolution cancels
+
+    func testATurnThatCarriedThePendingConfirmationAndEndedWithoutAResolutionCancelsItAndSendsNothing() async {
+        let sends = SendRecorder()
+        let store = PendingConfirmationStore()
+        self.pendingFixture = feedbackAction() + "\n\n" + done()
+        let sink = makeSink(pendingConfirmations: store) { message, source in
+            await sends.record(message, source)
+            return .accepted
+        }
+        _ = await sink.routeToCloud(
+            request: "tell the team the player stops after a while", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-7")
+        XCTAssertNotNil(store.current())
+
+        self.pendingFixture = done()
+        _ = await sink.routeToCloud(
+            request: "hmm", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-7b")
+
+        let sendsList = await sends.list
+        XCTAssertTrue(sendsList.isEmpty, "nothing sent")
+        XCTAssertNil(store.current(), "the carried confirmation is cancelled by the unresolved turn end")
+    }
+
+    func testATurnCarryingThePendingConfirmationThatFailsAlsoCancelsItAndSendsNothing() async {
+        let sends = SendRecorder()
+        let store = PendingConfirmationStore()
+        self.pendingFixture = feedbackAction() + "\n\n" + done()
+        let sink = makeSink(pendingConfirmations: store) { message, source in
+            await sends.record(message, source)
+            return .accepted
+        }
+        _ = await sink.routeToCloud(
+            request: "tell the team the player stops after a while", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-8")
+        XCTAssertNotNil(store.current())
+
+        self.pendingFixture = """
+        event: error
+        data: {"code":"internal_error","message":""}
+
+        """
+        _ = await sink.routeToCloud(
+            request: "yes", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-8b")
+
+        let sendsList = await sends.list
+        XCTAssertTrue(sendsList.isEmpty, "nothing sent on a failed turn")
+        XCTAssertNil(store.current(), "the pending flow is cancelled on the failed turn")
+    }
+
+    /// An interrupted `done` for the turn that carried the pending confirmation cancels it too.
+    func testAnInterruptedDoneForTheCarryingTurnCancelsThePendingConfirmation() async {
+        let sends = SendRecorder()
+        let store = PendingConfirmationStore()
+        self.pendingFixture = feedbackAction() + "\n\n" + done()
+        let sink = makeSink(pendingConfirmations: store) { message, source in
+            await sends.record(message, source)
+            return .accepted
+        }
+        _ = await sink.routeToCloud(
+            request: "tell the team the player stops after a while", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-9")
+        XCTAssertNotNil(store.current())
+
+        self.pendingFixture = """
+        event: done
+        data: {"usage":{"input_tokens":1,"output_tokens":0},"outcome":"interrupted"}
+
+        """
+        _ = await sink.routeToCloud(
+            request: "yes", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-9b")
+
+        let sendsList = await sends.list
+        XCTAssertTrue(sendsList.isEmpty, "nothing sent")
+        XCTAssertNil(store.current(), "an interrupted turn cancels the carried pending confirmation")
+    }
+
+    // MARK: - Refusal before a turn is built cancels
+
+    func testAReplyRefusedBeforeATurnIsBuiltCancelsThePendingConfirmation() async {
+        // Signed out: the account gate refuses the turn before prepare. The reply could not
+        // reach the cloud coordinator, so the pending flow is cancelled and nothing executes.
+        let store = PendingConfirmationStore()
+        self.pendingFixture = feedbackAction() + "\n\n" + done()
+        let cloudConfig = CloudConfig(defaults: defaults)
+        let sink = CloudRouteSink(
+            clientFactory: {
+                let built = CloudRouteClient.stubbed(baseURL: cloudConfig.baseUrl, fixture: self.nextFixture())
+                self.capturedTask = built.task
+                return built.client
+            },
+            accountBlock: { .signedOut },
+            isConfigured: { !cloudConfig.baseUrl.isEmpty },
+            playbackSink: playback,
+            fingerprintMapper: RecordingFingerprintMapper(),
+            playbackPositionMs: { 0 },
+            cloudPlaybackContextState: CloudPlaybackContextState(),
+            spokenTemplates: SpokenTemplateResolver(locale: self.fixedLocale),
+            conversationManager: testConversationManager(),
+            hostPauseObserver: NoHostPauseObserving(),
+            pendingConfirmations: store
+        )
+        _ = await sink.routeToCloud(
+            request: "tell the team the player stops after a while", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-10")
+        XCTAssertNil(store.current(), "a turn refused by the account gate begins nothing")
+
+        // Put a live record in place, as if a previous turn had begun one, then refuse again.
+        store.begin(tool: "feedback", action: "send", arguments: ["message": .string("x")], question: "q", languageTag: "en", sourceLanguage: nil)
+        self.pendingFixture = done()
+        _ = await sink.routeToCloud(
+            request: "yes", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-10b")
+        XCTAssertNil(store.current(), "a reply refused before a turn is built cancels the pending flow")
+    }
+
+    // MARK: - Refused / failed send
+
+    func testARefusedReportSpeaksTheFailedLineIsNotRetriedAndTheMessageIsNotKept() async {
+        let sends = SendRecorder()
+        let store = PendingConfirmationStore()
+        self.pendingFixture = feedbackAction() + "\n\n" + done()
+        let sink = makeSink(pendingConfirmations: store) { message, source in
+            await sends.record(message, source)
+            return .refused
+        }
+        _ = await sink.routeToCloud(
+            request: "tell the team the player stops after a while", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-11")
+        let pendingId = store.current()!.pendingId
+
+        self.pendingFixture = """
+        event: pending_resolution
+        data: {"pending_id":"\(pendingId)","outcome":"confirm"}
+
+        """ + "\n\n" + done()
+        let result = await sink.routeToCloud(
+            request: "yes", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-11b")
+
+        let sendsList = await sends.list
+        XCTAssertEqual(sendsList.count, 1, "one attempt, no retry")
+        guard case let .spoken(line) = result.response else {
+            return XCTFail("the failed line is spoken, got \(result.response)")
+        }
+        XCTAssertEqual(line.text, "Sorry, your feedback couldn't be sent")
+        XCTAssertNil(store.current(), "the message is not kept: no pending confirmation remains")
+    }
+
+    // MARK: - Malformed proposal
+
+    func testAFeedbackActionWithABlankMessageIsRefusedAndBeginsNoConfirmation() async {
+        let store = PendingConfirmationStore()
+        self.pendingFixture = feedbackAction("   ") + "\n\n" + done()
+        let sink = makeSink(pendingConfirmations: store)
+
+        _ = await sink.routeToCloud(
+            request: "tell the team something", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-13")
+
+        XCTAssertNil(store.current(), "no pending confirmation for a blank message")
+        let frames = sentResultFrames()
+        XCTAssertEqual(frames.count, 1, "a refused proposal is reported as a typed refusal")
+        XCTAssertEqual(frames.first?["outcome"] as? String, "refused")
+        XCTAssertEqual(frames.first?["reason"] as? String, OperationReason.missingFeedbackMessage)
+    }
+
+    func testAFeedbackActionWithAnUnsupportedActionIsRefusedAndBeginsNoConfirmation() async {
+        let store = PendingConfirmationStore()
+        self.pendingFixture = """
+        event: action
+        data: {"operation_id":"op-feedback-x","capability_version":"v1","tool":"feedback","action":"delete","params":{"message":"x"}}
+
+        """ + "\n\n" + done()
+        let sink = makeSink(pendingConfirmations: store)
+
+        _ = await sink.routeToCloud(
+            request: "tell the team something", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-feedback-14")
+
+        XCTAssertNil(store.current())
+        let frames = sentResultFrames()
+        XCTAssertEqual(frames.first?["outcome"] as? String, "refused")
+        XCTAssertEqual(frames.first?["reason"] as? String, OperationReason.unsupportedOperation)
+    }
+
+    // MARK: - The message is never logged
+
+    /// The message is the user's own words: nothing the sink writes to FileLog may name it — not
+    /// the action, not the read-back, not the result. Only its length may appear.
+    func testTheFeedbackMessageIsNeverWrittenToTheLog() async {
+        let message = "the player stops after a while ZXQ-UNIQUE-TOKEN"
+        let sends = SendRecorder()
+        let store = PendingConfirmationStore()
+        let utterance = "u-feedback-log-\(UUID().uuidString.prefix(6))"
+        self.pendingFixture = feedbackAction(message) + "\n\n" + done()
+        let sink = makeSink(pendingConfirmations: store) { m, source in
+            await sends.record(m, source)
+            return .accepted
+        }
+        _ = await sink.routeToCloud(
+            request: "tell the team", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: utterance)
+        let pendingId = store.current()!.pendingId
+        self.pendingFixture = """
+        event: pending_resolution
+        data: {"pending_id":"\(pendingId)","outcome":"confirm"}
+
+        """ + "\n\n" + done()
+        _ = await sink.routeToCloud(
+            request: "yes", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: utterance + "-b")
+
+        let log = await FileLog.shared.logFileAsString()
+        XCTAssertFalse(log.contains("ZXQ-UNIQUE-TOKEN"), "the message text must never be written to FileLog")
+        XCTAssertFalse(log.contains("the player stops after a while"), "the message text must never be written to FileLog")
+    }
+
+}
+
+/// Thread-safe list of every (message, source) a confirmed feedback send handed the sender.
+private final class SendRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [(message: String, source: String)] = []
+    var list: [(message: String, source: String)] {
+        lock.lock(); defer { lock.unlock() }
+        return storage
+    }
+    func record(_ message: String, _ source: String) {
+        lock.lock()
+        storage.append((message, source))
+        lock.unlock()
+    }
+}
+
 final class CloudRouteExpiredConversationTests: SocketCapturingTestCase {
     private var playback: RecordingPlaybackSink!
     private var analytics: ExpiredTurnAnalytics!

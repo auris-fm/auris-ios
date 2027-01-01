@@ -23,6 +23,7 @@ enum ToolSchema {
             queueTool,
             playbackQueryTool,
             statsQueryTool,
+            feedbackTool,
             cloudRouteTool,
             noMatchTool,
         ]
@@ -138,6 +139,19 @@ enum ToolSchema {
             parameter("period", "string", "Time period: 'today', 'this week', 'this month', 'all time'."),
             parameter("timeframe", "string", "Time window for new_episodes."),
         ]
+    )
+
+    /// `feedback` (voice-intents.md > feedback): cloud-routed, app-confirmed. The app never
+    /// sends on the action's arrival; it reads the message back and sends only on an
+    /// affirmative reply. `message` is required alongside `action`.
+    private static let feedbackTool = tool(
+        "feedback",
+        "Send the user's feedback about the app to the Auris team, the same way as Settings → Help & feedback.",
+        parameters: [
+            parameter("action", "string", enum: ["send"]),
+            parameter("message", "string", "The user's feedback, restated faithfully in the language they spoke. At most 300 characters."),
+        ],
+        required: ["action", "message"]
     )
 
     private static let cloudRouteTool = tool(
