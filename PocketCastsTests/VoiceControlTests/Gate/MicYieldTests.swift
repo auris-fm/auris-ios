@@ -1,10 +1,12 @@
 import XCTest
 @testable import podcasts
 
-/// Help & feedback releases the microphone while it is on screen (voice-control-core.md
-/// `NotYieldingMic`): the screen opens the yield request, the gate's conflicts rule sees it
-/// and stops listening so keyboard dictation can use the mic, and leaving the screen (or the
-/// app going to the background) closes the request — listening returns. Mirrors Android 288.
+/// Help & feedback releases the microphone while its feedback form is on screen
+/// (voice-control-core.md `NotYieldingMic`): the form opens the yield request, the gate's
+/// conflicts rule sees it and stops listening so keyboard dictation can use the mic, and
+/// leaving the form (or the app going to the background) closes the request — listening
+/// returns. Mirrors Android 288.
+@MainActor
 final class MicYieldTests: XCTestCase {
     // MARK: The request itself
 
@@ -28,8 +30,7 @@ final class MicYieldTests: XCTestCase {
     }
 
     /// The monitor republishes the conflicts with the request's state, so the gate chain
-    /// re-resolves when the screen opens or closes.
-    @MainActor
+    /// re-resolves when the form opens or closes.
     func test_theMonitorCarriesTheRequestIntoTheConflicts() {
         let request = MicYieldRequest()
         let monitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal(), micYieldRequest: request)
@@ -39,6 +40,33 @@ final class MicYieldTests: XCTestCase {
 
         request.open = false
         XCTAssertEqual(monitor.conflicts.notYieldingMic, .allowed)
+    }
+
+    /// The backstop tick re-samples the conflicts from their live sources. That must never
+    /// drop the yield: a few seconds into the form being open, capture must still be blocked.
+    func test_recheckKeepsTheYieldBlockedWhileTheRequestIsOpen() {
+        let request = MicYieldRequest()
+        let monitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal(), micYieldRequest: request)
+        request.open = true
+        XCTAssertEqual(monitor.conflicts.notYieldingMic, .blocked(reason: "NotYieldingMic"))
+
+        monitor.recheck()
+
+        XCTAssertEqual(monitor.conflicts.notYieldingMic, .blocked(reason: "NotYieldingMic"),
+                       "the backstop tick must not wipe the yield")
+    }
+
+    /// A battery change rebuilds only its own conflict field; the yield survives it.
+    func test_aBatteryChangeDoesNotWipeTheYield() {
+        let request = MicYieldRequest()
+        let monitor = LiveConditionMonitor(gracePeriodSignal: GracePeriodSignal(), micYieldRequest: request)
+        request.open = true
+
+        NotificationCenter.default.post(name: .NSProcessInfoPowerStateDidChange, object: nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+
+        XCTAssertEqual(monitor.conflicts.notYieldingMic, .blocked(reason: "NotYieldingMic"),
+                       "a battery update must not drop the yield")
     }
 
     // MARK: Diagnostics
@@ -70,9 +98,9 @@ final class MicYieldTests: XCTestCase {
 
     // MARK: Settings status
 
-    /// `NotYieldingMic` has no status row of its own: while the sheet is up the row behind it
+    /// `NotYieldingMic` has no status row of its own: while the form is up the row behind it
     /// reads as if voice control were off (capture is not running), and returns to its usual
-    /// status when the sheet closes.
+    /// status when the form closes.
     func test_theStatusRowReadsOffWhileTheRequestIsOpen() {
         let text = voiceControlStatusText(
             posture: Self.posture(notYieldingMic: .blocked(reason: "NotYieldingMic")),
@@ -81,40 +109,42 @@ final class MicYieldTests: XCTestCase {
         XCTAssertEqual(text, L10n.off)
     }
 
-    // MARK: Help & feedback wiring
+    // MARK: The feedback form's driver
 
-    /// The sheet opens the request when it appears and closes it when it leaves the screen.
-    func test_theHelpSheetOpensAndClosesTheRequestWithItsVisibility() {
+    /// The form shows the mic is released while it is on screen and takes it back on leaving.
+    func test_theDriverOpensAndClosesTheRequestWithTheFormVisibility() {
         let request = MicYieldRequest()
-        let sheet = OnlineSupportController(source: .settings, micYield: request)
+        let driver = MicYieldDriver(micYield: request)
 
-        sheet.viewWillAppear(false)
-        XCTAssertTrue(request.open, "the sheet is on screen — the mic is released to the keyboard")
+        driver.formVisibilityChanged(true)
+        XCTAssertTrue(request.open, "the form is on screen — the mic is released to the keyboard")
 
-        sheet.viewWillDisappear(false)
-        XCTAssertFalse(request.open, "leaving the sheet always gives the mic back")
+        driver.formVisibilityChanged(false)
+        XCTAssertFalse(request.open, "leaving the form always gives the mic back")
     }
 
-    /// Backgrounding ends the request; coming back with the sheet still on screen asks again.
-    func test_backgroundEndsTheRequestAndForegroundRestoresItWhileTheSheetStaysUp() {
+    /// Backgrounding ends the request; coming back with the form still on screen asks again.
+    func test_backgroundEndsTheRequestAndReturningRestoresItWhileTheFormStaysUp() {
         let request = MicYieldRequest()
-        let sheet = OnlineSupportController(source: .settings, micYield: request)
-        sheet.viewWillAppear(false)
+        let driver = MicYieldDriver(micYield: request)
+        driver.formVisibilityChanged(true)
 
-        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
-        drainMainQueue()
-        XCTAssertFalse(request.open, "the app is in the background — the request ends")
+        driver.sceneActiveChanged(false)
+        XCTAssertFalse(request.open, "the app went to the background — the request ends")
 
-        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
-        drainMainQueue()
-        XCTAssertTrue(request.open, "the sheet is still on screen — the mic is asked for again")
+        driver.sceneActiveChanged(true)
+        XCTAssertTrue(request.open, "the form is still on screen — the mic is asked for again")
     }
 
-    /// The lifecycle observers run on the main queue; let posted notifications deliver.
-    private func drainMainQueue() {
-        let drained = expectation(description: "main queue drained")
-        DispatchQueue.main.async { drained.fulfill() }
-        wait(for: [drained], timeout: 2)
+    /// A form that is not on screen never opens the request, however the scene moves.
+    func test_theScenePhaseAloneNeverOpensTheRequest() {
+        let request = MicYieldRequest()
+        let driver = MicYieldDriver(micYield: request)
+
+        driver.sceneActiveChanged(false)
+        driver.sceneActiveChanged(true)
+
+        XCTAssertFalse(request.open)
     }
 
     // MARK: Support

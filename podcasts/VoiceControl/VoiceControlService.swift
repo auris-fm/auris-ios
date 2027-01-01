@@ -2198,8 +2198,8 @@ class VoiceControlService: ObservableObject {
     private func accountCaptureEnd(posture: GatePosture, wasCapturing: Bool) {
         guard wasCapturing else { return }
         // Opening a screen that releases the mic (Help & feedback, voice-control-core.md
-            // `NotYieldingMic`) is also the user's own doing: its stop is INFO with no resumption.
-            let userRequested = !posture.setup.enabledByUser.isAllowed || !posture.conflicts.notYieldingMic.isAllowed
+        // `NotYieldingMic`) is also the user's own doing: its stop is INFO with no resumption.
+        let userRequested = !posture.setup.enabledByUser.isAllowed || !posture.conflicts.notYieldingMic.isAllowed
         // The route moving away WITHOUT an exposure loss is a conflict,
         // context or setup blocker appearing — listening no longer allowed;
         // its clearing is a trigger that re-arms anyway. And because the
@@ -2521,7 +2521,7 @@ final class MicLifecycleLogger {
             // the blockers change afterwards.
             loggedSkippedReasons = reasons
             // Opening a screen that releases the mic (Help & feedback, voice-control-core.md
-            // `NotYieldingMic`) is also the user's own doing: its stop is INFO with no resumption.
+            // `NotYieldingMic`) is also the user's own doing: its stop is INFO, not ERROR.
             let userRequested = !posture.setup.enabledByUser.isAllowed || !posture.conflicts.notYieldingMic.isAllowed
             emit(event: "mic_capture_stopped", level: userRequested ? .info : .error,
                  reasons: reasons, posture: posture, route: route, priorCapture: wasCapturing)

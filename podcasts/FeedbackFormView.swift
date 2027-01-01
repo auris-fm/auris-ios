@@ -6,7 +6,11 @@ import SwiftUI
 struct FeedbackFormView: View {
     @EnvironmentObject var theme: Theme
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model: FeedbackFormModel
+    /// voice-control-core.md `NotYieldingMic`: the form is where the user types and wants
+    /// keyboard dictation, so the mic is released to it while the form is on screen.
+    @State private var micYield = MicYieldDriver()
 
     @MainActor
     init(model: FeedbackFormModel? = nil) {
@@ -34,6 +38,11 @@ struct FeedbackFormView: View {
             guard state == .sent else { return }
             Toast.show(L10n.feedbackFormSent)
             dismiss()
+        }
+        .onAppear { micYield.formVisibilityChanged(true) }
+        .onDisappear { micYield.formVisibilityChanged(false) }
+        .onChange(of: scenePhase) { _, phase in
+            micYield.sceneActiveChanged(phase == .active)
         }
     }
 

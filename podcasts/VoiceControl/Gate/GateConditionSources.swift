@@ -229,13 +229,7 @@ class LiveConditionMonitor: ObservableObject {
             .sink { [weak self] open in
                 guard let self else { return }
                 FileLog.shared.addMessage("[VoicePipeline] MicYield: \(open)")
-                self.conflicts = GateConflicts(
-                    notOnCall: self.conflicts.notOnCall,
-                    notCasting: self.conflicts.notCasting,
-                    batteryOk: self.conflicts.batteryOk,
-                    otherAppPlaying: self.conflicts.otherAppPlaying,
-                    notYieldingMic: open ? .blocked(reason: "NotYieldingMic") : .allowed
-                )
+                self.conflicts.notYieldingMic = open ? .blocked(reason: "NotYieldingMic") : .allowed
             }
             .store(in: &cancellables)
 
@@ -243,12 +237,7 @@ class LiveConditionMonitor: ObservableObject {
             .sink { [weak self] in
                 guard let self else { return }
                 FileLog.shared.addMessage("[VoicePipeline] Battery: \($0)")
-                self.conflicts = GateConflicts(
-                    notOnCall: self.conflicts.notOnCall,
-                    notCasting: self.conflicts.notCasting,
-                    batteryOk: $0,
-                    otherAppPlaying: self.conflicts.otherAppPlaying
-                )
+                self.conflicts.batteryOk = $0
             }
             .store(in: &cancellables)
 
@@ -256,12 +245,7 @@ class LiveConditionMonitor: ObservableObject {
             .sink { [weak self] in
                 guard let self else { return }
                 FileLog.shared.addMessage("[VoicePipeline] Casting: \($0)")
-                self.conflicts = GateConflicts(
-                    notOnCall: self.conflicts.notOnCall,
-                    notCasting: $0,
-                    batteryOk: self.conflicts.batteryOk,
-                    otherAppPlaying: self.conflicts.otherAppPlaying
-                )
+                self.conflicts.notCasting = $0
             }
             .store(in: &cancellables)
 
@@ -269,12 +253,7 @@ class LiveConditionMonitor: ObservableObject {
             .sink { [weak self] in
                 guard let self else { return }
                 FileLog.shared.addMessage("[VoicePipeline] OtherAppPlaying: \($0)")
-                self.conflicts = GateConflicts(
-                    notOnCall: self.conflicts.notOnCall,
-                    notCasting: self.conflicts.notCasting,
-                    batteryOk: self.conflicts.batteryOk,
-                    otherAppPlaying: $0
-                )
+                self.conflicts.otherAppPlaying = $0
             }
             .store(in: &cancellables)
 
@@ -331,12 +310,9 @@ class LiveConditionMonitor: ObservableObject {
     /// backstop tick. CombineLatest re-emits on any input publish, so this
     /// runs the whole gate with fresh samples.
     func recheck() {
-        conflicts = GateConflicts(
-            notOnCall: conflicts.notOnCall,
-            notCasting: castingSource.current,
-            batteryOk: batterySource.current,
-            otherAppPlaying: otherAppPlayingSource.current
-        )
+        conflicts.notCasting = castingSource.current
+        conflicts.batteryOk = batterySource.current
+        conflicts.otherAppPlaying = otherAppPlayingSource.current
     }
 
     func updateModelsReady(_ condition: GateCondition) {
