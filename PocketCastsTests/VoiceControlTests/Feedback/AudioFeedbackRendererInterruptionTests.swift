@@ -128,6 +128,22 @@ final class AudioFeedbackRendererInterruptionTests: XCTestCase {
         XCTAssertEqual(ducker.unduckCount, unducks, "a cue over a spoken response does not unduck")
     }
 
+    /// A READ-BACK THE ENGINE DID NOT FINISH IS AN INTERRUPTION even though the render task was
+    /// never cancelled: `speak` says whether the line was spoken to its end, and a line the
+    /// engine stopped (a synthesizer cancel, a route change, a silence give-up) is reported.
+    func test_aSpokenResponseTheEngineDidNotFinish_isReportedInterrupted() {
+        let tts = UnfinishedTtsEngine()
+        let renderer = AudioFeedbackRenderer(earconPlayer: InterruptionEarconPlayer(), ttsEngine: tts, ducker: InterruptionNoOpDucker())
+        var interrupted: [String] = []
+        renderer.onResponseInterrupted = { response in
+            if let spoken = Self.spokenText(of: response) { interrupted.append(spoken) }
+        }
+
+        renderer.render(.combined(earcon: .confirmRequired, spoken: SpokenLine(text: "read back", language: "en", pendingId: "p-1")))
+        XCTAssertTrue(pumpUntil { interrupted == ["read back"] },
+                      "a line the engine did not finish is reported interrupted; got \(interrupted)")
+    }
+
     private static func spokenText(of response: VoiceResponse) -> String? {
         switch response {
         case .spoken(let line): return line.text
@@ -152,12 +168,12 @@ final class AudioFeedbackRendererInterruptionTests: XCTestCase {
 @MainActor
 private final class ParkingTtsEngine: TtsEngineProtocol {
     private(set) var started: [String] = []
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var waiters: [CheckedContinuation<Bool, Never>] = []
 
     func warmUp(language: String) {}
-    func speak(text: String, language: String) async {
+    func speak(text: String, language: String) async -> Bool {
         started.append(text)
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             waiters.append(continuation)
         }
     }
@@ -166,7 +182,7 @@ private final class ParkingTtsEngine: TtsEngineProtocol {
         cancelCount += 1
         let pending = waiters
         waiters.removeAll()
-        pending.forEach { $0.resume() }
+        pending.forEach { $0.resume(returning: false) }
     }
     func releaseEngine() {}
 }
@@ -175,7 +191,18 @@ private final class ParkingTtsEngine: TtsEngineProtocol {
 private final class CompletingTtsEngine: TtsEngineProtocol {
     private(set) var started: [String] = []
     func warmUp(language: String) {}
-    func speak(text: String, language: String) async { started.append(text) }
+    func speak(text: String, language: String) async -> Bool { started.append(text); return true }
+    func cancel() {}
+    func releaseEngine() {}
+}
+
+/// A TTS engine that returns WITHOUT finishing the line — the engine stopped the utterance
+/// itself (its synthesizer cancelled, or the silence window elapsed).
+@MainActor
+private final class UnfinishedTtsEngine: TtsEngineProtocol {
+    private(set) var started: [String] = []
+    func warmUp(language: String) {}
+    func speak(text: String, language: String) async -> Bool { started.append(text); return false }
     func cancel() {}
     func releaseEngine() {}
 }

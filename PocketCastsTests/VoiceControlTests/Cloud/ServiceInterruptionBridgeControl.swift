@@ -347,12 +347,22 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         }
     }
 
+    /// A TTS engine that returns WITHOUT finishing the line — it stopped the utterance itself
+    /// (its synthesizer cancelled, the silence window elapsed).
+    private final class UnfinishedTtsEngine: TtsEngineProtocol {
+        func warmUp(language: String) {}
+        func speak(text: String, language: String) async -> Bool { false }
+        func cancel() {}
+        func releaseEngine() {}
+    }
+
     /// A TTS engine that RECORDS local speech the feedback channel actually rendered.
     private final class RecordingTtsEngine: TtsEngineProtocol {
         let spoken: OSAllocatedUnfairLock<[String]> = .init(initialState: [])
         func warmUp(language: String) {}
-        func speak(text: String, language: String) async {
+        func speak(text: String, language: String) async -> Bool {
             spoken.withLock { $0.append(text) }
+            return true
         }
         func cancel() {}
         func releaseEngine() {}
@@ -365,11 +375,11 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
     private final class ParkingTtsEngine: TtsEngineProtocol {
         let started: OSAllocatedUnfairLock<[String]> = .init(initialState: [])
         let cancelCount: OSAllocatedUnfairLock<Int> = .init(initialState: 0)
-        private var waiters: [CheckedContinuation<Void, Never>] = []
+        private var waiters: [CheckedContinuation<Bool, Never>] = []
         func warmUp(language: String) {}
-        func speak(text: String, language: String) async {
+        func speak(text: String, language: String) async -> Bool {
             started.withLock { $0.append(text) }
-            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
                 waiters.append(continuation)
             }
         }
@@ -377,7 +387,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
             cancelCount.withLock { $0 += 1 }
             let pending = waiters
             waiters.removeAll()
-            pending.forEach { $0.resume() }
+            pending.forEach { $0.resume(returning: false) }
         }
         func releaseEngine() {}
     }
@@ -2047,7 +2057,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         let pending = beginPendingConfirmation(service)
 
         // The read-back the sink spoke for the pending confirmation is playing.
-        renderer.render(.combined(earcon: .confirmRequired, spoken: SpokenLine(text: pending.question, language: "en")))
+        renderer.render(.combined(earcon: .confirmRequired, spoken: SpokenLine(text: pending.question, language: "en", pendingId: pending.pendingId)))
         let speaking = await waitUntil(timeout: 5) { tts.started.withLock { $0 == [pending.question] } }
         XCTAssertTrue(speaking, "premise: the read-back is being spoken")
 
@@ -2070,7 +2080,7 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         bridgeInference?.classifyLabel = "playback:pause"
         let store = service.executorForTesting.cloudRouteSinkForTesting.pendingConfirmations
         let pending = beginPendingConfirmation(service)
-        renderer.render(.combined(earcon: .confirmRequired, spoken: SpokenLine(text: pending.question, language: "en")))
+        renderer.render(.combined(earcon: .confirmRequired, spoken: SpokenLine(text: pending.question, language: "en", pendingId: pending.pendingId)))
         let speaking = await waitUntil(timeout: 5) { tts.started.withLock { $0 == [pending.question] } }
         XCTAssertTrue(speaking, "premise: the read-back is being spoken")
 
@@ -2087,6 +2097,56 @@ final class ServiceInterruptionBridgeControl: XCTestCase {
         let carried = frame?["pending_confirmation"] as? [String: Any]
         XCTAssertEqual(carried?["pending_id"] as? String, pending.pendingId,
                        "the reply carries the still-live confirmation; frames=\(allFrames())")
+    }
+
+    /// A READ-BACK THE ENGINE DID NOT FINISH CANCELS ITS CONFIRMATION even though no render was
+    /// superseded: `speak` answers that the line did not finish (its synthesizer cancelled, the
+    /// silence window elapsed), the renderer reports the interruption, and the confirmation the
+    /// read-back named is cancelled.
+    func testAReadbackTheEngineDidNotFinishCancelsThePendingConfirmation() async throws {
+        let tts = UnfinishedTtsEngine()
+        let renderer = AudioFeedbackRenderer(
+            earconPlayer: RecordingEarconPlayer(), ttsEngine: tts, ducker: NoOpDucker())
+        let service = try await readyService(fixture: { self.doneFixture }, feedbackRenderer: renderer)
+        service.gracePeriodSignalForTesting.onWakeWordDetected()
+        let store = service.executorForTesting.cloudRouteSinkForTesting.pendingConfirmations
+        let pending = beginPendingConfirmation(service)
+
+        renderer.render(.combined(earcon: .confirmRequired, spoken: SpokenLine(text: pending.question, language: "en", pendingId: pending.pendingId)))
+
+        let cancelled = await waitUntil(timeout: 15) { store.current() == nil }
+        XCTAssertTrue(cancelled, "a read-back the engine did not finish cancels the pending confirmation it names")
+    }
+
+    /// A SAME-TEXT SUCCESSOR SURVIVES THE OLD READ-BACK'S INTERRUPTION: the interruption cancels
+    /// the record its read-back names (`pending_id`), not whichever record shares its text.
+    func testASameTextSuccessorSurvivesAnInterruptedReadback() async throws {
+        let tts = ParkingTtsEngine()
+        let renderer = AudioFeedbackRenderer(
+            earconPlayer: RecordingEarconPlayer(), ttsEngine: tts, ducker: NoOpDucker())
+        let service = try await readyService(fixture: { self.doneFixture }, feedbackRenderer: renderer)
+        service.gracePeriodSignalForTesting.onWakeWordDetected()
+        let store = service.executorForTesting.cloudRouteSinkForTesting.pendingConfirmations
+        let older = beginPendingConfirmation(service)
+
+        renderer.render(.combined(earcon: .confirmRequired, spoken: SpokenLine(text: older.question, language: "en", pendingId: older.pendingId)))
+        let speaking = await waitUntil(timeout: 5) { tts.started.withLock { $0 == [older.question] } }
+        XCTAssertTrue(speaking, "premise: the old read-back is being spoken")
+
+        // The same message proposed AGAIN: a successor with the SAME question text, a new id.
+        let successor = store.begin(
+            tool: "feedback", action: "send",
+            arguments: ["message": .string("the player stops after a while")],
+            question: older.question,
+            languageTag: "en"
+        )
+        XCTAssertNotEqual(successor.pendingId, older.pendingId)
+
+        // The old read-back is interrupted now (an error earcon supersedes the line).
+        renderer.playEarcon(.error)
+
+        let interrupted = await waitUntil(timeout: 15) { store.current()?.pendingId == successor.pendingId }
+        XCTAssertTrue(interrupted, "the old read-back's interruption cancels only the record it named; the same-text successor stays")
     }
 
     /// AN INTERRUPTED LINE THAT IS NOT THE PENDING READ-BACK LEAVES THE CONFIRMATION ALONE: only

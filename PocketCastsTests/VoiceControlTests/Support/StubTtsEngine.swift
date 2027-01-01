@@ -18,8 +18,9 @@ final class StubTtsEngine: TtsEngineProtocol {
         warmUpCalls.append(language)
     }
 
-    func speak(text: String, language: String) async {
+    func speak(text: String, language: String) async -> Bool {
         speakCalls.append((text, language))
+        return true
     }
 
     func cancel() {

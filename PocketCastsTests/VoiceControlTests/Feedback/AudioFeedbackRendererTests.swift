@@ -144,9 +144,10 @@ private final class MockTtsEngine: TtsEngineProtocol {
         wasWarmedUp = true
     }
 
-    func speak(text: String, language: String) async {
+    func speak(text: String, language: String) async -> Bool {
         lastSpokenText = text
         lastLanguage = language
+        return true
     }
 
     func cancel() {

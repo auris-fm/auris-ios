@@ -11370,8 +11370,9 @@ final class SettlementFailingOperationRecordStore: OperationRecordStore {
 private final class CountingDailyLimitTtsEngine: TtsEngineProtocol {
     private(set) var dailyLimitUtterances = 0
     func warmUp(language: String) {}
-    func speak(text: String, language: String) async {
+    func speak(text: String, language: String) async -> Bool {
         if text.contains("Auris") && text.contains("daily limit") { dailyLimitUtterances += 1 }
+        return true
     }
     func cancel() {}
     func releaseEngine() {}

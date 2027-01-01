@@ -20,10 +20,11 @@ class AudioFeedbackRenderer {
     }
 
     /// Called when a response's output was INTERRUPTED before it finished playing: superseded by a
-    /// newer response, or the renderer released mid-flight. A spoken reply the listener never
-    /// heard to the end is a fact its owner may need — the feedback read-back's interruption
-    /// cancels the pending confirmation it belongs to (voice-intents.md > feedback). Reported at
-    /// most once per render, on the main actor.
+    /// newer response, the renderer released mid-flight, or the engine did not speak the line to
+    /// its end (cancelled, displaced, cancelled by the synthesizer, or given up on after a silent
+    /// synthesizer). A spoken reply the listener never heard to the end is a fact its owner may
+    /// need — the feedback read-back's interruption cancels the pending confirmation it names
+    /// (voice-intents.md > feedback). Reported at most once per render, on the main actor.
     var onResponseInterrupted: ((VoiceResponse) -> Void)?
 
     func render(_ response: VoiceResponse) {
@@ -33,10 +34,11 @@ class AudioFeedbackRenderer {
         renderInFlight = true
 
         renderTask = Task {
-            await perform(response)
+            let lineFinished = await perform(response)
             // The render was cancelled — superseded or released — before its line finished
-            // playing: the listener did not hear it to the end.
-            if Task.isCancelled {
+            // playing, or the engine did not speak the line to its end: the listener did not
+            // hear it to the end.
+            if !lineFinished || Task.isCancelled {
                 onResponseInterrupted?(response)
             } else {
                 // A completed render is the current one: nothing is playing any more.
@@ -45,28 +47,34 @@ class AudioFeedbackRenderer {
         }
     }
 
-    private func perform(_ response: VoiceResponse) async {
+    /// Performs a response and answers whether its output finished: an earcon-only response or
+    /// a silent one finishes trivially; a spoken line finishes only when the engine spoke it to
+    /// its end (`speak` returns true).
+    private func perform(_ response: VoiceResponse) async -> Bool {
         switch response {
         case .silent:
-            break
+            return true
         case .earcon(let id):
-            guard earconPlayer.hasEarcon(id) else { break }
+            guard earconPlayer.hasEarcon(id) else { return true }
             ducker.duck()
             earconPlayer.play(id)
             // Earcon playback is synchronous and short; unduck after a brief delay
             try? await Task.sleep(nanoseconds: 200_000_000) // 0.2s
             ducker.unduck()
+            return true
         case .spoken(let line):
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return false }
             ducker.duck()
-            await ttsEngine.speak(text: line.text, language: line.language)
+            let finished = await ttsEngine.speak(text: line.text, language: line.language)
             ducker.unduck()
+            return finished
         case .combined(let earcon, let spoken):
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return false }
             ducker.duck()
             earconPlayer.play(earcon)
-            await ttsEngine.speak(text: spoken.text, language: spoken.language)
+            let finished = await ttsEngine.speak(text: spoken.text, language: spoken.language)
             ducker.unduck()
+            return finished
         }
     }
 

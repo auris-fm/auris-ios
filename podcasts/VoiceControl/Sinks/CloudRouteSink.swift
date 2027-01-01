@@ -2316,7 +2316,11 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                             begunPendingConfirmationId = begun.pendingId
                             pendingConfirmationFeedback = .combined(
                                 earcon: .confirmRequired,
-                                spoken: SpokenLine(text: begun.question, language: begun.languageTag)
+                                spoken: SpokenLine(
+                                    text: begun.question,
+                                    language: begun.languageTag,
+                                    pendingId: begun.pendingId
+                                )
                             )
                         }
                         turnActionFacts.append(SinkActionFact(state: begun == nil ? "not_run" : "completed", reason: begun == nil ? "precondition_failed" : nil))

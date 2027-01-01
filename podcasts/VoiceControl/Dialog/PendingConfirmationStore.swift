@@ -111,27 +111,6 @@ final class PendingConfirmationStore: @unchecked Sendable {
         return live
     }
 
-    /// Cancels the live pending confirmation IF its own read-back `question` is the line that
-    /// was interrupted — a read-back that did not finish playing cancels the pending flow
-    /// (voice-intents.md > feedback: "If the read-back is interrupted ... the pending send is
-    /// cancelled and nothing is sent"). Matching on the question means an interruption of some
-    /// OTHER spoken line never cancels the confirmation. A successor reading back the SAME text
-    /// (the same message proposed again) matches too: it is the same read-back question, and the
-    /// listener heard it cut off.
-    @discardableResult
-    func cancelIfQuestion(_ question: String) -> PendingConfirmation? {
-        lock.lock()
-        let live: PendingConfirmation?
-        if let stored = pending, stored.question == question {
-            pending = nil
-            live = stored
-        } else {
-            live = nil
-        }
-        lock.unlock()
-        return live
-    }
-
     /// Cancels only `pendingId`'s record if it is still the live one — a settlement for an older
     /// record must not cancel a successor's confirmation.
     @discardableResult
