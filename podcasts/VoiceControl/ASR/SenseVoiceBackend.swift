@@ -24,7 +24,7 @@ final class SenseVoiceBackend: AsrBackend {
                 ModelFile(
                     url: URL(string: "\(Self.baseURL)/\(Self.modelFilename)")!,
                     filename: Self.modelFilename,
-                    // Pinned from the published asset (hf-mirror resolve/main, 2026-11-18):
+                    // Pinned to the upstream export's bytes (the served copy is identical):
                     // an un-pinned file was trusted on existence alone, so a truncated or
                     // corrupt download survived every later launch and the recognizer failed
                     // to load its graph.
@@ -233,7 +233,10 @@ final class SenseVoiceBackend: AsrBackend {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static let baseURL = "https://hf-mirror.com/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main"
+    // recognition-pipeline.md "ASR Model Hosting": served from our own bucket
+    // (download.auris.fm), never a third-party mirror; immutable copy of the upstream
+    // sherpa-onnx export at a pinned upstream revision.
+    private static let baseURL = "https://download.auris.fm/asr/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/2365baeacb507f821a0c8120fcee3d484dba7a07"
     private static let modelFilename = "model.int8.onnx"
     private static let tokensFilename = "tokens.txt"
 

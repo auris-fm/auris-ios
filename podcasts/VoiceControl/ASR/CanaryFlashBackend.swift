@@ -23,7 +23,7 @@ final class CanaryFlashBackend: AsrBackend {
         ModelSpec(
             id: "canary-flash",
             files: [
-                // Pinned from the published assets (hf-mirror resolve/main, 2026-11-18); see SenseVoiceBackend.
+                // Pinned to the upstream export's bytes (the served copy is identical); see SenseVoiceBackend.
                 ModelFile(url: URL(string: "\(Self.baseURL)/\(Self.encoderFilename)")!, filename: Self.encoderFilename, sha256: "7a75b4e2a5857a6dcc0819503bbe3fad66943db4a3ccf21d3f27c633667d303f"),
                 ModelFile(url: URL(string: "\(Self.baseURL)/\(Self.decoderFilename)")!, filename: Self.decoderFilename, sha256: "e41a2ab9c0c2fe81a1e8ade5a45fb02a74bc4db7d1f91b89a54a25e2cf79cba2"),
                 ModelFile(url: URL(string: "\(Self.baseURL)/\(Self.tokensFilename)")!, filename: Self.tokensFilename, sha256: "2dae6fc7815f9640645e0c765522b278ee0cef49b482d91f6913e334628d3e77"),
@@ -168,7 +168,10 @@ final class CanaryFlashBackend: AsrBackend {
     }
 
     private static let supportedLangs: Set<String> = ["en", "de", "es", "fr"]
-    private static let baseURL = "https://hf-mirror.com/csukuangfj/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8/resolve/main"
+    // recognition-pipeline.md "ASR Model Hosting": served from our own bucket
+    // (download.auris.fm), never a third-party mirror; immutable copy of the upstream
+    // sherpa-onnx export at a pinned upstream revision.
+    private static let baseURL = "https://download.auris.fm/asr/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8/9077164e0d3dd1d5353743e89ceaa1d3a770838c"
     private static let encoderFilename = "encoder.int8.onnx"
     private static let decoderFilename = "decoder.int8.onnx"
     private static let tokensFilename = "tokens.txt"
