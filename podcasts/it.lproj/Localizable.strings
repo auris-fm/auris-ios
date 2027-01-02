@@ -4714,5 +4714,11 @@ Ciò significa che puoi stare più tranquillo sapendo che il duro lavoro che hai
     <string>Grazie, il tuo feedback verrà inviato</string>
     <key>feedback_form_send_failed</key>
     <string>Non è stato possibile inviare il tuo feedback. Riprova.</string>
-  </dict>
+    <key>terms_recovery_settings_row</key>
+    <string>Accetta i Termini aggiornati per usare l'assistente e la sincronizzazione</string>
+    <key>terms_recovery_notification_title</key>
+    <string>Termini di servizio aggiornati</string>
+    <key>terms_recovery_notification_body</key>
+    <string>Devi prima accettare i Termini aggiornati. Apri Auris per accettare.</string>
+</dict>
 </plist>

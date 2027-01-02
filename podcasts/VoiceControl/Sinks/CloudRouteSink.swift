@@ -2,6 +2,7 @@ import Foundation
 import PocketCastsUtils
 import PocketCastsServer
 import QuartzCore
+import UIKit
 
 /// Real cloud route sink: WebSocket client → audio player → action dispatch.
 ///
@@ -332,11 +333,12 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         }
 
         /// The spoken-template key refused with. Signed out speaks the sign-in line; the
-        /// terms hold keeps the interim cloud-error line until a wording is chosen.
-        var spokenTemplateKey: String {
+        /// terms hold renders the `terms_outdated` row (cloud-assistant.md), whose line
+        /// differs in the foreground and the background.
+        func spokenTemplateKey(appInForeground: Bool) -> String {
             switch self {
             case .signedOut: return "general.sign_in_required"
-            case .termsNotCurrent: return "cloud_error_internal_error"
+            case .termsNotCurrent: return TermsRecovery.spokenTemplateKey(appInForeground: appInForeground)
             }
         }
     }
@@ -347,6 +349,11 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// sheet or the updated-terms notice; nil in direct-constructed tests. The sink is
     /// MainActor-isolated, so the hook runs on the main actor directly — no hop.
     private let onAccountBlocked: ((AccountBlock) -> Void)?
+    /// Read at the moment of use: the terms hold's foreground and background answers differ
+    /// (the foreground opens the notice, the background may post the one-shot notification),
+    /// and a backgrounded app must not speak the foreground line.
+    private let isAppActive: () -> Bool
+    private let markTermsNotCurrent: () -> Void
     private let isConfigured: () -> Bool
     /// Prepares the conversation identity for each turn.
     private let conversationManager: CloudConversationManager
@@ -783,6 +790,15 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // pass `nil` so behavior matches whatever account state the test means to describe.
         accountBlock: (() -> AccountBlock?)? = nil,
         onAccountBlocked: ((AccountBlock) -> Void)? = nil,
+        isAppActive: @escaping () -> Bool = { UIApplication.shared.applicationState == .active },
+        // A wire `terms_outdated` while the stored fact still says current flips the fact
+        // false (the server is the authority). Injected so a test never writes the host's
+        // real terms fact; the production default does the check and the write.
+        markTermsNotCurrent: @escaping () -> Void = {
+            if ServerSettings.accountTermsCurrent(defaults: .standard) {
+                ServerSettings.setAccountTermsCurrent(false)
+            }
+        },
         isConfigured: @escaping () -> Bool = { !CloudConfig.shared.baseUrl.isEmpty },
         audioPlayer: CloudAudioPlayer? = nil,
         playbackManager: PlaybackManager? = nil,
@@ -859,6 +875,8 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         self.clientFactory = clientFactory
         self.accountBlock = accountBlock ?? { nil }
         self.onAccountBlocked = onAccountBlocked
+        self.isAppActive = isAppActive
+        self.markTermsNotCurrent = markTermsNotCurrent
         self.isConfigured = isConfigured
         self.conversationManager = conversationManager
         self.conversationSelectionProvider = conversationSelectionProvider
@@ -1333,7 +1351,8 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // or updated-terms notice). Local playback commands never reach this sink, so only
         // questions are gated.
         if let block = accountBlock() {
-            let line = spokenTemplates.resolveForUserLocale(block.spokenTemplateKey)
+            let line = spokenTemplates.resolveForUserLocale(
+                block.spokenTemplateKey(appInForeground: isAppActive()))
             onAccountBlocked?(block)
             return CloudRouteResult(
                 response: line.isEmpty ? .earcon(.error) : .spoken(line),
@@ -2416,6 +2435,13 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                         conversationManager.acknowledge(conversationId: turnConversationId)
                     }
                 case let .error(_, code, _):
+                    // A HELD ACCOUNT ANSWERS `terms_outdated`, NEVER `unauthorized`: while the
+                    // account is held on updated terms the credential is withheld on the phone,
+                    // so the transport reports a missing-credential `unauthorized` (accounts.md "After Not now";
+                    // cloud-assistant.md `terms_outdated`). Only when the account IS held —
+                    // a real token failure keeps its refresh-and-retry path.
+                    let heldOnTerms = accountBlock() == .termsNotCurrent
+                    let code = (code == "unauthorized" && heldOnTerms) ? TermsRecovery.code : code
                     // AN ENDED CONVERSATION IS NOT A BROKEN ONE: the server no longer holds this
                     // id, so every later resume of it is refused the same way. Leave it here, at
                     // the code that says so, and the next request opens a new conversation. No
@@ -2449,9 +2475,15 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     // was never meant to speak. `limit_exceeded` (spec 27ced9b) is Required and
                     // names Auris and its daily allowance; it is one of these templates, not a
                     // special case.
-                    let spokenTemplatesResolved = spokenTemplates.resolveForUserLocale(
-                        "cloud_error_\(code)"
-                    )
+                    // A `terms_outdated` failure — a held account's remapped `unauthorized`
+                    // or a server refusal — speaks the row's foreground/background line, not a
+                    // generic `cloud_error_terms_outdated` text, and brings the way back
+                    // (accounts.md "After Not now"): the notice in the foreground, the one-shot
+                    // notification in the background.
+                    let spokenKey = code == TermsRecovery.code
+                        ? TermsRecovery.spokenTemplateKey(appInForeground: isAppActive())
+                        : "cloud_error_\(code)"
+                    let spokenTemplatesResolved = spokenTemplates.resolveForUserLocale(spokenKey)
                     // FIRST REPORT WINS: a failure already reported for this interrupt (a
                     // refusal whose discard rendered first) renders nothing here.
                     let alreadyReported = interruptionState.errorAlreadyReported(
@@ -2588,6 +2620,16 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     }
                     if let spoken {
                         turnResponse = spoken.isEmpty ? .earcon(.error) : .spoken(spoken)
+                        // The way back accompanies the failure RENDERED — a stale or
+                        // superseded turn dropped silently above pops nothing.
+                        if code == TermsRecovery.code {
+                            // The server is the authority on terms (accounts.md "After Not
+                            // now"): a wire refusal while the stored fact still says current
+                            // flips it here, or the notice presenter's shouldPresent and the
+                            // Settings row would both keep saying there is nothing to agree to.
+                            markTermsNotCurrent()
+                            onAccountBlocked?(.termsNotCurrent)
+                        }
                     } else {
                         turnResponse = .silent
                     }

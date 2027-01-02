@@ -48,3 +48,7 @@
 
 /* The question needs an account: guest users hear this instead of the error earcon. */
 "general.sign_in_required" = "Necesitas iniciar sesión para preguntar eso.";
+
+/* Cloud assistant: the account is held on updated terms (accounts.md "After Not now"). */
+"cloud_error_terms_outdated" = "Primero debes aceptar los Términos actualizados. Los he abierto para ti.";
+"cloud_error_terms_outdated_background" = "Primero debes aceptar los Términos actualizados. Abre Auris para aceptarlos.";

@@ -4714,5 +4714,11 @@ Pocket Casts は間違いなく、ポッドキャストを聴くための最高�
     <string>ありがとうございます。フィードバックは送信されます</string>
     <key>feedback_form_send_failed</key>
     <string>フィードバックを送信できませんでした。もう一度お試しください。</string>
-  </dict>
+    <key>terms_recovery_settings_row</key>
+    <string>アシスタントと同期を使うには更新された利用規約に同意してください</string>
+    <key>terms_recovery_notification_title</key>
+    <string>更新された利用規約</string>
+    <key>terms_recovery_notification_body</key>
+    <string>先に更新された利用規約に同意する必要があります。Auris を開いて同意してください。</string>
+</dict>
 </plist>

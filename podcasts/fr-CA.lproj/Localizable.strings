@@ -4712,5 +4712,11 @@ Vous pouvez donc avoir l’esprit tranquille, sachant que le dur labeur consacr�
     <string>Merci, tes commentaires seront envoyés</string>
     <key>feedback_form_send_failed</key>
     <string>Tes commentaires n'ont pas pu être envoyés. Réessaie.</string>
-  </dict>
+    <key>terms_recovery_settings_row</key>
+    <string>Acceptez les Conditions mises à jour pour utiliser l'assistant et la synchronisation</string>
+    <key>terms_recovery_notification_title</key>
+    <string>Conditions d'utilisation mises à jour</string>
+    <key>terms_recovery_notification_body</key>
+    <string>Vous devez d'abord accepter les Conditions mises à jour. Ouvrez Auris pour accepter.</string>
+</dict>
 </plist>

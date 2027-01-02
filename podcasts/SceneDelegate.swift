@@ -23,6 +23,9 @@ class SceneDelegate: UIResponder, UISceneDelegate, UIWindowSceneDelegate {
         // session's terms are not current — the fact turning false during a
         // refresh is observed, and the main screen's appearance checks it.
         TermsNoticePresenter.observeFactChanges()
+        // accounts.md "After Not now": the one-shot notification allowance is spent app-wide
+        // when the user agrees or signs out (forced sign-outs included).
+        TermsRecoveryNotifier.observeSessionChanges()
 
         if let shortcutItem = connectionOptions.shortcutItem {
             appDelegate()?.handleShortcutItem(shortcutItem)

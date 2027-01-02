@@ -4706,5 +4706,11 @@ Amb aquesta funció, la feina que has fet per a organitzar la teva pàgina de p�
     <string>Gràcies, els teus comentaris s'enviaran</string>
     <key>feedback_form_send_failed</key>
     <string>No s'han pogut enviar els teus comentaris. Torna-ho a provar.</string>
-  </dict>
+    <key>terms_recovery_settings_row</key>
+    <string>Accepta els Termes actualitzats per utilitzar l'assistent i la sincronització</string>
+    <key>terms_recovery_notification_title</key>
+    <string>Termes del servei actualitzats</string>
+    <key>terms_recovery_notification_body</key>
+    <string>Primer has d'acceptar els Termes actualitzats. Obre Auris per acceptar-los.</string>
+</dict>
 </plist>

@@ -4714,5 +4714,11 @@ D. h., deine Podcasts-Seite mit allen Anordnungen, die du vorgenommen hast, wir
     <string>Danke, dein Feedback wird gesendet</string>
     <key>feedback_form_send_failed</key>
     <string>Dein Feedback konnte nicht gesendet werden. Bitte versuche es erneut.</string>
-  </dict>
+    <key>terms_recovery_settings_row</key>
+    <string>Stimme den aktualisierten Bedingungen zu, um Assistent und Synchronisierung zu nutzen</string>
+    <key>terms_recovery_notification_title</key>
+    <string>Aktualisierte Nutzungsbedingungen</string>
+    <key>terms_recovery_notification_body</key>
+    <string>Bitte stimme zuerst den aktualisierten Bedingungen zu. Öffne Auris, um zuzustimmen.</string>
+</dict>
 </plist>
