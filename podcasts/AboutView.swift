@@ -51,7 +51,14 @@ struct AboutView: View {
     @ViewBuilder
     private var form: some View {
         VStack {
-            Image("aurislogo")
+            // visual-identity.md "Logo": the one-colour canonical mark, template-tinted
+            // with the text colour (theme's primary text token).
+            Image("auris-symbol")
+                .renderingMode(.template)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 96, height: 72)
+                .foregroundColor(ThemeColor.primaryText01(for: theme.activeTheme).color)
                 .accessibilityHidden(true)
             Text(Settings.displayableVersion())
                 .font(.subheadline)
