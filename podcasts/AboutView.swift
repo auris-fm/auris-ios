@@ -52,7 +52,7 @@ struct AboutView: View {
     private var form: some View {
         VStack {
             // visual-identity.md "Logo": the one-colour canonical mark, template-tinted
-            // with the theme's primary text colour (as Android 297 does).
+            // with the text colour (theme's primary text token).
             Image("auris-symbol")
                 .renderingMode(.template)
                 .resizable()
