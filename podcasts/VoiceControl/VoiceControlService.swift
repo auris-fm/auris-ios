@@ -2207,7 +2207,9 @@ class VoiceControlService: ObservableObject {
     /// ran under 60 s (`mic_restart_withheld`).
     private func accountCaptureEnd(posture: GatePosture, wasCapturing: Bool) {
         guard wasCapturing else { return }
-        let userRequested = !posture.setup.enabledByUser.isAllowed
+        // Opening a screen that releases the mic (Help & feedback, voice-control-core.md
+        // `NotYieldingMic`) is also the user's own doing: its stop is INFO with no resumption.
+        let userRequested = !posture.setup.enabledByUser.isAllowed || !posture.conflicts.notYieldingMic.isAllowed
         // The route moving away WITHOUT an exposure loss is a conflict,
         // context or setup blocker appearing — listening no longer allowed;
         // its clearing is a trigger that re-arms anyway. And because the
@@ -2528,7 +2530,9 @@ final class MicLifecycleLogger {
             // remember its reason set so `mic_acquisition_skipped` only fires if
             // the blockers change afterwards.
             loggedSkippedReasons = reasons
-            let userRequested = !posture.setup.enabledByUser.isAllowed
+            // Opening a screen that releases the mic (Help & feedback, voice-control-core.md
+            // `NotYieldingMic`) is also the user's own doing: its stop is INFO, not ERROR.
+            let userRequested = !posture.setup.enabledByUser.isAllowed || !posture.conflicts.notYieldingMic.isAllowed
             emit(event: "mic_capture_stopped", level: userRequested ? .info : .error,
                  reasons: reasons, posture: posture, route: route, priorCapture: wasCapturing)
         } else if !isCapturing && !posture.allowed && reasons != loggedSkippedReasons {
@@ -2593,6 +2597,7 @@ final class MicLifecycleLogger {
         if !posture.conflicts.notCasting.isAllowed { reasons.append("NotCasting") }
         if !posture.conflicts.batteryOk.isAllowed { reasons.append("BatteryOk") }
         if !posture.conflicts.otherAppPlaying.isAllowed { reasons.append("OtherAppPlaying") }
+        if !posture.conflicts.notYieldingMic.isAllowed { reasons.append("NotYieldingMic") }
         if posture.context == .none { reasons.append("ListeningContext") }
         if posture.offReason == .audioSessionInterrupted { reasons.append("AudioSessionInterrupted") }
         if posture.micExposure == .noMic { reasons.append("NoMic") }
