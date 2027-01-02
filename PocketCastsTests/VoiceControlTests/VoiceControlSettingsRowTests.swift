@@ -116,4 +116,17 @@ final class VoiceControlSettingsRowTests: XCTestCase {
         XCTAssertTrue(noOS.contains("Italian"), noOS)
         XCTAssertFalse(noOS.contains("iOS 26"), "Italian has no speech recognition on any iOS version")
     }
+
+    /// The Korean templates take `%@를`: every language name substituted there ends in 어, so
+    /// the `%@를` particle is always the right one and the generic `을(를)` form never appears.
+    func test_koreanDisabledLineTemplatesUseTheRightParticle() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let file = repoRoot.appendingPathComponent("podcasts/ko.lproj/Localizable.strings")
+        let contents = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertTrue(contents.contains("\"%@를 사용할 수 없습니다.\""), "voice_control_not_available uses %@를")
+        XCTAssertTrue(contents.contains("이 iOS 버전에서는 %@를 사용할 수 없습니다."), "voice_control_not_available_needs_os uses %@를")
+        XCTAssertFalse(contents.contains("%@을(를)"), "no generic 을(를) particle left in the Korean file")
+    }
 }
