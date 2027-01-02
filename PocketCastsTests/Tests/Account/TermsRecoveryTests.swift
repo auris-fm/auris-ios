@@ -1,7 +1,7 @@
 import XCTest
 @testable import podcasts
 
-/// accounts.md "After Not now" (core PR 488): the hold stays visible and reachable —
+/// accounts.md "After Not now" : the hold stays visible and reachable —
 /// Settings row, account row, held-action re-offer, `terms_outdated` rendering, the
 /// one-shot background notification and its reset when the notice is opened or agreed.
 final class TermsRecoveryTests: XCTestCase {
@@ -100,7 +100,7 @@ final class TermsRecoveryTests: XCTestCase {
         XCTAssertFalse(TermsRecoveryNotifier.shouldPost(isHeld: true, authorized: true,
                                                         alreadyNotified: TermsRecoveryNotifier.wasNotified(defaults: defaults)))
         // The notice is opened without agreeing: the flag clears and the next refusal may
-        // post one again (core PR 488 reset case).
+        // post one again (the spec (accounts.md "After Not now") reset case).
         TermsRecoveryNotifier.clearNotified(defaults: defaults)
         XCTAssertTrue(TermsRecoveryNotifier.shouldPost(isHeld: true, authorized: true,
                                                        alreadyNotified: TermsRecoveryNotifier.wasNotified(defaults: defaults)))

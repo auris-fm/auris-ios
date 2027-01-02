@@ -4714,7 +4714,7 @@ Então, pode ficar tranquilo porque enquanto você organiza sua página de podca
     <string>Obrigado, seu feedback será enviado</string>
     <key>feedback_form_send_failed</key>
     <string>Não foi possível enviar seu feedback. Tente novamente.</string>
-      <key>terms_recovery_settings_row</key>
+    <key>terms_recovery_settings_row</key>
     <string>Aceite os Termos atualizados para usar o assistente e a sincronização</string>
     <key>terms_recovery_notification_title</key>
     <string>Termos de serviço atualizados</string>

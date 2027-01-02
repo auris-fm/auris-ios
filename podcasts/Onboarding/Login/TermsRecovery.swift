@@ -1,7 +1,7 @@
 import Foundation
 import PocketCastsServer
 
-/// accounts.md "After Not now" (core PR 488): the hold stays visible and reachable.
+/// accounts.md "After Not now" : the hold stays visible and reachable.
 /// While `terms_current` is false the app shows a Settings row that opens the notice,
 /// the account screen opens the notice too, a held action re-offers it, a cloud turn
 /// answered on the phone renders `terms_outdated`, and at most one background
@@ -31,5 +31,15 @@ enum TermsRecovery {
     /// in the app's foreground or in the background.
     static func spokenTemplateKey(appInForeground: Bool) -> String {
         appInForeground ? "cloud_error_terms_outdated" : "cloud_error_terms_outdated_background"
+    }
+
+    /// A manual sync the hold refuses brings the notice back at once, without waiting for
+    /// a server answer (accounts.md "After Not now"). Both manual entry points call this:
+    /// pull-to-refresh and the Profile "Refresh" button.
+    @MainActor
+    static func reofferIfHeld() {
+        guard isHeld(isSignedIn: SyncManager.isUserLoggedIn(),
+                     termsCurrent: ServerSettings.accountTermsCurrent(defaults: .standard)) else { return }
+        TermsNoticePresenter.presentFromKeyWindow()
     }
 }

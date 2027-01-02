@@ -21,7 +21,7 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
         func isVisible(locale: Locale = .current) -> Bool {
             switch self {
             case .termsRecovery:
-                // accounts.md "After Not now" (core PR 488): while the session is held on
+                // accounts.md "After Not now" (accounts.md "After Not now"): while the session is held on
                 // updated terms, Settings shows a persistent row at the top that opens the
                 // notice. Hidden as soon as the terms are current or the user is signed out.
                 return TermsRecovery.showsSettingsRow(
@@ -139,13 +139,24 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
         super.viewDidLoad()
         title = L10n.settings
         insetAdjuster.setupInsetAdjustmentsForMiniPlayer(scrollView: settingsTable)
-        // accounts.md "After Not now" (core PR 488): the terms row appears when the session
+        // accounts.md "After Not now" (accounts.md "After Not now"): the terms row appears when the session
         // is held and goes away the moment the user agrees — without leaving the screen.
-        for name in [Notification.Name.accountTermsNotCurrent, .accountTermsAccepted] {
-            NotificationCenter.default.addObserver(forName: name, object: UserDefaults.standard, queue: .main) { [weak self] _ in
-                self?.reloadTable()
-            }
-        }
+        // Selector-form observers: the block form leaves its token unowned, so every
+        // Settings instance would keep two observers registered for good.
+        NotificationCenter.default.addObserver(self, selector: #selector(termsNotCurrentChanged),
+                                               name: .accountTermsNotCurrent, object: UserDefaults.standard)
+        NotificationCenter.default.addObserver(self, selector: #selector(termsAccepted),
+                                               name: .accountTermsAccepted, object: UserDefaults.standard)
+    }
+
+    @objc private func termsNotCurrentChanged() {
+        reloadTable()
+    }
+
+    @objc private func termsAccepted() {
+        // accounts.md "After Not now": agreeing spends the one-shot notification allowance.
+        TermsRecoveryNotifier.clearNotified()
+        reloadTable()
     }
 
     override func viewWillAppear(_ animated: Bool) {

@@ -4714,7 +4714,7 @@ Detta innebär att du kan koppla av med vetskapen om att allt det hårda arbete 
     <string>Tack, din feedback kommer att skickas</string>
     <key>feedback_form_send_failed</key>
     <string>Din feedback kunde inte skickas. Försök igen.</string>
-      <key>terms_recovery_settings_row</key>
+    <key>terms_recovery_settings_row</key>
     <string>Godkänn de uppdaterade Villkoren för att använda assistenten och synkroniseringen</string>
     <key>terms_recovery_notification_title</key>
     <string>Uppdaterade användarvillkor</string>

@@ -3,7 +3,7 @@ import PocketCastsServer
 import PocketCastsUtils
 import UserNotifications
 
-/// accounts.md "After Not now" (core PR 488): in the background the app posts at most one
+/// accounts.md "After Not now" : in the background the app posts at most one
 /// notification that opens the notice, until the user opens the notice or agrees; with
 /// notification permission off it posts none (the Settings row and the next-launch notice
 /// still lead back).
@@ -54,13 +54,16 @@ enum TermsRecoveryNotifier {
             content.title = L10n.termsRecoveryNotificationTitle
             content.body = L10n.termsRecoveryNotificationBody
             content.userInfo = ["destination_url": deepLink]
+            // RACE (reviewer round on auris-ios#250): the flag is set BEFORE the add, not in
+            // its completion — two held background turns closing together both pass the
+            // check otherwise. A failed add clears the flag, so the next refusal retries.
+            markNotified(defaults: defaults)
             let request = UNNotificationRequest(identifier: requestIdentifier, content: content, trigger: nil)
             center.add(request) { error in
                 if let error {
                     FileLog.shared.addMessage("[TermsRecovery] notification not scheduled: \(error)")
-                    return
+                    clearNotified(defaults: defaults)
                 }
-                markNotified(defaults: defaults)
             }
         }
     }

@@ -49,6 +49,6 @@
 /* The question needs an account: guest users hear this instead of the error earcon. */
 "general.sign_in_required" = "이렇게 물어보려면 로그인이 필요해요.";
 
-/* Cloud assistant: the account is held on updated terms (accounts.md "After Not now", core PR 488). */
+/* Cloud assistant: the account is held on updated terms (accounts.md "After Not now"). */
 "cloud_error_terms_outdated" = "먼저 업데이트된 약관에 동의해야 합니다. 열어 드렸습니다.";
 "cloud_error_terms_outdated_background" = "먼저 업데이트된 약관에 동의해야 합니다. Auris를 열어 동의하세요.";

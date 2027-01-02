@@ -142,6 +142,6 @@
    Never mentions records or storage. */
 "cloud_error_corrupt_record" = "Sorry, I've lost track of our conversation. Please ask again to start a new one.";
 
-/* Cloud assistant: the account is held on updated terms (accounts.md "After Not now", core PR 488). */
+/* Cloud assistant: the account is held on updated terms (accounts.md "After Not now"). */
 "cloud_error_terms_outdated" = "You need to agree to the updated Terms first. I've opened them for you.";
 "cloud_error_terms_outdated_background" = "You need to agree to the updated Terms first. Open Auris to agree.";

@@ -49,6 +49,6 @@
 /* The question needs an account: guest users hear this instead of the error earcon. */
 "general.sign_in_required" = "要问这个，需要先登录。";
 
-/* Cloud assistant: the account is held on updated terms (accounts.md "After Not now", core PR 488). */
+/* Cloud assistant: the account is held on updated terms (accounts.md "After Not now"). */
 "cloud_error_terms_outdated" = "你需要先同意更新后的条款。已为你打开。";
 "cloud_error_terms_outdated_background" = "你需要先同意更新后的条款。打开 Auris 进行同意。";

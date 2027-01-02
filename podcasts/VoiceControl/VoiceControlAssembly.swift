@@ -544,7 +544,7 @@ class VoiceControlAssembly {
                     case .signedOut:
                         signInSheetPresenter.presentSignInSheet()
                     case .termsNotCurrent:
-                        // accounts.md "After Not now" (core PR 488): in the foreground the
+                        // accounts.md "After Not now" : in the foreground the
                         // notice opens; in the background at most one notification is posted
                         // that opens it (none with notifications off).
                         if UIApplication.shared.applicationState == .active {

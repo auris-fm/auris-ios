@@ -3529,6 +3529,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     private func makeGatedSink(
         accountBlock: @escaping () -> CloudRouteSink.AccountBlock?,
         onAccountBlocked: ((CloudRouteSink.AccountBlock) -> Void)? = nil,
+        isAppActive: (() -> Bool)? = nil,
         templates: SpokenTemplateResolver = SpokenTemplateResolver()
     ) -> (sink: CloudRouteSink, creations: () -> Int) {
         let cloudConfig = CloudConfig(defaults: defaults)
@@ -3545,6 +3546,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             },
             accountBlock: accountBlock,
             onAccountBlocked: onAccountBlocked,
+            isAppActive: isAppActive ?? { UIApplication.shared.applicationState == .active },
             isConfigured: { !cloudConfig.baseUrl.isEmpty },
             audioPlayer: nil,
             playbackSink: playback,
@@ -3648,24 +3650,36 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     }
 
     /// While the terms are not current a cloud question is HELD on the phone (accounts.md
-    /// "After Not now", core PR 488): no client is created and no socket dials, the
+    /// "After Not now", the spec (accounts.md "After Not now")): no client is created and no socket dials, the
     /// `terms_outdated` line is spoken in the user's locale (the foreground line while the app
     /// is active), the notice hook fires once, and the turn is refused — never `unauthorized`
     /// or the generic error.
-    func test_termsNotCurrentQuestion_isHeldLocally_speaksTheTermsOutdatedLine_callsTheNoticeHook_andNeverDials() async {
+    func test_termsNotCurrentQuestion_isHeldLocally_speaksTheTermsOutdatedLine_callsTheNoticeHook_andNeverDials() async throws {
+        try await assertHeldGateSpeaks(appActive: true, utteranceId: "u-terms-1")
+    }
+
+    /// Both gate branches are injectable (`isAppActive`), so the BACKGROUND line is asserted
+    /// too — a backgrounded app must not speak the foreground line (reviewer round on #250).
+    func test_termsNotCurrentQuestion_inBackground_speaksTheBackgroundLine() async throws {
+        try await assertHeldGateSpeaks(appActive: false, utteranceId: "u-terms-1b")
+    }
+
+    private func assertHeldGateSpeaks(appActive: Bool, utteranceId: String) async throws {
         var hookCount = 0
         let (sink, creations) = makeGatedSink(
             accountBlock: { .termsNotCurrent },
-            onAccountBlocked: { _ in hookCount += 1 })
+            onAccountBlocked: { _ in hookCount += 1 },
+            isAppActive: { appActive })
 
         let result = await sink.routeToCloud(
             request: "how long does a habit take to stick", tier: .free,
-            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-terms-1")
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: utteranceId)
 
-        let key = TermsRecovery.spokenTemplateKey(appInForeground: UIApplication.shared.applicationState == .active)
-        let expected = SpokenTemplateResolver().resolveForUserLocale(key)
+        let expected = SpokenTemplateResolver().resolveForUserLocale(
+            TermsRecovery.spokenTemplateKey(appInForeground: appActive))
         let expectedResponse: VoiceResponse = expected.text.isEmpty ? .earcon(.error) : .spoken(expected)
-        XCTAssertEqual(result.response, expectedResponse, "the terms_outdated line is spoken, not the generic error")
+        XCTAssertEqual(result.response, expectedResponse,
+                       "the \(appActive ? "foreground" : "background") terms_outdated line is spoken, not the generic error")
         XCTAssertEqual(result.outcome, .refused)
         XCTAssertEqual(hookCount, 1, "the notice opens again, once per held question")
         XCTAssertEqual(creations(), 0, "a held question must not create a client or touch the wire")
@@ -3699,10 +3713,21 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     }
 
     /// A transport-level `unauthorized` while the account is held is reported as
-    /// `terms_outdated` (core PR 488, cloud-assistant.md): the credential was withheld on
+    /// `terms_outdated` (the spec (accounts.md "After Not now"), cloud-assistant.md): the credential was withheld on
     /// the phone, so the missing-credential refusal must not surface as an authentication
     /// failure. A real token failure (account not held) keeps `unauthorized`.
-    func test_unauthorizedWhileHeld_isReportedAsTermsOutdated() async {
+    func test_unauthorizedWhileHeld_isReportedAsTermsOutdated() async throws {
+        try await assertHeldWireErrorSpeaks(appActive: true, utteranceId: "u-held-unauth-1")
+    }
+
+    /// The BACKGROUND branch of the wire error: a held account's `unauthorized` speaks the
+    /// background line and still brings the way back (the hook fires), never the foreground
+    /// line (reviewer round on #250).
+    func test_unauthorizedWhileHeld_inBackground_speaksTheBackgroundLineAndFiresTheHook() async throws {
+        try await assertHeldWireErrorSpeaks(appActive: false, utteranceId: "u-held-unauth-2")
+    }
+
+    private func assertHeldWireErrorSpeaks(appActive: Bool, utteranceId: String) async throws {
         self.pendingFixture =
             """
             event: error
@@ -3712,23 +3737,28 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         // Not held at the gate (so the turn reaches the wire), held by the time the
         // transport reports the missing-credential `unauthorized`.
         var calls = 0
-        let (sink, _) = makeGatedSink(accountBlock: {
-            calls += 1
-            return calls == 1 ? nil : .termsNotCurrent
-        })
+        var hookCount = 0
+        let (sink, _) = makeGatedSink(
+            accountBlock: {
+                calls += 1
+                return calls == 1 ? nil : .termsNotCurrent
+            },
+            onAccountBlocked: { _ in hookCount += 1 },
+            isAppActive: { appActive })
         let result = await sink.routeToCloud(
             request: "how long does a habit take to stick", tier: .free,
-            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-held-unauth-1")
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: utteranceId)
         XCTAssertEqual(result.outcome, .failed(code: "terms_outdated"),
                        "a held account's transport unauthorized is terms_outdated")
-        let key = TermsRecovery.spokenTemplateKey(appInForeground: UIApplication.shared.applicationState == .active)
-        let line = SpokenTemplateResolver().resolveForUserLocale(key)
+        XCTAssertEqual(hookCount, 1, "the wire error brings the way back, once")
+        let line = SpokenTemplateResolver().resolveForUserLocale(
+            TermsRecovery.spokenTemplateKey(appInForeground: appActive))
         if !line.text.isEmpty {
             guard case .spoken(let spoken) = result.response else {
                 XCTFail("the terms_outdated line must be spoken, got \(result.response)")
                 return
             }
-            XCTAssertEqual(spoken.text, line.text, "the terms_outdated line is spoken")
+            XCTAssertEqual(spoken.text, line.text, "the \(appActive ? "foreground" : "background") line is spoken")
         }
     }
 

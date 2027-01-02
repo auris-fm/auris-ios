@@ -4714,7 +4714,7 @@ Pocket Casts Plus</string>
     <string>謝謝，您的意見回饋將會傳送</string>
     <key>feedback_form_send_failed</key>
     <string>您的意見回饋無法傳送。請再試一次。</string>
-      <key>terms_recovery_settings_row</key>
+    <key>terms_recovery_settings_row</key>
     <string>同意更新後的條款以使用助手和同步</string>
     <key>terms_recovery_notification_title</key>
     <string>更新後的服務條款</string>

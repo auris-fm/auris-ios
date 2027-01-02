@@ -49,6 +49,6 @@
 /* The question needs an account: guest users hear this instead of the error earcon. */
 "general.sign_in_required" = "それについて質問するにはサインインが必要です。";
 
-/* Cloud assistant: the account is held on updated terms (accounts.md "After Not now", core PR 488). */
+/* Cloud assistant: the account is held on updated terms (accounts.md "After Not now"). */
 "cloud_error_terms_outdated" = "先に更新された利用規約に同意する必要があります。開きました。";
 "cloud_error_terms_outdated_background" = "先に更新された利用規約に同意する必要があります。Auris を開いて同意してください。";
