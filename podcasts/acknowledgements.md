@@ -1311,3 +1311,23 @@ Public License instead of this License.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+
+## SenseVoiceSmall
+
+SenseVoiceSmall by FunAudioLLM / FunASR, Alibaba Group.
+
+- Original model: <https://huggingface.co/FunAudioLLM/SenseVoiceSmall>
+- Licence: FunASR Model Open Source License Agreement v1.1, with the SenseVoiceSmall clarification: <https://github.com/QwenAudio/SenseVoice/blob/main/MODEL_LICENSE.md>
+
+The files (model.int8.onnx, tokens.txt) are an ONNX INT8 conversion of SenseVoiceSmall made by the sherpa-onnx project, copied unmodified from <https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17> at revision 2365baeacb507f821a0c8120fcee3d484dba7a07.
+
+## Canary-180m-flash
+
+Canary-180m-flash by NVIDIA.
+
+- Original model: <https://huggingface.co/nvidia/canary-180m-flash>
+- Licence: Creative Commons Attribution 4.0 International (CC BY 4.0): <https://creativecommons.org/licenses/by/4.0/>
+
+Changes: the files (encoder.int8.onnx, decoder.int8.onnx, tokens.txt) are an ONNX INT8 conversion of the original model made by the sherpa-onnx project, copied unmodified from <https://huggingface.co/csukuangfj/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8> at revision 9077164e0d3dd1d5353743e89ceaa1d3a770838c.
+The model is provided without warranties, as stated in the licence.
