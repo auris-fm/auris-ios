@@ -4714,5 +4714,11 @@ Auris на полную мощность.</string>
     <string>Спасибо, ваш отзыв будет отправлен</string>
     <key>feedback_form_send_failed</key>
     <string>Не удалось отправить отзыв. Попробуйте ещё раз.</string>
-  </dict>
+      <key>terms_recovery_settings_row</key>
+    <string>Примите обновлённые Условия, чтобы использовать ассистента и синхронизацию</string>
+    <key>terms_recovery_notification_title</key>
+    <string>Обновлённые условия обслуживания</string>
+    <key>terms_recovery_notification_body</key>
+    <string>Сначала нужно принять обновлённые Условия. Откройте Auris, чтобы принять их.</string>
+</dict>
 </plist>

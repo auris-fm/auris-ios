@@ -2,6 +2,7 @@ import Foundation
 import PocketCastsUtils
 import PocketCastsServer
 import QuartzCore
+import UIKit
 
 /// Real cloud route sink: WebSocket client → audio player → action dispatch.
 ///
@@ -332,11 +333,12 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         }
 
         /// The spoken-template key refused with. Signed out speaks the sign-in line; the
-        /// terms hold keeps the interim cloud-error line until a wording is chosen.
-        var spokenTemplateKey: String {
+        /// terms hold renders the `terms_outdated` row (cloud-assistant.md), whose line
+        /// differs in the foreground and the background (core PR 488).
+        func spokenTemplateKey(appInForeground: Bool) -> String {
             switch self {
             case .signedOut: return "general.sign_in_required"
-            case .termsNotCurrent: return "cloud_error_internal_error"
+            case .termsNotCurrent: return TermsRecovery.spokenTemplateKey(appInForeground: appInForeground)
             }
         }
     }
@@ -1333,7 +1335,8 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         // or updated-terms notice). Local playback commands never reach this sink, so only
         // questions are gated.
         if let block = accountBlock() {
-            let line = spokenTemplates.resolveForUserLocale(block.spokenTemplateKey)
+            let line = spokenTemplates.resolveForUserLocale(
+                block.spokenTemplateKey(appInForeground: UIApplication.shared.applicationState == .active))
             onAccountBlocked?(block)
             return CloudRouteResult(
                 response: line.isEmpty ? .earcon(.error) : .spoken(line),
@@ -2416,6 +2419,13 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                         conversationManager.acknowledge(conversationId: turnConversationId)
                     }
                 case let .error(_, code, _):
+                    // A HELD ACCOUNT ANSWERS `terms_outdated`, NEVER `unauthorized`: while the
+                    // account is held on updated terms the credential is withheld on the phone,
+                    // so the transport reports a missing-credential `unauthorized` (core PR 488,
+                    // cloud-assistant.md `terms_outdated`). Only when the account IS held —
+                    // a real token failure keeps its refresh-and-retry path.
+                    let heldOnTerms = accountBlock() == .termsNotCurrent
+                    let code = (code == "unauthorized" && heldOnTerms) ? TermsRecovery.code : code
                     // AN ENDED CONVERSATION IS NOT A BROKEN ONE: the server no longer holds this
                     // id, so every later resume of it is refused the same way. Leave it here, at
                     // the code that says so, and the next request opens a new conversation. No

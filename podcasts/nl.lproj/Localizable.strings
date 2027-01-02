@@ -4710,5 +4710,11 @@ Je kan nu dus met een gerust hart de lay-out van de pagina podcasts gaan aanpass
     <string>Bedankt, je feedback wordt verstuurd</string>
     <key>feedback_form_send_failed</key>
     <string>Je feedback kon niet worden verstuurd. Probeer het opnieuw.</string>
-  </dict>
+      <key>terms_recovery_settings_row</key>
+    <string>Accepteer de bijgewerkte Voorwaarden om de assistent en synchronisatie te gebruiken</string>
+    <key>terms_recovery_notification_title</key>
+    <string>Bijgewerkte servicevoorwaarden</string>
+    <key>terms_recovery_notification_body</key>
+    <string>Je moet eerst de bijgewerkte Voorwaarden accepteren. Open Auris om te accepteren.</string>
+</dict>
 </plist>

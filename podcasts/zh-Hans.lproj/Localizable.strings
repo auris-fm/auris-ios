@@ -4714,5 +4714,11 @@ Auris。</string>
     <string>谢谢，您的反馈将会发送</string>
     <key>feedback_form_send_failed</key>
     <string>您的反馈无法发送。请重试。</string>
-  </dict>
+      <key>terms_recovery_settings_row</key>
+    <string>同意更新后的条款以使用助手和同步</string>
+    <key>terms_recovery_notification_title</key>
+    <string>更新后的服务条款</string>
+    <key>terms_recovery_notification_body</key>
+    <string>你需要先同意更新后的条款。打开 Auris 进行同意。</string>
+</dict>
 </plist>

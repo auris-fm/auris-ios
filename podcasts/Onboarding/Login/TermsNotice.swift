@@ -123,6 +123,9 @@ final class TermsNoticePresenter {
         guard TermsNoticeModel.shouldPresent(defaults: defaults), !isPresenting else { return }
         guard presenter.viewIfLoaded?.window != nil else { return }
         isPresenting = true
+        // accounts.md "After Not now" (core PR 488): once the user has the notice in front of
+        // them the one-shot background notification is spent — the next refusal may post one.
+        TermsRecoveryNotifier.clearNotified(defaults: defaults)
         let model = TermsNoticeModel(client: client, defaults: defaults)
         let alert = UIAlertController(
             title: L10n.aurisTermsNoticeTitle,

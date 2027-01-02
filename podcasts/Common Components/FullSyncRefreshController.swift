@@ -34,6 +34,12 @@ final class FullSyncRefreshController {
 
     private func beginRefreshing() {
         refreshControl.set(text: L10n.refreshControlFetchingEpisodes)
+        // accounts.md "After Not now" (core PR 488): a manual sync the hold refuses brings
+        // the updated-terms notice back at once, without waiting for a server answer.
+        if TermsRecovery.isHeld(isSignedIn: SyncManager.isUserLoggedIn(),
+                                termsCurrent: ServerSettings.accountTermsCurrent(defaults: .standard)) {
+            Task { @MainActor in TermsNoticePresenter.presentFromKeyWindow() }
+        }
         RefreshManager.shared.refreshPodcasts()
         Analytics.track(.pulledToRefresh, properties: ["source": source])
     }

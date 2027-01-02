@@ -6,7 +6,7 @@ class AccountViewController: UIViewController {
     // Auris: no Plus/purchases (upgrade/upgrade view/cancel subscription),
     // no supporter contributions, no change email/password — sessions have no
     // password and email is not changeable (accounts plan).
-    enum TableRow { case newsletter, logout, deleteAccount, privacyPolicy, termsOfUse }
+    enum TableRow { case updatedTerms, newsletter, logout, deleteAccount, privacyPolicy, termsOfUse }
     var tableData: [[TableRow]] = [[.newsletter], [.privacyPolicy, .termsOfUse], [.logout], [.deleteAccount]]
 
     static let newsletterCellId = "NewsletterCellId"
@@ -95,7 +95,15 @@ class AccountViewController: UIViewController {
         headerViewModel.update()
 
         let accountOptions: [TableRow] = [.newsletter]
-        updateTableRows(newRows: [accountOptions, [.privacyPolicy, .termsOfUse], [.logout], [.deleteAccount]])
+        // accounts.md "After Not now" (core PR 488): the account screen opens the updated-terms
+        // notice too while the session is held on terms.
+        var sections: [[TableRow]] = []
+        if TermsRecovery.showsAccountRow(isSignedIn: SyncManager.isUserLoggedIn(),
+                                         termsCurrent: ServerSettings.accountTermsCurrent(defaults: .standard)) {
+            sections.append([.updatedTerms])
+        }
+        sections.append(contentsOf: [accountOptions, [.privacyPolicy, .termsOfUse], [.logout], [.deleteAccount]])
+        updateTableRows(newRows: sections)
     }
 
     @objc func iapProductsUpdated() {

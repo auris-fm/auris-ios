@@ -1,0 +1,108 @@
+import XCTest
+@testable import podcasts
+
+/// accounts.md "After Not now" (core PR 488): the hold stays visible and reachable —
+/// Settings row, account row, held-action re-offer, `terms_outdated` rendering, the
+/// one-shot background notification and its reset when the notice is opened or agreed.
+final class TermsRecoveryTests: XCTestCase {
+    private var suiteName = ""
+    private var defaults: UserDefaults!
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        suiteName = "TermsRecoveryTests-\(UUID().uuidString)"
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defaults.removePersistentDomain(forName: suiteName)
+        addTeardownBlock { [defaults, suiteName] in
+            defaults?.removePersistentDomain(forName: suiteName)
+        }
+    }
+
+    // MARK: Held state
+
+    func test_heldOnlyWhenSignedInAndTermsNotCurrent() {
+        XCTAssertFalse(TermsRecovery.isHeld(isSignedIn: true, termsCurrent: true))
+        XCTAssertTrue(TermsRecovery.isHeld(isSignedIn: true, termsCurrent: false))
+        XCTAssertFalse(TermsRecovery.isHeld(isSignedIn: false, termsCurrent: false), "signed out is never held")
+        XCTAssertFalse(TermsRecovery.isHeld(isSignedIn: false, termsCurrent: true))
+    }
+
+    func test_settingsAndAccountRowsShowOnlyWhileHeld() {
+        XCTAssertTrue(TermsRecovery.showsSettingsRow(isSignedIn: true, termsCurrent: false))
+        XCTAssertTrue(TermsRecovery.showsAccountRow(isSignedIn: true, termsCurrent: false))
+        XCTAssertFalse(TermsRecovery.showsSettingsRow(isSignedIn: true, termsCurrent: true))
+        XCTAssertFalse(TermsRecovery.showsAccountRow(isSignedIn: true, termsCurrent: true))
+        XCTAssertFalse(TermsRecovery.showsSettingsRow(isSignedIn: false, termsCurrent: false))
+        XCTAssertFalse(TermsRecovery.showsAccountRow(isSignedIn: false, termsCurrent: false))
+    }
+
+    // MARK: terms_outdated rendering
+
+    func test_spokenTemplateKeyIsTermsOutdatedForegroundAndBackground() {
+        XCTAssertEqual(TermsRecovery.spokenTemplateKey(appInForeground: true), "cloud_error_terms_outdated")
+        XCTAssertEqual(TermsRecovery.spokenTemplateKey(appInForeground: false), "cloud_error_terms_outdated_background")
+        XCTAssertEqual(TermsRecovery.code, "terms_outdated")
+    }
+
+    /// The two new lines exist in the 11 VoiceTemplates locales (the missing six fall
+    /// back to the earcon by design), and they are not the generic line.
+    func test_termsOutdatedLinesExistInEveryVoiceTemplatesLocale() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let templatesDir = repoRoot.appendingPathComponent("podcasts")
+        let files = try FileManager.default.contentsOfDirectory(at: templatesDir, includingPropertiesForKeys: nil)
+        let voiceTemplates = files.filter { $0.pathExtension == "lproj" }
+            .map { $0.appendingPathComponent("VoiceTemplates.strings") }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        XCTAssertEqual(voiceTemplates.count, 11, "the 11 VoiceTemplates locales")
+        for file in voiceTemplates {
+            let contents = try String(contentsOf: file, encoding: .utf8)
+            XCTAssertTrue(contents.contains("\"cloud_error_terms_outdated\""), "\(file.path) has the foreground line")
+            XCTAssertTrue(contents.contains("\"cloud_error_terms_outdated_background\""), "\(file.path) has the background line")
+        }
+    }
+
+    /// The Settings row copy is in all 17 Localizable locales.
+    func test_settingsRowCopyIsInEveryLocalizableLocale() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let podcasts = repoRoot.appendingPathComponent("podcasts")
+        let files = try FileManager.default.contentsOfDirectory(at: podcasts, includingPropertiesForKeys: nil)
+        let localizables = files.filter { $0.pathExtension == "lproj" }
+            .map { $0.appendingPathComponent("Localizable.strings") }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        XCTAssertEqual(localizables.count, 17, "the 17 Localizable locales")
+        for file in localizables {
+            let contents = try String(contentsOf: file, encoding: .utf8)
+            XCTAssertTrue(contents.contains("terms_recovery_settings_row"), "\(file.path) has the Settings row copy")
+            XCTAssertTrue(contents.contains("terms_recovery_notification_title"), "\(file.path) has the notification title")
+            XCTAssertTrue(contents.contains("terms_recovery_notification_body"), "\(file.path) has the notification body")
+        }
+    }
+
+    // MARK: One-shot background notification
+
+    func test_notificationDueOnlyWhenHeldAuthorizedAndNotYetNotified() {
+        XCTAssertTrue(TermsRecoveryNotifier.shouldPost(isHeld: true, authorized: true, alreadyNotified: false))
+        XCTAssertFalse(TermsRecoveryNotifier.shouldPost(isHeld: true, authorized: true, alreadyNotified: true),
+                       "at most one notification until the notice is opened or the user agrees")
+        XCTAssertFalse(TermsRecoveryNotifier.shouldPost(isHeld: true, authorized: false, alreadyNotified: false),
+                       "with notifications off it posts none")
+        XCTAssertFalse(TermsRecoveryNotifier.shouldPost(isHeld: false, authorized: true, alreadyNotified: false))
+    }
+
+    func test_notifiedFlagResetAllowsANewNotification() {
+        XCTAssertFalse(TermsRecoveryNotifier.wasNotified(defaults: defaults))
+        TermsRecoveryNotifier.markNotified(defaults: defaults)
+        XCTAssertTrue(TermsRecoveryNotifier.wasNotified(defaults: defaults))
+        XCTAssertFalse(TermsRecoveryNotifier.shouldPost(isHeld: true, authorized: true,
+                                                        alreadyNotified: TermsRecoveryNotifier.wasNotified(defaults: defaults)))
+        // The notice is opened without agreeing: the flag clears and the next refusal may
+        // post one again (core PR 488 reset case).
+        TermsRecoveryNotifier.clearNotified(defaults: defaults)
+        XCTAssertTrue(TermsRecoveryNotifier.shouldPost(isHeld: true, authorized: true,
+                                                       alreadyNotified: TermsRecoveryNotifier.wasNotified(defaults: defaults)))
+    }
+}

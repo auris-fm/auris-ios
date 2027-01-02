@@ -33,6 +33,14 @@ extension AccountViewController: UITableViewDataSource, UITableViewDelegate {
         let row = tableData[indexPath.section][indexPath.row]
 
         switch row {
+        case .updatedTerms:
+            let cell = tableView.dequeueReusableCell(withIdentifier: AccountViewController.actionCellId, for: indexPath) as! AccountActionCell
+            cell.cellLabel.text = L10n.termsRecoverySettingsRow
+            cell.cellImage.image = UIImage(systemName: "doc.text")
+            cell.iconStyle = .primaryInteractive01
+            cell.counterView.isHidden = true
+            cell.showsDisclosureIndicator = true
+            return cell
         case .newsletter:
             let cell = tableView.dequeueReusableCell(withIdentifier: AccountViewController.newsletterCellId, for: indexPath) as! NewsletterCell
             cell.cellSwitch.setOn(ServerSettings.marketingOptIn(), animated: false)
@@ -80,6 +88,8 @@ extension AccountViewController: UITableViewDataSource, UITableViewDelegate {
         let row = tableData[indexPath.section][indexPath.row]
 
         switch row {
+        case .updatedTerms:
+            TermsNoticePresenter.presentFromKeyWindow()
         case .newsletter:
             break
         case .logout:

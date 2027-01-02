@@ -48,3 +48,7 @@
 
 /* The question needs an account: guest users hear this instead of the error earcon. */
 "general.sign_in_required" = "Connecte-toi pour poser cette question.";
+
+/* Cloud assistant: the account is held on updated terms (accounts.md "After Not now", core PR 488). */
+"cloud_error_terms_outdated" = "Vous devez d'abord accepter les Conditions mises à jour. Je les ai ouvertes pour vous.";
+"cloud_error_terms_outdated_background" = "Vous devez d'abord accepter les Conditions mises à jour. Ouvrez Auris pour accepter.";

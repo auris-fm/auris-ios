@@ -544,7 +544,14 @@ class VoiceControlAssembly {
                     case .signedOut:
                         signInSheetPresenter.presentSignInSheet()
                     case .termsNotCurrent:
-                        Task { @MainActor in TermsNoticePresenter.presentFromKeyWindow() }
+                        // accounts.md "After Not now" (core PR 488): in the foreground the
+                        // notice opens; in the background at most one notification is posted
+                        // that opens it (none with notifications off).
+                        if UIApplication.shared.applicationState == .active {
+                            Task { @MainActor in TermsNoticePresenter.presentFromKeyWindow() }
+                        } else {
+                            TermsRecoveryNotifier.postIfDue()
+                        }
                     }
                 },
                 // PARITY WINDOW (Android parity): the straggler window reads the engine's

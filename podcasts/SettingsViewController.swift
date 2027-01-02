@@ -6,6 +6,7 @@ import WatchConnectivity
 
 class SettingsViewController: PCViewController, UITableViewDataSource, UITableViewDelegate {
     enum TableRow: String {
+        case termsRecovery
         case general, notifications, appearance, storageAndDataUse
         case autoArchive, autoDownload, autoAddToUpNext, siriShortcuts
         case watch, importSteps, opml
@@ -19,6 +20,14 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
         /// tests can pin row visibility without depending on the device language.
         func isVisible(locale: Locale = .current) -> Bool {
             switch self {
+            case .termsRecovery:
+                // accounts.md "After Not now" (core PR 488): while the session is held on
+                // updated terms, Settings shows a persistent row at the top that opens the
+                // notice. Hidden as soon as the terms are current or the user is signed out.
+                return TermsRecovery.showsSettingsRow(
+                    isSignedIn: SyncManager.isUserLoggedIn(),
+                    termsCurrent: ServerSettings.accountTermsCurrent(defaults: .standard))
+
             case .watch:
                 return WCSession.isSupported()
 
@@ -43,6 +52,8 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
 
         var display: (text: String, image: UIImage?) {
             switch self {
+            case .termsRecovery:
+                return (L10n.termsRecoverySettingsRow, UIImage(systemName: "doc.text"))
             case .general:
                 return (L10n.settingsGeneral, UIImage(named: "profile-settings"))
             case .notifications:
@@ -99,6 +110,7 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
 
         return [
             developerSection,
+            [.termsRecovery],
             [.pocketCastsPlus],
             [.general, .voiceControl, .notifications, .appearance],
             [.autoArchive, .autoDownload, .autoAddToUpNext],
@@ -127,6 +139,13 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
         super.viewDidLoad()
         title = L10n.settings
         insetAdjuster.setupInsetAdjustmentsForMiniPlayer(scrollView: settingsTable)
+        // accounts.md "After Not now" (core PR 488): the terms row appears when the session
+        // is held and goes away the moment the user agrees — without leaving the screen.
+        for name in [Notification.Name.accountTermsNotCurrent, .accountTermsAccepted] {
+            NotificationCenter.default.addObserver(forName: name, object: UserDefaults.standard, queue: .main) { [weak self] _ in
+                self?.reloadTable()
+            }
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -173,6 +192,9 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
 
     func selectRow(_ tableRow: TableRow) {
         switch tableRow {
+        case .termsRecovery:
+            // accounts.md "After Not now": the row opens the updated-terms notice.
+            TermsNoticePresenter.presentFromKeyWindow()
         case .general:
             navigationController?.pushViewController(GeneralSettingsViewController(), animated: true)
         case .notifications:
