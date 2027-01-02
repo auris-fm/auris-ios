@@ -142,20 +142,23 @@ final class SetupVoiceStepsModelTests: XCTestCase {
         XCTAssertEqual(flow.step, .account, "Continue goes to step 4")
     }
 
-    /// While step 3 listens there is no wave — just the panel with "“Auris”". The wave appears
-    /// once the wake word is detected.
-    func testTheWaveAppearsOnlyOnceTheWakeWordIsDetected() {
+    /// Step 3 listens as it opens (onboarding.md: "The screen shows a wave while it listens"),
+    /// a miss keeps listening, and hearing the name ends listening — the view draws the wave in
+    /// its listening branch and the heard panel once `didHearYou`.
+    func testListeningEndsOnlyWhenTheNameIsHeard() {
         var flow = SetupFlowModel(defaults: scratchDefaults())
         flow.jumpTo(.wakeWord)
         var model = SetupWakeWordModel()
-        XCTAssertFalse(model.showsListeningWave, "no wave while step 3 listens")
+        XCTAssertTrue(model.isListening, "step 3 listens as it opens")
+        XCTAssertFalse(model.didHearYou, "the heard panel is not shown yet")
 
         model.showRetryHint()
-        XCTAssertFalse(model.showsListeningWave, "a miss keeps listening, still no wave")
+        XCTAssertTrue(model.isListening, "a miss keeps listening")
+        XCTAssertFalse(model.didHearYou)
 
         model.heardWakeWord()
         XCTAssertFalse(model.isListening, "hearing the name ends listening")
-        XCTAssertTrue(model.showsListeningWave, "the wave appears on detection")
+        XCTAssertTrue(model.didHearYou, "the heard panel replaces the wave")
     }
 
     func testTheRetryHintKeepsListeningInsteadOfAdvancing() {
@@ -186,7 +189,6 @@ final class SetupVoiceStepsModelTests: XCTestCase {
         model.tick()
         XCTAssertTrue(model.retryHintShown, "8 s of active listening with no detection is a miss")
         XCTAssertTrue(model.isListening, "a miss keeps listening")
-        XCTAssertFalse(model.showsListeningWave, "a miss keeps listening, still no wave")
         XCTAssertEqual(flow.step, .wakeWord)
     }
 

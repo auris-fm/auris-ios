@@ -8,6 +8,10 @@ class VoiceControlService: ObservableObject {
     static weak var shared: VoiceControlService?
 
     @Published private(set) var isListening = false
+    private let inputLevelSubject = PassthroughSubject<Float, Never>()
+    /// The raw per-capture-buffer microphone RMS (float domain, not normalised), for
+    /// onboarding's wave, which normalises and smooths it.
+    var inputLevel: AnyPublisher<Float, Never> { inputLevelSubject.eraseToAnyPublisher() }
     @Published private(set) var listeningMode: ListeningMode = .wakeWord
     @Published private(set) var gateState: GateState = .off(reason: .noContext)
     @Published private(set) var gatePosture = GatePosture(
@@ -1286,6 +1290,12 @@ class VoiceControlService: ObservableObject {
 
         asrEngine.onStageTiming = { [weak self] timing in
             self?.latestStageTiming = timing
+        }
+        // Step 3's wave follows the microphone's real input level: the engine's per-buffer RMS
+        // (a number, never audio) reaches onboarding as a plain publisher alongside
+        // `captureRunning`.
+        asrEngine.onInputLevel = { [weak self] rms in
+            self?.inputLevelSubject.send(rms)
         }
         // The segmentation fault must reach something outside the audio component. Recording it
         // here makes the interruption inspectable (a listener such as the UI can read

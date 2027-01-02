@@ -11,7 +11,7 @@ final class SetupWakeWordListeningTests: XCTestCase {
         var clock = TestClock()
         var model = SetupWakeWordModel(now: { clock.now })
         let center = NotificationCenter()
-        var service: CaptureRunningReporting?
+        var service: (CaptureRunningReporting & CaptureLevelReporting)?
         let listening = SetupWakeWordListening(
             service: { service },
             serviceAppears: center.publisher(for: .voiceControlServiceDidAppear)
@@ -66,7 +66,9 @@ final class SetupWakeWordListeningTests: XCTestCase {
     }
 
     /// A voice service whose listening state the test moves.
-    private final class FakeCaptureService: CaptureRunningReporting {
+    private final class FakeCaptureService: CaptureRunningReporting, CaptureLevelReporting {
+        private let levelSubject = PassthroughSubject<Float, Never>()
+        var inputLevel: AnyPublisher<Float, Never> { levelSubject.eraseToAnyPublisher() }
         private let subject: CurrentValueSubject<Bool, Never>
 
         init(listening: Bool) { subject = CurrentValueSubject(listening) }
