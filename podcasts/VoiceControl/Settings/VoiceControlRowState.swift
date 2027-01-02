@@ -22,7 +22,9 @@ enum VoiceControlRowState: Equatable {
         return false
     }
 
-    /// The single check the row and the speech recognition both read.
+    /// The single check the row and the speech recognition both read. With no language at
+    /// all, `VoiceLanguages.current` falls back to `"en"`, so the row shows enabled while
+    /// the ASR backend fails closed; no such input occurs in production.
     static func resolve(chosenVoiceLanguage: String?,
                         appLanguage: String?,
                         canTranslate: Bool = VoiceLanguages.platformCanTranslate) -> VoiceControlRowState {
