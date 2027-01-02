@@ -72,12 +72,12 @@ final class MicYieldDriver {
     }
 
     private func resolve() {
-        let resolved = visible && active
-        if resolved {
+        if visible && active {
             micYield.owner = ObjectIdentifier(self)
+            micYield.open = true
         } else if micYield.owner == ObjectIdentifier(self) {
             micYield.owner = nil
+            micYield.open = false
         }
-        micYield.open = resolved
     }
 }

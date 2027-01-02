@@ -182,6 +182,26 @@ final class MicYieldTests: XCTestCase {
         XCTAssertTrue(request.open, "a stale driver's teardown must not close the newer form's request")
     }
 
+    /// A stale driver's `resolve()` (form disappeared, or app went to the background)
+    /// must not close a newer driver's open request: only the owner's release closes it.
+    func test_aStaleDriverResolveDoesNotCloseANewRequest() {
+        let request = MicYieldRequest()
+        let active = PassthroughSubject<Bool, Never>()
+        let driverA = MicYieldDriver(micYield: request, appActive: active.eraseToAnyPublisher())
+        driverA.formVisibilityChanged(true)
+        let driverB = MicYieldDriver(micYield: request, appActive: active.eraseToAnyPublisher())
+        driverB.formVisibilityChanged(true)
+        XCTAssertTrue(request.open, "precondition: B holds the request open")
+
+        driverA.formVisibilityChanged(false)
+
+        XCTAssertTrue(request.open, "a stale driver's release must not close the newer form's request")
+
+        // B's own release still closes it.
+        driverB.formVisibilityChanged(false)
+        XCTAssertFalse(request.open, "the owner's release closes the request")
+    }
+
     // MARK: Support
 
     private static let route = "builtInSpeaker:builtInMic"
