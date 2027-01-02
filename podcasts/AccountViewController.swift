@@ -117,7 +117,7 @@ class AccountViewController: UIViewController {
         headerViewModel.update()
 
         let accountOptions: [TableRow] = [.newsletter]
-        // accounts.md "After Not now" (accounts.md "After Not now"): the account screen opens the updated-terms
+        // accounts.md "After Not now": the account screen opens the updated-terms
         // notice too while the session is held on terms.
         var sections: [[TableRow]] = []
         if TermsRecovery.showsAccountRow(isSignedIn: SyncManager.isUserLoggedIn(),
