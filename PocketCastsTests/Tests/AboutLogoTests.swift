@@ -19,6 +19,12 @@ final class AboutLogoTests: XCTestCase {
         XCTAssertFalse(aboutView.contains("aurislogo"), "About screen still references the fixed-colour aurislogo imageset")
         XCTAssertTrue(aboutView.contains("auris-symbol"), "About screen does not use the auris-symbol imageset")
 
+        // The mark takes the theme's primary text colour (ThemeColor.primaryText01,
+        // as Android 297 tints with primaryText01) — not the system .primary, which
+        // follows the colour scheme rather than the active theme.
+        XCTAssertTrue(aboutView.contains("foregroundColor(ThemeColor.primaryText01(for: theme.activeTheme).color)"), "About mark is not tinted with the theme's primary text colour")
+        XCTAssertFalse(aboutView.contains(".foregroundStyle(.primary)"), "About mark uses the system .primary instead of the theme's text colour")
+
         let imagesetPath = URL(fileURLWithPath: repo).appendingPathComponent("podcasts/CommonImages.xcassets/auris-symbol.imageset")
         XCTAssertTrue(FileManager.default.fileExists(atPath: imagesetPath.appendingPathComponent("Contents.json").path), "auris-symbol.imageset is missing")
         let files = try FileManager.default.contentsOfDirectory(atPath: imagesetPath.path)
