@@ -6958,7 +6958,7 @@
 /* Shown when the SDK refused the feedback report; the message stays in the field. */
 "feedback_form_send_failed" = "Your feedback could not be sent. Please try again.";
 
-/* accounts.md "After Not now" : terms hold recovery. */
+/* accounts.md "After Not now": terms hold recovery. */
 "terms_recovery_settings_row" = "Agree to the updated Terms to use the assistant and sync";
 "terms_recovery_notification_title" = "Updated Terms of Service";
 "terms_recovery_notification_body" = "You need to agree to the updated Terms first. Open Auris to agree.";

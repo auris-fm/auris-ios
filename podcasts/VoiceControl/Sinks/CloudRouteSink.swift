@@ -353,6 +353,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
     /// (the foreground opens the notice, the background may post the one-shot notification),
     /// and a backgrounded app must not speak the foreground line.
     private let isAppActive: () -> Bool
+    private let markTermsNotCurrent: () -> Void
     private let isConfigured: () -> Bool
     /// Prepares the conversation identity for each turn.
     private let conversationManager: CloudConversationManager
@@ -790,6 +791,14 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         accountBlock: (() -> AccountBlock?)? = nil,
         onAccountBlocked: ((AccountBlock) -> Void)? = nil,
         isAppActive: @escaping () -> Bool = { UIApplication.shared.applicationState == .active },
+        // A wire `terms_outdated` while the stored fact still says current flips the fact
+        // false (the server is the authority). Injected so a test never writes the host's
+        // real terms fact; the production default does the check and the write.
+        markTermsNotCurrent: @escaping () -> Void = {
+            if ServerSettings.accountTermsCurrent(defaults: .standard) {
+                ServerSettings.setAccountTermsCurrent(false)
+            }
+        },
         isConfigured: @escaping () -> Bool = { !CloudConfig.shared.baseUrl.isEmpty },
         audioPlayer: CloudAudioPlayer? = nil,
         playbackManager: PlaybackManager? = nil,
@@ -867,6 +876,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
         self.accountBlock = accountBlock ?? { nil }
         self.onAccountBlocked = onAccountBlocked
         self.isAppActive = isAppActive
+        self.markTermsNotCurrent = markTermsNotCurrent
         self.isConfigured = isConfigured
         self.conversationManager = conversationManager
         self.conversationSelectionProvider = conversationSelectionProvider
@@ -2611,16 +2621,13 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     if let spoken {
                         turnResponse = spoken.isEmpty ? .earcon(.error) : .spoken(spoken)
                         // The way back accompanies the failure RENDERED — a stale or
-                        // superseded turn dropped silently above popped nothing (reviewer
-                        // round on auris-ios#250).
+                        // superseded turn dropped silently above pops nothing.
                         if code == TermsRecovery.code {
                             // The server is the authority on terms (accounts.md "After Not
                             // now"): a wire refusal while the stored fact still says current
                             // flips it here, or the notice presenter's shouldPresent and the
                             // Settings row would both keep saying there is nothing to agree to.
-                            if ServerSettings.accountTermsCurrent(defaults: .standard) {
-                                ServerSettings.setAccountTermsCurrent(false)
-                            }
+                            markTermsNotCurrent()
                             onAccountBlocked?(.termsNotCurrent)
                         }
                     } else {

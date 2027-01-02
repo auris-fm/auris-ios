@@ -247,7 +247,7 @@
 "sync_progress" = "同步緊第 %1$@ 個 podcast，共 %2$@ 個";
 "sync_progress_unknown_count_plural_format" = "已同步 %1$@ 個 podcast";
 
-/* accounts.md "After Not now" : terms hold recovery. */
+/* accounts.md "After Not now": terms hold recovery. */
 "terms_recovery_settings_row" = "同意更新咗嘅條款先可以用助理同同步";
 "terms_recovery_notification_title" = "更新咗嘅服務條款";
 "terms_recovery_notification_body" = "你要先同意更新咗嘅條款。打開 Auris 嚟同意。";

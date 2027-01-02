@@ -97,6 +97,17 @@ final class TermsRecoveryTests: XCTestCase {
         XCTAssertEqual(posted, 1)
     }
 
+    // MARK: Notification content (the tap must reach the notice)
+
+    func test_notificationContentCarriesTheDeepLinkCategoryAndDestination() {
+        let content = TermsRecoveryNotifier.notificationContent()
+        XCTAssertEqual(content.categoryIdentifier, NotificationsHelper.NotificationsCategory.deepLink.rawValue,
+                       "without the deepLink category the tap goes to the episode handler and the link never fires")
+        XCTAssertEqual(content.userInfo["destination_url"] as? String, TermsRecoveryNotifier.deepLink)
+        XCTAssertEqual(content.title, L10n.termsRecoveryNotificationTitle)
+        XCTAssertEqual(content.body, L10n.termsRecoveryNotificationBody)
+    }
+
     // MARK: One-shot background notification
 
     func test_notificationDueOnlyWhenHeldAuthorizedAndNotYetNotified() {
@@ -106,6 +117,33 @@ final class TermsRecoveryTests: XCTestCase {
         XCTAssertFalse(TermsRecoveryNotifier.shouldPost(isHeld: true, authorized: false, alreadyNotified: false),
                        "with notifications off it posts none")
         XCTAssertFalse(TermsRecoveryNotifier.shouldPost(isHeld: false, authorized: true, alreadyNotified: false))
+    }
+
+    /// The app-level observer (SceneDelegate) spends the allowance when the session ends —
+    /// agreeing or ANY sign-out (forced included) — with no view controller involved.
+    func test_observeSessionChanges_clearsOnAgreeAndOnAnySignOut() throws {
+        let center = NotificationCenter()
+        TermsRecoveryNotifier.stopObservingSessionChanges(center: center)
+        TermsRecoveryNotifier.observeSessionChanges(defaults: defaults, center: center)
+        addTeardownBlock {
+            TermsRecoveryNotifier.stopObservingSessionChanges(center: center)
+        }
+
+        TermsRecoveryNotifier.markNotified(defaults: defaults)
+        center.post(name: .accountTermsAccepted, object: defaults)
+        XCTAssertFalse(TermsRecoveryNotifier.wasNotified(defaults: defaults),
+                       "agreeing clears the one-shot allowance")
+
+        TermsRecoveryNotifier.markNotified(defaults: defaults)
+        center.post(name: .userLoginDidChange, object: nil)
+        XCTAssertFalse(TermsRecoveryNotifier.wasNotified(defaults: defaults),
+                       "any sign-out (forced included) clears the one-shot allowance")
+
+        // Another domain's fact is not this session's: the post names the domain written.
+        TermsRecoveryNotifier.markNotified(defaults: defaults)
+        center.post(name: .accountTermsAccepted, object: UserDefaults(suiteName: "other-\(UUID().uuidString)")!)
+        XCTAssertTrue(TermsRecoveryNotifier.wasNotified(defaults: defaults),
+                      "a fact written to another defaults domain is not this session")
     }
 
     func test_notifiedFlagResetAllowsANewNotification() {

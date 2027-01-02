@@ -24,19 +24,26 @@ enum TermsRecoveryNotifier {
     }
 
     /// One app-level observer spends the allowance where the session ends, whatever screen
-    /// is alive (reviewer round on auris-ios#250): agreeing (`accountTermsAccepted`) and any
-    /// sign-out — user-initiated or forced (`userLoginDidChange`). The view-controller
-    /// observers were a fix only when those screens happened to be open.
+    /// is alive: agreeing (`accountTermsAccepted`) and any sign-out — user-initiated or
+    /// forced (`userLoginDidChange`).
     private static var observers: [NSObjectProtocol] = []
 
-    static func observeSessionChanges(defaults: UserDefaults = .standard) {
+    static func observeSessionChanges(defaults: UserDefaults = .standard,
+                                      center: NotificationCenter = .default) {
         guard observers.isEmpty else { return }
-        observers.append(NotificationCenter.default.addObserver(
+        observers.append(center.addObserver(
             forName: .accountTermsAccepted, object: defaults, queue: .main
         ) { _ in clearNotified(defaults: defaults) })
-        observers.append(NotificationCenter.default.addObserver(
+        observers.append(center.addObserver(
             forName: .userLoginDidChange, object: nil, queue: .main
         ) { _ in clearNotified(defaults: defaults) })
+    }
+
+    /// Test seam: drop the installed observers so a case can install its own on a private
+    /// center and suite without disturbing the app's.
+    static func stopObservingSessionChanges(center: NotificationCenter = .default) {
+        for token in observers { center.removeObserver(token) }
+        observers.removeAll()
     }
 
     static func wasNotified(defaults: UserDefaults = .standard) -> Bool {
@@ -53,6 +60,19 @@ enum TermsRecoveryNotifier {
         defaults.removeObject(forKey: notifiedKey)
     }
 
+    /// The notification content: the copy, the deep-link destination and the deepLink
+    /// category — without that category the tap goes to the episode handler and the link
+    /// never fires (`NotificationsHelper.didReceive` dispatches on it). Built apart from
+    /// the posting so a test can pin both.
+    static func notificationContent() -> UNMutableNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.title = L10n.termsRecoveryNotificationTitle
+        content.body = L10n.termsRecoveryNotificationBody
+        content.categoryIdentifier = NotificationsHelper.NotificationsCategory.deepLink.rawValue
+        content.userInfo = ["destination_url": deepLink]
+        return content
+    }
+
     /// Posts the one allowed notification if due. Checks the system permission first;
     /// with notifications off nothing is posted and the flag is untouched.
     static func postIfDue(defaults: UserDefaults = .standard,
@@ -66,13 +86,10 @@ enum TermsRecoveryNotifier {
             guard shouldPost(isHeld: held, authorized: authorized, alreadyNotified: wasNotified(defaults: defaults)) else {
                 return
             }
-            let content = UNMutableNotificationContent()
-            content.title = L10n.termsRecoveryNotificationTitle
-            content.body = L10n.termsRecoveryNotificationBody
-            content.userInfo = ["destination_url": deepLink]
-            // RACE (reviewer round on auris-ios#250): the flag is set BEFORE the add, not in
-            // its completion — two held background turns closing together both pass the
-            // check otherwise. A failed add clears the flag, so the next refusal retries.
+            let content = notificationContent()
+            // The flag is set BEFORE the add, not in its completion — two held background
+            // turns closing together would both pass the check otherwise. A failed add clears
+            // the flag, so the next refusal retries.
             markNotified(defaults: defaults)
             let request = UNNotificationRequest(identifier: requestIdentifier, content: content, trigger: nil)
             center.add(request) { error in

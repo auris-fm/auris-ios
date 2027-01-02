@@ -247,7 +247,7 @@
 "sync_progress" = "팟캐스트 %2$@개 중 %1$@개";
 "sync_progress_unknown_count_plural_format" = "팟캐스트 %1$@개 동기화됨";
 
-/* accounts.md "After Not now" : terms hold recovery. */
+/* accounts.md "After Not now": terms hold recovery. */
 "terms_recovery_settings_row" = "어시스턴트와 동기화를 사용하려면 업데이트된 약관에 동의하세요";
 "terms_recovery_notification_title" = "업데이트된 서비스 약관";
 "terms_recovery_notification_body" = "먼저 업데이트된 약관에 동의해야 합니다. Auris를 열어 동의하세요.";

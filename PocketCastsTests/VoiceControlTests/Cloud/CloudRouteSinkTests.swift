@@ -3531,6 +3531,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         onAccountBlocked: ((CloudRouteSink.AccountBlock) -> Void)? = nil,
         isAppActive: (() -> Bool)? = nil,
         admittedWorkAuthority: (() -> GracePeriodSignal.AdmittedWorkAuthority?)? = nil,
+        markTermsNotCurrent: (() -> Void)? = nil,
         templates: SpokenTemplateResolver = SpokenTemplateResolver()
     ) -> (sink: CloudRouteSink, creations: () -> Int) {
         let cloudConfig = CloudConfig(defaults: defaults)
@@ -3548,6 +3549,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             accountBlock: accountBlock,
             onAccountBlocked: onAccountBlocked,
             isAppActive: isAppActive ?? { UIApplication.shared.applicationState == .active },
+            markTermsNotCurrent: markTermsNotCurrent ?? {},
             isConfigured: { !cloudConfig.baseUrl.isEmpty },
             audioPlayer: nil,
             playbackSink: playback,
@@ -3661,7 +3663,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     }
 
     /// Both gate branches are injectable (`isAppActive`), so the BACKGROUND line is asserted
-    /// too — a backgrounded app must not speak the foreground line (reviewer round on #250).
+    /// too — a backgrounded app must not speak the foreground line.
     func test_termsNotCurrentQuestion_inBackground_speaksTheBackgroundLine() async throws {
         try await assertHeldGateSpeaks(appActive: false, utteranceId: "u-terms-1b")
     }
@@ -3724,7 +3726,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
 
     /// The BACKGROUND branch of the wire error: a held account's `unauthorized` speaks the
     /// background line and still brings the way back (the hook fires), never the foreground
-    /// line (reviewer round on #250).
+    /// line.
     func test_unauthorizedWhileHeld_inBackground_speaksTheBackgroundLineAndFiresTheHook() async throws {
         try await assertHeldWireErrorSpeaks(appActive: false, utteranceId: "u-held-unauth-2")
     }
@@ -3764,8 +3766,31 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         }
     }
 
+    /// A wire `terms_outdated` while the stored fact says current flips the fact (via the
+    /// injected writer) exactly once, BEFORE the hook, so the notice's shouldPresent and
+    /// the Settings row both see the new fact when they run.
+    func test_wireTermsOutdated_flipsTheFactOnceBeforeTheHook() async throws {
+        self.pendingFixture =
+            """
+            event: error
+            data: {"code":"terms_outdated","message":""}
+
+            """
+        var order: [String] = []
+        let (sink, _) = makeGatedSink(
+            accountBlock: { nil },
+            onAccountBlocked: { _ in order.append("hook") },
+            isAppActive: { true },
+            markTermsNotCurrent: { order.append("flip") })
+        let result = await sink.routeToCloud(
+            request: "how long does a habit take to stick", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-terms-flip-1")
+        XCTAssertEqual(result.outcome, .failed(code: "terms_outdated"))
+        XCTAssertEqual(order, ["flip", "hook"], "the fact flips once, before the hook runs")
+    }
+
     /// A turn superseded before commitment drops SILENTLY — the terms_outdated failure it
-    /// carried must not pop the notice or post the notification (reviewer round on #250).
+    /// carried must not pop the notice or post the notification.
     func test_termsOutdatedOnAStaleSupersededTurn_firesNoHook() async throws {
         self.pendingFixture =
             """
@@ -3774,6 +3799,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
 
             """
         var hookCount = 0
+        var flipCount = 0
         let authority = GracePeriodSignal.AdmittedWorkAuthority(
             isAdmittedWork: { _, _ in true },
             hasAdmittedWork: { _ in true },
@@ -3783,12 +3809,14 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             accountBlock: { nil },
             onAccountBlocked: { _ in hookCount += 1 },
             isAppActive: { true },
-            admittedWorkAuthority: { authority })
+            admittedWorkAuthority: { authority },
+            markTermsNotCurrent: { flipCount += 1 })
         let result = await sink.routeToCloud(
             request: "how long does a habit take to stick", tier: .free,
             context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-stale-terms-1")
         XCTAssertNotEqual(result.outcome, .completed, "premise: the stale turn dropped")
         XCTAssertEqual(hookCount, 0, "a silently dropped stale turn must not bring the notice back")
+        XCTAssertEqual(flipCount, 0, "a silently dropped stale turn must not flip the fact")
     }
 
     private func makeSink(
