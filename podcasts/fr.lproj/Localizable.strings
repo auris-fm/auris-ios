@@ -4712,6 +4712,10 @@ Vous pouvez donc avoir l’esprit tranquille, sachant que le dur labeur consacr�
     <string>Merci, tes commentaires seront envoyés</string>
     <key>feedback_form_send_failed</key>
     <string>Tes commentaires n'ont pas pu être envoyés. Réessaie.</string>
+    <key>voice_control_not_available</key>
+    <string>Indisponible en %@.</string>
+    <key>voice_control_not_available_needs_os</key>
+    <string>Indisponible en %@ dans cette version d’iOS. Nécessite iOS 26.</string>
     <key>terms_recovery_settings_row</key>
     <string>Acceptez les Conditions mises à jour pour utiliser l'assistant et la synchronisation</string>
     <key>terms_recovery_notification_title</key>

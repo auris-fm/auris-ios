@@ -163,7 +163,7 @@ struct SetupRootView: View {
         }
     }
 
-    /// The language voice is in on this setup: the offer's choice, else the phone's own.
+    /// The language voice is in on this setup: the offer's choice when this phone can run it, else the phone's own.
     private var voiceLanguage: String {
         VoiceLanguages.current(chosenVoiceLanguage: OnboardingVoiceLanguageStore(defaults: defaults).chosenVoiceLanguage)
     }

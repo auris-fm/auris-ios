@@ -13,6 +13,20 @@ final class VoiceLanguagesTests: XCTestCase {
         XCTAssertEqual(VoiceLanguages.current(chosenVoiceLanguage: nil, appLanguage: nil), "en")
     }
 
+    /// The ONE resolution (the ASR's semantics): the onboarding choice wins when THIS phone can
+    /// run it; a choice this OS cannot run is ignored (not a blocker); otherwise the system
+    /// language; "en" when neither is reportable.
+    func test_current_appliesTheAsrSemantics() {
+        XCTAssertEqual(VoiceLanguages.current(chosenVoiceLanguage: "en", appLanguage: "zh", canTranslate: false), "en")
+        XCTAssertEqual(VoiceLanguages.current(chosenVoiceLanguage: "zh", appLanguage: "en", canTranslate: false), "en",
+                       "a choice this OS cannot run is ignored: the system language decides")
+        XCTAssertEqual(VoiceLanguages.current(chosenVoiceLanguage: "zh-Hans", appLanguage: "en", canTranslate: true), "zh")
+        XCTAssertEqual(VoiceLanguages.current(chosenVoiceLanguage: "it", appLanguage: "de", canTranslate: true), "de",
+                       "a choice outside the matrix is ignored")
+        XCTAssertEqual(VoiceLanguages.current(chosenVoiceLanguage: nil, appLanguage: "de", canTranslate: true), "de")
+        XCTAssertEqual(VoiceLanguages.current(chosenVoiceLanguage: nil, appLanguage: nil, canTranslate: true), "en")
+    }
+
     func test_supportedOnAPlatformThatCanTranslate_isTheWholeMatrix() {
         XCTAssertEqual(VoiceLanguages.supported(canTranslate: true), ["en", "zh", "ja", "ko", "yue", "de", "es", "fr"])
         for code in ["en", "zh", "ja", "ko", "yue", "de", "es", "fr", "zh-Hans", "fr-CA"] {

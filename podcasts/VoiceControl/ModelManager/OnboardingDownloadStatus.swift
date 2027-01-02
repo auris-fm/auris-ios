@@ -33,6 +33,7 @@ final class OnboardingDownloadStatus: ObservableObject {
     /// built so a choice made after launch shapes the next plan. Injectable
     /// for tests; production reads the voice language store.
     private let chosenLanguageProvider: () -> String?
+    private let appLanguageProvider: () -> String?
     /// Guards `begin()` against concurrent runs: two quick Retry taps, or a tap while the
     /// launch `begin()` is still fetching the manifest, must build one scheduler, not two.
     private var beginInFlight = false
@@ -57,6 +58,7 @@ final class OnboardingDownloadStatus: ObservableObject {
         languageOverride: String? = nil,
         cachedLfmReleaseProvider: @escaping () -> LfmRelease? = { ModelManager().cachedLfmRelease() },
         chosenLanguageProvider: @escaping () -> String? = { OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage },
+        appLanguageProvider: @escaping () -> String? = { Locale.current.language.languageCode?.identifier },
         planProvider: @escaping (String, URL, LfmRelease?) -> ModelDownloadPlan? = {
             OnboardingVoicePlanProvider.plan(languageCode: $0, modelsRoot: $1, lfmRelease: $2)
         },
@@ -71,6 +73,7 @@ final class OnboardingDownloadStatus: ObservableObject {
         self.languageOverride = languageOverride
         self.cachedLfmReleaseProvider = cachedLfmReleaseProvider
         self.chosenLanguageProvider = chosenLanguageProvider
+        self.appLanguageProvider = appLanguageProvider
         self.planProvider = planProvider
         self.canTranslate = canTranslate
     }
@@ -170,11 +173,14 @@ final class OnboardingDownloadStatus: ObservableObject {
         }
     }
 
-    /// The language whose plan is built: the onboarding choice when there is one, otherwise the
-    /// phone's own language. Read once the manifest has settled so a choice made mid-fetch
-    /// shapes this launch's plan, and read the same way for the on-disk lookup below.
+    /// The language whose plan is built: the voice language in use (`VoiceLanguages.current` —
+    /// the onboarding choice when this phone can run it, otherwise the phone's own language).
+    /// Read once the manifest has settled so a choice made mid-fetch shapes this launch's plan,
+    /// and read the same way for the on-disk lookup below.
     private var currentLanguage: String {
-        languageOverride ?? VoiceLanguages.current(chosenVoiceLanguage: chosenLanguageProvider())
+        languageOverride ?? VoiceLanguages.current(chosenVoiceLanguage: chosenLanguageProvider(),
+                                                   appLanguage: appLanguageProvider(),
+                                                   canTranslate: canTranslate)
     }
 
     private func beginOnce() async {

@@ -4714,6 +4714,10 @@ Pocket Casts Plus</string>
     <string>謝謝，您的意見回饋將會傳送</string>
     <key>feedback_form_send_failed</key>
     <string>您的意見回饋無法傳送。請再試一次。</string>
+    <key>voice_control_not_available</key>
+    <string>不支援%@。</string>
+    <key>voice_control_not_available_needs_os</key>
+    <string>此 iOS 版本暫不支援%@。需要 iOS 26。</string>
     <key>terms_recovery_settings_row</key>
     <string>同意更新後的條款以使用助手和同步</string>
     <key>terms_recovery_notification_title</key>

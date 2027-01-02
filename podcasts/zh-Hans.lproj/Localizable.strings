@@ -4714,6 +4714,10 @@ Auris。</string>
     <string>谢谢，您的反馈将会发送</string>
     <key>feedback_form_send_failed</key>
     <string>您的反馈无法发送。请重试。</string>
+    <key>voice_control_not_available</key>
+    <string>不支持%@。</string>
+    <key>voice_control_not_available_needs_os</key>
+    <string>此 iOS 版本暂不支持%@。需要 iOS 26。</string>
     <key>terms_recovery_settings_row</key>
     <string>同意更新后的条款以使用助手和同步</string>
     <key>terms_recovery_notification_title</key>

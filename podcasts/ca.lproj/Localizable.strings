@@ -4706,6 +4706,10 @@ Amb aquesta funció, la feina que has fet per a organitzar la teva pàgina de p�
     <string>Gràcies, els teus comentaris s'enviaran</string>
     <key>feedback_form_send_failed</key>
     <string>No s'han pogut enviar els teus comentaris. Torna-ho a provar.</string>
+    <key>voice_control_not_available</key>
+    <string>No disponible en %@.</string>
+    <key>voice_control_not_available_needs_os</key>
+    <string>No disponible en %@ en aquesta versió d’iOS. Requereix iOS 26.</string>
     <key>terms_recovery_settings_row</key>
     <string>Accepta els Termes actualitzats per utilitzar l'assistent i la sincronització</string>
     <key>terms_recovery_notification_title</key>

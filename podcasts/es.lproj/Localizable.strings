@@ -4714,6 +4714,10 @@ Con esta función, el trabajo que has hecho para organizar tu página de podcast
     <string>Gracias, tus comentarios se enviarán</string>
     <key>feedback_form_send_failed</key>
     <string>No se pudieron enviar tus comentarios. Inténtalo de nuevo.</string>
+    <key>voice_control_not_available</key>
+    <string>No disponible en %@.</string>
+    <key>voice_control_not_available_needs_os</key>
+    <string>No disponible en %@ en esta versión de iOS. Requiere iOS 26.</string>
     <key>terms_recovery_settings_row</key>
     <string>Acepta los Términos actualizados para usar el asistente y la sincronización</string>
     <key>terms_recovery_notification_title</key>

@@ -2,8 +2,9 @@ import Foundation
 
 class AsrBackendSelector {
 
-    /// The spec's language matrix — the SINGLE table. Both `supports` (Settings row
-    /// visibility) and `select` (activation) read it, so the two cannot drift apart.
+    /// The spec's language matrix — the SINGLE table. Both `supports`/`select` (activation)
+    /// and the Settings row's disabled state (`VoiceControlRowState`) read it, so the two
+    /// cannot drift apart.
     private enum BackendKind {
         case senseVoice
         case canaryFlash
@@ -15,12 +16,19 @@ class AsrBackendSelector {
     ]
 
     /// Whether the matrix has an ASR backend for this locale. Pure — no backend is
-    /// constructed. The Settings row gates its visibility on this same check, so
-    /// unsupported languages never see a dead Voice Control entry; selection fails
-    /// closed at activation time.
+    /// constructed. The Settings row no longer hides on it (voice-control-core.md: the
+    /// destination is always listed, disabled with a reason where this is false), but
+    /// activation still fails closed on the same check.
     static func supports(locale: Locale, canTranslate: Bool = VoiceLanguages.platformCanTranslate) -> Bool {
         guard let languageCode = locale.language.languageCode?.identifier else { return false }
-        return matrix[languageCode] != nil && VoiceLanguages.isSupported(languageCode, canTranslate: canTranslate)
+        return hasBackend(forLanguage: languageCode) && VoiceLanguages.isSupported(languageCode, canTranslate: canTranslate)
+    }
+
+    /// Whether the matrix has ANY backend for this language, whatever the OS version. Pure.
+    /// The Settings row reads it to tell the two disabled reasons apart: no backend at all
+    /// versus a backend this OS version cannot run.
+    static func hasBackend(forLanguage languageCode: String) -> Bool {
+        matrix[VoiceLanguages.primary(languageCode)] != nil
     }
 
     /// Selects the ASR backend by the device's OS locale, per the spec's matrix

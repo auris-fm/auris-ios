@@ -4714,6 +4714,10 @@ Auris на полную мощность.</string>
     <string>Спасибо, ваш отзыв будет отправлен</string>
     <key>feedback_form_send_failed</key>
     <string>Не удалось отправить отзыв. Попробуйте ещё раз.</string>
+    <key>voice_control_not_available</key>
+    <string>Язык «%@» не поддерживается.</string>
+    <key>voice_control_not_available_needs_os</key>
+    <string>Язык «%@» не поддерживается в этой версии iOS. Требуется iOS 26.</string>
     <key>terms_recovery_settings_row</key>
     <string>Примите обновлённые Условия, чтобы использовать ассистента и синхронизацию</string>
     <key>terms_recovery_notification_title</key>

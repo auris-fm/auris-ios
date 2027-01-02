@@ -55,14 +55,23 @@ enum VoiceLanguages {
         }
     }
 
-    /// The one answer to "which language is voice in": the offer's chosen language when there is
-    /// one, else the phone's own language; `"en"` when the phone reports none. Used by the ASR
-    /// backend, the translation gate, the download plan and the settings surface so they cannot
-    /// disagree. Spoken lines and the TTS warm-up do NOT read this: they use
+    /// The one answer to "which language is voice in", with the ASR's semantics: the offer's
+    /// chosen language when THIS phone can run it (a choice this OS cannot run is ignored, not
+    /// a blocker), otherwise the phone's own language; `"en"` when neither is reportable. Used
+    /// by the ASR backend, the translation gate, the download plan and the settings surface so
+    /// they cannot disagree. Spoken lines and the TTS warm-up do NOT read this: they use
     /// `SpokenTemplateResolver.spokenLocalization()` / `spokenLanguage()`, which map the same
     /// chosen language onto an `.lproj` bundle name (`zh` → `zh-Hans`).
     static func current(chosenVoiceLanguage: String? = OnboardingVoiceLanguageStore.shared.chosenVoiceLanguage,
-                        appLanguage: String? = Locale.current.language.languageCode?.identifier) -> String {
-        chosenVoiceLanguage ?? appLanguage ?? "en"
+                        appLanguage: String? = Locale.current.language.languageCode?.identifier,
+                        canTranslate: Bool = platformCanTranslate) -> String {
+        if let chosen = chosenVoiceLanguage, !chosen.isEmpty,
+           isSupported(chosen, canTranslate: canTranslate) {
+            return primary(chosen)
+        }
+        if let app = appLanguage, !app.isEmpty {
+            return primary(app)
+        }
+        return "en"
     }
 }
