@@ -8,6 +8,10 @@ class VoiceControlService: ObservableObject {
     static weak var shared: VoiceControlService?
 
     @Published private(set) var isListening = false
+    private let inputLevelSubject = PassthroughSubject<Float, Never>()
+    /// The raw per-capture-buffer microphone RMS (float domain, not normalised), for
+    /// onboarding's wave, which normalises and smooths it.
+    var inputLevel: AnyPublisher<Float, Never> { inputLevelSubject.eraseToAnyPublisher() }
     @Published private(set) var listeningMode: ListeningMode = .wakeWord
     @Published private(set) var gateState: GateState = .off(reason: .noContext)
     @Published private(set) var gatePosture = GatePosture(
@@ -1287,6 +1291,12 @@ class VoiceControlService: ObservableObject {
         asrEngine.onStageTiming = { [weak self] timing in
             self?.latestStageTiming = timing
         }
+        // Step 3's wave follows the microphone's real input level: the engine's per-buffer RMS
+        // (a number, never audio) reaches onboarding as a plain publisher alongside
+        // `captureRunning`.
+        asrEngine.onInputLevel = { [weak self] rms in
+            self?.inputLevelSubject.send(rms)
+        }
         // The segmentation fault must reach something outside the audio component. Recording it
         // here makes the interruption inspectable (a listener such as the UI can read
         // `latestSegmentationFault`) and logs it alongside the other pipeline state, rather than
@@ -2197,7 +2207,9 @@ class VoiceControlService: ObservableObject {
     /// ran under 60 s (`mic_restart_withheld`).
     private func accountCaptureEnd(posture: GatePosture, wasCapturing: Bool) {
         guard wasCapturing else { return }
-        let userRequested = !posture.setup.enabledByUser.isAllowed
+        // Opening a screen that releases the mic (Help & feedback, voice-control-core.md
+        // `NotYieldingMic`) is also the user's own doing: its stop is INFO with no resumption.
+        let userRequested = !posture.setup.enabledByUser.isAllowed || !posture.conflicts.notYieldingMic.isAllowed
         // The route moving away WITHOUT an exposure loss is a conflict,
         // context or setup blocker appearing — listening no longer allowed;
         // its clearing is a trigger that re-arms anyway. And because the
@@ -2518,7 +2530,9 @@ final class MicLifecycleLogger {
             // remember its reason set so `mic_acquisition_skipped` only fires if
             // the blockers change afterwards.
             loggedSkippedReasons = reasons
-            let userRequested = !posture.setup.enabledByUser.isAllowed
+            // Opening a screen that releases the mic (Help & feedback, voice-control-core.md
+            // `NotYieldingMic`) is also the user's own doing: its stop is INFO, not ERROR.
+            let userRequested = !posture.setup.enabledByUser.isAllowed || !posture.conflicts.notYieldingMic.isAllowed
             emit(event: "mic_capture_stopped", level: userRequested ? .info : .error,
                  reasons: reasons, posture: posture, route: route, priorCapture: wasCapturing)
         } else if !isCapturing && !posture.allowed && reasons != loggedSkippedReasons {
@@ -2583,6 +2597,7 @@ final class MicLifecycleLogger {
         if !posture.conflicts.notCasting.isAllowed { reasons.append("NotCasting") }
         if !posture.conflicts.batteryOk.isAllowed { reasons.append("BatteryOk") }
         if !posture.conflicts.otherAppPlaying.isAllowed { reasons.append("OtherAppPlaying") }
+        if !posture.conflicts.notYieldingMic.isAllowed { reasons.append("NotYieldingMic") }
         if posture.context == .none { reasons.append("ListeningContext") }
         if posture.offReason == .audioSessionInterrupted { reasons.append("AudioSessionInterrupted") }
         if posture.micExposure == .noMic { reasons.append("NoMic") }

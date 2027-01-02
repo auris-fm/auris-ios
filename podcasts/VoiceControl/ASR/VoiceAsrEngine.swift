@@ -754,6 +754,8 @@ class VoiceAsrEngine {
     /// Emitted after ASR with monotonic stage durations per
     /// recognition-pipeline.md "Production Recognition Latency Metrics".
     var onStageTiming: ((PipelineStageTiming) -> Void)?
+    /// Each capture buffer's RMS (a level number, never audio), delivered on the main actor.
+    var onInputLevel: ((Float) -> Void)?
 
     /// Surfaces a segmentation fault the user must be told about.
     ///
@@ -1315,6 +1317,11 @@ class VoiceAsrEngine {
                 return
             }
             self.segmenter.process(samples, capturedAt: capturedAt, session: tapSession)
+        }
+        capture.onInputLevel = { [weak self] rms in
+            self?.deliverOnMain { engine in
+                engine.onInputLevel?(rms)
+            }
         }
     }
 

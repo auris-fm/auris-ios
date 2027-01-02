@@ -6,7 +6,7 @@ class AccountViewController: UIViewController {
     // Auris: no Plus/purchases (upgrade/upgrade view/cancel subscription),
     // no supporter contributions, no change email/password — sessions have no
     // password and email is not changeable (accounts plan).
-    enum TableRow { case newsletter, logout, deleteAccount, privacyPolicy, termsOfUse }
+    enum TableRow { case updatedTerms, newsletter, logout, deleteAccount, privacyPolicy, termsOfUse }
     var tableData: [[TableRow]] = [[.newsletter], [.privacyPolicy, .termsOfUse], [.logout], [.deleteAccount]]
 
     static let newsletterCellId = "NewsletterCellId"
@@ -57,6 +57,12 @@ class AccountViewController: UIViewController {
         NotificationCenter.default.addObserver(self, selector: #selector(iapProductsFailed), name: ServerNotifications.iapProductsFailed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(subscriptionStatusChanged), name: ServerNotifications.subscriptionStatusChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(themeDidChange), name: Constants.Notifications.themeChanged, object: nil)
+        // accounts.md "After Not now": the account row must also drop live — agreeing from
+        // the row dismisses an alert, which does not trigger viewWillAppear.
+        NotificationCenter.default.addObserver(self, selector: #selector(termsNotCurrentChanged),
+                                               name: .accountTermsNotCurrent, object: UserDefaults.standard)
+        NotificationCenter.default.addObserver(self, selector: #selector(termsAccepted),
+                                               name: .accountTermsAccepted, object: UserDefaults.standard)
 
         tableView.tableHeaderView = updatedHeaderContentView
     }
@@ -83,6 +89,22 @@ class AccountViewController: UIViewController {
         AppTheme.defaultStatusBarStyle()
     }
 
+    @objc private func termsNotCurrentChanged() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.updateDisplayedData()
+        }
+    }
+
+    @objc private func termsAccepted() {
+        // The account row must drop live — agreeing from the row dismisses an alert, which
+        // does not hit viewWillAppear.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.updateDisplayedData()
+        }
+    }
+
     @objc private func subscriptionStatusChanged() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
@@ -95,7 +117,15 @@ class AccountViewController: UIViewController {
         headerViewModel.update()
 
         let accountOptions: [TableRow] = [.newsletter]
-        updateTableRows(newRows: [accountOptions, [.privacyPolicy, .termsOfUse], [.logout], [.deleteAccount]])
+        // accounts.md "After Not now": the account screen opens the updated-terms
+        // notice too while the session is held on terms.
+        var sections: [[TableRow]] = []
+        if TermsRecovery.showsAccountRow(isSignedIn: SyncManager.isUserLoggedIn(),
+                                         termsCurrent: ServerSettings.accountTermsCurrent(defaults: .standard)) {
+            sections.append([.updatedTerms])
+        }
+        sections.append(contentsOf: [accountOptions, [.privacyPolicy, .termsOfUse], [.logout], [.deleteAccount]])
+        updateTableRows(newRows: sections)
     }
 
     @objc func iapProductsUpdated() {

@@ -251,3 +251,8 @@
 "voice_control_not_available" = "未支援%@。";
 /* Settings → Voice Control: the disabled row's line where the voice language needs a newer iOS version (translation needs iOS 26). */
 "voice_control_not_available_needs_os" = "呢個 iOS 版本未支援%@。需要 iOS 26。";
+
+/* accounts.md "After Not now": terms hold recovery. */
+"terms_recovery_settings_row" = "同意更新咗嘅條款先可以用助理同同步";
+"terms_recovery_notification_title" = "更新咗嘅服務條款";
+"terms_recovery_notification_body" = "你要先同意更新咗嘅條款。打開 Auris 嚟同意。";

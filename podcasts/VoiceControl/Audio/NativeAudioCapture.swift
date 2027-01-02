@@ -45,6 +45,9 @@ protocol AudioCaptureSource: AnyObject {
     /// the restarted session's value by the time an old buffer is delivered and the old audio
     /// would pass as new.
     var onCapturedSamples: (([Float], MonotonicTime?, Int) -> Void)? { get set }
+    /// Each converted buffer's RMS (a level number, never audio), delivered on the processing
+    /// queue alongside the samples.
+    var onInputLevel: ((Float) -> Void)? { get set }
     func start() throws
     func stop(keepSession: Bool)
 }
@@ -107,6 +110,7 @@ class NativeAudioCapture: AudioCaptureSource {
     /// buffer's own `AVAudioTime`), or nil when that host time is invalid on the route, plus the
     /// session of the tap that produced them.
     var onCapturedSamples: (([Float], MonotonicTime?, Int) -> Void)?
+    var onInputLevel: ((Float) -> Void)?
 
     /// See `AudioCaptureSource.onCaptureInterrupted`. Reported on no
     /// particular thread; the owner hops itself.
@@ -231,7 +235,11 @@ class NativeAudioCapture: AudioCaptureSource {
                     FileLog.shared.addMessage("[VoicePipeline] First buffer: \(converted.count) samples, min=\(String(format: "%.6f", minVal)) max=\(String(format: "%.6f", maxVal))")
                     FileLog.shared.forceFlush()
                 }
-                tapTelemetry.record(rms: CaptureTelemetry.rms(of: converted))
+                let bufferRMS = CaptureTelemetry.rms(of: converted)
+                tapTelemetry.record(rms: bufferRMS)
+                if let onInputLevel = self.onInputLevel {
+                    onInputLevel(bufferRMS)
+                }
                 if let report = tapTelemetry.takeReport(
                     now: Date(),
                     interval: Self.telemetryInterval

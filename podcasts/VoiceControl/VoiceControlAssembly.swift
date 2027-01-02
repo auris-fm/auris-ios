@@ -544,7 +544,7 @@ class VoiceControlAssembly {
                     case .signedOut:
                         signInSheetPresenter.presentSignInSheet()
                     case .termsNotCurrent:
-                        Task { @MainActor in TermsNoticePresenter.presentFromKeyWindow() }
+                        TermsRecovery.respondToRefusal(appIsActive: UIApplication.shared.applicationState == .active)
                     }
                 },
                 // PARITY WINDOW (Android parity): the straggler window reads the engine's

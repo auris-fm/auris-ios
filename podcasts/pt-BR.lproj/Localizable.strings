@@ -4718,5 +4718,11 @@ Então, pode ficar tranquilo porque enquanto você organiza sua página de podca
     <string>Indisponível em %@.</string>
     <key>voice_control_not_available_needs_os</key>
     <string>Indisponível em %@ nesta versão do iOS. Requer iOS 26.</string>
-  </dict>
+    <key>terms_recovery_settings_row</key>
+    <string>Aceite os Termos atualizados para usar o assistente e a sincronização</string>
+    <key>terms_recovery_notification_title</key>
+    <string>Termos de serviço atualizados</string>
+    <key>terms_recovery_notification_body</key>
+    <string>Você precisa aceitar os Termos atualizados primeiro. Abra o Auris para aceitar.</string>
+    </dict>
 </plist>

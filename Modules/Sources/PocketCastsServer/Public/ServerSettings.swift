@@ -436,6 +436,13 @@ public extension ServerSettings {
                 NotificationCenter.default.post(name: .accountTermsNotCurrent, object: defaults)
             }
         }
+        // Agreeing flips the fact back to true: the row disappears and the gates open
+        // without a relaunch (accounts.md "After Not now").
+        if !wasCurrent, current {
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .accountTermsAccepted, object: defaults)
+            }
+        }
     }
 
     class func clearAccountTermsCurrent(defaults: UserDefaults = .standard) {

@@ -4710,5 +4710,11 @@ Amb aquesta funció, la feina que has fet per a organitzar la teva pàgina de p�
     <string>No disponible en %@.</string>
     <key>voice_control_not_available_needs_os</key>
     <string>No disponible en %@ en aquesta versió d’iOS. Requereix iOS 26.</string>
-  </dict>
+    <key>terms_recovery_settings_row</key>
+    <string>Accepta els Termes actualitzats per utilitzar l'assistent i la sincronització</string>
+    <key>terms_recovery_notification_title</key>
+    <string>Termes del servei actualitzats</string>
+    <key>terms_recovery_notification_body</key>
+    <string>Primer has d'acceptar els Termes actualitzats. Obre Auris per acceptar-los.</string>
+    </dict>
 </plist>

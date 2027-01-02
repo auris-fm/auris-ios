@@ -105,10 +105,6 @@ struct SetupWakeWordModel {
         self.now = now
     }
 
-    /// The wave the screen shows: while step 3 listens there is no wave — just the panel with
-    /// "“Auris”". The wave appears only once the wake word is detected, inside the heard panel.
-    var showsListeningWave: Bool { didHearYou }
-
     /// The heard-state footnote under the panel ("You can go on; voice finishes getting ready in
     /// the background."). It belongs to the downloading state only.
     func heardFootline(downloadPercent: Int?) -> String? {

@@ -235,6 +235,9 @@ class ProfileViewController: PCViewController, UITableViewDataSource, UITableVie
 
     private func refreshTapped() {
         Analytics.track(.profileRefreshButtonTapped)
+        // accounts.md "After Not now": the Refresh button is a manual sync — the hold
+        // re-offers the notice at once (same helper as pull-to-refresh).
+        Task { @MainActor in TermsRecovery.reofferIfHeld() }
 
         isRefreshAnimating = true
         lastRefreshTime.text = L10n.refreshing

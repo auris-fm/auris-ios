@@ -196,9 +196,16 @@ class LiveConditionMonitor: ObservableObject {
         return .none
     }
 
+    /// The screen-owned mic yield request (`MicYieldRequest`, voice-control-core.md
+    /// `NotYieldingMic`): while Help & feedback is open the conflicts rule blocks and the
+    /// mic is released to keyboard dictation.
+    private let micYieldRequest: MicYieldRequest
+
     init(gracePeriodSignal: GracePeriodSignal,
          playbackContextPublisher: AnyPublisher<Bool, Never>? = nil,
-         setupListening: SetupListening = .finished) {
+         setupListening: SetupListening = .finished,
+         micYieldRequest: MicYieldRequest = .shared) {
+        self.micYieldRequest = micYieldRequest
         self.foregroundSource = ForegroundConditionSource(gracePeriodSignal: gracePeriodSignal)
         self.gracePeriodSignal = gracePeriodSignal
         self.playbackContextSource = playbackContextPublisher.map { PlaybackContextConditionSource(publisher: $0) }
@@ -218,16 +225,19 @@ class LiveConditionMonitor: ObservableObject {
         // its change event), so `notOnCall` is permanently `.allowed` and the `.onCall` off
         // reason was unreachable. Deleted per monthly review; restoring a call check means
         // wiring a real observer and re-introducing the case.
+        micYieldRequest.$open
+            .sink { [weak self] open in
+                guard let self else { return }
+                FileLog.shared.addMessage("[VoicePipeline] MicYield: \(open)")
+                self.conflicts.notYieldingMic = open ? .blocked(reason: "NotYieldingMic") : .allowed
+            }
+            .store(in: &cancellables)
+
         batterySource.publisher
             .sink { [weak self] in
                 guard let self else { return }
                 FileLog.shared.addMessage("[VoicePipeline] Battery: \($0)")
-                self.conflicts = GateConflicts(
-                    notOnCall: self.conflicts.notOnCall,
-                    notCasting: self.conflicts.notCasting,
-                    batteryOk: $0,
-                    otherAppPlaying: self.conflicts.otherAppPlaying
-                )
+                self.conflicts.batteryOk = $0
             }
             .store(in: &cancellables)
 
@@ -235,12 +245,7 @@ class LiveConditionMonitor: ObservableObject {
             .sink { [weak self] in
                 guard let self else { return }
                 FileLog.shared.addMessage("[VoicePipeline] Casting: \($0)")
-                self.conflicts = GateConflicts(
-                    notOnCall: self.conflicts.notOnCall,
-                    notCasting: $0,
-                    batteryOk: self.conflicts.batteryOk,
-                    otherAppPlaying: self.conflicts.otherAppPlaying
-                )
+                self.conflicts.notCasting = $0
             }
             .store(in: &cancellables)
 
@@ -248,12 +253,7 @@ class LiveConditionMonitor: ObservableObject {
             .sink { [weak self] in
                 guard let self else { return }
                 FileLog.shared.addMessage("[VoicePipeline] OtherAppPlaying: \($0)")
-                self.conflicts = GateConflicts(
-                    notOnCall: self.conflicts.notOnCall,
-                    notCasting: self.conflicts.notCasting,
-                    batteryOk: self.conflicts.batteryOk,
-                    otherAppPlaying: $0
-                )
+                self.conflicts.otherAppPlaying = $0
             }
             .store(in: &cancellables)
 
@@ -310,12 +310,9 @@ class LiveConditionMonitor: ObservableObject {
     /// backstop tick. CombineLatest re-emits on any input publish, so this
     /// runs the whole gate with fresh samples.
     func recheck() {
-        conflicts = GateConflicts(
-            notOnCall: conflicts.notOnCall,
-            notCasting: castingSource.current,
-            batteryOk: batterySource.current,
-            otherAppPlaying: otherAppPlayingSource.current
-        )
+        conflicts.notCasting = castingSource.current
+        conflicts.batteryOk = batterySource.current
+        conflicts.otherAppPlaying = otherAppPlayingSource.current
     }
 
     func updateModelsReady(_ condition: GateCondition) {

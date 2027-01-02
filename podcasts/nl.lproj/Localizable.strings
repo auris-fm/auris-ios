@@ -4714,5 +4714,11 @@ Je kan nu dus met een gerust hart de lay-out van de pagina podcasts gaan aanpass
     <string>Niet beschikbaar in het %@.</string>
     <key>voice_control_not_available_needs_os</key>
     <string>Niet beschikbaar in het %@ in deze iOS-versie. Vereist iOS 26.</string>
-  </dict>
+    <key>terms_recovery_settings_row</key>
+    <string>Accepteer de bijgewerkte Voorwaarden om de assistent en synchronisatie te gebruiken</string>
+    <key>terms_recovery_notification_title</key>
+    <string>Bijgewerkte servicevoorwaarden</string>
+    <key>terms_recovery_notification_body</key>
+    <string>Je moet eerst de bijgewerkte Voorwaarden accepteren. Open Auris om te accepteren.</string>
+    </dict>
 </plist>

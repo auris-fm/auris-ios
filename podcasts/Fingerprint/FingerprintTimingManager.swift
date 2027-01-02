@@ -188,13 +188,30 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
     /// Where the Auris reference comes from. Injected so a test can hold the fetch open and reach
     /// the bounded wait; production uses the shared fetcher.
     private let cloudReferenceFetcher: any CloudReferenceFetching
+    /// Opens the episode audio for the two fixed-window decode loops
+    /// (`streamFingerprint` and `streamFingerprintBounded`). Injected so a test can hand
+    /// back a reader that fails transiently; production opens a plain AVAudioFile.
+    /// `streamFingerprintGrowing` still opens its own `AVAudioFile` directly (it has its
+    /// own stall-retry loop).
+    private let audioFileOpener: (URL) throws -> any FingerprintAudioReading
+    /// Called when a continuous stream's decode loop has ended, with that
+    /// stream's generation. Invoked on `queue` — after every mapping commit the
+    /// stream queued before it — so a caller that observes the current
+    /// generation's callback knows both the decode and the matching are done.
+    /// Injected for the tests that wait for a pass to finish; production
+    /// ignores it.
+    private let onPassFinished: (Int) -> Void
 
     init(
         aurisReferenceWaitSeconds: Double = FingerprintConstants.aurisReferenceWaitSeconds,
-        cloudReferenceFetcher: any CloudReferenceFetching = CloudFingerprintReferenceFetcher.shared
+        cloudReferenceFetcher: any CloudReferenceFetching = CloudFingerprintReferenceFetcher.shared,
+        audioFileOpener: @escaping (URL) throws -> any FingerprintAudioReading = { try AVAudioFileReading(url: $0) },
+        onPassFinished: @escaping (Int) -> Void = { _ in }
     ) {
         self.aurisReferenceWaitSeconds = aurisReferenceWaitSeconds
         self.cloudReferenceFetcher = cloudReferenceFetcher
+        self.audioFileOpener = audioFileOpener
+        self.onPassFinished = onPassFinished
         super.init()
         NotificationCenter.default.addObserver(
             self,
@@ -932,6 +949,13 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
         return queue.sync { context?.duration }
     }
 
+    /// The generation of the pass preparation has armed (or is running). `-1`
+    /// when no pass is armed.
+    func debugCurrentGeneration() -> Int {
+        dispatchPrecondition(condition: .notOnQueue(queue))
+        return queue.sync { context?.generation ?? -1 }
+    }
+
     func debugMappingSnapshot() -> [TimeMappingEntry] {
         dispatchPrecondition(condition: .notOnQueue(queue))
         return queue.sync { main.playbackToReference }
@@ -1325,6 +1349,10 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
         main.filterLastTrusted = cached.entries.last
         let coverage = cached.entries.count
         updateState(.active(coverage: coverage))
+        // No stream runs for an adopted pass, so signal completion here — on
+        // `queue`, with the mapping already committed — for the same contract
+        // `startStream` honours when a pass ends by decoding.
+        onPassFinished(ctx.generation)
         if !hasReachedActive {
             hasReachedActive = true
             track(.syncedTranscriptsPreparationCompleted, properties: [
@@ -1392,6 +1420,12 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
         let aligned = Self.alignToWindowGrid(position)
         generationQueue.async { [weak self] in
             guard let self else { return }
+            defer {
+                // On `queue`, so it lands after every mapping commit this
+                // stream queued — observing it means decode and matching are
+                // both finished for `ctx.generation`.
+                self.queue.async { self.onPassFinished(ctx.generation) }
+            }
             do {
                 if ctx.isStreaming {
                     try self.streamFingerprintGrowing(context: ctx, startingAt: aligned)
@@ -1415,6 +1449,44 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
                     "FingerprintTimingManager: streaming fingerprint failed — \(error.localizedDescription)"
                 )
                 self.finishIfStillPreparing(terminalState: .failed(error), context: ctx)
+            }
+        }
+    }
+
+    /// Read one chunk, retrying the same frame range a bounded number of times
+    /// when the read throws transiently. A loaded host (or a busy device) can
+    /// make `AVAudioFile.read` fail mid-pass with a bare `error 0`; the frame
+    /// position is unchanged after a failed read, so retrying reads the same
+    /// range and one lost retry round-trip is far cheaper than aborting the
+    /// whole preparation and leaving the transcript unsynced for the rest of
+    /// the episode. Retries apply only to genuinely unexpected errors —
+    /// cancellation still propagates untouched.
+    private func readWithRetry(
+        _ file: any FingerprintAudioReading,
+        into buffer: AVAudioPCMBuffer,
+        frameCount: AVAudioFrameCount,
+        isCancelled: () -> Bool
+    ) throws {
+        let maxAttempts = 3
+        let retryDelaySeconds: TimeInterval = 0.2
+        for attempt in 1...maxAttempts {
+            if isCancelled() { throw StreamError.cancelled }
+            let framePosition = file.framePosition
+            do {
+                try file.read(into: buffer, frameCount: frameCount)
+                return
+            } catch StreamError.cancelled {
+                throw StreamError.cancelled
+            } catch {
+                guard attempt < maxAttempts else { throw error }
+                FileLog.shared.addMessage(
+                    "FingerprintTimingManager: chunk read failed (attempt \(attempt)/\(maxAttempts)) — \(error.localizedDescription); retrying"
+                )
+                buffer.frameLength = 0
+                // AVAudioFile does not promise where a failed read leaves the
+                // position; pin the retry to the same range.
+                file.framePosition = framePosition
+                Thread.sleep(forTimeInterval: retryDelaySeconds)
             }
         }
     }
@@ -1486,11 +1558,7 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
     private func streamFingerprint(context ctx: GenerationContext, startingAt startSeconds: Double) throws {
         // Force the reader to hand us non-interleaved Float32 PCM so
         // `buffer.floatChannelData` is never nil regardless of the on-disk format.
-        let audioFile = try AVAudioFile(
-            forReading: ctx.audioFileURL,
-            commonFormat: .pcmFormatFloat32,
-            interleaved: false
-        )
+        let audioFile = try audioFileOpener(ctx.audioFileURL)
         let format = audioFile.processingFormat
         let sampleRate = UInt32(format.sampleRate)
         let channels = UInt16(format.channelCount)
@@ -1517,7 +1585,7 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
             if ctx.isCancelled() { throw StreamError.cancelled }
             let nextChunkStartSeconds = Double(audioFile.framePosition) / format.sampleRate
             try throttleIfBeyondLookahead(nextChunkStartSeconds: nextChunkStartSeconds, context: ctx)
-            try audioFile.read(into: buffer, frameCount: chunkFrames)
+            try readWithRetry(audioFile, into: buffer, frameCount: chunkFrames) { ctx.isCancelled() }
             if buffer.frameLength == 0 { break }
 
             Self.interleave(buffer, into: &interleaved)
@@ -1551,11 +1619,7 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
         flag: CancellationFlag,
         into acc: inout MappingAccumulator
     ) throws {
-        let audioFile = try AVAudioFile(
-            forReading: audioFileURL,
-            commonFormat: .pcmFormatFloat32,
-            interleaved: false
-        )
+        let audioFile = try audioFileOpener(audioFileURL)
         let format = audioFile.processingFormat
         let sampleRate = UInt32(format.sampleRate)
         let channels = UInt16(format.channelCount)
@@ -1584,7 +1648,7 @@ final class FingerprintTimingManager: NSObject, @unchecked Sendable {
             if flag.isCancelled { throw StreamError.cancelled }
             let framesRemaining = AVAudioFrameCount(endFrame - audioFile.framePosition)
             let framesToRead = min(framesRemaining, chunkFrames)
-            try audioFile.read(into: buffer, frameCount: framesToRead)
+            try readWithRetry(audioFile, into: buffer, frameCount: framesToRead) { flag.isCancelled }
             if buffer.frameLength == 0 { break }
 
             Self.interleave(buffer, into: &interleaved)

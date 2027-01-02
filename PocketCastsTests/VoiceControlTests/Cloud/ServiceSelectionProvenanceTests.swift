@@ -16,6 +16,7 @@ final class ConstantSpeechClassifier: SpeechFrameClassifier {
 /// A capture substitute: records that capture was requested, opens no microphone, and can deliver
 /// a buffer as the real capture would.
 final class FakeAudioCapture: AudioCaptureSource {
+    var onInputLevel: ((Float) -> Void)?
     var onCapturedSamples: (([Float], MonotonicTime?, Int) -> Void)?
     var onCaptureInterrupted: ((String, Int) -> Void)?
     var tapSession: Int = 0

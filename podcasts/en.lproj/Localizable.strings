@@ -6962,3 +6962,8 @@
 "voice_control_not_available" = "Not available in %@.";
 /* Settings → Voice Control: the disabled row's line where the voice language needs a newer iOS version (translation needs iOS 26). */
 "voice_control_not_available_needs_os" = "Not available in %@ on this version of iOS. Needs iOS 26.";
+
+/* accounts.md "After Not now": terms hold recovery. */
+"terms_recovery_settings_row" = "Agree to the updated Terms to use the assistant and sync";
+"terms_recovery_notification_title" = "Updated Terms of Service";
+"terms_recovery_notification_body" = "You need to agree to the updated Terms first. Open Auris to agree.";

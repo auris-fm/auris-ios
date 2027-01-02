@@ -703,6 +703,7 @@ final class CountingClassifier: SpeechFrameClassifier {
 }
 
 final class HoldableCapture: AudioCaptureSource {
+    var onInputLevel: ((Float) -> Void)?
     var onCapturedSamples: (([Float], MonotonicTime?, Int) -> Void)?
     var onCaptureInterrupted: ((String, Int) -> Void)?
     var tapSession: Int = 0
@@ -726,6 +727,7 @@ final class HoldableCapture: AudioCaptureSource {
 }
 
 final class RecordingCapture: AudioCaptureSource {
+    var onInputLevel: ((Float) -> Void)?
     var onCapturedSamples: (([Float], MonotonicTime?, Int) -> Void)?
     var onCaptureInterrupted: ((String, Int) -> Void)?
     var tapSession: Int = 0

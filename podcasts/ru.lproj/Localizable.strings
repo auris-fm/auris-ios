@@ -4718,5 +4718,11 @@ Auris на полную мощность.</string>
     <string>Язык «%@» не поддерживается.</string>
     <key>voice_control_not_available_needs_os</key>
     <string>Язык «%@» не поддерживается в этой версии iOS. Требуется iOS 26.</string>
-  </dict>
+    <key>terms_recovery_settings_row</key>
+    <string>Примите обновлённые Условия, чтобы использовать ассистента и синхронизацию</string>
+    <key>terms_recovery_notification_title</key>
+    <string>Обновлённые условия обслуживания</string>
+    <key>terms_recovery_notification_body</key>
+    <string>Сначала нужно принять обновлённые Условия. Откройте Auris, чтобы принять их.</string>
+    </dict>
 </plist>

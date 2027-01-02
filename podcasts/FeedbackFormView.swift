@@ -7,6 +7,9 @@ struct FeedbackFormView: View {
     @EnvironmentObject var theme: Theme
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model: FeedbackFormModel
+    /// voice-control-core.md `NotYieldingMic`: the form is where the user types and wants
+    /// keyboard dictation, so the mic is released to it while the form is on screen.
+    @State private var micYield = MicYieldDriver()
 
     @MainActor
     init(model: FeedbackFormModel? = nil) {
@@ -41,6 +44,8 @@ struct FeedbackFormView: View {
             Toast.show(L10n.feedbackFormSent)
             dismiss()
         }
+        .onAppear { micYield.formVisibilityChanged(true) }
+        .onDisappear { micYield.formVisibilityChanged(false) }
     }
 
     private var messageField: some View {

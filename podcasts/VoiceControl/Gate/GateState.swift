@@ -35,20 +35,28 @@ struct GateSetup: Equatable {
 }
 
 struct GateConflicts: Equatable {
-    let notOnCall: GateCondition
-    let notCasting: GateCondition
-    let batteryOk: GateCondition
-    let otherAppPlaying: GateCondition
+    // Each field is updated only by its own source (the sinks and `recheck()` set one field,
+    // never rebuild), so no update can drop another — a screen's mic-yield request survives a
+    // battery or audio change, and a conflict survives the request opening.
+    var notOnCall: GateCondition
+    var notCasting: GateCondition
+    var batteryOk: GateCondition
+    var otherAppPlaying: GateCondition
+    /// Help & feedback (or another screen that needs the mic itself) has asked voice control
+    /// to release the microphone while it is open (voice-control-core.md `NotYieldingMic`).
+    var notYieldingMic: GateCondition = .allowed
 
     var isClear: Bool {
         notOnCall.isAllowed && notCasting.isAllowed && batteryOk.isAllowed && otherAppPlaying.isAllowed
+            && notYieldingMic.isAllowed
     }
 
     static let noneBlocked = GateConflicts(
         notOnCall: .allowed,
         notCasting: .allowed,
         batteryOk: .allowed,
-        otherAppPlaying: .allowed
+        otherAppPlaying: .allowed,
+        notYieldingMic: .allowed
     )
 }
 
