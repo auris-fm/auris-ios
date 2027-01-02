@@ -41,7 +41,7 @@ public extension NSNotification.Name {
     static let accountTermsNotCurrent = NSNotification.Name("Server.Account.TermsNotCurrent")
     /// Posted when the stored terms fact turns true again (the user agreed to the
     /// updated Terms): the hold is over, the Settings row and the account row go away,
-    /// and the gates open at once. accounts.md "After Not now" .
+    /// and the gates open at once. accounts.md "After Not now".
     static let accountTermsAccepted = NSNotification.Name("Server.Account.TermsAccepted")
 
     /// When a user has signed in, signed out, or been signed in during account creation

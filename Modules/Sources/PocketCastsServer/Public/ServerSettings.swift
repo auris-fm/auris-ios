@@ -437,7 +437,7 @@ public extension ServerSettings {
             }
         }
         // Agreeing flips the fact back to true: the row disappears and the gates open
-        // without a relaunch (accounts.md "After Not now", the spec (accounts.md "After Not now")).
+        // without a relaunch (accounts.md "After Not now").
         if !wasCurrent, current {
             DispatchQueue.main.async {
                 NotificationCenter.default.post(name: .accountTermsAccepted, object: defaults)

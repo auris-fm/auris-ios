@@ -3,7 +3,7 @@ import PocketCastsServer
 import PocketCastsUtils
 import UserNotifications
 
-/// accounts.md "After Not now" : in the background the app posts at most one
+/// accounts.md "After Not now": in the background the app posts at most one
 /// notification that opens the notice, until the user opens the notice or agrees; with
 /// notification permission off it posts none (the Settings row and the next-launch notice
 /// still lead back).
@@ -21,6 +21,22 @@ enum TermsRecoveryNotifier {
     /// posted since the notice was last opened or the terms agreed.
     static func shouldPost(isHeld: Bool, authorized: Bool, alreadyNotified: Bool) -> Bool {
         isHeld && authorized && !alreadyNotified
+    }
+
+    /// One app-level observer spends the allowance where the session ends, whatever screen
+    /// is alive (reviewer round on auris-ios#250): agreeing (`accountTermsAccepted`) and any
+    /// sign-out — user-initiated or forced (`userLoginDidChange`). The view-controller
+    /// observers were a fix only when those screens happened to be open.
+    private static var observers: [NSObjectProtocol] = []
+
+    static func observeSessionChanges(defaults: UserDefaults = .standard) {
+        guard observers.isEmpty else { return }
+        observers.append(NotificationCenter.default.addObserver(
+            forName: .accountTermsAccepted, object: defaults, queue: .main
+        ) { _ in clearNotified(defaults: defaults) })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: .userLoginDidChange, object: nil, queue: .main
+        ) { _ in clearNotified(defaults: defaults) })
     }
 
     static func wasNotified(defaults: UserDefaults = .standard) -> Bool {

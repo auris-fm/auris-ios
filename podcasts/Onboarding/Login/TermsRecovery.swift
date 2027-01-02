@@ -1,7 +1,7 @@
 import Foundation
 import PocketCastsServer
 
-/// accounts.md "After Not now" : the hold stays visible and reachable.
+/// accounts.md "After Not now": the hold stays visible and reachable.
 /// While `terms_current` is false the app shows a Settings row that opens the notice,
 /// the account screen opens the notice too, a held action re-offers it, a cloud turn
 /// answered on the phone renders `terms_outdated`, and at most one background
@@ -31,6 +31,21 @@ enum TermsRecovery {
     /// in the app's foreground or in the background.
     static func spokenTemplateKey(appInForeground: Bool) -> String {
         appInForeground ? "cloud_error_terms_outdated" : "cloud_error_terms_outdated_background"
+    }
+
+    /// The answer a held refusal gets (accounts.md "After Not now"): in the foreground the
+    /// notice opens; in the background at most one notification is posted that opens it
+    /// (none with notifications off). The app state is injected so both branches are
+    /// testable.
+    @MainActor
+    static func respondToRefusal(appIsActive: Bool,
+                                 present: (() -> Void)? = nil,
+                                 postNotification: (() -> Void)? = nil) {
+        if appIsActive {
+            (present ?? { TermsNoticePresenter.presentFromKeyWindow() })()
+        } else {
+            (postNotification ?? { TermsRecoveryNotifier.postIfDue() })()
+        }
     }
 
     /// A manual sync the hold refuses brings the notice back at once, without waiting for

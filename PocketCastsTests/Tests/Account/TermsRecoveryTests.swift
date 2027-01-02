@@ -1,7 +1,7 @@
 import XCTest
 @testable import podcasts
 
-/// accounts.md "After Not now" : the hold stays visible and reachable —
+/// accounts.md "After Not now": the hold stays visible and reachable —
 /// Settings row, account row, held-action re-offer, `terms_outdated` rendering, the
 /// one-shot background notification and its reset when the notice is opened or agreed.
 final class TermsRecoveryTests: XCTestCase {
@@ -82,6 +82,21 @@ final class TermsRecoveryTests: XCTestCase {
         }
     }
 
+    // MARK: The refusal answer (assembly branch)
+
+    @MainActor
+    func test_respondToRefusal_foregroundPresents_backgroundPosts() {
+        var presented = 0
+        var posted = 0
+        TermsRecovery.respondToRefusal(appIsActive: true, present: { presented += 1 }, postNotification: { posted += 1 })
+        XCTAssertEqual(presented, 1)
+        XCTAssertEqual(posted, 0, "foreground opens the notice, never posts")
+        presented = 0
+        TermsRecovery.respondToRefusal(appIsActive: false, present: { presented += 1 }, postNotification: { posted += 1 })
+        XCTAssertEqual(presented, 0, "background posts, never presents")
+        XCTAssertEqual(posted, 1)
+    }
+
     // MARK: One-shot background notification
 
     func test_notificationDueOnlyWhenHeldAuthorizedAndNotYetNotified() {
@@ -100,7 +115,7 @@ final class TermsRecoveryTests: XCTestCase {
         XCTAssertFalse(TermsRecoveryNotifier.shouldPost(isHeld: true, authorized: true,
                                                         alreadyNotified: TermsRecoveryNotifier.wasNotified(defaults: defaults)))
         // The notice is opened without agreeing: the flag clears and the next refusal may
-        // post one again (the spec (accounts.md "After Not now") reset case).
+        // post one again (accounts.md "After Not now" reset case).
         TermsRecoveryNotifier.clearNotified(defaults: defaults)
         XCTAssertTrue(TermsRecoveryNotifier.shouldPost(isHeld: true, authorized: true,
                                                        alreadyNotified: TermsRecoveryNotifier.wasNotified(defaults: defaults)))

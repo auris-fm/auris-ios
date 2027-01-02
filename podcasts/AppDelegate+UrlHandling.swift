@@ -121,7 +121,7 @@ extension AppDelegate {
         JLRoutes.global().addRoute("/open") { _ -> Bool in
             true
         }
-        // accounts.md "After Not now" : the terms notification's deep link
+        // accounts.md "After Not now": the terms notification's deep link
         // (`TermsRecoveryNotifier.deepLink`) opens the updated-terms notice.
         JLRoutes.global().addRoute("/terms") { _ -> Bool in
             Task { @MainActor in TermsNoticePresenter.presentFromKeyWindow() }

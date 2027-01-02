@@ -3530,6 +3530,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
         accountBlock: @escaping () -> CloudRouteSink.AccountBlock?,
         onAccountBlocked: ((CloudRouteSink.AccountBlock) -> Void)? = nil,
         isAppActive: (() -> Bool)? = nil,
+        admittedWorkAuthority: (() -> GracePeriodSignal.AdmittedWorkAuthority?)? = nil,
         templates: SpokenTemplateResolver = SpokenTemplateResolver()
     ) -> (sink: CloudRouteSink, creations: () -> Int) {
         let cloudConfig = CloudConfig(defaults: defaults)
@@ -3556,6 +3557,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             analytics: voiceAnalytics,
             spokenTemplates: templates,
             conversationManager: testConversationManager(),
+            admittedWorkAuthority: admittedWorkAuthority,
             hostPauseObserver: NoHostPauseObserving()
         )
         return (sink, { creations })
@@ -3650,7 +3652,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     }
 
     /// While the terms are not current a cloud question is HELD on the phone (accounts.md
-    /// "After Not now", the spec (accounts.md "After Not now")): no client is created and no socket dials, the
+    /// "After Not now"): no client is created and no socket dials, the
     /// `terms_outdated` line is spoken in the user's locale (the foreground line while the app
     /// is active), the notice hook fires once, and the turn is refused — never `unauthorized`
     /// or the generic error.
@@ -3713,7 +3715,7 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
     }
 
     /// A transport-level `unauthorized` while the account is held is reported as
-    /// `terms_outdated` (the spec (accounts.md "After Not now"), cloud-assistant.md): the credential was withheld on
+    /// `terms_outdated` (accounts.md "After Not now"; cloud-assistant.md): the credential was withheld on
     /// the phone, so the missing-credential refusal must not surface as an authentication
     /// failure. A real token failure (account not held) keeps `unauthorized`.
     func test_unauthorizedWhileHeld_isReportedAsTermsOutdated() async throws {
@@ -3760,6 +3762,33 @@ final class CloudRouteSinkTests: SocketCapturingTestCase {
             }
             XCTAssertEqual(spoken.text, line.text, "the \(appActive ? "foreground" : "background") line is spoken")
         }
+    }
+
+    /// A turn superseded before commitment drops SILENTLY — the terms_outdated failure it
+    /// carried must not pop the notice or post the notification (reviewer round on #250).
+    func test_termsOutdatedOnAStaleSupersededTurn_firesNoHook() async throws {
+        self.pendingFixture =
+            """
+            event: error
+            data: {"code":"terms_outdated","message":""}
+
+            """
+        var hookCount = 0
+        let authority = GracePeriodSignal.AdmittedWorkAuthority(
+            isAdmittedWork: { _, _ in true },
+            hasAdmittedWork: { _ in true },
+            isStaleBySupersession: { _, _ in true }
+        )
+        let (sink, _) = makeGatedSink(
+            accountBlock: { nil },
+            onAccountBlocked: { _ in hookCount += 1 },
+            isAppActive: { true },
+            admittedWorkAuthority: { authority })
+        let result = await sink.routeToCloud(
+            request: "how long does a habit take to stick", tier: .free,
+            context: sampleContext(), origin: cloudTestOrigin, selection: nil, utteranceId: "u-stale-terms-1")
+        XCTAssertNotEqual(result.outcome, .completed, "premise: the stale turn dropped")
+        XCTAssertEqual(hookCount, 0, "a silently dropped stale turn must not bring the notice back")
     }
 
     private func makeSink(

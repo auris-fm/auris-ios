@@ -293,6 +293,21 @@ final class TermsNoticePresenterTests: XCTestCase {
                        "a failed Agree is reported on whatever is on screen now, not lost with the old controller")
     }
 
+    /// Opening the notice spends the one-shot notification allowance (accounts.md
+    /// "After Not now") — the reset case: a later background refusal may post one again.
+    func test_presentingTheNotice_clearsTheNotifiedFlag() async throws {
+        TermsRecoveryNotifier.markNotified(defaults: defaults)
+        XCTAssertTrue(TermsRecoveryNotifier.wasNotified(defaults: defaults))
+        let root = try keyWindowRoot()
+
+        TermsNoticePresenter.presentIfNeeded(from: root, client: AcceptingStub(), defaults: defaults)
+        let notice = await waitForPresentation(on: root)
+        XCTAssertNotNil(notice)
+        XCTAssertFalse(TermsRecoveryNotifier.wasNotified(defaults: defaults),
+                       "presenting the notice clears the one-shot allowance")
+        await dismissPresentation(on: root)
+    }
+
     private func present(_ controller: UIViewController, from root: UIViewController) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             root.present(controller, animated: false) { continuation.resume() }

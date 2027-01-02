@@ -154,8 +154,6 @@ class SettingsViewController: PCViewController, UITableViewDataSource, UITableVi
     }
 
     @objc private func termsAccepted() {
-        // accounts.md "After Not now": agreeing spends the one-shot notification allowance.
-        TermsRecoveryNotifier.clearNotified()
         reloadTable()
     }
 

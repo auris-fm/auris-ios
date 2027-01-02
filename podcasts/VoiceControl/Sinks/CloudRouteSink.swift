@@ -334,7 +334,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
 
         /// The spoken-template key refused with. Signed out speaks the sign-in line; the
         /// terms hold renders the `terms_outdated` row (cloud-assistant.md), whose line
-        /// differs in the foreground and the background .
+        /// differs in the foreground and the background.
         func spokenTemplateKey(appInForeground: Bool) -> String {
             switch self {
             case .signedOut: return "general.sign_in_required"
@@ -2427,7 +2427,7 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                 case let .error(_, code, _):
                     // A HELD ACCOUNT ANSWERS `terms_outdated`, NEVER `unauthorized`: while the
                     // account is held on updated terms the credential is withheld on the phone,
-                    // so the transport reports a missing-credential `unauthorized` (the spec (accounts.md "After Not now"),
+                    // so the transport reports a missing-credential `unauthorized` (accounts.md "After Not now";
                     // cloud-assistant.md `terms_outdated`). Only when the account IS held —
                     // a real token failure keeps its refresh-and-retry path.
                     let heldOnTerms = accountBlock() == .termsNotCurrent
@@ -2473,9 +2473,6 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     let spokenKey = code == TermsRecovery.code
                         ? TermsRecovery.spokenTemplateKey(appInForeground: isAppActive())
                         : "cloud_error_\(code)"
-                    if code == TermsRecovery.code {
-                        onAccountBlocked?(.termsNotCurrent)
-                    }
                     let spokenTemplatesResolved = spokenTemplates.resolveForUserLocale(spokenKey)
                     // FIRST REPORT WINS: a failure already reported for this interrupt (a
                     // refusal whose discard rendered first) renders nothing here.
@@ -2613,6 +2610,19 @@ final class CloudRouteSink: VoiceCloudRouteSink,
                     }
                     if let spoken {
                         turnResponse = spoken.isEmpty ? .earcon(.error) : .spoken(spoken)
+                        // The way back accompanies the failure RENDERED — a stale or
+                        // superseded turn dropped silently above popped nothing (reviewer
+                        // round on auris-ios#250).
+                        if code == TermsRecovery.code {
+                            // The server is the authority on terms (accounts.md "After Not
+                            // now"): a wire refusal while the stored fact still says current
+                            // flips it here, or the notice presenter's shouldPresent and the
+                            // Settings row would both keep saying there is nothing to agree to.
+                            if ServerSettings.accountTermsCurrent(defaults: .standard) {
+                                ServerSettings.setAccountTermsCurrent(false)
+                            }
+                            onAccountBlocked?(.termsNotCurrent)
+                        }
                     } else {
                         turnResponse = .silent
                     }

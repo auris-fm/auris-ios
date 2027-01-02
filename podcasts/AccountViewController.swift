@@ -97,9 +97,8 @@ class AccountViewController: UIViewController {
     }
 
     @objc private func termsAccepted() {
-        // accounts.md "After Not now": agreeing spends the one-shot notification allowance,
-        // and the account row must drop live — the alert dismiss does not hit viewWillAppear.
-        TermsRecoveryNotifier.clearNotified()
+        // The account row must drop live — agreeing from the row dismisses an alert, which
+        // does not hit viewWillAppear.
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.updateDisplayedData()
